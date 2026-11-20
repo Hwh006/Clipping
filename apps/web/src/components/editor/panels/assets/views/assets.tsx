@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { PanelView } from "@/components/editor/panels/assets/views/base-panel";
 import { MediaDragOverlay } from "@/components/editor/panels/assets/drag-overlay";
 import { DraggableItem } from "@/components/editor/panels/assets/draggable-item";
@@ -71,7 +71,11 @@ import {
 } from "@/components/editor/ad-library/media-dialogs";
 import { useMediaLibrary } from "@/components/editor/ad-library/use-media-library";
 import { MediaDetail } from "@/components/editor/ad-library/media-detail";
-import { statusText, type Asset } from "@/components/editor/ad-library/types";
+import {
+	statusText,
+	type Asset,
+	type UploadCategory,
+} from "@/components/editor/ad-library/types";
 import {
 	ResizablePanelGroup,
 	ResizablePanel,
@@ -110,6 +114,7 @@ export function MediaView() {
 	const [selected, select] = useState<string | null>(null);
 	const [tool, setTool] = useState<"settings" | "search" | null>(null);
 	const [preview, setPreview] = useState<Preview | null>(null);
+	const uploadCategory = useRef<UploadCategory | undefined>(undefined);
 	const [pendingFiles, setPendingFiles] = useState<File[]>([]);
 	const [retryAddition, setRetryAddition] = useState<(() => void) | null>(null);
 	const checkProject = () => {
@@ -117,8 +122,15 @@ export function MediaView() {
 			throw new Error("项目已切换，请在原项目重试。");
 	};
 
-	async function register(local: MediaAsset, skuId?: string) {
-		const result = await api.upload<Asset>(local.file, { skuId });
+	async function register(
+		local: MediaAsset,
+		skuId?: string,
+		category?: UploadCategory,
+	) {
+		const result = await api.upload<Asset>(local.file, {
+			skuId,
+			uploadCategory: category,
+		});
 		await editor.media.linkAdLibraryAsset({
 			projectId,
 			mediaId: local.id,
@@ -225,7 +237,11 @@ export function MediaView() {
 	const [isProcessing, setIsProcessing] = useState(false);
 	const [progress, setProgress] = useState(0);
 
-	const processFiles = async (files: File[], skuId?: string) => {
+	const processFiles = async (
+		files: File[],
+		skuId?: string,
+		category?: UploadCategory,
+	) => {
 		if (!files || files.length === 0) return;
 
 		setIsProcessing(true);
@@ -252,7 +268,7 @@ export function MediaView() {
 						setFilter("");
 						select(local.id);
 						try {
-							await register(local, skuId);
+							await register(local, skuId, category);
 						} catch (cause) {
 							toast.error(`「${local.name}」已保存，登记解析失败`, {
 								description:
@@ -282,7 +298,8 @@ export function MediaView() {
 					.filter((p) => p.status === "active")
 					.flatMap((p) => p.skus);
 				const visual = files.some((f) => !f.type.startsWith("audio/"));
-				if (visual && skus.length > 1) setPendingFiles(files);
+				if (visual && (skus.length > 1 || uploadCategory.current))
+					setPendingFiles(files);
 				else void processFiles(files, visual ? skus[0]?.skuId : undefined);
 			},
 		});
@@ -430,9 +447,17 @@ export function MediaView() {
 				projectId={projectId}
 				library={library}
 				files={pendingFiles}
-				cancelImport={() => setPendingFiles([])}
+				cancelImport={() => {
+					setPendingFiles([]);
+					uploadCategory.current = undefined;
+				}}
 				confirmImport={(sku) => {
-					void processFiles(pendingFiles, sku || undefined);
+					void processFiles(
+						pendingFiles,
+						sku || undefined,
+						uploadCategory.current,
+					);
+					uploadCategory.current = undefined;
 					setPendingFiles([]);
 				}}
 				tool={tool}
@@ -453,7 +478,10 @@ export function MediaView() {
 								sortOrder={mediaSortOrder}
 								onSort={handleSort}
 								setTool={setTool}
-								onImport={openFilePicker}
+								onImport={(category) => {
+									uploadCategory.current = category;
+									openFilePicker();
+								}}
 							/>
 						}
 						className={cn(isDragOver && "bg-accent/30")}
@@ -922,7 +950,7 @@ function MediaActions({
 	sortBy: MediaSortKey;
 	sortOrder: MediaSortOrder;
 	onSort: ({ key }: { key: MediaSortKey }) => void;
-	onImport: () => void;
+	onImport: (category?: UploadCategory) => void;
 }) {
 	return (
 		<div className="flex items-center gap-0.5">
@@ -933,6 +961,12 @@ function MediaActions({
 					</Button>
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end">
+					<DropdownMenuItem onSelect={() => onImport("操作演示")}>
+						上传操作演示
+					</DropdownMenuItem>
+					<DropdownMenuItem onSelect={() => onImport("产品展示")}>
+						上传产品展示
+					</DropdownMenuItem>
 					<DropdownMenuItem onSelect={() => setTool("search")}>
 						查找片段
 					</DropdownMenuItem>
@@ -1033,7 +1067,7 @@ function MediaActions({
 			</TooltipProvider>
 			<Button
 				variant="outline"
-				onClick={onImport}
+				onClick={() => onImport()}
 				disabled={isProcessing}
 				size="sm"
 				className="items-center justify-center gap-1.5"

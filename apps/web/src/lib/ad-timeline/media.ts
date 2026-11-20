@@ -35,7 +35,31 @@ export async function importAdClip(
 				((!segment && asset.adSource.key === clip.sourceUrl) ||
 					asset.adSource.key === clip.previewUrl),
 		);
-	if (existing) return existing;
+	if (existing) {
+		if (
+			segment &&
+			clip.sourceAssetId &&
+			existing.adSource &&
+			(existing.adSource.sourceAssetId !== clip.sourceAssetId ||
+				existing.adSource.sourceIn !== clip.sourceIn ||
+				existing.adSource.sourceOut !== clip.sourceOut)
+		) {
+			const adSource = {
+				...existing.adSource,
+				sourceAssetId: clip.sourceAssetId,
+				sourceIn: clip.sourceIn,
+				sourceOut: clip.sourceOut,
+			};
+			await editor.media.linkAdLibraryAsset({
+				projectId,
+				mediaId: existing.id,
+				adLibraryAssetId: clip.sourceAssetId,
+				adSource,
+			});
+			return { ...existing, adSource };
+		}
+		return existing;
+	}
 	let key = segment ? clip.previewUrl : clip.sourceUrl;
 	let offset = segment ? (clip.previewSourceIn ?? clip.sourceIn) : 0;
 	let video: Awaited<ReturnType<typeof probe>>;
@@ -67,12 +91,18 @@ export async function importAdClip(
 			thumbnailUrl: data.thumbnailUrl ?? undefined,
 			adSource: {
 				sourceName: clip.sourceName,
+				sourceAssetId: clip.sourceAssetId,
 				sourceUrl: clip.sourceUrl,
 				skuId: clip.skuId,
 				key,
 				offset,
 				...(key === clip.previewUrl
-					? { clipId: clip.id, tags: [...clip.tags] }
+					? {
+							clipId: clip.id,
+							sourceIn: clip.sourceIn,
+							sourceOut: clip.sourceOut,
+							tags: [...clip.tags],
+						}
 					: {}),
 			},
 		},

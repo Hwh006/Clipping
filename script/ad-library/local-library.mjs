@@ -53,6 +53,8 @@ const sessionCommands = new Set([
 	"bindAsset",
 	"process_footage",
 	"setOpeningTags",
+	"job_status",
+	"job_cancel",
 ]);
 
 function filterCoverage(coverage, excluded) {
@@ -73,9 +75,20 @@ function filterCoverage(coverage, excluded) {
 
 function filterSearchResult(result, excluded) {
 	if (!excluded.size) return result;
+	const matches = result.matches.filter(
+		(clip) => !excluded.has(clip.sourceAssetId),
+	);
+	const unprocessedAssetIds = result.unprocessedAssetIds.filter(
+		(id) => !excluded.has(id),
+	);
 	return {
 		...result,
-		matches: result.matches.filter((clip) => !excluded.has(clip.sourceAssetId)),
+		matches,
+		outcome: matches.length
+			? "matched"
+			: unprocessedAssetIds.length
+				? "incomplete"
+				: "empty",
 		unprocessedAssetIds: result.unprocessedAssetIds.filter(
 			(id) => !excluded.has(id),
 		),
@@ -161,6 +174,50 @@ async function openLibrary() {
 	}
 
 	async function command(name, body, editorProject) {
+		if (name === "clip_search")
+			return command(
+				"find_clips",
+				{ ...body, targetSkuId: body.skuId ?? body.targetSkuId },
+				editorProject,
+			);
+		if (name === "asset_get") return command("getAsset", body, editorProject);
+		if (name === "asset_list")
+			return command("listAssets", body, editorProject);
+		if (name === "asset_bind" || name === "asset_process")
+			return command(
+				name === "asset_bind" ? "bindAsset" : "process_footage",
+				{
+					...body,
+					expectedBindingRevision:
+						body.expectedBindingRevision ?? body.bindingRevision,
+					requestId: body.requestId ?? body.operationId,
+				},
+				editorProject,
+			);
+		const excluded = excludedAssets(editorProject);
+		if (body.assetId && excluded.has(body.assetId))
+			throw error("原片不在本项目可用范围内", 404);
+		if (name === "job_status" || name === "job_cancel" || name === "job_get") {
+			const job = await media.execute(library, "job_status", body);
+			if (excluded.has(job.assetId))
+				throw error("原片不在本项目可用范围内", 404);
+			return name === "job_cancel" ? media.execute(library, name, body) : job;
+		}
+		if (name === "clip_inspect") {
+			const clip = await media.execute(library, name, body);
+			if (excluded.has(clip.assetId))
+				throw error("片段不在本项目可用范围内", 404);
+			return clip;
+		}
+		if (name === "listAffectedAssets") {
+			const result = await media.execute(library, name, body);
+			return { assets: result.assets.filter((a) => !excluded.has(a.assetId)) };
+		}
+		if (name === "refreshAffectedAssets") {
+			if (body.assets?.some((a) => excluded.has(a.assetId)))
+				throw error("原片不在本项目可用范围内", 404);
+			return media.execute(library, name, body);
+		}
 		switch (name) {
 			case "listProducts":
 				return catalog.listProducts(body);
@@ -246,6 +303,10 @@ async function openLibrary() {
 						throw error("查询期间素材归属已变化，请重试", 409);
 					clips.push({
 						id: c.segmentId,
+						category: c.category,
+						publishRevision: c.publishRevision,
+						ruleId: c.ruleId,
+						selection: c.selection,
 						productId: p.productId,
 						skuId: sku.skuId,
 						label: c.description,
@@ -307,7 +368,7 @@ async function openLibrary() {
 		});
 	}
 
-	async function upload(request, name, attachment, skuId) {
+	async function upload(request, name, attachment, skuId, uploadCategory) {
 		if (
 			!request.body ||
 			!name ||
@@ -325,7 +386,7 @@ async function openLibrary() {
 			const skus = active.flatMap((product) => product.skus);
 			if (skuId && !skus.some((sku) => sku.skuId === skuId))
 				throw error("所选商品规格已不可用，请重新选择。", 422);
-			if (!skuId && skus.length === 1) skuId = skus[0].skuId;
+			if (!skuId && !uploadCategory && skus.length === 1) skuId = skus[0].skuId;
 		}
 		const folder = attachment
 			? join(home, "ad-attachments")
@@ -351,6 +412,7 @@ async function openLibrary() {
 			}
 			await rename(temp, join(folder, name));
 			const asset = await media.execute(library, "registerAsset", {
+				uploadCategory,
 				mediaRef: "assets/uploads/" + basename(folder) + "/" + name,
 			});
 			if (!skuId) return asset;
@@ -442,6 +504,7 @@ export async function handle(request, parts) {
 						param("name"),
 						action === "attachment",
 						param("skuId"),
+						param("uploadCategory"),
 					),
 				);
 			if (

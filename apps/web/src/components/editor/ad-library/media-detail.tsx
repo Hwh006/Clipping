@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
-import { X, Play } from "lucide-react";
+import { X, Play, CircleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TagFields, Tags } from "./media-tags";
 import { ClipRows, SkuOptions } from "./Footage";
@@ -42,6 +42,7 @@ export function MediaDetail({
 	);
 	const bound = owner?.skus.find((s) => s.skuId === asset?.boundSkuId);
 	const isPending = asset?.status === "running" || asset?.status === "queued";
+	const failureRef = useRef<HTMLParagraphElement>(null);
 	const clipsRef = useRef<HTMLElement>(null);
 	const filename = local?.name ?? asset?.filename;
 	const segments =
@@ -82,6 +83,18 @@ export function MediaDetail({
 						{statusText(asset)}
 					</span>
 				)}
+				{asset?.status === "failed" && (
+					<Button
+						size="icon"
+						variant="ghost"
+						aria-label="查看解析失败原因"
+						onClick={() =>
+							failureRef.current?.scrollIntoView({ block: "center" })
+						}
+					>
+						<CircleAlert className="size-4 text-destructive" />
+					</Button>
+				)}
 				{segments.length > 0 && (
 					<Button
 						size="text"
@@ -116,6 +129,9 @@ export function MediaDetail({
 				</Button>
 			</header>
 			<dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-x-3 gap-y-3">
+				{asset?.uploadCategory && (
+					<Field title="上传类别">{asset.uploadCategory}</Field>
+				)}
 				<Field title="所属商品">{owner?.name ?? "待关联"}</Field>
 				<Field title="商品规格">{bound?.name ?? "待选择"}</Field>
 				<Field title="画面类型">
@@ -129,7 +145,11 @@ export function MediaDetail({
 				</p>
 			)}
 			{asset?.error && (
-				<p role="alert" className="mt-2 text-xs text-destructive">
+				<p
+					role="alert"
+					ref={failureRef}
+					className="mt-2 text-xs text-destructive"
+				>
 					{asset.error}
 				</p>
 			)}
@@ -197,6 +217,20 @@ export function MediaDetail({
 							}
 						>
 							重新解析
+						</Button>
+					)}
+					{isPending && asset?.latestRunId && (
+						<Button
+							size="sm"
+							variant="ghost"
+							disabled={busy}
+							onClick={() =>
+								run(async () => {
+									await command("job_cancel", { jobRef: asset.latestRunId });
+								})
+							}
+						>
+							取消解析
 						</Button>
 					)}
 					<Button size="sm" variant="ghost" onClick={onConfig}>

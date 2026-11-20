@@ -41,8 +41,13 @@ export const api = {
 	productAttachmentUrl(_projectId: string, ref: string) {
 		return base + "/attachment/" + ref;
 	},
-	async upload<T>(file: File, options: { skuId?: string } = {}) {
+	async upload<T>(
+		file: File,
+		options: { skuId?: string; uploadCategory?: string } = {},
+	) {
 		const params = new URLSearchParams({ name: file.name });
+		if (options.uploadCategory)
+			params.set("uploadCategory", options.uploadCategory);
 		if (options.skuId) params.set("skuId", options.skuId);
 		return checked<T>(
 			await fetch(base + "/upload?" + params, {

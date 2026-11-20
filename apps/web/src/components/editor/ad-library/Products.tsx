@@ -52,6 +52,12 @@ function errorMessage(error: unknown) {
 export function ProductManagementPanel({ projectId }: { projectId: string }) {
 	const [tab, setTab] = useState("products");
 	const [products, setProducts] = useState<Product[]>([]);
+	type Affected = { assetId: string; revision: number; ruleId: string };
+	const [affected, setAffected] = useState<Record<string, Affected[]>>({});
+	const [review, setReview] = useState<{ sku: Sku; assets: Affected[] } | null>(
+		null,
+	);
+	const [submitting, setSubmitting] = useState(false);
 	const [includeInactive, setIncludeInactive] = useState(false);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState("");
@@ -65,7 +71,28 @@ export function ProductManagementPanel({ projectId }: { projectId: string }) {
 			const list = await api.command<Product[]>(projectId, "listProducts", {
 				includeInactive: true,
 			});
-			if (serial.current === request) setProducts(list);
+			const rows = await Promise.all(
+				list
+					.filter((p) => p.status === "active")
+					.flatMap((p) => p.skus)
+					.map(
+						async (s) =>
+							[
+								s.skuId,
+								(
+									await api.command<{ assets: Affected[] }>(
+										projectId,
+										"listAffectedAssets",
+										{ skuId: s.skuId },
+									)
+								).assets,
+							] as const,
+					),
+			);
+			if (serial.current === request) {
+				setAffected(Object.fromEntries(rows));
+				setProducts(list);
+			}
 		} catch (e) {
 			if (serial.current === request) setError(errorMessage(e));
 		} finally {
@@ -185,6 +212,18 @@ export function ProductManagementPanel({ projectId }: { projectId: string }) {
 									</span>
 									<ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
 								</button>
+								{Boolean(affected[sku.skuId]?.length) && (
+									<Button
+										size="sm"
+										variant="ghost"
+										onClick={() => {
+											setError("");
+											setReview({ sku, assets: affected[sku.skuId] });
+										}}
+									>
+										受影响原片 · {affected[sku.skuId].length}
+									</Button>
+								)}
 							</li>
 						))}
 					</ul>
@@ -197,6 +236,54 @@ export function ProductManagementPanel({ projectId }: { projectId: string }) {
 					)}
 				</TabsContent>
 			</Tabs>
+			<Dialog
+				open={Boolean(review)}
+				onOpenChange={(open) => {
+					if (!open && !submitting) setReview(null);
+				}}
+			>
+				<DialogContent>
+					<DialogHeader>
+						<DialogTitle>重新解析受影响原片</DialogTitle>
+					</DialogHeader>
+					<DialogBody>
+						{review?.sku.name} · {review?.assets.length}{" "}
+						条原片。确认后将按最新资料生成片段。
+						{error && <p role="alert">{error}</p>}
+					</DialogBody>
+					<DialogFooter>
+						<Button
+							variant="outline"
+							disabled={submitting}
+							onClick={() => setReview(null)}
+						>
+							取消
+						</Button>
+						<Button
+							disabled={submitting || !review}
+							onClick={async () => {
+								if (!review) return;
+								setSubmitting(true);
+								try {
+									await api.command(projectId, "refreshAffectedAssets", {
+										skuId: review.sku.skuId,
+										assets: review.assets,
+										confirmed: true,
+									});
+									setReview(null);
+									window.dispatchEvent(new Event("opencut-ad-library-change"));
+								} catch (e) {
+									setError(errorMessage(e));
+								} finally {
+									setSubmitting(false);
+								}
+							}}
+						>
+							确认重新解析
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 			{editor && (
 				<RecordEditor
 					editor={editor}

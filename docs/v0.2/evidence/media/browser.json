@@ -1,0 +1,80 @@
+{
+  "project": "1c51dd72-e184-4b01-95d9-1ff3d322a2dc",
+  "model": "gpt-5.6-luna",
+  "playback": {
+    "detail": {
+      "time": 0.2731,
+      "width": 480,
+      "height": 854
+    },
+    "search": {
+      "time": 0.2625,
+      "width": 480,
+      "height": 854
+    }
+  },
+  "affectedCount": 2,
+  "retryJob": "cf7e7247-4e5a-4035-aea1-c5729e53608b",
+  "source": {
+    "segmentId": "fb1e9a40-7338-408f-adba-a99c302e60a2",
+    "clipId": "fb1e9a40-7338-408f-adba-a99c302e60a2",
+    "assetId": "f81db55c-3066-4de6-b904-8d8a2d8dfb36",
+    "category": "操作演示",
+    "publishRevision": "ddc608d3-6818-409c-9d8f-02a07870e5a5",
+    "sourceIn": 2,
+    "sourceOut": 7.266667,
+    "sourceAssetId": "f81db55c-3066-4de6-b904-8d8a2d8dfb36",
+    "skuId": "89ac0f31-2634-4e7e-807b-78450d99bdb1",
+    "sourceInSec": 2,
+    "sourceOutSec": 7.266667,
+    "previewRef": "assets/ad-library/segments/ddc608d3-6818-409c-9d8f-02a07870e5a5/c6bdbb9b-1ba5-4bd2-9ded-aa8a58867fe5/0.mp4",
+    "sourceRef": "assets/ad-library/originals/f81db55c-3066-4de6-b904-8d8a2d8dfb36/crossing.mp4",
+    "tags": [
+      "操作演示/厨房剪切",
+      "展示对象/西兰花",
+      "景别/近景",
+      "拍摄方位/正面",
+      "俯仰/平视"
+    ],
+    "modelOpeningTags": [],
+    "openingTags": [],
+    "openingMode": "auto",
+    "openingRevision": 0,
+    "description": "手持厨房剪刀对西兰花主茎和花簇进行连续剪切，多个花簇被剪下并落入碗中。"
+  },
+  "imported": {
+    "sourceName": "crossing.mp4",
+    "sourceAssetId": "f81db55c-3066-4de6-b904-8d8a2d8dfb36",
+    "sourceUrl": "/api/ad-library/media?ref=assets%2Fad-library%2Foriginals%2Ff81db55c-3066-4de6-b904-8d8a2d8dfb36%2Fcrossing.mp4",
+    "skuId": "89ac0f31-2634-4e7e-807b-78450d99bdb1",
+    "key": "/api/ad-library/media?ref=assets%2Fad-library%2Fsegments%2Fddc608d3-6818-409c-9d8f-02a07870e5a5%2Fc6bdbb9b-1ba5-4bd2-9ded-aa8a58867fe5%2F0.mp4",
+    "offset": 2,
+    "clipId": "fb1e9a40-7338-408f-adba-a99c302e60a2",
+    "sourceIn": 2,
+    "sourceOut": 7.266667,
+    "tags": [
+      "操作演示/厨房剪切",
+      "展示对象/西兰花",
+      "景别/近景",
+      "拍摄方位/正面",
+      "俯仰/平视"
+    ]
+  },
+  "actualDisplay": [
+    {
+      "assetId": "f81db55c-3066-4de6-b904-8d8a2d8dfb36",
+      "clipId": "973ca8d9-b3f3-4c3d-9dbd-d2b91344deee",
+      "category": "产品展示",
+      "sourceIn": 4.5,
+      "sourceOut": 7.266667
+    },
+    {
+      "assetId": "04173b0c-d0d1-414b-bdc4-5c9e9e4b5b10",
+      "clipId": "d4b3b256-20a1-4314-8d83-08aff8d15a02",
+      "category": "产品展示",
+      "sourceIn": 0,
+      "sourceOut": 1.45
+    }
+  ],
+  "excludedStatus": "matched"
+}

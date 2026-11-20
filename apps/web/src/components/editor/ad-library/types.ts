@@ -18,7 +18,10 @@ export type Product = {
 	revision: number;
 	status: "active" | "inactive" | "deleted";
 };
+export type UploadCategory = "操作演示" | "产品展示";
 export type Segment = {
+	category?: UploadCategory | null;
+	publishRevision?: string;
 	sourceRef: string;
 	segmentId: string;
 	sourceAssetId: string;
@@ -34,6 +37,7 @@ export type Segment = {
 	description: string;
 };
 export type Asset = {
+	uploadCategory?: UploadCategory | null;
 	assetId: string;
 	importedRef: string;
 	mediaRef: string;
@@ -41,7 +45,14 @@ export type Asset = {
 	mediaKind: "video" | "image";
 	boundSkuId: string | null;
 	bindingRevision: number;
-	status: "unbound" | "queued" | "running" | "completed" | "failed";
+	status:
+		| "unbound"
+		| "queued"
+		| "running"
+		| "completed"
+		| "failed"
+		| "cancel_requested"
+		| "cancelled";
 	error: string | null;
 	description: string;
 	tags: string[];
@@ -93,6 +104,8 @@ export function statusText(asset: Asset) {
 				: "解析中";
 	if (asset.status === "failed")
 		return asset.publishedRunId ? "此次更新失败" : "解析失败";
+	if (asset.status === "cancelled") return "已取消";
+	if (asset.status === "cancel_requested") return "正在取消";
 	if (asset.status === "unbound") return "待绑定";
 	return asset.mediaKind === "video" && !asset.segments.length
 		? "已处理，无可用片段"

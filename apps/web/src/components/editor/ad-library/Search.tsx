@@ -29,6 +29,7 @@ export function Search({
 	const [sku, selectSku] = useState("");
 	const [defaultStatus, setDefault] = useState("");
 	const [query, setQuery] = useState("");
+	const [category, setCategory] = useState("");
 	const [tags, setTags] = useState("");
 	const [queriedAssets, setQueriedAssets] = useState("");
 	const eligibleAssets = assets
@@ -64,6 +65,7 @@ export function Search({
 						const response = await command<QueryResult>("find_clips", {
 							targetSkuId: sku,
 							criteria: {
+								category,
 								description: query.trim(),
 								tags: tags
 									.split(/[、，,]+/)
@@ -93,6 +95,20 @@ export function Search({
 						>
 							<option value="">选择商品及规格</option>
 							<SkuOptions products={products} />
+						</select>
+					</label>
+					<label>
+						片段类别
+						<select
+							value={category}
+							onChange={(e) => {
+								reset();
+								setCategory(e.target.value);
+							}}
+						>
+							<option value="">全部类别</option>
+							<option>操作演示</option>
+							<option>产品展示</option>
 						</select>
 					</label>
 					<label>

@@ -1,4 +1,5 @@
 export interface AdTimelineClip {
+	sourceAssetId?: string;
 	id: string;
 	skuId: string;
 	productId: string;
@@ -25,6 +26,9 @@ export interface AdTimelineRow {
 }
 
 export interface AdSource {
+	sourceAssetId?: string;
+	sourceIn?: number;
+	sourceOut?: number;
 	clipId?: string;
 	tags?: string[];
 	sourceName: string;

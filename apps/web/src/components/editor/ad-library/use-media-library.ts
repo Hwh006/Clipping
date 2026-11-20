@@ -42,7 +42,10 @@ export function useMediaLibrary(projectId: string) {
 	}, [reload]);
 	const wasPending = useRef(false);
 	const pending = assets.some(
-		(a) => a.status === "queued" || a.status === "running",
+		(a) =>
+			a.status === "queued" ||
+			a.status === "running" ||
+			a.status === "cancel_requested",
 	);
 	useEffect(() => {
 		if (wasPending.current && !pending)

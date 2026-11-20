@@ -140,7 +140,7 @@ export function MediaDialogs({
 				}}
 			>
 				{preview && (
-					<DialogContent>
+					<DialogContent className="grid-cols-[minmax(0,1fr)] sm:max-w-3xl">
 						<DialogHeader>
 							<DialogTitle className="truncate pr-8">
 								{preview.title}
@@ -156,7 +156,7 @@ export function MediaDialogs({
 							) : (
 								<video
 									key={preview.path + ":" + preview.from}
-									className="max-h-[65dvh] w-full"
+									className="max-h-[65dvh] w-full max-w-full"
 									controls
 									preload="metadata"
 									src={api.mediaUrl(preview.path)}

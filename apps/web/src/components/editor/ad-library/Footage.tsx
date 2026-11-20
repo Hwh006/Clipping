@@ -55,11 +55,18 @@ export function ClipRows({
 		if (!projectId || !product || importing) return;
 		setImporting(true);
 		try {
+			const verified = await api.command<Segment>(projectId, "clip_inspect", {
+				skuId: s.skuId,
+				clipId: s.segmentId,
+				sourceIn: s.sourceInSec,
+				sourceOut: s.sourceOutSec,
+			});
 			const item = await importAdClip(
 				editor,
 				projectId,
 				{
 					id: s.segmentId,
+					sourceAssetId: verified.sourceAssetId,
 					skuId: s.skuId,
 					productId: product.productId,
 					label: s.description,
@@ -92,6 +99,7 @@ export function ClipRows({
 							<p className="font-medium">{s.description || "可用片段"}</p>
 							<small className="text-muted-foreground">
 								{assets.length > 1 && original && original.filename + " · "}
+								{s.category && s.category + " · "}
 								{s.sourceInSec.toFixed(2)}–{s.sourceOutSec.toFixed(2)} 秒
 							</small>
 						</div>
