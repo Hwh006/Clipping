@@ -295,6 +295,16 @@ async function run(browser, scenario) {
 			} else {
 				assert.equal(saved.receipt.shots.length, 2);
 				assert.equal(saved.receipt.sceneId, stored.currentSceneId);
+				const [, , ...sceneRevisions] = JSON.parse(stored.adCutRevision);
+				const committedScene = sceneRevisions.find(
+					([sceneId]) => sceneId === saved.receipt.sceneId,
+				);
+				assert.ok(committedScene, "generated scene must have a saved revision");
+				const [, , , committedRevision] = committedScene;
+				assert.ok(
+					typeof committedRevision === "string" && committedRevision.length > 0,
+				);
+				assert.equal(saved.receipt.revision, committedRevision);
 				assert.equal(stored.scenes.length, projectBefore.scenes.length + 1);
 				const [ready, pending] = saved.receipt.shots;
 				assert.equal(ready.id, "picture");

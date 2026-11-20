@@ -6,7 +6,7 @@ The rewrite is happening at [opencut-app/opencut](https://github.com/opencut-app
 
 本地广告剪辑扩展的启动、已有厨房剪刀素材和试剪步骤见[广告剪辑工作台](docs/广告剪辑工作台.md)。
 
-V0.2 开发依据见[详细设计](docs/v0.2/详细设计.md)，当前实现范围与复验入口见[开发与验收](docs/v0.2/开发与验收.md)。
+V0.2 开发依据为 [Spec](docs/v0.2/spec.md) 与 [Plan](docs/v0.2/plan.md)。从 [Task](docs/v0.2/task.md) 可定位对应的[验收用例](docs/v0.2/checklist.md)及[实测结果](docs/v0.2/test-results.md)。
 
 ## Sponsors
 
