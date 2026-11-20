@@ -1,7 +1,4 @@
-import {
-	IndexedDBAdapter,
-	deleteDatabase,
-} from "@/services/storage/indexeddb-adapter";
+import { IndexedDBAdapter } from "@/services/storage/indexeddb-adapter";
 import type { StorageMigration } from "./base";
 import type { ProjectRecord } from "./transformers/types";
 import { getProjectId, isRecord } from "./transformers/utils";
@@ -17,32 +14,36 @@ export interface MigrationProgress {
 	projectName: string | null;
 }
 
-let hasCleanedUpMetaDb = false;
-
 const MIN_MIGRATION_DISPLAY_MS = 1000;
 
-export async function runStorageMigrations({
-	migrations,
-	onProgress,
-}: {
+interface MigrationOptions {
 	migrations: StorageMigration[];
 	onProgress?: (progress: MigrationProgress) => void;
-}): Promise<StorageMigrationResult> {
-	// One-time cleanup: delete the old global version database
-	if (!hasCleanedUpMetaDb) {
-		try {
-			await deleteDatabase({ dbName: "video-editor-meta" });
-		} catch {
-			// Ignore errors - DB might not exist
-		}
-		hasCleanedUpMetaDb = true;
-	}
+}
 
-	const projectsAdapter = new IndexedDBAdapter<ProjectRecord>(
-		"video-editor-projects",
-		"projects",
-		1,
-	);
+export async function runStorageMigrations(
+	options: MigrationOptions,
+): Promise<StorageMigrationResult> {
+	try {
+		return await migrateProjects(options);
+	} finally {
+		options.onProgress?.({
+			isMigrating: false,
+			fromVersion: null,
+			toVersion: null,
+			projectName: null,
+		});
+	}
+}
+
+async function migrateProjects({
+	migrations,
+	onProgress,
+}: MigrationOptions): Promise<StorageMigrationResult> {
+	const projectsAdapter = new IndexedDBAdapter<ProjectRecord>({
+		dbName: "video-editor-projects",
+		storeName: "projects",
+	});
 
 	const projects = await projectsAdapter.getAll();
 
@@ -55,7 +56,7 @@ export async function runStorageMigrations({
 			continue;
 		}
 
-		let projectRecord = project as ProjectRecord;
+		let projectRecord = project;
 		const projectId = getProjectId({ project: projectRecord });
 		if (!projectId) {
 			continue;
@@ -81,21 +82,49 @@ export async function runStorageMigrations({
 			projectName,
 		});
 
-		for (const migration of orderedMigrations) {
-			if (migration.from !== currentVersion) {
-				continue;
-			}
+		let retriedAfterChange = false;
+		while (currentVersion < targetVersion) {
+			const migration = orderedMigrations.find(
+				(step) => step.from === currentVersion,
+			);
+			if (!migration) break;
 
 			const result = await migration.run({
 				projectId,
-				project: projectRecord,
+				project: structuredClone(projectRecord),
 			});
 
 			if (result.skipped) {
 				break;
 			}
 
-			await projectsAdapter.set(projectId, result.project);
+			// The transform can await other databases. Check its entire input
+			// again in the same transaction that would publish its output.
+			const sourceChanged = new Error("迁移期间工程已变更。");
+			try {
+				await projectsAdapter.set({
+					key: projectId,
+					value: result.project,
+					validate: (current) => {
+						if (!sameStoredValue({ left: current, right: projectRecord }))
+							throw sourceChanged;
+					},
+				});
+			} catch (error) {
+				if (error !== sourceChanged) throw error;
+				const latest = await projectsAdapter.get(projectId);
+				if (!latest) break;
+				projectRecord = latest;
+				currentVersion = getProjectVersion({ project: latest });
+				if (currentVersion >= targetVersion) break;
+				if (retriedAfterChange) {
+					throw new Error(
+						"工程仍在另一处更新，旧数据已保留。请关闭其他编辑窗口后刷新页面，重试升级。",
+					);
+				}
+				retriedAfterChange = true;
+				continue;
+			}
 			migratedCount++;
 			currentVersion = migration.to;
 			projectRecord = result.project;
@@ -112,14 +141,42 @@ export async function runStorageMigrations({
 		}
 	}
 
-	onProgress?.({
-		isMigrating: false,
-		fromVersion: null,
-		toVersion: null,
-		projectName: null,
-	});
-
 	return { migratedCount };
+}
+
+// Project records contain plain structured data. Compare own keys as well as
+// values so an absent field and a stored undefined are distinguishable.
+function sameStoredValue({
+	left,
+	right,
+}: {
+	left: unknown;
+	right: unknown;
+}): boolean {
+	if (Object.is(left, right)) return true;
+	if (left instanceof Date || right instanceof Date)
+		return (
+			left instanceof Date &&
+			right instanceof Date &&
+			Object.is(left.getTime(), right.getTime())
+		);
+	if (!isRecord(left) || !isRecord(right)) return false;
+	if (Object.getPrototypeOf(left) !== Object.getPrototypeOf(right))
+		return false;
+	if (Array.isArray(left)) {
+		if (!Array.isArray(right) || left.length !== right.length) return false;
+	} else if (Object.getPrototypeOf(left) !== Object.prototype) {
+		return false;
+	}
+	const keys = Object.keys(left);
+	return (
+		keys.length === Object.keys(right).length &&
+		keys.every(
+			(key) =>
+				Object.hasOwn(right, key) &&
+				sameStoredValue({ left: left[key], right: right[key] }),
+		)
+	);
 }
 
 function getProjectVersion({ project }: { project: ProjectRecord }): number {

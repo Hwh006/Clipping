@@ -101,6 +101,20 @@ describe("keybinding persistence", () => {
 });
 
 describe("parseImportedKeybindings", () => {
+	test("accepts canonical modifier combinations and rejects actions that need arguments", () => {
+		expect(
+			parseImportedKeybindings({
+				config: { "ctrl+alt+shift+left": "seek-backward" },
+			}).get("ctrl+alt+shift+left"),
+		).toBe("seek-backward");
+		expect(() =>
+			parseImportedKeybindings({ config: { "shift+ctrl+a": "stop-playback" } }),
+		).toThrow(/Invalid shortcut key/);
+		expect(() =>
+			parseImportedKeybindings({ config: { x: "remove-media-asset" } }),
+		).toThrow(/Invalid action/);
+	});
+
 	test("accepts a valid configuration", () => {
 		const result = parseImportedKeybindings({
 			config: {

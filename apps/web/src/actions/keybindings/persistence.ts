@@ -1,7 +1,10 @@
-import type { ShortcutKey } from "@/actions/keybinding";
-import { isShortcutKey } from "@/actions/keybinding";
-import type { TActionWithOptionalArgs } from "@/actions";
-import { isActionWithOptionalArgs } from "@/actions";
+import {
+	isKey,
+	type ModifierKeys,
+	type ShortcutKey,
+} from "@/actions/keybinding";
+import { ACTIONS, type TAction } from "@/actions/definitions";
+import type { TActionWithOptionalArgs } from "@/actions/types";
 import { runMigrations } from "./migrations";
 import {
 	getPersistedKeybindingsState,
@@ -11,6 +14,39 @@ import {
 export interface DecodedKeybindingsState {
 	keybindings: Map<ShortcutKey, TActionWithOptionalArgs>;
 	isCustomized: boolean;
+}
+
+const modifiers = {
+	ctrl: true,
+	alt: true,
+	shift: true,
+	"ctrl+shift": true,
+	"alt+shift": true,
+	"ctrl+alt": true,
+	"ctrl+alt+shift": true,
+} satisfies Record<ModifierKeys, true>;
+
+function isShortcutKey(value: string): value is ShortcutKey {
+	const separator = value.lastIndexOf("+");
+	if (separator < 0) return isKey(value);
+	return (
+		Object.hasOwn(modifiers, value.slice(0, separator)) &&
+		isKey(value.slice(separator + 1))
+	);
+}
+
+// Keyboard events cannot supply the project/asset arguments these actions require.
+const actionsRequiringArgs = {
+	"remove-media-asset": true,
+	"remove-media-assets": true,
+} satisfies Record<Exclude<TAction, TActionWithOptionalArgs>, true>;
+
+function isActionWithOptionalArgs(
+	value: string,
+): value is TActionWithOptionalArgs {
+	return (
+		Object.hasOwn(ACTIONS, value) && !Object.hasOwn(actionsRequiringArgs, value)
+	);
 }
 
 export function serializeKeybindingsState({
