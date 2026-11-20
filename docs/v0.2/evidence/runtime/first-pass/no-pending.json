@@ -1,0 +1,66 @@
+{
+  "id": "no-pending",
+  "projectId": "27f9b000-063f-4cc5-8b11-1f49539ce3b2",
+  "runId": "d8199007-ea7c-48a9-80fa-9045bad8ff3f",
+  "message": "用红柄款。",
+  "expectedIntent": "fallback",
+  "actualIntent": "script_adjust",
+  "expectedClarification": true,
+  "actualClarification": false,
+  "state": "completed",
+  "plan": {
+    "action": "amend",
+    "text": "将当前脚本中的商品规格统一为红柄款，保持“轻松剪切”的主推方向和现有分镜不变。",
+    "query": "将当前脚本使用的验收剪刀规格统一为红柄款",
+    "previewOnly": false
+  },
+  "used": {
+    "modelRounds": 1,
+    "toolCalls": 0,
+    "cost": 1
+  },
+  "decisions": [
+    {
+      "intent": "script_adjust",
+      "kind": "final",
+      "missing": "",
+      "plan": {
+        "action": "amend",
+        "text": "将当前脚本中的商品规格统一为红柄款，保持“轻松剪切”的主推方向和现有分镜不变。",
+        "query": "将当前脚本使用的验收剪刀规格统一为红柄款",
+        "previewOnly": false,
+        "shotNumber": 0
+      },
+      "calls": []
+    }
+  ],
+  "tools": [],
+  "projectUnchanged": true,
+  "events": [
+    {
+      "projectId": "27f9b000-063f-4cc5-8b11-1f49539ce3b2",
+      "runId": "d8199007-ea7c-48a9-80fa-9045bad8ff3f",
+      "seq": 1,
+      "timestamp": 1795199071698,
+      "type": "model_task_started",
+      "summary": "判断下一步"
+    },
+    {
+      "projectId": "27f9b000-063f-4cc5-8b11-1f49539ce3b2",
+      "runId": "d8199007-ea7c-48a9-80fa-9045bad8ff3f",
+      "seq": 2,
+      "timestamp": 1795199091121,
+      "type": "model_task_finished",
+      "summary": "已收到完整决策"
+    },
+    {
+      "projectId": "27f9b000-063f-4cc5-8b11-1f49539ce3b2",
+      "runId": "d8199007-ea7c-48a9-80fa-9045bad8ff3f",
+      "seq": 3,
+      "timestamp": 1795199091122,
+      "type": "run_finished",
+      "summary": "将当前脚本中的商品规格统一为红柄款，保持“轻松剪切”的主推方向和现有分镜不变。"
+    }
+  ],
+  "elapsedMs": 23202
+}

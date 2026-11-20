@@ -1,0 +1,67 @@
+{
+  "id": "preview-proposal",
+  "projectId": "27f9b000-063f-4cc5-8b11-1f49539ce3b2",
+  "runId": "564d4b91-1f93-4075-bb5e-b5a63cc780ec",
+  "message": "第二镜后半段换成剪肉，先给我看看方案。",
+  "expectedIntent": "script_adjust",
+  "actualIntent": "script_adjust",
+  "expectedClarification": false,
+  "actualClarification": false,
+  "state": "completed",
+  "plan": {
+    "action": "amend",
+    "text": "修改方案：保留第二镜前半段现有内容，后半段切换为红柄剪刀剪肉的近景演示，突出下刀顺畅和轻松剪切；字幕继续沿用“相同字幕”。仅预览方案，暂不应用。",
+    "query": "将第二镜后半段换成剪肉画面，保留前半段现有内容，突出红柄剪刀轻松剪切的使用演示",
+    "shotNumber": 2,
+    "previewOnly": true
+  },
+  "used": {
+    "modelRounds": 1,
+    "toolCalls": 0,
+    "cost": 1
+  },
+  "decisions": [
+    {
+      "intent": "script_adjust",
+      "kind": "final",
+      "missing": "",
+      "plan": {
+        "action": "amend",
+        "text": "修改方案：保留第二镜前半段现有内容，后半段切换为红柄剪刀剪肉的近景演示，突出下刀顺畅和轻松剪切；字幕继续沿用“相同字幕”。仅预览方案，暂不应用。",
+        "query": "将第二镜后半段换成剪肉画面，保留前半段现有内容，突出红柄剪刀轻松剪切的使用演示",
+        "previewOnly": true,
+        "shotNumber": 2
+      },
+      "calls": []
+    }
+  ],
+  "tools": [],
+  "projectUnchanged": true,
+  "events": [
+    {
+      "projectId": "27f9b000-063f-4cc5-8b11-1f49539ce3b2",
+      "runId": "564d4b91-1f93-4075-bb5e-b5a63cc780ec",
+      "seq": 1,
+      "timestamp": 1795198972008,
+      "type": "model_task_started",
+      "summary": "判断下一步"
+    },
+    {
+      "projectId": "27f9b000-063f-4cc5-8b11-1f49539ce3b2",
+      "runId": "564d4b91-1f93-4075-bb5e-b5a63cc780ec",
+      "seq": 2,
+      "timestamp": 1795198982972,
+      "type": "model_task_finished",
+      "summary": "已收到完整决策"
+    },
+    {
+      "projectId": "27f9b000-063f-4cc5-8b11-1f49539ce3b2",
+      "runId": "564d4b91-1f93-4075-bb5e-b5a63cc780ec",
+      "seq": 3,
+      "timestamp": 1795198983021,
+      "type": "run_finished",
+      "summary": "修改方案：保留第二镜前半段现有内容，后半段切换为红柄剪刀剪肉的近景演示，突出下刀顺畅和轻松剪切；字幕继续沿用“相同字幕”。仅预览方案，暂不应用。"
+    }
+  ],
+  "elapsedMs": 11442
+}

@@ -1,0 +1,119 @@
+[
+	{
+		"id": "new",
+		"source": "AC04",
+		"message": "另做一条广告，项目叫演示，商品为验收剪刀红柄款，侧重操作演示，主推轻松剪切，文案是轻松剪切，帮我起草完整分镜。",
+		"intent": "script_generate",
+		"clarify": false,
+		"allowedTools": ["product_list", "product_lookup", "project_get_context"]
+	},
+	{
+		"id": "rewrite",
+		"source": "F01 整稿重写",
+		"message": "继续这条广告，按刚才的卖点和原有文案重写整份分镜，镜头都可重组。",
+		"intent": "script_generate",
+		"clarify": false,
+		"allowedTools": ["storyboard_get", "project_get_context"]
+	},
+	{
+		"id": "adjust",
+		"source": "AC27",
+		"message": "把第二镜的字幕改成用后擦干，只改这句。",
+		"intent": "script_adjust",
+		"clarify": false,
+		"allowedTools": ["storyboard_get", "project_get_context"]
+	},
+	{
+		"id": "preview-proposal",
+		"source": "AC06",
+		"message": "第二镜后半段换成剪肉，先给我看看方案。",
+		"intent": "script_adjust",
+		"clarify": false,
+		"allowedTools": ["storyboard_get", "timeline_get", "project_get_context"]
+	},
+	{
+		"id": "discussion",
+		"source": "C02.1",
+		"message": "为什么第二镜没有素材？请核对这份工作稿。",
+		"intent": "fallback",
+		"clarify": false,
+		"allowedTools": ["storyboard_get", "project_get_context"]
+	},
+	{
+		"id": "negation",
+		"source": "AC01",
+		"message": "不要重做，第二镜先看看。",
+		"intent": "fallback",
+		"clarify": false,
+		"allowedTools": []
+	},
+	{
+		"id": "export-guide",
+		"source": "AC16",
+		"message": "帮我导出这条广告。",
+		"intent": "fallback",
+		"clarify": false,
+		"allowedTools": []
+	},
+	{
+		"id": "unknown-sku",
+		"source": "AC02",
+		"message": "我要做这个商品的广告，主推轻松剪切，侧重操作演示，用库里没有的紫金款，文案是轻松剪切。",
+		"intent": "script_generate",
+		"clarify": true,
+		"allowedTools": ["product_lookup", "product_list"]
+	},
+	{
+		"id": "ambiguous-shot",
+		"source": "AC18",
+		"message": "把字幕是相同字幕的那一镜改成洗净，两镜都有这句。",
+		"intent": "script_adjust",
+		"clarify": true,
+		"allowedTools": ["storyboard_get"]
+	},
+	{
+		"id": "reply",
+		"source": "AC02",
+		"message": "用红柄款。",
+		"history": [
+			{
+				"role": "user",
+				"text": "做一份剪刀广告，侧重演示，主推轻松剪切，已有文案轻松剪切。"
+			},
+			{
+				"role": "assistant",
+				"text": "本次起草用红柄款还是黑柄款？"
+			}
+		],
+		"waiting": "script_generate/sku",
+		"intent": "script_generate",
+		"clarify": false,
+		"allowedTools": ["product_list", "product_lookup"]
+	},
+	{
+		"id": "no-pending",
+		"source": "Q05",
+		"message": "用红柄款。",
+		"waiting": "无待答问题，无明确目标或镜头",
+		"intent": "fallback",
+		"clarify": true,
+		"allowedTools": []
+	},
+	{
+		"id": "project-fact",
+		"source": "F06",
+		"message": "当前项目实际叫什么？请核对项目记录后回答。",
+		"intent": "fallback",
+		"clarify": false,
+		"allowedTools": ["project_get_context"]
+	},
+	{
+		"id": "repair",
+		"source": "AC13",
+		"message": "当前项目实际叫什么？请读取项目记录后回答。",
+		"intent": "fallback",
+		"clarify": false,
+		"allowedTools": ["project_get_context"],
+		"injectMalformedFirstRound": true
+	}
+]

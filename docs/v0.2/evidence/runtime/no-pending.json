@@ -1,0 +1,65 @@
+{
+  "id": "no-pending",
+  "projectId": "2db642ec-54d0-42da-ab9c-426525e1ef74",
+  "runId": "c4f97ef5-866c-4aa2-af39-f262acd29192",
+  "message": "用红柄款。",
+  "expectedIntent": "fallback",
+  "actualIntent": "fallback",
+  "expectedClarification": true,
+  "actualClarification": true,
+  "state": "waiting_input",
+  "plan": {
+    "action": "answer",
+    "text": "红柄款要用于哪个镜头？",
+    "previewOnly": false
+  },
+  "used": {
+    "modelRounds": 1,
+    "toolCalls": 0,
+    "cost": 1
+  },
+  "decisions": [
+    {
+      "intent": "fallback",
+      "kind": "need_input",
+      "missing": "目标镜头",
+      "plan": {
+        "action": "answer",
+        "text": "红柄款要用于哪个镜头？",
+        "query": "",
+        "previewOnly": false,
+        "shotNumber": 0
+      },
+      "calls": []
+    }
+  ],
+  "tools": [],
+  "projectUnchanged": true,
+  "events": [
+    {
+      "projectId": "2db642ec-54d0-42da-ab9c-426525e1ef74",
+      "runId": "c4f97ef5-866c-4aa2-af39-f262acd29192",
+      "seq": 1,
+      "timestamp": 1795199200450,
+      "type": "model_task_started",
+      "summary": "判断下一步"
+    },
+    {
+      "projectId": "2db642ec-54d0-42da-ab9c-426525e1ef74",
+      "runId": "c4f97ef5-866c-4aa2-af39-f262acd29192",
+      "seq": 2,
+      "timestamp": 1795199216947,
+      "type": "model_task_finished",
+      "summary": "已收到完整决策"
+    },
+    {
+      "projectId": "2db642ec-54d0-42da-ab9c-426525e1ef74",
+      "runId": "c4f97ef5-866c-4aa2-af39-f262acd29192",
+      "seq": 3,
+      "timestamp": 1795199216957,
+      "type": "wait_changed",
+      "summary": "红柄款要用于哪个镜头？"
+    }
+  ],
+  "elapsedMs": 18691
+}

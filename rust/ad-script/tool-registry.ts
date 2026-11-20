@@ -1,0 +1,282 @@
+import { requestsCurrentCut } from "./generation";
+
+type FieldType = "string" | "integer" | "number" | "array" | "object";
+type Fields = Record<string, FieldType>;
+export type ToolEntry = "chat" | "button" | "workflow";
+export type BusinessResult =
+	| "success"
+	| "partial"
+	| "empty"
+	| "conflict"
+	| "error";
+export type ToolStatus =
+	| "not_started"
+	| "waiting_confirmation"
+	| "running"
+	| "completed"
+	| "failed"
+	| "cancelled"
+	| "unknown";
+
+function define(
+	host: string,
+	purpose: string,
+	fields: Fields = {},
+	options: {
+		entries?: ToolEntry[];
+		write?: boolean;
+		confirm?: boolean;
+		resource?: string;
+		baseline?: string;
+		job?: boolean;
+		cancel?: boolean;
+	} = {},
+) {
+	const required: Fields = { projectId: "string", ...fields };
+	return {
+		version: "0.2",
+		host,
+		purpose,
+		fields: required,
+		entries: options.entries ?? (["chat", "button"] as ToolEntry[]),
+		effect: options.write ? "write" : "read",
+		scope: "projectId",
+		resource: options.resource ?? "projectId",
+		lock: options.write ? (options.resource ?? "projectId") : null,
+		baseline: options.baseline ?? null,
+		confirmation: Boolean(options.confirm),
+		asynchronous: Boolean(options.job),
+		supportsCancellation: Boolean(options.cancel),
+		inputSchema: {
+			type: "object",
+			properties: Object.fromEntries(
+				Object.entries(required).map(([key, type]) => [key, { type }]),
+			),
+			required: Object.keys(required),
+		},
+		outputSchema: {
+			type: "object",
+			required: [
+				"callId",
+				"projectId",
+				"runId",
+				"status",
+				"businessResult",
+				"value",
+			],
+			properties: {
+				callId: { type: "string" },
+				projectId: { type: "string" },
+				runId: { type: "string" },
+				status: {
+					enum: [
+						"not_started",
+						"waiting_confirmation",
+						"running",
+						"completed",
+						"failed",
+						"cancelled",
+						"unknown",
+					],
+				},
+				businessResult: {
+					enum: ["success", "partial", "empty", "conflict", "error", null],
+				},
+				value: {},
+			},
+		},
+	};
+}
+const timelineEdit = { sceneId: "string", expectedRevision: "string" } as const;
+const edit = {
+	write: true,
+	confirm: true,
+	resource: "sceneId",
+	baseline: "expectedRevision",
+};
+const library: ToolEntry[] = ["button", "workflow"];
+export const toolRegistry = {
+	project_get_context: define("project", "读取目标项目及当前版本"),
+	project_create: define(
+		"project",
+		"按已给出的项目名新建项目",
+		{ name: "string" },
+		{ write: true },
+	),
+	product_list: define("library", "列出可用商品和规格"),
+	product_lookup: define("library", "核对指定商品档案", {
+		productId: "string",
+	}),
+	clip_search: define("library", "按项目及规格查已发布片段", {
+		skuId: "string",
+	}),
+	clip_inspect: define("library", "核对指定片段和源区间", {
+		clipId: "string",
+		start: "number",
+		end: "number",
+	}),
+	storyboard_get: define("storyboard", "读取当前工作稿", {
+		storyboardId: "string",
+	}),
+	storyboard_draft: define("storyboard", "按试查证据与采用文案起草", {
+		skuId: "string",
+		query: "string",
+	}),
+	storyboard_amend: define("storyboard", "准备定点修改", {
+		storyboardId: "string",
+		storyboardRevision: "integer",
+		query: "string",
+	}),
+	storyboard_save: define(
+		"storyboard",
+		"保存工作稿并返回实际修订",
+		{ storyboardId: "string", storyboardRevision: "integer" },
+		{ write: true, resource: "storyboardId", baseline: "storyboardRevision" },
+	),
+	timeline_get: define("editor", "读取实际时间线与源区间", {
+		sceneId: "string",
+	}),
+	timeline_generate: define(
+		"editor",
+		"从确认版本生成可编辑的初剪",
+		{ storyboardId: "string", storyboardRevision: "integer" },
+		{
+			write: true,
+			confirm: true,
+			resource: "storyboardId",
+			baseline: "storyboardRevision",
+		},
+	),
+	timeline_replace_shot: define("editor", "应用换片方案", timelineEdit, edit),
+	timeline_reorder: define("editor", "应用镜头改序方案", timelineEdit, edit),
+	timeline_update_subtitle: define(
+		"editor",
+		"保存明确指定的字幕修改",
+		timelineEdit,
+		{ ...edit, confirm: false },
+	),
+	asset_list: define("library", "列出项目原片"),
+	asset_get: define("library", "读取原片绑定及发布状态", { assetId: "string" }),
+	asset_bind: define(
+		"library",
+		"绑定原片与规格",
+		{ assetId: "string", skuId: "string" },
+		{ entries: library, write: true, resource: "assetId" },
+	),
+	asset_process: define(
+		"library",
+		"受理原片解析",
+		{ assetId: "string", bindingRevision: "integer" },
+		{
+			entries: library,
+			write: true,
+			job: true,
+			resource: "assetId",
+			baseline: "bindingRevision",
+		},
+	),
+	job_get: define(
+		"jobs",
+		"查询现有作业",
+		{ jobRef: "string" },
+		{ entries: library },
+	),
+	job_cancel: define(
+		"jobs",
+		"请求取消作业",
+		{ jobRef: "string" },
+		{ entries: library, write: true, cancel: true, resource: "jobRef" },
+	),
+	preview_show: define(
+		"editor",
+		"显示方案或工作台预览",
+		{},
+		{ entries: ["button"] },
+	),
+	export_prepare: define("export", "为工作台导出冻结快照", timelineEdit, {
+		entries: ["button"],
+		baseline: "expectedRevision",
+	}),
+	export_start: define(
+		"export",
+		"按确认快照受理渲染",
+		{ snapshotId: "string" },
+		{
+			entries: ["button"],
+			write: true,
+			confirm: true,
+			job: true,
+			resource: "snapshotId",
+		},
+	),
+};
+export type ToolName = keyof typeof toolRegistry;
+export function isToolName(value: string): value is ToolName {
+	return Object.hasOwn(toolRegistry, value);
+}
+export function inputError(
+	name: ToolName,
+	entry: ToolEntry,
+	projectId: string,
+	input: Record<string, unknown>,
+) {
+	const tool = toolRegistry[name];
+	if (!tool.entries.includes(entry)) return "此入口无权调用该工具。";
+	if (!projectId || input.projectId !== projectId)
+		return "目标不属于本次项目。";
+	for (const [key, type] of Object.entries(tool.fields)) {
+		const value = input[key];
+		const valid =
+			type === "integer"
+				? Number.isSafeInteger(value) && Number(value) >= 0
+				: type === "number"
+					? typeof value === "number" && Number.isFinite(value)
+					: type === "string"
+						? typeof value === "string" && value.trim().length > 0
+						: type === "array"
+							? Array.isArray(value)
+							: value !== null &&
+								typeof value === "object" &&
+								!Array.isArray(value);
+		if (!valid) return "工具参数无效：" + key;
+	}
+	if (
+		name === "clip_inspect" &&
+		(Number(input.start) < 0 || Number(input.end) <= Number(input.start))
+	)
+		return "源区间无效。";
+	return null;
+}
+export function canonical(value: unknown): string {
+	if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
+	if (value !== null && typeof value === "object")
+		return (
+			"{" +
+			Object.entries(value)
+				.filter(([, item]) => item !== undefined)
+				.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+				.map(([key, item]) => JSON.stringify(key) + ":" + canonical(item))
+				.join(",") +
+			"}"
+		);
+	return JSON.stringify(value) ?? "null";
+}
+export function acceptsConfirmation(
+	name: ToolName,
+	entry: ToolEntry,
+	source: { kind: string; id: string; text?: string },
+) {
+	if (!source.id) return false;
+	if (source.kind === "button")
+		return (
+			entry === "button" ||
+			(entry === "chat" &&
+				(name === "timeline_replace_shot" || name === "timeline_reorder"))
+		);
+	return (
+		entry === "chat" &&
+		name === "timeline_generate" &&
+		source.kind === "user-message" &&
+		requestsCurrentCut(source.text ?? "")
+	);
+}

@@ -1,0 +1,76 @@
+{
+  "projectId": "00052eda-ed42-4990-a70a-76f879199450",
+  "events": [
+    {
+      "projectId": "00052eda-ed42-4990-a70a-76f879199450",
+      "runId": "74754148-a250-45d6-8b9a-165958783aaa",
+      "seq": 1,
+      "timestamp": 1795200083429,
+      "type": "model_task_started",
+      "summary": "判断下一步"
+    },
+    {
+      "projectId": "00052eda-ed42-4990-a70a-76f879199450",
+      "runId": "74754148-a250-45d6-8b9a-165958783aaa",
+      "seq": 2,
+      "timestamp": 1795200094640,
+      "type": "model_task_finished",
+      "summary": "已收到完整决策"
+    },
+    {
+      "projectId": "00052eda-ed42-4990-a70a-76f879199450",
+      "runId": "74754148-a250-45d6-8b9a-165958783aaa",
+      "seq": 3,
+      "timestamp": 1795200094657,
+      "type": "tool_started",
+      "name": "project_get_context",
+      "callId": "project-context-1",
+      "summary": "读取目标项目及当前版本 · 开始核对"
+    },
+    {
+      "projectId": "00052eda-ed42-4990-a70a-76f879199450",
+      "runId": "74754148-a250-45d6-8b9a-165958783aaa",
+      "seq": 4,
+      "timestamp": 1795200094681,
+      "type": "tool_finished",
+      "name": "project_get_context",
+      "callId": "project-context-1",
+      "summary": "读取目标项目及当前版本 · success"
+    },
+    {
+      "projectId": "00052eda-ed42-4990-a70a-76f879199450",
+      "runId": "74754148-a250-45d6-8b9a-165958783aaa",
+      "seq": 5,
+      "timestamp": 1795200094682,
+      "type": "model_task_started",
+      "summary": "判断下一步"
+    },
+    {
+      "projectId": "00052eda-ed42-4990-a70a-76f879199450",
+      "runId": "74754148-a250-45d6-8b9a-165958783aaa",
+      "seq": 6,
+      "timestamp": 1795200111058,
+      "type": "model_task_finished",
+      "summary": "已收到完整决策"
+    },
+    {
+      "projectId": "00052eda-ed42-4990-a70a-76f879199450",
+      "runId": "74754148-a250-45d6-8b9a-165958783aaa",
+      "seq": 7,
+      "timestamp": 1795200111062,
+      "type": "run_finished",
+      "summary": "按当前项目记录，项目名称是「新建项目」。"
+    }
+  ],
+  "displayed": [
+    "判断下一步",
+    "已收到完整决策",
+    "读取目标项目及当前版本 · 开始核对",
+    "读取目标项目及当前版本 · success",
+    "判断下一步",
+    "已收到完整决策",
+    "按当前项目记录，项目名称是「新建项目」。"
+  ],
+  "replayAfterReload": true,
+  "duplicateDisplayed": false
+}
