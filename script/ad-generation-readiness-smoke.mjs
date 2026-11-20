@@ -1,7 +1,7 @@
 // Run against a local Classic dev server. Only browser-local projects are created.
 // The catalog and media endpoints below always use isolated fixtures.
 import assert from "node:assert/strict";
-import { verifyNativeSubtitle, verifyNativeExport, verifyDraftCase, verifyExportOutcome } from "./ad-editor-native-checks.mjs";
+import { verifyNativeSubtitle, verifyNativeExport, verifyDraftCase, verifyExportOutcome, verifySplitReplacement, verifyManualEdits } from "./ad-editor-native-checks.mjs";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
@@ -187,6 +187,7 @@ async function checkReadOnlyChat(page, projectId, draftId) {
 		assert.deepEqual(await exportJobs(),previousJobs);
 	}
 	console.log("C03.4", JSON.stringify({ chat:v1.id, project:projectId, draft:draftId, scene:baseline.sceneId, revision:baseline.revision, initialShots:baseline.initial.shots.length, reloads:2 }));
+	await page.getByLabel("对话引擎").selectOption("local");
 	const originalCut = await record(page, tasksDb, "tasks", draftId);
 	const originalScene = await record(page, projectsDb, "projects", projectId);
 	const n = await replies.count();
@@ -217,10 +218,11 @@ async function checkReadOnlyChat(page, projectId, draftId) {
 	console.log("C01.2 four requests preserved", initialPlayback, "C01.4 read both actual export states, no jobs");
 }
 
-async function installFixtures(page, hasReadyClip) {
+async function installFixtures(page, hasReadyClip, includeMeat = false) {
+	const meat={...clip,id:"meat-clip",label:"剪肉",tags:["动作/剪肉"],sourceIn:0.4,sourceOut:1.9};
 	const catalog = {
 		products: [product],
-		clips: hasReadyClip ? [clip] : [],
+		clips: hasReadyClip ? (includeMeat?[clip,meat]:[clip]) : [],
 		coverage: [
 			{
 				skuId: sku.id,
@@ -237,7 +239,7 @@ async function installFixtures(page, hasReadyClip) {
 				return route.fulfill({ json: catalog });
 			case "find_clips": {
 				const request = route.request().postDataJSON();
-				return route.fulfill({ json: { queryStatus: "succeeded", matches: /剪辣椒/.test(request.criteria.description) && hasReadyClip ? [{ segmentId: clip.id }] : [], coverage: { searchedAssetIds: hasReadyClip ? [clip.sourceAssetId] : [] }, unprocessedAssetIds: ["queued-original"] } });
+				return route.fulfill({ json: { queryStatus: "succeeded", matches: /剪辣椒/.test(request.criteria.description) && hasReadyClip ? [{ segmentId: clip.id }] : (includeMeat && /剪肉/.test(request.criteria.description) ? [{ segmentId: meat.id }] : []), coverage: { searchedAssetIds: hasReadyClip ? [clip.sourceAssetId] : [] }, unprocessedAssetIds: ["queued-original"] } });
 			}
 			case "listAssets":
 				return route.fulfill({ json: { assets: [] } });
@@ -267,7 +269,7 @@ async function run(browser, scenario) {
 		const pageErrors = [];
 		page.on("pageerror", (error) => pageErrors.push(error.message));
 		const hasReadyClip = scenario !== "all-empty";
-		await installFixtures(page, hasReadyClip);
+		await installFixtures(page, hasReadyClip, scenario==="split");
 		await page.goto(origin + "/projects", { waitUntil: "domcontentloaded" });
 		await page.getByRole("button", { name: "创建第一个项目" }).click();
 		await page.getByText("请开始对话", { exact: true }).waitFor();
@@ -305,7 +307,7 @@ async function run(browser, scenario) {
 			draft.shots[0].subtitle = "剪完冲洗";
 			draft.shots[1].subtitle = "擦干收好";
 		}
-		if (scenario === "subtitle" || scenario.startsWith("export")) {
+		if (scenario === "manual" || scenario === "split" || scenario === "subtitle" || scenario.startsWith("export")) {
 			draft.shots[0].subtitle = "XXXXXXXX";
 			draft.shots.reverse();
 		}
@@ -334,9 +336,9 @@ async function run(browser, scenario) {
 		await board.getByRole("table").waitFor();
 		const projectBefore = await record(page, projectsDb, "projects", projectId);
 		const generation = board.getByRole("button", { name: "生成", exact: true });
-		if (scenario === "subtitle" || scenario.startsWith("export")) {
+		if (scenario === "manual" || scenario === "split" || scenario === "subtitle" || scenario.startsWith("export")) {
 			await generation.click(); await board.waitFor({ state: "hidden" });
-			const test = scenario === "subtitle" ? verifyNativeSubtitle : scenario === "export" ? verifyNativeExport : verifyExportOutcome;
+			const test = scenario === "manual" ? verifyManualEdits : scenario === "split" ? verifySplitReplacement : scenario === "subtitle" ? verifyNativeSubtitle : scenario === "export" ? verifyNativeExport : verifyExportOutcome;
 			await test({ page, projectId, draft, record, context, installFixtures, scenario });
 		} else if (scenario === "query-error") {
 			await generation.click();

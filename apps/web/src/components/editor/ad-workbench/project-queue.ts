@@ -14,6 +14,7 @@ export interface ProjectSubtitleEdit {
 	expectedRevision: number;
 	shotId: string;
 	subtitle: string;
+	blocked?: { status: "waiting" | "failed" | "cancelled"; reason: string };
 }
 
 interface SubtitleReceipt {
@@ -28,7 +29,7 @@ export interface ProjectSubtitleRun extends ProjectSubtitleEdit {
 	ordinal: number;
 	runId: string;
 	operationId: string;
-	status: "queued" | "applied" | "failed";
+	status: "queued" | "applied" | "failed" | "waiting" | "cancelled";
 	startedAt?: number;
 	completedAt?: number;
 	receipt?: SubtitleReceipt;
@@ -128,18 +129,20 @@ export async function prepareProjectQueue({
 		!source.text.trim()
 	)
 		throw new Error("缺少原消息或对话归属。");
-	const projects = new Set(edits.map((edit) => edit.projectId));
+	const resolved = edits.filter((edit) => !!edit.projectId);
+	const projects = new Set(resolved.map((edit) => edit.projectId));
 	if (
-		projects.size < 2 ||
-		projects.size !== edits.length ||
+		edits.length < 2 ||
+		projects.size !== resolved.length ||
 		edits.some(
 			(edit) =>
-				!edit.projectId ||
-				!edit.draftId ||
-				!edit.shotId ||
-				!Number.isSafeInteger(edit.expectedRevision) ||
-				edit.expectedRevision < 0 ||
-				typeof edit.subtitle !== "string",
+				!edit.blocked &&
+				(!edit.projectId ||
+					!edit.draftId ||
+					!edit.shotId ||
+					!Number.isSafeInteger(edit.expectedRevision) ||
+					edit.expectedRevision < 0 ||
+					typeof edit.subtitle !== "string"),
 		)
 	)
 		throw new Error("需要为每个点名项目确定唯一的分镜、镜头和修改内容。");
@@ -153,20 +156,36 @@ export async function prepareProjectQueue({
 			);
 			if (prior) {
 				checkSource(prior, source);
-				const samePlan =
-					prior.runs.length === edits.length &&
-					edits.every((edit, index) => {
-						const saved = prior.runs[index];
-						return (
-							edit.projectId === saved.projectId &&
-							edit.draftId === saved.draftId &&
-							edit.shotId === saved.shotId &&
-							edit.expectedRevision === saved.expectedRevision &&
-							edit.subtitle === saved.subtitle
-						);
-					});
-				if (!samePlan)
-					throw new Error("同一消息已有不同的任务参数，请先核对原任务。");
+				if (prior.runs.length !== edits.length)
+					throw new Error("同一消息的项目数已改变。");
+				for (const [index, edit] of edits.entries()) {
+					const saved = prior.runs[index];
+					if (
+						saved.subtitle !== edit.subtitle ||
+						(saved.status !== "waiting" &&
+							saved.projectName !== edit.projectName)
+					)
+						throw new Error("同一消息已有不同的任务参数，请先核对原任务。");
+					if (saved.status === "waiting" && !edit.blocked)
+						prior.runs[index] = {
+							...saved,
+							...edit,
+							blocked: undefined,
+							error: undefined,
+							status: "queued",
+						};
+					else if (
+						saved.status === "waiting" &&
+						edit.blocked?.status === "cancelled"
+					)
+						prior.runs[index] = {
+							...saved,
+							blocked: edit.blocked,
+							status: "cancelled",
+							error: edit.blocked.reason,
+						};
+				}
+				store.put(prior);
 				return prior;
 			}
 
@@ -179,7 +198,8 @@ export async function prepareProjectQueue({
 						runId,
 						operationId: runId + "/subtitle",
 						ordinal: index + 1,
-						status: "queued",
+						status: edit.blocked?.status ?? "queued",
+						error: edit.blocked?.reason,
 					};
 				}),
 			};
@@ -225,8 +245,8 @@ export async function runProjectQueue({
 
 	while (true) {
 		signal.throwIfAborted();
-		const next = queue.runs.find((run) => run.status !== "applied");
-		if (!next || next.status === "failed") return queue;
+		const next = queue.runs.find((run) => run.status === "queued");
+		if (!next) return queue;
 		const allowed = await authorize(next.projectId);
 		// The host checks actual project access asynchronously. Another tab may
 		// have committed since then. Only apply the exact run we authorized.
@@ -239,7 +259,7 @@ export async function runProjectQueue({
 					queues.get(source.messageId),
 				);
 				checkSource(current, source);
-				const run = current.runs.find((step) => step.status !== "applied");
+				const run = current.runs.find((step) => step.status === "queued");
 				if (!run || run.status !== "queued" || run.runId !== next.runId)
 					return current;
 

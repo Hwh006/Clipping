@@ -107,7 +107,7 @@ async function runScenario(browser, repairGap) {
 			});
 			const now = Date.now();
 			await new Promise((resolve, reject) => {
-				const req = indexedDB.open("opencut-ad-conversations", 1);
+				const req = indexedDB.open("opencut-ad-conversations");
 				req.onerror = () => reject(req.error);
 				req.onsuccess = () => {
 					const db = req.result;

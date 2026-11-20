@@ -64,6 +64,7 @@ interface ScopeInput {
 	defaultSkuId?: string;
 }
 interface Scope {
+	skuCandidates?: AdSku[];
 	product?: AdProduct;
 	sku?: AdSku;
 	message?: string;
@@ -148,10 +149,12 @@ export function resolveScope({
 			message:
 				"商品档案中找不到「" + explicitName + "」，请核对名称或选择商品。",
 		};
+	const skuOwners = products.filter((p) => p.skus.some((sku) => text.includes(clean(sku.name)) || text.includes(sku.id)));
 	const product =
 		exactProducts[0] ||
 		products.find((p) => p.id === productId) ||
-		(aliasProducts.length === 1 ? aliasProducts[0] : undefined);
+		(aliasProducts.length === 1 ? aliasProducts[0] : undefined) ||
+		(skuOwners.length === 1 ? skuOwners[0] : undefined);
 	if (!product)
 		return {
 			message: products.length
@@ -165,7 +168,7 @@ export function resolveScope({
 		(s) => !match.some((other) => other !== s && other.name.includes(s.name)),
 	);
 	if (exact.length > 1)
-		return { product, message: "本次需求包含多个规格，请保留一个或分别制作。" };
+		return { product, skuCandidates: exact, message: "本次需求包含多个规格，请保留一个或分别制作。" };
 	// Do not interpret a missing explicitly named variant as the project default.
 	const variant = text.match(
 		/(?:红|白|黑|粉|蓝|绿|黄|紫)(?:色款|柄款?|色版)|(?:大号|中号|小号)(?:款|规格)/,
@@ -195,7 +198,7 @@ export function resolveScope({
 		? product.skus.filter((s) => clean(s.name).includes(variant))
 		: [];
 	if (!exact.length && shortVariant.length > 1)
-		return { product, message: "多种规格符合所述款式，请选择本次制作的规格。" };
+		return { product, skuCandidates: shortVariant, message: "多种规格符合所述款式，请选择本次制作的规格。" };
 	const sku =
 		exact[0] ||
 		shortVariant[0] ||

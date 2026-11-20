@@ -30,6 +30,22 @@ import { Button } from "@/components/ui/button";
 import { useOverlayOpenChange } from "@/components/ui/use-overlay-open-change";
 import type { AdCatalog, PendingAdBrief } from "@/lib/ad-script";
 import type { PendingProjectChoice, ProjectReply } from "./project-chat";
+import { runEditorTool } from "@/lib/ad-runtime/host";
+import { useEditor } from "@/editor/use-editor";
+import { storageService } from "@/services/storage/service";
+import { fetchCatalog } from "./projection";
+import { loadTasks } from "./task-store";
+import {
+	anotherAdvertisement,
+	classifyConversation,
+	nameForNewProject,
+	namedProjects,
+	resumesSlot,
+	type Intent,
+	type SlotChoice,
+	type WaitingSlot,
+} from "@/lib/ad-script/conversation";
+import { RuntimeEvents } from "./runtime-events";
 import { loadProjectQueue } from "./project-queue";
 import "./chat-sidebar.css";
 
@@ -39,6 +55,8 @@ interface ClipLink {
 	url: string;
 }
 interface Reply extends ProjectReply {
+	waitingSlot?: WaitingSlot;
+	choices?: SlotChoice[];
 	pendingBrief?: PendingAdBrief;
 	taskId?: string;
 	clips?: ClipLink[];
@@ -51,13 +69,35 @@ type DraftFile =
 	| { kind: "image"; name: string; dataUrl: string }
 	| { kind: "script"; name: string; content: string };
 interface ChatMessage extends Reply {
+	creationSource?: string;
+	projectId: string;
+	projectName?: string;
+	runId: string;
+	intent: Intent;
 	sourceMessageId?: string;
 	images?: ChatImage[];
 	id: string;
 	role: Role;
 	state: "running" | "done" | "stopped" | "error";
 }
+type Pending = {
+	project?: PendingProjectChoice;
+	runId: string;
+	brief?: PendingAdBrief;
+	slot?: WaitingSlot;
+	choices?: SlotChoice[];
+};
+interface Binding {
+	projectId: string;
+	draftId?: string;
+	sceneId?: string;
+	pending?: Pending;
+	suspended?: Pending[];
+}
 interface Chat {
+	projectIds: string[];
+	selectedProjectId: string;
+	bindings: Record<string, Binding>;
 	id: string;
 	projectId: string;
 	updated: number;
@@ -65,6 +105,10 @@ interface Chat {
 	messages: ChatMessage[];
 }
 export interface ChatTurn {
+	targetProjectId: string;
+	targetProjectName: string;
+	runId: string;
+	draftId: string;
 	message: string;
 	turns: { role: Role; text: string }[];
 	signal: AbortSignal;
@@ -85,6 +129,7 @@ export interface ChatSidebarProps {
 	onSend: (turn: ChatTurn) => Promise<Reply>;
 	onResume: (input: {
 		sourceId: string;
+		sourceProjectId: string;
 		chatId: string;
 		signal: AbortSignal;
 	}) => Promise<Reply | undefined>;
@@ -97,15 +142,55 @@ export interface ChatSidebarProps {
 
 // A read/modify/write in one IndexedDB transaction preserves replies when
 // another tab adds a turn to the same project conversation.
+function upgradeChat(chat: Chat): Chat {
+	const projectId = chat.projectId;
+	const last = chat.messages.findLast(
+		(m) => m.role === "assistant" && m.state === "done",
+	);
+	const draftId = chat.messages.findLast(
+		(m) => m.state === "done" && m.taskId,
+	)?.taskId;
+	const binding: Binding = { projectId, draftId };
+	let runId = chat.id;
+	const messages = chat.messages.map((m) => {
+		if (m.role === "user") runId = m.id;
+		return { ...m, projectId, runId, intent: m.intent ?? "fallback" };
+	});
+	if (last?.pendingBrief)
+		binding.pending = {
+			runId: messages.find((m) => m.id === last.id)!.runId,
+			brief: last.pendingBrief,
+		};
+	return {
+		...chat,
+		projectIds: [projectId],
+		selectedProjectId: projectId,
+		bindings: { [projectId]: binding },
+		messages,
+	};
+}
 let connection: Promise<IDBDatabase> | undefined;
 function chatDb() {
 	if (!connection)
 		connection = new Promise<IDBDatabase>((resolve, reject) => {
-			const request = indexedDB.open("opencut-ad-conversations", 1);
-			request.onupgradeneeded = () =>
-				request.result
-					.createObjectStore("chats", { keyPath: "id" })
-					.createIndex("project", "projectId");
+			const request = indexedDB.open("opencut-ad-conversations", 2);
+			request.onupgradeneeded = () => {
+				const db = request.result;
+				const store = db.objectStoreNames.contains("chats")
+					? request.transaction!.objectStore("chats")
+					: db.createObjectStore("chats", { keyPath: "id" });
+				if (!store.indexNames.contains("project"))
+					store.createIndex("project", "projectId");
+				store.createIndex("projects", "projectIds", { multiEntry: true });
+				const cursor = store.openCursor();
+				cursor.onsuccess = () => {
+					const entry = cursor.result;
+					if (!entry) return;
+					const chat = entry.value as Chat;
+					entry.update(upgradeChat(chat));
+					entry.continue();
+				};
+			};
 			request.onsuccess = () => {
 				const db = request.result;
 				db.onversionchange = () => {
@@ -124,14 +209,24 @@ function chatDb() {
 async function projectChats(projectId: string): Promise<Chat[]> {
 	const db = await chatDb();
 	return new Promise((resolve, reject) => {
-		const request = db
-			.transaction("chats")
-			.objectStore("chats")
-			.index("project")
-			.getAll(projectId);
-		request.onsuccess = () =>
-			resolve((request.result as Chat[]).sort((a, b) => b.updated - a.updated));
-		request.onerror = () => reject(request.error);
+		const tx = db.transaction("chats", "readwrite");
+		const store = tx.objectStore("chats");
+		const linked = store.index("projects").getAll(projectId);
+		const owned = store.index("project").getAll(projectId);
+		let chats: Chat[] = [];
+		owned.onsuccess = () => {
+			const byId = new Map<string, Chat>();
+			for (let chat of [...linked.result, ...owned.result] as Chat[]) {
+				if (!chat.bindings) {
+					chat = upgradeChat(chat);
+					store.put(chat);
+				}
+				byId.set(chat.id, chat);
+			}
+			chats = [...byId.values()].sort((a, b) => b.updated - a.updated);
+		};
+		tx.oncomplete = () => resolve(chats);
+		tx.onabort = () => reject(tx.error);
 	});
 }
 async function changeChat(chat: Chat, edit: (c: Chat) => Chat): Promise<void> {
@@ -141,7 +236,11 @@ async function changeChat(chat: Chat, edit: (c: Chat) => Chat): Promise<void> {
 			store = tx.objectStore("chats");
 		const request = store.get(chat.id);
 		request.onsuccess = () => {
-			const previous: Chat = request.result ?? chat;
+			const previous: Chat = request.result
+				? request.result.bindings
+					? request.result
+					: upgradeChat(request.result)
+				: chat;
 			if (previous.projectId !== chat.projectId) {
 				tx.abort();
 				return;
@@ -156,6 +255,9 @@ async function changeChat(chat: Chat, edit: (c: Chat) => Chat): Promise<void> {
 function emptyChat(projectId: string): Chat {
 	return {
 		id: crypto.randomUUID(),
+		projectIds: [projectId],
+		selectedProjectId: projectId,
+		bindings: { [projectId]: { projectId } },
 		projectId,
 		updated: Date.now(),
 		title: "新对话",
@@ -213,17 +315,25 @@ function QueueRecovery({
 	onRecover: () => void;
 }) {
 	const [available, setAvailable] = useState(false);
+	const attempted = useRef(false);
+	const callback = useRef(onRecover);
+	callback.current = onRecover;
 	useEffect(() => {
 		let active = true;
 		void loadProjectQueue(sourceId)
 			.then((queue) => {
-				if (active) setAvailable(queue?.conversationId === chatId);
+				if (!active || queue?.conversationId !== chatId) return;
+				setAvailable(true);
+				if (!disabled && !attempted.current) {
+					attempted.current = true;
+					callback.current();
+				}
 			})
 			.catch(() => {});
 		return () => {
 			active = false;
 		};
-	}, [sourceId, chatId]);
+	}, [sourceId, chatId, disabled]);
 	return available ? (
 		<button
 			type="button"
@@ -251,6 +361,17 @@ function ProjectChat({
 	onFold,
 	captureFrame,
 }: ChatSidebarProps) {
+	const editor = useEditor();
+	const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
+	const refreshProjects = useCallback(async () => {
+		const metadata = await storageService.loadAllProjectsMetadata();
+		const list = metadata.map(({ id, name }) => ({ id, name }));
+		setProjects(list);
+		return list;
+	}, []);
+	useEffect(() => {
+		void refreshProjects().catch(() => {});
+	}, [refreshProjects, projectId]);
 	const focusChat = useOverlayOpenChange({});
 	const sidebarRef = useRef<HTMLElement>(null);
 	const { height } = useContainerSize({ containerRef: sidebarRef });
@@ -320,13 +441,61 @@ function ProjectChat({
 		};
 	}, [pref, projectId, refresh]);
 	const current = chats.find((c) => c.id === activeId) ?? blank;
+	const selectedId = current?.selectedProjectId ?? projectId;
+	const [foreignCatalog, setForeignCatalog] = useState<{
+		projectId: string;
+		value: AdCatalog;
+	}>();
+	useEffect(() => {
+		if (selectedId === projectId) return;
+		let live = true;
+		void fetchCatalog(selectedId)
+			.then((value) => {
+				if (live) setForeignCatalog({ projectId: selectedId, value });
+			})
+			.catch(() => {});
+		return () => {
+			live = false;
+		};
+	}, [selectedId, projectId]);
+	const visibleCatalog =
+		selectedId === projectId
+			? catalog
+			: foreignCatalog?.projectId === selectedId
+				? foreignCatalog.value
+				: undefined;
 	const scriptMessage = current?.messages.findLast(
 		(message) =>
+			message.projectId === selectedId &&
 			message.role === "assistant" &&
 			message.state === "done" &&
 			message.taskId,
 	);
-	const currentTaskId = scriptMessage?.taskId;
+	const currentTaskId =
+		current?.bindings[selectedId]?.draftId ?? scriptMessage?.taskId;
+	useEffect(() => {
+		if (!current) return;
+		const chat = current;
+		const binding = chat.bindings[selectedId];
+		if (!binding?.draftId || binding.sceneId) return;
+		void loadTasks(selectedId)
+			.then(async (list) => {
+				const task = list.find((entry) => entry.id === binding.draftId);
+				if (!task?.sceneId) return;
+				await changeChat(chat, (saved) => {
+					const previous = saved.bindings[selectedId];
+					if (previous?.draftId !== task.id) return saved;
+					return {
+						...saved,
+						bindings: {
+							...saved.bindings,
+							[selectedId]: { ...previous, sceneId: task.sceneId },
+						},
+					};
+				});
+			})
+			.catch(() => {});
+	}, [current, selectedId]);
 	const working = !!live || busy;
 	useEffect(() => {
 		const box = scroller.current;
@@ -337,6 +506,20 @@ function ProjectChat({
 		channel.current?.postMessage(chat.id);
 		if (alive.current) await refresh();
 	};
+	async function selectScope(chat: Chat, nextId: string) {
+		await save(chat, (saved) => ({
+			...saved,
+			selectedProjectId: nextId,
+			projectIds: [...new Set([...saved.projectIds, nextId])],
+			bindings: {
+				...saved.bindings,
+				[nextId]: saved.bindings[nextId] ?? { projectId: nextId },
+			},
+		}));
+		setPreference("opencut-ad-chat:" + nextId + ":active", chat.id);
+		setReferences(false);
+		setMedia(null);
+	}
 	function activate(chat: Chat) {
 		setFiles([]);
 		setActiveId(chat.id);
@@ -360,13 +543,13 @@ function ProjectChat({
 	}
 	const refs = useMemo(() => {
 		const all = new Map<string, string>();
-		for (const p of catalog.products)
+		for (const p of visibleCatalog?.products ?? [])
 			for (const s of p.skus)
 				all.set(
 					p.name + " · " + s.name,
 					"@规格「" + p.name + " / " + s.name + "」",
 				);
-		for (const clip of catalog.clips) {
+		for (const clip of visibleCatalog?.clips ?? []) {
 			all.set(clip.sourceName, "@原片「" + clip.sourceName + "」");
 			for (const tag of clip.tags) all.set(tag, "@标签「" + tag + "」");
 		}
@@ -374,7 +557,7 @@ function ProjectChat({
 		return Array.from(all)
 			.filter(([label]) => label.toLowerCase().includes(needle))
 			.slice(0, 24);
-	}, [catalog, search]);
+	}, [visibleCatalog, search]);
 	async function attach(picked?: File[]) {
 		if (preparing.current || controller.current) return;
 		preparing.current = true;
@@ -424,12 +607,22 @@ function ProjectChat({
 		loaded &&
 		(!!text.trim() || files.length > 0) &&
 		(!hasImages || engine === "codex");
-	async function send(selection?: {
-		pending: PendingProjectChoice;
-		projectId: string;
-	}) {
+	async function send(
+		selection?: {
+			pending: PendingProjectChoice;
+			projectId: string;
+		},
+		slotSelection?: SlotChoice,
+	) {
 		const latestReply = current?.messages.at(-1);
-		const waiting = latestReply?.pendingProject;
+		const boundWait = current?.bindings[selectedId]?.pending;
+		const waiting =
+			boundWait?.project ??
+			(!boundWait &&
+			latestReply?.projectId === selectedId &&
+			!latestReply.waitingSlot
+				? latestReply.pendingProject
+				: undefined);
 		const ordinalReply = text
 			.trim()
 			.match(/^(?:选择|选)?第?\s*(\d+)\s*(?:个|项)?$/);
@@ -443,7 +636,8 @@ function ProjectChat({
 		if (
 			choice &&
 			(waiting?.source.messageId !== choice.pending.source.messageId ||
-				!waiting?.candidates.some((item) => item.id === choice.projectId))
+				(choice.projectId !== "cancel" &&
+					!waiting?.candidates.some((item) => item.id === choice.projectId)))
 		)
 			return;
 		const attachments = choice ? [] : files;
@@ -455,18 +649,23 @@ function ProjectChat({
 				? ["【附带脚本原文 · " + f.name + "】\n" + f.content]
 				: [],
 		);
-		const input = selection
-			? "选择项目 " +
-				selection.pending.candidates.find(
-					(item) => item.id === selection.projectId,
-				)?.name +
-				"（" +
-				selection.projectId +
-				"）"
-			: [text.trim(), ...scripts].filter(Boolean).join("\n\n") ||
-				(images.length ? "请查看本轮附带的参考图。" : "");
+		const input =
+			selection?.projectId === "cancel"
+				? "取消这个项目任务"
+				: slotSelection
+					? slotSelection.label
+					: selection
+						? "选择项目 " +
+							selection.pending.candidates.find(
+								(item) => item.id === selection.projectId,
+							)?.name +
+							"（" +
+							selection.projectId +
+							"）"
+						: [text.trim(), ...scripts].filter(Boolean).join("\n\n") ||
+							(images.length ? "请查看本轮附带的参考图。" : "");
 		if (
-			(selection ? busy || !loaded : !canSend) ||
+			(selection || slotSelection ? busy || !loaded : !canSend) ||
 			!input ||
 			!current ||
 			controller.current
@@ -477,15 +676,107 @@ function ProjectChat({
 		const chat = current,
 			pendingId = crypto.randomUUID(),
 			runner = new AbortController();
-		const previous = chat.messages
-			.filter((m) => m.state === "done")
-			.map(({ role, text }) => ({ role, text }));
+		let targetId = selectedId;
+		let targetName = projects.find((p) => p.id === targetId)?.name ?? targetId;
+		let runId: string = messageId;
+		let intent = classifyConversation(input);
 		controller.current = runner;
 		setLive(pendingId);
 		setError("");
 		setReferences(false);
 		let sent = false;
 		try {
+			const available = await refreshProjects();
+			const base = chat.bindings[selectedId]?.pending;
+			let slot = base?.slot;
+			if (!slot && base?.brief) {
+				const brief = base.brief;
+				const field =
+					brief.awaitingCopy || brief.awaitingGoal
+						? "copy"
+						: !brief.productId
+							? "product"
+							: !brief.skuId
+								? "sku"
+								: "focus";
+				let choices = base.choices;
+				if (!choices && (field === "product" || field === "sku")) {
+					const library = await fetchCatalog(selectedId);
+					const items =
+						field === "sku"
+							? library.products.find((p) => p.id === brief.productId)?.skus
+							: library.products.filter(
+									(p) => !p.status || p.status === "active",
+								);
+					choices = items?.map(({ id, name }) => ({ id, label: name }));
+				}
+				slot = { field, request: brief.query, choices };
+			}
+			const candidate =
+				slot &&
+				(slotSelection && slot.choices?.some((c) => c.id === slotSelection.id)
+					? slotSelection
+					: resumesSlot(slot, input));
+			const scope =
+				!choice && !candidate && !anotherAdvertisement(input)
+					? namedProjects(input, available)
+					: [];
+			let immediate: Reply | undefined;
+			if (choice && base?.project) {
+				runId = base.runId;
+				intent = "script_adjust";
+			}
+			let message = input;
+			let isNewProject = false;
+			let chosenDraft: string | undefined;
+			if (candidate && slot && base) {
+				runId = base.runId;
+				intent = classifyConversation(slot.request);
+				if (slot.field === "project" && typeof candidate !== "boolean") {
+					targetId = candidate.id;
+					message = slot.request;
+				} else if (
+					slot.field === "storyboard" &&
+					typeof candidate !== "boolean"
+				) {
+					chosenDraft = candidate.id;
+					message = slot.request;
+				} else if (slot.field === "projectName") {
+					isNewProject = true;
+					message = slot.request;
+				} else if (slot.field === "shot" && typeof candidate !== "boolean") {
+					const linked = chat.bindings[targetId]?.draftId;
+					const task = (await loadTasks(targetId)).find((t) => t.id === linked);
+					const index =
+						task?.shots.findIndex((shot) => shot.id === candidate.id) ?? -1;
+					if (index < 0)
+						immediate = { text: "原目标镜头已移除，请重新指定镜头。" };
+					else message = "第 " + (index + 1) + " 镜，" + slot.request;
+				} else if (!base.brief && typeof candidate !== "boolean") {
+					message = slot.request + "，指定" + candidate.label;
+				}
+			} else if (scope.length === 1) targetId = scope[0].id;
+			else if (scope.length > 1)
+				immediate = {
+					text: "请选择本次要处理的项目。",
+					waitingSlot: {
+						field: "project",
+						request: input,
+						choices: scope.map((p) => ({
+							id: p.id,
+							label: p.name + "（" + p.id + "）",
+						})),
+					},
+				};
+			else if (!choice && anotherAdvertisement(input)) {
+				isNewProject = !!nameForNewProject(input);
+				if (!isNewProject)
+					immediate = {
+						text: "新广告的项目名称是什么？",
+						waitingSlot: { field: "projectName", request: input },
+					};
+			}
+			targetName = available.find((p) => p.id === targetId)?.name ?? targetId;
 			await save(chat, (c) => ({
 				...c,
 				title: c.messages.length ? c.title : input.slice(0, 48),
@@ -493,6 +784,10 @@ function ProjectChat({
 					...c.messages,
 					{
 						id: messageId,
+						projectId: targetId,
+						projectName: targetName,
+						runId,
+						intent,
 						role: "user",
 						text: input,
 						state: "done",
@@ -500,6 +795,10 @@ function ProjectChat({
 					},
 					{
 						id: pendingId,
+						projectId: targetId,
+						projectName: targetName,
+						runId,
+						intent,
 						sourceMessageId,
 						role: "assistant",
 						text: "",
@@ -514,26 +813,175 @@ function ProjectChat({
 			}
 			setPreference(pref + ":active", chat.id);
 			runner.signal.throwIfAborted();
-			const result = await onSend({
-				message: input,
-				turns: previous,
-				signal: runner.signal,
-				chatId: chat.id,
-				messageId,
-				choice,
-				linkedTaskId: currentTaskId,
-				images: images.map(({ dataUrl }) => ({ dataUrl })),
-				pendingBrief: chat.messages.findLast(
-					(m) => m.role === "assistant" && m.state === "done",
-				)?.pendingBrief,
-			});
+			if (isNewProject) {
+				const name = nameForNewProject(input, true)!;
+				const id = runId;
+				const recoverCreated = async () => {
+					const prior = await storageService.loadProject({ id });
+					if (!prior) return;
+					if (prior.project.metadata.name !== name)
+						throw new Error("项目名称与创建记录不符。");
+					return { result: "success" as const, value: { id } };
+				};
+				const created = await runEditorTool<{ id?: string; error?: string }>({
+					name: "project_create",
+					entry: "chat",
+					runId,
+					callId: messageId + "/create",
+					operationId: runId + "/create",
+					projectId: selectedId,
+					input: { projectId: selectedId, name, newProjectId: id },
+					execute: async () => {
+						const existing = await recoverCreated();
+						if (existing) return existing;
+						try {
+							return {
+								result: "success",
+								value: {
+									id: await editor.project.createNewProject({
+										name,
+										activate: false,
+										id,
+									}),
+								},
+							};
+						} catch (cause) {
+							return (
+								(await recoverCreated()) ?? {
+									result: "error",
+									value: {
+										error:
+											cause instanceof Error
+												? cause.message
+												: "保存新项目失败。",
+									},
+								}
+							);
+						}
+					},
+					reconcile: recoverCreated,
+				});
+				if (created.status !== "completed" || !created.value?.id)
+					throw new Error(
+						created.value?.error || created.message || "未能创建项目。",
+					);
+				targetId = created.value.id;
+				targetName = name;
+				await refreshProjects();
+				if (!/广告|脚本|分镜|剪辑需求/.test(message))
+					immediate = { text: "已创建项目「" + name + "」。" };
+			}
+			const binding = chat.bindings[targetId];
+			const result =
+				immediate ??
+				(await onSend({
+					message,
+					turns: chat.messages
+						.filter((m) => m.state === "done" && m.projectId === targetId)
+						.map(({ role, text }) => ({ role, text })),
+					targetProjectId: targetId,
+					targetProjectName: targetName,
+					runId,
+					draftId:
+						chosenDraft ??
+						binding?.draftId ??
+						(targetId === chat.projectId ? chat.id : chat.id + ":" + targetId),
+					signal: runner.signal,
+					chatId: chat.id,
+					messageId,
+					choice,
+					linkedTaskId: chosenDraft ?? binding?.draftId,
+					images: images.map(({ dataUrl }) => ({ dataUrl })),
+					pendingBrief: candidate && base?.brief ? base.brief : undefined,
+				}));
 			runner.signal.throwIfAborted();
-			await save(chat, (c) => ({
-				...c,
-				messages: c.messages.map((m) =>
-					m.id === pendingId ? { ...m, ...result, state: "done" } : m,
-				),
-			}));
+			const draft = result.taskId
+				? (await loadTasks(targetId)).find((item) => item.id === result.taskId)
+				: undefined;
+			const finishSlot =
+				result.waitingSlot ??
+				(result.pendingProject
+					? {
+							field: "multiProject" as const,
+							request: result.pendingProject.source.text,
+						}
+					: undefined) ??
+				(result.pendingBrief
+					? { field: "copy" as const, request: result.pendingBrief.query }
+					: undefined);
+			const pending =
+				finishSlot || result.pendingBrief
+					? {
+							runId,
+							slot: finishSlot,
+							project: result.pendingProject,
+							brief: result.pendingBrief,
+							choices: result.choices,
+						}
+					: undefined;
+			await save(chat, (c) => {
+				const prior = c.bindings[targetId] ?? { projectId: targetId };
+				const independent =
+					!candidate &&
+					!choice &&
+					(intent !== "fallback" ||
+						/找.*素材|查找|查询|帮我导出|导出吗/.test(input));
+				const suspended =
+					prior.pending && independent
+						? [...(prior.suspended ?? []), prior.pending]
+						: prior.suspended;
+				const bindings = {
+					...c.bindings,
+					[targetId]: {
+						...prior,
+						draftId: draft?.id ?? prior.draftId,
+						sceneId: draft?.sceneId ?? prior.sceneId,
+						suspended,
+						pending:
+							pending ??
+							(candidate || choice || independent ? undefined : prior.pending),
+					},
+				};
+				if (candidate && selectedId !== targetId)
+					bindings[selectedId] = {
+						...bindings[selectedId],
+						pending: undefined,
+					};
+				const alsoSelect =
+					c.selectedProjectId === selectedId &&
+					(isNewProject ||
+						scope.length === 1 ||
+						(candidate && slot?.field === "project"));
+				return {
+					...c,
+					bindings,
+					selectedProjectId: alsoSelect ? targetId : c.selectedProjectId,
+					projectIds: [...new Set([...c.projectIds, targetId])],
+					messages: c.messages.map((m) =>
+						m.id === pendingId
+							? {
+									...m,
+									...result,
+									waitingSlot: finishSlot,
+									creationSource: isNewProject ? selectedId : undefined,
+									state: "done",
+									projectId: targetId,
+									projectName: targetName,
+									runId,
+									intent,
+								}
+							: m.id === messageId
+								? {
+										...m,
+										projectId: targetId,
+										projectName: targetName,
+										runId,
+										intent,
+									}
+								: m,
+					),
+				};
+			});
 		} catch (e) {
 			const stopped = runner.signal.aborted;
 			const detail = stopped
@@ -585,16 +1033,48 @@ function ProjectChat({
 		try {
 			const reply = await onResume({
 				sourceId: message.sourceMessageId,
+				sourceProjectId: message.projectId,
 				chatId: chat.id,
 				signal: runner.signal,
 			});
 			if (!reply) throw new Error("未找到本对话的任务记录。");
-			await save(chat, (saved) => ({
-				...saved,
-				messages: saved.messages.map((item) =>
-					item.id === message.id ? { ...item, ...reply, state: "done" } : item,
-				),
-			}));
+			await save(chat, (saved) => {
+				const binding = saved.bindings[message.projectId];
+				const slot: WaitingSlot | undefined = reply.pendingProject
+					? { field: "multiProject", request: reply.pendingProject.source.text }
+					: undefined;
+				const pending = reply.pendingProject
+					? { runId: message.runId, slot, project: reply.pendingProject }
+					: undefined;
+				const archived =
+					binding?.pending && binding.pending.runId !== message.runId;
+				return {
+					...saved,
+					bindings:
+						pending && binding
+							? {
+									...saved.bindings,
+									[message.projectId]: {
+										...binding,
+										pending: archived ? binding.pending : pending,
+										suspended: archived
+											? [
+													...(binding.suspended ?? []).filter(
+														(p) => p.runId !== pending.runId,
+													),
+													pending,
+												]
+											: binding.suspended,
+									},
+								}
+							: saved.bindings,
+					messages: saved.messages.map((item) =>
+						item.id === message.id
+							? { ...item, ...reply, waitingSlot: slot, state: "done" }
+							: item,
+					),
+				};
+			});
 		} catch (cause) {
 			if (alive.current)
 				setError(cause instanceof Error ? cause.message : "无法恢复项目任务。");
@@ -634,6 +1114,25 @@ function ProjectChat({
 					<header className="ad-conversation-bar">
 						<MessageSquare size={16} />
 						<h2>AI 对话</h2>
+						{current && (
+							<select
+								aria-label="当前对话项目"
+								value={selectedId}
+								className="min-w-0 max-w-36 truncate bg-transparent text-xs"
+								onFocus={() => void refreshProjects().catch(() => {})}
+								onChange={(event) =>
+									void selectScope(current, event.target.value).catch((e) =>
+										setError(String(e)),
+									)
+								}
+							>
+								{projects.map((entry) => (
+									<option key={entry.id} value={entry.id}>
+										{entry.name}
+									</option>
+								))}
+							</select>
+						)}
 						<Button
 							variant="ghost"
 							size="icon"
@@ -712,9 +1211,20 @@ function ProjectChat({
 									<article
 										className="ad-chat-message"
 										data-role={m.role}
+										data-project-id={m.projectId}
+										data-run-id={m.runId}
+										data-intent={m.intent}
 										key={m.id}
 										data-state={m.state}
 									>
+										{(m.projectName ||
+											projects.some((item) => item.id === m.projectId)) && (
+											<small className="ad-chat-sender">
+												{m.projectName ??
+													projects.find((item) => item.id === m.projectId)
+														?.name}
+											</small>
+										)}
 										{m.role === "assistant" && (
 											<small className="ad-chat-sender">
 												<MessageSquare size={12} />
@@ -751,8 +1261,76 @@ function ProjectChat({
 													}
 												/>
 											)}
+										{m.creationSource && m.creationSource !== m.projectId && (
+											<RuntimeEvents
+												projectId={m.creationSource}
+												runId={m.runId}
+											/>
+										)}
+										{m.role === "assistant" && (
+											<RuntimeEvents projectId={m.projectId} runId={m.runId} />
+										)}
+										{m.role === "assistant" &&
+											m.projectId === selectedId &&
+											m.waitingSlot &&
+											current?.bindings[selectedId]?.suspended?.some(
+												(p) => p.runId === m.runId,
+											) && (
+												<button
+													type="button"
+													className="ad-chat-card"
+													disabled={working}
+													onClick={() =>
+														void save(current, (saved) => {
+															const binding = saved.bindings[selectedId];
+															const resumed = binding.suspended?.find(
+																(p) => p.runId === m.runId,
+															);
+															if (!resumed) return saved;
+															const rest =
+																binding.suspended?.filter(
+																	(p) => p !== resumed,
+																) ?? [];
+															if (binding.pending) rest.push(binding.pending);
+															return {
+																...saved,
+																bindings: {
+																	...saved.bindings,
+																	[selectedId]: {
+																		...binding,
+																		suspended: rest,
+																		pending: resumed,
+																	},
+																},
+															};
+														})
+													}
+												>
+													继续这项任务
+												</button>
+											)}
+										{m.waitingSlot?.choices &&
+											current?.bindings[selectedId]?.pending?.slot?.field ===
+												m.waitingSlot.field &&
+											current?.bindings[selectedId]?.pending?.runId ===
+												m.runId &&
+											m.projectId === selectedId &&
+											m.waitingSlot.choices.map((item) => (
+												<button
+													type="button"
+													className="ad-chat-card"
+													key={item.id}
+													disabled={working}
+													onClick={() => void send(undefined, item)}
+												>
+													{item.label}
+												</button>
+											))}
 										{m.pendingProject &&
-											m.id === current?.messages.at(-1)?.id &&
+											(current?.bindings[selectedId]?.pending?.project?.source
+												.messageId === m.pendingProject.source.messageId ||
+												(!m.waitingSlot &&
+													m.id === current?.messages.at(-1)?.id)) &&
 											m.pendingProject.candidates.map((project) => (
 												<button
 													type="button"
@@ -769,22 +1347,61 @@ function ProjectChat({
 													选择项目 {project.name}（{project.id}）
 												</button>
 											))}
+										{m.pendingProject &&
+											(current?.bindings[selectedId]?.pending?.project?.source
+												.messageId === m.pendingProject.source.messageId ||
+												(!m.waitingSlot &&
+													m.id === current?.messages.at(-1)?.id)) && (
+												<button
+													type="button"
+													className="ad-chat-card"
+													disabled={working}
+													onClick={() =>
+														void send({
+															pending: m.pendingProject!,
+															projectId: "cancel",
+														})
+													}
+												>
+													取消这个项目任务
+												</button>
+											)}
 										{m.images?.map((img, i) => (
 											<figure key={i} className="ad-chat-picture">
 												<img src={img.dataUrl} alt={img.name} />
 												<figcaption>{img.name}</figcaption>
 											</figure>
 										))}
-										{m.id === scriptMessage?.id && m.taskId && (
-											<button
-												className="ad-chat-card"
-												onClick={() => onOpenTask(m.taskId)}
-											>
-												<FileText />
-												<span>查看分镜脚本</span>
-												<ChevronRight />
-											</button>
-										)}
+										{m.taskId &&
+											current?.messages.findLast(
+												(item) =>
+													item.projectId === m.projectId &&
+													item.taskId &&
+													item.state === "done",
+											)?.id === m.id && (
+												<button
+													className="ad-chat-card"
+													onClick={() => {
+														if (m.projectId === projectId) onOpenTask(m.taskId);
+														else {
+															setPreference(
+																"opencut-ad-chat:" + m.projectId + ":active",
+																current!.id,
+															);
+															location.assign(
+																"/editor/" +
+																	encodeURIComponent(m.projectId) +
+																	"?storyboard=" +
+																	encodeURIComponent(m.taskId!),
+															);
+														}
+													}}
+												>
+													<FileText />
+													<span>查看分镜脚本</span>
+													<ChevronRight />
+												</button>
+											)}
 										{m.clips?.map((clip, i) => (
 											<button
 												className="ad-chat-card"
@@ -958,7 +1575,7 @@ function ProjectChat({
 									>
 										<Paperclip />
 									</Button>
-									{captureFrame && (
+									{captureFrame && selectedId === projectId && (
 										<Button
 											variant="ghost"
 											size="icon"

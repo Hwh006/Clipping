@@ -79,7 +79,23 @@ export async function resumeProjectChat({
 		queue.sourceProjectId !== sourceProjectId
 	)
 		return;
-	return completeQueue({ source: queue, signal });
+	const outcome = await completeQueue({ source: queue, signal });
+	const waitingIndex = queue.runs.findIndex((run) => run.status === "waiting");
+	if (waitingIndex < 0) return outcome;
+	const accessible = (await storageService.loadAllProjectsMetadata()).map(
+		({ id, name }) => ({ id, name }),
+	);
+	const parsed = parseProjectRequests(queue.text, accessible);
+	if (parsed?.kind === "subtitles") {
+		const candidates = parsed.requests[waitingIndex]?.candidates ?? [];
+		outcome.pendingProject = {
+			source: queue,
+			ordinal: waitingIndex,
+			candidates,
+			choices: queue.runs.map((run) => run.projectId || null),
+		};
+	}
+	return outcome;
 }
 
 export async function dispatchProjectChat({
@@ -112,36 +128,50 @@ export async function dispatchProjectChat({
 	if (plan.kind === "clarify") return { text: plan.text };
 	const choices = choice ? [...choice.pending.choices] : [];
 	if (choice) {
-		if (!choice.pending.candidates.some((p) => p.id === choice.projectId)) {
+		if (
+			choice.projectId !== "cancel" &&
+			!choice.pending.candidates.some((p) => p.id === choice.projectId)
+		) {
 			return { text: "请选择本条消息列出的项目。" };
 		}
 		choices[choice.pending.ordinal] = choice.projectId;
 	}
-	// Resolve every scope and draft before preparing any write.
 	const edits: ProjectSubtitleEdit[] = [];
+	let pendingProject: PendingProjectChoice | undefined;
 	for (const [index, item] of plan.requests.entries()) {
 		const { candidates } = item;
-		if (!candidates.length)
-			return {
-				text:
-					"找不到可访问的项目「" +
-					item.projectName +
-					"」，请核对名称后重新发送。",
-			};
 		const selectedId = choices[index];
 		const project = selectedId
 			? candidates.find((p) => p.id === selectedId)
 			: candidates.length === 1
 				? candidates[0]
 				: undefined;
+		const placeholder = (
+			status: "failed" | "waiting" | "cancelled",
+			reason: string,
+		) => {
+			edits.push({
+				projectId: project?.id ?? "",
+				projectName: project?.name ?? item.projectName,
+				draftId: "",
+				expectedRevision: 0,
+				shotId: "",
+				subtitle: item.subtitle,
+				blocked: { status, reason },
+			});
+		};
+		if (selectedId === "cancel") {
+			placeholder("cancelled", "已取消这个项目任务。");
+			continue;
+		}
+		if (!candidates.length) {
+			placeholder("failed", "找不到可访问的项目「" + item.projectName + "」。");
+			continue;
+		}
 		if (!project) {
-			return {
-				text:
-					"「" +
-					item.projectName +
-					"」对应多个项目或原选择已变化，请选择要修改的项目。",
-				pendingProject: { source, choices, ordinal: index, candidates },
-			};
+			pendingProject ??= { source, choices, ordinal: index, candidates };
+			placeholder("waiting", "对应多个项目，请选择要修改的项目。");
+			continue;
 		}
 		choices[index] = project.id;
 		const drafts = await loadTasks(project.id);
@@ -152,32 +182,27 @@ export async function dispatchProjectChat({
 					)
 				: undefined;
 		const draft = linked ?? (drafts.length === 1 ? drafts[0] : undefined);
-		if (!draft)
-			return {
-				text: drafts.length
-					? "「" + project.name + "」有多个分镜稿，请先明确要修改的分镜稿。"
-					: "「" + project.name + "」尚无分镜稿，请先创建分镜。",
-			};
-		if (draft.sceneId || draft.receipt)
-			return {
-				text:
-					"「" +
-					project.name +
-					"」已有初剪，请在该项目中修改实际时间线字幕。本次多项目请求尚未写入。",
-			};
+		if (!draft) {
+			placeholder(
+				"failed",
+				drafts.length
+					? "有多个分镜稿，请明确目标。"
+					: "尚无分镜稿，请先创建分镜。",
+			);
+			continue;
+		}
+		if (draft.sceneId || draft.receipt) {
+			placeholder("failed", "已有初剪，请在该项目核对实际时间线后修改字幕。");
+			continue;
+		}
 		const shot = draft.shots[item.shotNumber - 1];
-		if (!shot)
-			return {
-				text:
-					"「" +
-					project.name +
-					"」没有第 " +
-					item.shotNumber +
-					" 镜，请核对镜号。",
-			};
+		if (!shot) {
+			placeholder("failed", "没有第 " + item.shotNumber + " 镜，请核对镜号。");
+			continue;
+		}
 		edits.push({
 			projectId: project.id,
-			projectName: project.name,
+			projectName: project?.name ?? item.projectName,
 			draftId: draft.id,
 			expectedRevision: draft.revision,
 			shotId: shot.id,
@@ -186,5 +211,5 @@ export async function dispatchProjectChat({
 	}
 	signal.throwIfAborted();
 	await prepareProjectQueue({ source, edits });
-	return completeQueue({ source, signal });
+	return { ...(await completeQueue({ source, signal })), pendingProject };
 }

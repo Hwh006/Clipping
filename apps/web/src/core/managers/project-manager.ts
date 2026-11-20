@@ -83,11 +83,12 @@ export class ProjectManager {
 	async createNewProject({
 		name,
 		activate = true,
-	}: { name: string; activate?: boolean }): Promise<string> {
+		id = generateUUID(),
+	}: { name: string; activate?: boolean; id?: string }): Promise<string> {
 		const mainScene = buildDefaultScene({ name: "主场景", isMain: true });
 		const newProject: TProject = {
 			metadata: {
-				id: generateUUID(),
+				id,
 				name,
 				duration: getProjectDurationFromScenes({ scenes: [mainScene] }),
 				createdAt: new Date(),
