@@ -57,14 +57,25 @@ export function MediaDetail({
 		);
 	const bind = () =>
 		run(async () => {
-			if (asset)
-				await command("bindAsset", {
-					assetId: asset.assetId,
-					skuId: sku,
-					expectedBindingRevision: asset.bindingRevision,
-					requestId: crypto.randomUUID(),
-				});
-			else if (local) await register(local, sku);
+			// The upload receipt is persisted before the asynchronous catalog list refresh finishes.
+			const registered =
+				asset ??
+				(local?.adLibraryAssetId
+					? await command<Asset>("getAsset", {
+							assetId: local.adLibraryAssetId,
+						})
+					: undefined);
+			if (registered) {
+				if (registered.boundSkuId !== sku)
+					await command("bindAsset", {
+						assetId: registered.assetId,
+						skuId: sku,
+						expectedBindingRevision: registered.bindingRevision,
+						requestId: crypto.randomUUID(),
+					});
+			} else if (local) {
+				await register(local, sku);
+			}
 		});
 	return (
 		<section

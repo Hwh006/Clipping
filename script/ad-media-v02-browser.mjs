@@ -383,6 +383,78 @@ try {
 	const retryJob = await retry.json();
 	assert.notEqual(retryJob.jobRef, firstFail.latestRunId);
 	await page.screenshot({ path: join(output, "retry.png") });
+	// Hold list refreshes after one new upload. Binding must use its saved receipt even with the previous list on screen.
+	const staleCatalog = (await command(editorProject, "listAssets", {})).body;
+	let uploads = 0,
+		lookedUp = false;
+	const raceName = "正在刷新时绑定.mp4";
+	await page.route("**/command/listAssets?**", (route) =>
+		route.fulfill({ json: staleCatalog }),
+	);
+	page.on("request", (req) => {
+		const url = new URL(req.url());
+		if (
+			url.pathname.endsWith("/upload") &&
+			url.searchParams.get("name") === raceName
+		)
+			uploads++;
+		if (url.pathname.endsWith("/command/getAsset")) lookedUp = true;
+	});
+	await more.click();
+	const [raceChooser] = await Promise.all([
+		page.waitForEvent("filechooser"),
+		page.getByRole("menuitem", { name: "上传操作演示" }).click(),
+	]);
+	await raceChooser.setFiles({
+		name: raceName,
+		mimeType: "video/mp4",
+		buffer: await readFile(
+			join(root, "verification/ad-workbench/kitchen-scissors.mp4"),
+		),
+	});
+	const [uploadResponse] = await Promise.all([
+		page.waitForResponse((r) => r.url().includes("/upload?")),
+		page
+			.getByRole("dialog", { name: "导入媒体" })
+			.getByRole("button", { name: "导入媒体" })
+			.click(),
+	]);
+	const uploaded = await uploadResponse.json();
+	await detail.getByLabel("绑定规格").selectOption(sku.skuId);
+	const [bindResponse] = await Promise.all([
+		page.waitForResponse((r) => r.url().includes("/command/bindAsset")),
+		detail.getByRole("button", { name: "绑定并解析" }).click(),
+	]);
+	const job = await bindResponse.json();
+	assert.equal(job.assetId, uploaded.assetId);
+	assert.equal(job.bindingRevision, 1);
+	assert.equal(job.skuId, sku.skuId);
+	assert.equal(uploads, 1);
+	assert.equal(lookedUp, true);
+	const afterBind = (
+		await command(editorProject, "listAssets", {})
+	).body.assets.filter((a) => a.filename === raceName);
+	assert.equal(afterBind.length, 1);
+	assert.equal(afterBind[0].uploadCategory, "操作演示");
+	assert.equal(afterBind[0].boundSkuId, sku.skuId);
+	await writeFile(
+		join(output, "binding-race.json"),
+		JSON.stringify(
+			{
+				originalId: uploaded.assetId,
+				jobRef: job.jobRef,
+				boundId: job.assetId,
+				bindingRevision: job.bindingRevision,
+				skuId: job.skuId,
+				uploadCount: uploads,
+				registeredCount: afterBind.length,
+				uploadCategory: afterBind[0].uploadCategory,
+				lookedUp,
+			},
+			null,
+			2,
+		) + "\n",
+	);
 	await writeFile(
 		join(output, "browser.json"),
 		JSON.stringify(
