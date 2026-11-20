@@ -29,7 +29,7 @@ import {
 import { useContainerSize } from "@/hooks/use-container-size";
 import { Button } from "@/components/ui/button";
 import { useOverlayOpenChange } from "@/components/ui/use-overlay-open-change";
-import type { AdCatalog, PendingAdBrief } from "@/lib/ad-script";
+import { requestsCurrentCut, type AdCatalog, type PendingAdBrief } from "@/lib/ad-script";
 import type { PendingProjectChoice, ProjectReply } from "./project-chat";
 import { runEditorTool } from "@/lib/ad-runtime/host";
 import { useEditor } from "@/editor/use-editor";
@@ -776,6 +776,9 @@ function ProjectChat({
 				) {
 					chosenDraft = candidate.id;
 					message = slot.request;
+					if (requestsCurrentCut(slot.request)) {
+						immediate = { taskId: candidate.id, text: "已选定分镜，请打开分镜确认生成。" };
+					}
 				} else if (slot.field === "projectName") {
 					isNewProject = true;
 					message = slot.request;

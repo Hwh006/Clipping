@@ -77,7 +77,7 @@ export class InsertElementCommand extends Command {
 			}
 			newElement.ad ??= { role: "picture", rowId: `manual-${newElement.id}`, clipId: source.clipId, tags: source.tags };
 		}
-		const adFilled = isPicture && onMain ? fillAdGap(this.savedState, newElement) : null;
+		const adFilled = isPicture && onMain ? fillAdGap({ tracks: this.savedState,picture: newElement }) : null;
 		const updateResult = adFilled ? { updatedTracks: adFilled, targetTrackId: adFilled.main.id } : this.applyPlacementResult({
 			tracks: this.savedState,
 			element: newElement,

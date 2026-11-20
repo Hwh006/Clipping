@@ -27,8 +27,8 @@ export const auth = betterAuth({
 		storage: "secondary-storage",
 		customStorage: {
 			get: async (key) => {
-				const value = await redis.get(key);
-				return value as RateLimit | undefined;
+				const value = await redis.get<RateLimit>(key);
+				return value ?? undefined;
 			},
 			set: async (key, value) => {
 				await redis.set(key, value);

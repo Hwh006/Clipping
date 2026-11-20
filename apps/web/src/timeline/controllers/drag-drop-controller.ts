@@ -455,7 +455,7 @@ export class DragDropController {
 				throw new Error("时间线已更新，请重新拖入素材。");
 		}
 		if (target.targetElement) {
-			const after = replaceDroppedPicture(tracks, target.targetElement.elementId, mediaAsset);
+			const after = replaceDroppedPicture({ tracks,elementId: target.targetElement.elementId,asset: mediaAsset });
 			if (after) this.config.executeCommand(new TracksSnapshotCommand({ before: tracks, after, skipRipple: true }));
 			return;
 		}

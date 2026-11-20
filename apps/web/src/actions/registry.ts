@@ -8,21 +8,16 @@ import type {
 	TInvocationTrigger,
 } from "./types";
 
-type ActionHandler = (arg: unknown, trigger?: TInvocationTrigger) => void;
-const boundActions: Partial<Record<TAction, ActionHandler[]>> = {};
+const boundActions = new Map<TAction, Set<unknown>>();
 
 // eslint-disable-next-line opencut/prefer-object-params -- action registries read best as (action, handler).
 export function bindAction<A extends TAction>(
 	action: A,
 	handler: TActionFunc<A>,
 ) {
-	const handlers = boundActions[action];
-	const typedHandler = handler as ActionHandler;
-	if (handlers) {
-		handlers.push(typedHandler);
-	} else {
-		boundActions[action] = [typedHandler];
-	}
+	const handlers = boundActions.get(action) ?? new Set<unknown>();
+	handlers.add(handler);
+	boundActions.set(action, handlers);
 }
 
 // eslint-disable-next-line opencut/prefer-object-params -- action registries read best as (action, handler).
@@ -30,15 +25,9 @@ export function unbindAction<A extends TAction>(
 	action: A,
 	handler: TActionFunc<A>,
 ) {
-	const handlers = boundActions[action];
-	if (!handlers) return;
-
-	const typedHandler = handler as ActionHandler;
-	boundActions[action] = handlers.filter((h) => h !== typedHandler);
-
-	if (boundActions[action]?.length === 0) {
-		delete boundActions[action];
-	}
+	const handlers = boundActions.get(action);
+	handlers?.delete(handler);
+	if (handlers?.size === 0) boundActions.delete(action);
 }
 
 type InvokeActionFunc = {
@@ -60,7 +49,10 @@ export const invokeAction: InvokeActionFunc = <A extends TAction>(
 	args?: TArgOfAction<A>,
 	trigger?: TInvocationTrigger,
 ) => {
-	boundActions[action]?.forEach((handler) => {
-		handler(args, trigger);
+	boundActions.get(action)?.forEach((handler) => {
+		// bindAction preserves the action/argument relationship at registration.
+		// eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- A heterogeneous registry erases the action key's generic parameter.
+		const bound = handler as (arg: TArgOfAction<A> | undefined, trigger?: TInvocationTrigger) => void;
+		bound(args, trigger);
 	});
 };

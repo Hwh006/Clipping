@@ -31,11 +31,11 @@ export const TAB_KEYS = [
 
 export type Tab = (typeof TAB_KEYS)[number];
 
-const createHugeiconsIcon =
-	({ icon }: { icon: IconSvgElement }) =>
-	({ className }: { className?: string }) => (
-		<HugeiconsIcon icon={icon} className={className} />
-	);
+function createHugeiconsIcon({ icon }: { icon: IconSvgElement }) {
+	return function AssetsPanelIcon({ className }: { className?: string }) {
+		return <HugeiconsIcon icon={icon} className={className} />;
+	};
+}
 
 export const tabs = {
 	media: {

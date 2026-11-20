@@ -9,29 +9,14 @@ type ProseProps = React.HTMLAttributes<HTMLElement> & {
 	html: string;
 };
 
-type HastTextNode = {
-	type: "text";
-	value: string;
-};
-
-type HastElementNode = {
-	type: "element";
-	tagName: string;
-	properties?: Record<string, unknown>;
-	children?: HastNode[];
-};
-
-type HastRootNode = {
-	type: "root";
-	children?: HastNode[];
-};
-
-type HastNode = HastTextNode | HastElementNode | HastRootNode;
+const htmlParser = unified().use(rehypeParse, { fragment: true });
+type HtmlChild = ReturnType<typeof htmlParser.parse>["children"][number];
+type HtmlElement = Extract<HtmlChild, { type: "element" }>;
 
 function toReactProps({
 	properties,
 }: {
-	properties: HastElementNode["properties"];
+	properties: HtmlElement["properties"];
 }): Record<string, unknown> {
 	if (!properties) {
 		return {};
@@ -70,7 +55,7 @@ function renderHastNode({
 	node,
 	key,
 }: {
-	node: HastNode;
+	node: HtmlChild;
 	key: string;
 }): React.ReactNode {
 	if (node.type === "text") {
@@ -89,7 +74,7 @@ function renderHastNode({
 }
 
 function renderHtmlNodes({ html }: { html: string }): React.ReactNode {
-	const rootNode = unified().use(rehypeParse, { fragment: true }).parse(html) as HastRootNode;
+	const rootNode = htmlParser.parse(html);
 	return (rootNode.children ?? []).map((childNode, index) =>
 		renderHastNode({ node: childNode, key: `prose-node-${index}` }),
 	);

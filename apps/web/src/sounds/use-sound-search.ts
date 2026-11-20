@@ -49,7 +49,7 @@ export function useSoundSearch({
 			}
 
 			searchParams.set("commercial_only", commercialOnly.toString());
-			const data = await fetchSounds(searchParams);
+			const data = await fetchSounds({ params: searchParams });
 			if (query.trim()) {
 				appendSearchResults({ results: data.results });
 			} else {
@@ -81,8 +81,7 @@ export function useSoundSearch({
 			resetPagination();
 			try {
 				const data = await fetchSounds(
-					new URLSearchParams({ q: query, type: "effects", page: "1" }),
-					controller.signal,
+					{ params: new URLSearchParams({ q: query,type: "effects",page: "1" }),signal: controller.signal },
 				);
 				if (controller.signal.aborted) return;
 				setSearchResults({ results: data.results });

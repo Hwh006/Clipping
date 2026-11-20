@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { useEditor } from "@/editor/use-editor";
 import { findTrackInSceneTracks, type TimelineElement } from "@/timeline";
 
@@ -21,12 +22,14 @@ export function useElementPreview<T extends TimelineElement>({
 	useEditor((e) => e.timeline.getPreviewTracks());
 
 	const previewTracks = editor.timeline.getPreviewTracks();
-	const renderElement =
-		(findTrackInSceneTracks({
-			tracks: previewTracks ?? editor.scenes.getActiveScene().tracks,
-			trackId,
-		})?.elements.find((element) => element.id === elementId) as T | undefined) ??
-		fallback;
+	const current = findTrackInSceneTracks({
+		tracks: previewTracks ?? editor.scenes.getActiveScene().tracks,
+		trackId,
+	})?.elements.find((element) => element.id === elementId);
+	const renderElement = useMemo(() => {
+		if (!current || current === fallback || current.type !== fallback.type) return fallback;
+		return Object.assign({}, fallback, current);
+	}, [current, fallback]);
 
 	const previewUpdates = (updates: Partial<TimelineElement>) =>
 		editor.timeline.previewElements({

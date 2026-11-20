@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import type { EditorCore } from "@/core";
 import { SaveManager } from "../save-manager";
 
 function createEditor(onSave?: (revision: number) => Promise<void>) {
@@ -12,7 +11,10 @@ function createEditor(onSave?: (revision: number) => Promise<void>) {
 		if (!active) throw new Error("No active project");
 		return active;
 	};
+	const subscribe = () => () => {};
 	const editor = {
+		scenes: { subscribe },
+		timeline: { subscribe },
 		project: {
 			getActive,
 			getActiveOrNull: () => active,
@@ -23,7 +25,7 @@ function createEditor(onSave?: (revision: number) => Promise<void>) {
 				await onSave?.(revision);
 			},
 		},
-	} as unknown as EditorCore;
+	};
 
 	const manager = new SaveManager({ editor, debounceMs: 0 });
 	return {

@@ -464,28 +464,27 @@ export function usePreviewViewportState({
 	);
 
 	useEffect(() => {
-		setZoomState(1);
-		setCenter({
-			x: canvasWidth / 2,
-			y: canvasHeight / 2,
-		});
 		panSessionRef.current = null;
-		setIsPanning(false);
 	}, [canvasHeight, canvasWidth]);
 
-	useEffect(() => {
-		setCenter((previousCenter) =>
-			clampViewportCenter({
-				canvasHeight,
-				canvasWidth,
-				centerX: previousCenter.x,
-				centerY: previousCenter.y,
-				scale: viewportScale,
-				viewportHeight,
-				viewportWidth,
-			}),
-		);
-	}, [canvasHeight, canvasWidth, viewportHeight, viewportScale, viewportWidth]);
+	const [lastCanvas, setLastCanvas] = useState({ width: canvasWidth, height: canvasHeight });
+	if (lastCanvas.width !== canvasWidth || lastCanvas.height !== canvasHeight) {
+		setLastCanvas({ width: canvasWidth, height: canvasHeight });
+		setZoomState(1);
+		setCenter({ x: canvasWidth / 2, y: canvasHeight / 2 });
+		setIsPanning(false);
+	} else {
+		const clamped = clampViewportCenter({
+			canvasHeight,
+			canvasWidth,
+			centerX: center.x,
+			centerY: center.y,
+			scale: viewportScale,
+			viewportHeight,
+			viewportWidth,
+		});
+		if (clamped.x !== center.x || clamped.y !== center.y) setCenter(clamped);
+	}
 
 	const sceneWidth = canvasWidth * viewportScale;
 	const sceneHeight = canvasHeight * viewportScale;

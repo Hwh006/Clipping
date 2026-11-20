@@ -22,7 +22,7 @@ import {
 	migrations,
 	runStorageMigrations,
 } from "@/services/storage/migrations";
-import type { Bookmark, SceneTracks, TScene } from "@/timeline";
+import type { Bookmark, SceneTracks } from "@/timeline";
 import { roundMediaTime } from "@/wasm";
 
 function normalizeBookmarks({ raw }: { raw: unknown }): Bookmark[] {
@@ -32,19 +32,20 @@ function normalizeBookmarks({ raw }: { raw: unknown }): Bookmark[] {
 			if (typeof item === "number") {
 				return { time: roundMediaTime({ time: item }) };
 			}
-			const obj = item as Record<string, unknown>;
+			const obj: unknown = item;
 			if (
 				typeof obj !== "object" ||
 				obj === null ||
+				!("time" in obj) ||
 				typeof obj.time !== "number"
 			) {
 				return null;
 			}
 			return {
 				time: roundMediaTime({ time: obj.time }),
-				...(typeof obj.note === "string" && { note: obj.note }),
-				...(typeof obj.color === "string" && { color: obj.color }),
-				...(typeof obj.duration === "number" && {
+				...("note" in obj && typeof obj.note === "string" && { note: obj.note }),
+				...("color" in obj && typeof obj.color === "string" && { color: obj.color }),
+				...("duration" in obj && typeof obj.duration === "number" && {
 					duration: roundMediaTime({ time: obj.duration }),
 				}),
 			};
@@ -285,7 +286,7 @@ class StorageService {
 					time:
 						serializedProject.metadata.duration ??
 						getProjectDurationFromScenes({
-							scenes: (serializedProject.scenes ?? []) as unknown as TScene[],
+							scenes: serializedProject.scenes ?? [],
 						}),
 				}),
 				createdAt: new Date(serializedProject.metadata.createdAt),

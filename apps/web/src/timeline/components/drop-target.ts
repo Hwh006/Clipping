@@ -198,7 +198,7 @@ export function computeDropTarget({
 
 	if (allowAdGapFill && tracks.main.adSkuId && (elementType === "video" || elementType === "image")) {
 		const hoveredTime = Math.max(0, mouseX / (pixelsPerSecond * zoomLevel)) * TICKS_PER_SECOND;
-		const gap = findAdGap(tracks, hoveredTime);
+		const gap = findAdGap({ tracks,time: hoveredTime });
 		if (gap && (track.id === tracks.main.id || track.elements.some(el => el.id === gap.id)))
 			return { trackIndex: mainTrackIndex, isNewTrack: false, insertPosition: null, xPosition: gap.startTime, targetElement: null };
 	}

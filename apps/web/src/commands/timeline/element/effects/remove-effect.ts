@@ -44,10 +44,10 @@ export class RemoveClipEffectCommand extends Command {
 			tracks: this.savedState,
 			trackId: this.trackId,
 			elementId: this.elementId,
-			elementPredicate: isVisualElement,
 		update: (element) => {
+			if (!isVisualElement(element)) return element;
 			return removeEffectFromElement({
-				element: element as VisualElement,
+				element,
 				effectId: this.effectId,
 			});
 			},

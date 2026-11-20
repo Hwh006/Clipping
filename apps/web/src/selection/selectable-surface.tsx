@@ -33,7 +33,13 @@ export function SelectableSurface({
 	const [selectionState, setSelectionState] = useState<SelectionState>(() =>
 		clearSelection(),
 	);
-	const [highlightedId, setHighlightedId] = useState<string | null>(null);
+	const [revealedId, setRevealedId] = useState<string | null>(null);
+	const [lastRevealId, setLastRevealId] = useState(revealId);
+	if (lastRevealId !== revealId) {
+		setLastRevealId(revealId);
+		setRevealedId(null);
+	}
+	const highlightedId = revealId !== revealedId ? revealId : null;
 	const containerRef = useRef<HTMLDivElement>(null);
 	const itemElementsRef = useRef<Map<string, HTMLElement>>(new Map());
 
@@ -208,14 +214,8 @@ export function SelectableSurface({
 		[clearSelectionState],
 	);
 
-	useEffect(() => {
-		setSelectionState((state) =>
-			pruneSelection({
-				state,
-				orderedIds,
-			}),
-		);
-	}, [orderedIds]);
+	const prunedSelection = pruneSelection({ state: selectionState, orderedIds });
+	if (prunedSelection !== selectionState) setSelectionState(prunedSelection);
 
 	useEffect(() => {
 		onSelectionChange?.(selectionState);
@@ -226,11 +226,10 @@ export function SelectableSurface({
 			return;
 		}
 
-		setHighlightedId(revealId);
 		getItemElement(revealId)?.scrollIntoView({ block: "center" });
 
 		const timer = setTimeout(() => {
-			setHighlightedId(null);
+			setRevealedId(revealId);
 			onRevealComplete?.();
 		}, 1500);
 

@@ -10,6 +10,7 @@ type LocalLibrary = {
 
 // The local Node toolchain (SQLite, FFmpeg and the configured media provider)
 // runs from disk. Keep native modules outside the browser/Turbopack bundle.
+// eslint-disable-next-line opencut/prefer-object-params -- The Next.js route boundary supplies Request and context as separate arguments.
 async function route(request: Request, context: { params: Promise<{ path: string[] }> }) {
 	const nodeModule = process.getBuiltinModule("node:module") as typeof Module;
 	const requireLocal = nodeModule.createRequire(resolve(process.cwd(), "package.json"));

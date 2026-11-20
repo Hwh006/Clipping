@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Button } from "../ui/button";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -9,26 +9,27 @@ import { useRouter } from "next/navigation";
 
 const STORAGE_KEY = "mobile-acknowledged";
 
+const subscribeOnMount = () => () => {};
+const serverSnapshot = () => null;
+const browserSnapshot = () =>
+	window.innerWidth < 1024 && localStorage.getItem(STORAGE_KEY) !== "true";
+
 interface MobileGateProps {
 	children: React.ReactNode;
 }
 
 export function MobileGate({ children }: MobileGateProps) {
 	const router = useRouter();
-	const [show, setShow] = useState<boolean | null>(null);
-
-	useEffect(() => {
-		const isMobile = window.innerWidth < 1024;
-		const acknowledged = localStorage.getItem(STORAGE_KEY) === "true";
-		setShow(isMobile && !acknowledged);
-	}, []);
+	const needsAcknowledgement = useSyncExternalStore(subscribeOnMount, browserSnapshot, serverSnapshot);
+	const [accepted, setAccepted] = useState(false);
+	const show = accepted ? false : needsAcknowledgement;
 
 	if (show === null) return null;
 	if (!show) return <>{children}</>;
 
 	const handleContinue = () => {
 		localStorage.setItem(STORAGE_KEY, "true");
-		setShow(false);
+		setAccepted(true);
 	};
 
 	const handleGoBack = () => {

@@ -11,7 +11,11 @@ interface CommandHistoryEntry {
 }
 
 export class CommandManager {
-	public isRippleEnabled = false;
+	private isRippleEnabled = false;
+
+	setRippleEditing({ enabled }: { enabled: boolean }): void {
+		this.isRippleEnabled = enabled;
+	}
 	private history: CommandHistoryEntry[] = [];
 	private redoStack: CommandHistoryEntry[] = [];
 	private reactors: Array<() => void> = [];

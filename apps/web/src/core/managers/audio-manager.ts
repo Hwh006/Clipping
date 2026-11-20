@@ -470,7 +470,7 @@ export class AudioManager {
 	}
 
 	private hasCurveRetime({ clip }: { clip: AudioClipSource }): boolean {
-		const mode = (clip.retime as { mode?: unknown } | undefined)?.mode;
+		const mode = clip.retime && "mode" in clip.retime ? clip.retime.mode : undefined;
 		return mode === "curve";
 	}
 

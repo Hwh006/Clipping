@@ -1,8 +1,34 @@
-import type { SoundEffect } from "./types";
+import { z } from "zod";
+
+const soundSearchResult = z.object({
+	results: z.array(z.object({
+		id: z.number(),
+		name: z.string(),
+		description: z.string(),
+		url: z.string(),
+		previewUrl: z.string().optional(),
+		downloadUrl: z.string().optional(),
+		duration: z.number(),
+		filesize: z.number(),
+		type: z.string(),
+		channels: z.number(),
+		bitrate: z.number(),
+		bitdepth: z.number(),
+		samplerate: z.number(),
+		username: z.string(),
+		tags: z.array(z.string()),
+		license: z.string(),
+		created: z.string(),
+		downloads: z.number(),
+		rating: z.number(),
+		ratingCount: z.number(),
+	})),
+	count: z.number(),
+	next: z.string().nullable(),
+});
 
 export async function fetchSounds(
-	params: URLSearchParams,
-	signal?: AbortSignal,
+{ params,signal }: { params: URLSearchParams; signal?: AbortSignal; },
 ) {
 	const response = await fetch(`/api/sounds/search?${params}`, { signal });
 	if (!response.ok) {
@@ -11,11 +37,7 @@ export async function fetchSounds(
 			typeof body?.error === "string" ? body.error : "音效加载失败，请重试。";
 		throw new Error(message);
 	}
-	return (await response.json()) as {
-		results: SoundEffect[];
-		count: number;
-		next: string | null;
-	};
+	return soundSearchResult.parse(await response.json());
 }
 
 export function soundFetchError(error: unknown) {

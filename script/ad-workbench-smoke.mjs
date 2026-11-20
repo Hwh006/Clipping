@@ -511,9 +511,10 @@ try {
 	);
 	assert.match(await pending.innerText(), /使用演示，还是外观展示/);
 	const followup =
-		"根据这个项目的厨房剪刀素材，帮我起查一份15秒的广告脚本，侧重使用演示";
+		"根据这个项目的厨房剪刀素材，帮我起草一份15秒的广告脚本，侧重使用演示。主推卖点：剪完便于冲洗";
 	for (let attempt = 0; attempt < 2; attempt++) {
-		const answer = await send(followup);
+		const reply = await send(followup);
+		const answer = /有现成的广告文案吗/.test(await reply.innerText()) ? await send("没有文案") : reply;
 		assert.match(await answer.innerText(), /已更新当前脚本/);
 		assert.equal(
 			await answer.getByRole("button", { name: "查看分镜脚本" }).count(),
@@ -525,10 +526,11 @@ try {
 	assert.equal(drafts.length, 1);
 	assert.equal(new Set(newScripts.map((task) => task.id)).size, 1);
 	for (const task of newScripts) {
-		assert.equal(
-			task.shots.reduce((total, shot) => total + shot.duration, 0),
-			15,
-		);
+		const plannedSeconds = task.shots.reduce((total, shot) => total + shot.duration, 0);
+		assert.equal(task.timing.targetSeconds, 15);
+		assert.ok(Math.abs(task.timing.seconds - plannedSeconds) < 0.01);
+		assert.ok(Math.abs(task.timing.difference - (task.timing.seconds - 15)) < 0.01);
+		assert.ok(task.shots.some(shot => shot.timingBasis?.includes("采用文案")));
 		assert.ok(task.shots.every((shot) => shot.selectedIds === null));
 	}
 	await page.reload({ waitUntil: "domcontentloaded" });
@@ -539,9 +541,10 @@ try {
 	await sidebar.getByRole("button", { name: "新建对话", exact: true }).click();
 	await page.getByText("请开始对话", { exact: true }).waitFor();
 	await page.getByLabel("对话引擎").selectOption("local");
-	const separate = await send(
-		"请为瑞士力康磁吸厨房剪刀起草一份12秒的广告脚本，侧重外观展示。",
+	const separateBrief = await send(
+		"请为瑞士力康磁吸厨房剪刀起草一份12秒的广告脚本，侧重外观展示。主推卖点：剪刀收纳不占台面",
 	);
+	const separate = /有现成的广告文案吗/.test(await separateBrief.innerText()) ? await send("没有文案") : separateBrief;
 	assert.match(await separate.innerText(), /已新建脚本/);
 	const separateDrafts = await loadDrafts();
 	assert.equal(separateDrafts.length, 2);

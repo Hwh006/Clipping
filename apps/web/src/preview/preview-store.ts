@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { isGuideId, type GuideId } from "@/guides";
@@ -6,14 +7,12 @@ import type { GridConfig } from "@/guides/types";
 
 type PreviewOverlaysState = Record<string, boolean>;
 
-interface PersistedPreviewState {
-	activeGuide?: string | null;
-	layoutGuide?: {
-		platform?: string | null;
-	};
-	overlays?: PreviewOverlaysState;
-	gridConfig?: GridConfig;
-}
+const previewMigration = z.object({
+	activeGuide: z.string().nullish(),
+	layoutGuide: z.object({ platform: z.string().nullish() }).optional(),
+	gridConfig: z.object({ rows: z.number().optional(), cols: z.number().optional() }).optional(),
+});
+type PersistedPreviewState = z.infer<typeof previewMigration>;
 
 interface PreviewState {
 	activeGuide: GuideId | null;
@@ -83,7 +82,7 @@ export const usePreviewStore = create<PreviewState>()(
 			name: "preview-settings",
 			version: 6,
 			migrate: (persistedState) => {
-				const state = persistedState as PersistedPreviewState | undefined;
+				const state = previewMigration.safeParse(persistedState).data;
 
 				return {
 					activeGuide: getPersistedActiveGuide(state),

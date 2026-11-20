@@ -90,9 +90,15 @@ class WasmCompositor {
 	render(frame: FrameDescriptor) {
 		renderFrame(frame);
 		if (isRenderPerfEnabled()) {
-			recordWasmFrameProfile(
-				getLastFrameProfile() as Array<{ name: string; durationMs: number }>,
-			);
+			const profile: unknown = getLastFrameProfile();
+			if (Array.isArray(profile)) {
+				recordWasmFrameProfile(profile.flatMap((item: unknown) => {
+					if (typeof item !== "object" || !item ||
+						!("name" in item) || typeof item.name !== "string" ||
+						!("durationMs" in item) || typeof item.durationMs !== "number") return [];
+					return [{ name: item.name, durationMs: item.durationMs }];
+				}));
+			}
 		}
 	}
 

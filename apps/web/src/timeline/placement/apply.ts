@@ -1,13 +1,8 @@
 import type {
 	AudioTrack,
-	EffectTrack,
-	GraphicTrack,
 	OverlayTrack,
 	SceneTracks,
-	TextTrack,
 	TimelineElement,
-	TimelineTrack,
-	VideoTrack,
 } from "@/timeline";
 import { generateUUID } from "@/utils/id";
 import { buildEmptyTrack } from "./track-factory";
@@ -120,7 +115,7 @@ function buildPlacedAudioTrack({
 }): AudioTrack {
 	return {
 		...buildEmptyTrack({ id, type: "audio" }),
-		elements: elements as AudioTrack["elements"],
+		elements: elements.filter((element) => element.type === "audio"),
 	};
 }
 
@@ -137,22 +132,22 @@ function buildPlacedOverlayTrack({
 		case "video":
 			return {
 				...buildEmptyTrack({ id, type: "video" }),
-				elements: elements as VideoTrack["elements"],
+				elements: elements.filter((element) => element.type === "video" || element.type === "image"),
 			};
 		case "text":
 			return {
 				...buildEmptyTrack({ id, type: "text" }),
-				elements: elements as TextTrack["elements"],
+				elements: elements.filter((element) => element.type === "text"),
 			};
 		case "graphic":
 			return {
 				...buildEmptyTrack({ id, type: "graphic" }),
-				elements: elements as GraphicTrack["elements"],
+				elements: elements.filter((element) => element.type === "graphic"),
 			};
 		case "effect":
 			return {
 				...buildEmptyTrack({ id, type: "effect" }),
-				elements: elements as EffectTrack["elements"],
+				elements: elements.filter((element) => element.type === "effect"),
 			};
 	}
 }

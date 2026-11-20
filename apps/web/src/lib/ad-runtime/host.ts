@@ -49,6 +49,8 @@ interface Invocation<T> extends Identity {
 	confirmation?: string;
 	execute: () => Promise<ToolOutcome<T>>;
 	reconcile?: () => Promise<ToolOutcome<T> | undefined>;
+	/** The native host must prove this exact authorized operation has no saved effect. */
+	resumeAfterReconcile?: () => Promise<ToolOutcome<T> | undefined>;
 	/** Checked against current host state inside the resource lock, before a fresh write. */
 	validateTarget?: () => Promise<ToolOutcome<T> | undefined>;
 }
@@ -179,7 +181,13 @@ export async function runEditorTool<T>(
 			)
 				return { ...prior.receipt, callId: call.callId, runId: call.runId };
 			try {
-				const result = await call.reconcile?.();
+				const confirmedResume =
+					prior.receipt.confirmationSource &&
+					prior.receipt.runId === call.runId &&
+					prior.receipt.entry === call.entry;
+				const result =
+					(await call.reconcile?.()) ??
+					(confirmedResume ? await call.resumeAfterReconcile?.() : undefined);
 				if (result)
 					return await remember({
 						...completed({ call, outcome: result }),
@@ -234,10 +242,23 @@ export async function runEditorTool<T>(
 	);
 }
 
-/** A remounted editor can acknowledge an existing native effect without executing one. */
-export async function reconcileSavedGenerations({
+export async function pendingGenerationOperations(projectId: string) {
+	return (await projectOperations<StoredOperation<unknown>>(projectId)).filter(
+		(row) =>
+			row.receipt.name === "timeline_generate" &&
+			row.input &&
+			row.receipt.confirmationSource &&
+			(row.receipt.status === "unknown" || row.receipt.status === "running"),
+	);
+}
+
+/** Reconcile the original scene, or give the mounted host a chance to continue a still-valid confirmation. */
+export async function reconcileSavedGenerations<
+	T extends { sceneId: string; revision: string },
+>({
 	projectId,
 	drafts,
+	resumeMissing,
 }: {
 	projectId: string;
 	drafts: ReadonlyArray<{
@@ -245,19 +266,17 @@ export async function reconcileSavedGenerations({
 		id: string;
 		sceneId?: string;
 		generationOperationId?: string;
-		receipt?: { sceneId: string; revision: string };
+		receipt?: T;
 	}>;
+	resumeMissing?: (target: {
+		projectId: string;
+		input: Record<string, unknown>;
+		operationId: string;
+	}) => Promise<ToolOutcome<T | string> | undefined>;
 }) {
-	const pending = (
-		await projectOperations<StoredOperation<unknown>>(projectId)
-	).filter(
-		(row) =>
-			row.receipt.name === "timeline_generate" &&
-			(row.receipt.status === "unknown" || row.receipt.status === "running"),
-	);
-	for (const row of pending) {
+	for (const row of await pendingGenerationOperations(projectId)) {
 		const input = row.input;
-		if (!input || !row.receipt.confirmationSource) continue;
+		if (!input) continue;
 		const draft = drafts.find(
 			(item) =>
 				item.id === input.storyboardId &&
@@ -266,18 +285,32 @@ export async function reconcileSavedGenerations({
 				item.sceneId &&
 				item.receipt?.sceneId === item.sceneId,
 		);
-		if (!draft?.receipt) continue;
-		const saved = draft.receipt;
+		const saved = draft?.receipt;
+		if (!saved && !resumeMissing) continue;
 		const call = row.receipt;
-		const result = await runEditorTool({
+		const result = await runEditorTool<T | string>({
 			...call,
 			input,
 			execute: async () => {
-				throw Error("本次仅核对已有场景。");
+				throw Error("本次只核对原有确认。");
 			},
-			reconcile: async () => ({ result: "success", value: saved }),
+			reconcile: async () =>
+				saved ? { result: "success", value: saved } : undefined,
+			resumeAfterReconcile:
+				resumeMissing &&
+				(() =>
+					resumeMissing({ projectId, input, operationId: row.operationId })),
 		});
-		if (result.status === "completed") {
+		const summary =
+			result.status === "completed" &&
+			result.value &&
+			typeof result.value !== "string"
+				? "已核对原初剪，场景修订 " + result.value.revision
+				: result.businessResult === "conflict" &&
+					  typeof result.value === "string"
+					? result.value
+					: undefined;
+		if (summary) {
 			const { appendRunEvent } = await import("./events");
 			await appendRunEvent({
 				projectId,
@@ -286,7 +319,7 @@ export async function reconcileSavedGenerations({
 					type: "tool_finished",
 					callId: call.callId,
 					name: call.name,
-					summary: "已核对原初剪，场景修订 " + saved.revision,
+					summary,
 				},
 			});
 		}

@@ -2,7 +2,6 @@ import type { EditorCore } from "@/core";
 import type {
 	TProject,
 	TProjectMetadata,
-	TProjectSortKey,
 	TProjectSortOption,
 	TProjectSettings,
 	TTimelineViewState,
@@ -570,16 +569,15 @@ export class ProjectManager {
 			project.name.toLowerCase().includes(searchQuery.toLowerCase()),
 		);
 
-		const [key, order] = sortOption.split("-") as [
-			TProjectSortKey,
-			"asc" | "desc",
-		];
+		const key = (["name", "createdAt", "updatedAt", "duration"] as const)
+			.find((sortKey) => sortOption.startsWith(sortKey + "-")) ?? "updatedAt";
+		const ascending = sortOption.endsWith("-asc");
 
 		const sortedProjects = [...filteredProjects].sort((a, b) => {
 			const aValue = a[key];
 			const bValue = b[key];
 
-			if (order === "asc") {
+			if (ascending) {
 				if (aValue < bValue) return -1;
 				if (aValue > bValue) return 1;
 				return 0;

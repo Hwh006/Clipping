@@ -1,4 +1,13 @@
-import type { EditorCore } from "@/core";
+interface SaveEditor {
+	project: {
+		getActiveOrNull: () => { metadata: { id: string } } | null;
+		getIsLoading: () => boolean;
+		getMigrationState: () => { isMigrating: boolean };
+		saveCurrentProject: () => Promise<void>;
+	};
+	scenes: { subscribe: (listener: () => void) => () => void };
+	timeline: { subscribe: (listener: () => void) => () => void };
+}
 
 type SaveManagerOptions = {
 	debounceMs?: number;
@@ -16,13 +25,13 @@ export class SaveManager {
 		editor,
 		debounceMs = 800,
 	}: {
-		editor: EditorCore;
+		editor: SaveEditor;
 	} & SaveManagerOptions) {
 		this.editor = editor;
 		this.debounceMs = debounceMs;
 	}
 
-	private editor: EditorCore;
+	private editor: SaveEditor;
 
 	start(): void {
 		if (this.unsubscribeHandlers.length > 0) return;

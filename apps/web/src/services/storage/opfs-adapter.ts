@@ -20,7 +20,7 @@ export class OPFSAdapter implements StorageAdapter<File> {
 			const fileHandle = await directory.getFileHandle(key);
 			return await fileHandle.getFile();
 		} catch (error) {
-			if ((error as Error).name === "NotFoundError") {
+			if (error instanceof DOMException && error.name === "NotFoundError") {
 				return null;
 			}
 			throw error;
@@ -47,7 +47,7 @@ export class OPFSAdapter implements StorageAdapter<File> {
 			const directory = await this.getDirectory();
 			await directory.removeEntry(key);
 		} catch (error) {
-			if ((error as Error).name !== "NotFoundError") {
+			if (!(error instanceof DOMException && error.name === "NotFoundError")) {
 				throw error;
 			}
 		}

@@ -2,6 +2,10 @@ import type { ParamDefinition } from "@/params";
 
 export type GraphicStrokeAlign = "inside" | "center" | "outside";
 
+export function normalizeStrokeAlign(value: unknown): GraphicStrokeAlign {
+	return value === "inside" || value === "outside" ? value : "center";
+}
+
 export const STROKE_ALIGN_PARAM: ParamDefinition<"strokeAlign"> = {
 	key: "strokeAlign",
 	label: "描边对齐",

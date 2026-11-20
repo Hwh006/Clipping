@@ -77,9 +77,11 @@ function ColorPickerContent({
 	const isSameHueWrapped = hueDiff < 1 || Math.abs(hueDiff - 360) < 1;
 	const displayHue = s === 0 || isSameHueWrapped ? internalHue : h;
 
-	useEffect(() => {
+	const [inputSource, setInputSource] = useState({ value, colorFormat });
+	if (inputSource.value !== value || inputSource.colorFormat !== colorFormat) {
+		setInputSource({ value, colorFormat });
 		setInputValue(formatColorValue({ hex: value, format: colorFormat }));
-	}, [value, colorFormat]);
+	}
 
 	useEffect(() => {
 		const handleMouseMove = (event: MouseEvent) => {
@@ -372,9 +374,12 @@ function ColorPickerContent({
 				<div className="flex items-center gap-2">
 					<Select
 						value={colorFormat}
-						onValueChange={(selectedFormat) =>
-							setColorFormat(selectedFormat as ColorFormat)
-						}
+						onValueChange={(selectedFormat) => {
+							if (selectedFormat === "hex" || selectedFormat === "rgb" ||
+								selectedFormat === "hsl" || selectedFormat === "hsv") {
+								setColorFormat(selectedFormat);
+							}
+						}}
 					>
 						<SelectTrigger variant="outline" className="min-w-18 max-w-18">
 							<SelectValue />
@@ -431,9 +436,11 @@ const ColorPicker = forwardRef<HTMLDivElement, ColorPickerProps>(
 
 		const [inputValue, setInputValue] = useState(value);
 
-		useEffect(() => {
+		const [previousValue, setPreviousValue] = useState(value);
+		if (previousValue !== value) {
+			setPreviousValue(value);
 			setInputValue(value);
-		}, [value]);
+		}
 
 		const commitInputValue = (raw: string) => {
 			const input = raw.replace("#", "");

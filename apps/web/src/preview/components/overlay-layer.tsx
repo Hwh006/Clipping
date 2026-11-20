@@ -62,6 +62,10 @@ function getPositionedMountStyle({
 	} as const;
 }
 
+function isHudAnchor(value: string): value is PreviewOverlayHudAnchor {
+	return Object.hasOwn(HUD_ANCHOR_CLASS_NAMES, value);
+}
+
 export function PreviewOverlayLayer({
 	instances,
 	plane,
@@ -153,11 +157,8 @@ export function PreviewOverlayLayer({
 						return null;
 				}
 			})}
-			{(
-				Object.entries(hudInstancesByAnchor) as Array<
-					[PreviewOverlayHudAnchor, PreviewOverlayInstance[]]
-				>
-			).map(([anchor, anchorInstances]) => {
+			{Object.entries(hudInstancesByAnchor).map(([anchor, anchorInstances]) => {
+				if (!isHudAnchor(anchor)) return null;
 				if (anchorInstances.length === 0) {
 					return null;
 				}

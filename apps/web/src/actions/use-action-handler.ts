@@ -21,16 +21,12 @@ export function useActionHandler<A extends TAction>(
 		handlerRef.current = handler;
 	}, [handler]);
 
-	const stableHandler = useCallback(
+	const stableHandler: TActionFunc<A> = useCallback(
 		(...parameters: [TArgOfAction<A>, TInvocationTrigger?]) => {
-			(
-				handlerRef.current as (
-					...handlerParameters: [TArgOfAction<A>, TInvocationTrigger?]
-				) => void
-			)(...parameters);
+			handlerRef.current(...parameters);
 		},
 		[],
-	) as TActionFunc<A>;
+	);
 
 	useEffect(() => {
 		const shouldBind =

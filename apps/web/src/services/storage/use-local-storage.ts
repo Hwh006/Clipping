@@ -1,6 +1,21 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 
-export function useLocalStorage<T>({
+type StoredPrimitive = string | boolean | number | null;
+const changeEvent = "opencut-local-storage";
+const subscribe = (update: () => void) => {
+	window.addEventListener("storage", update);
+	window.addEventListener(changeEvent, update);
+	return () => {
+		window.removeEventListener("storage", update);
+		window.removeEventListener(changeEvent, update);
+	};
+};
+
+function matchesType<T extends StoredPrimitive>(value: unknown, fallback: T): value is T {
+	return fallback === null ? value === null : typeof value === typeof fallback;
+}
+
+export function useLocalStorage<T extends StoredPrimitive>({
 	key,
 	defaultValue,
 }: {
@@ -11,48 +26,28 @@ export function useLocalStorage<T>({
 	({ value }: { value: T | ((previousValue: T) => T) }) => void,
 	boolean,
 ] {
-	const [value, setValue] = useState<T>(defaultValue);
-	const [isReady, setIsReady] = useState(false);
-	const valueRef = useRef(defaultValue);
-
-	// avoid hydration mismatch by reading after mount
-	useEffect(() => {
+	const [fallback, setFallback] = useState(defaultValue);
+	const read = useCallback(() => {
 		try {
-			const storedValue = localStorage.getItem(key);
-			if (storedValue !== null) {
-				const parsedValue = JSON.parse(storedValue) as T;
-				valueRef.current = parsedValue;
-				setValue(parsedValue);
-			}
+			const stored = localStorage.getItem(key);
+			if (stored === null) return fallback;
+			const parsed: unknown = JSON.parse(stored);
+			return matchesType(parsed, defaultValue) ? parsed : fallback;
 		} catch {
-			// localstorage might be unavailable
+			return fallback;
 		}
-		setIsReady(true);
-	}, [key]);
-
-	// sync to localstorage after hydration
-	useEffect(() => {
-		if (!isReady) return;
-
+	}, [defaultValue, fallback, key]);
+	const value = useSyncExternalStore(subscribe, read, () => defaultValue);
+	const ready = useSyncExternalStore(subscribe, () => true, () => false);
+	const update = useCallback(({ value: next }: { value: T | ((previousValue: T) => T) }) => {
+		const result = typeof next === "function" ? next(read()) : next;
 		try {
-			localStorage.setItem(key, JSON.stringify(value));
+			localStorage.setItem(key, JSON.stringify(result));
+			window.dispatchEvent(new Event(changeEvent));
 		} catch {
-			// localstorage might be full or disabled
+			setFallback(result);
 		}
-	}, [key, value, isReady]);
+	}, [key, read]);
 
-	const setValueWithCallback = useCallback(
-		({ value: nextValue }: { value: T | ((previousValue: T) => T) }) => {
-			const resolvedValue =
-				typeof nextValue === "function"
-					? (nextValue as (previousValue: T) => T)(valueRef.current)
-					: nextValue;
-
-			valueRef.current = resolvedValue;
-			setValue(resolvedValue);
-		},
-		[],
-	);
-
-	return [value, setValueWithCallback, isReady];
+	return [value, update, ready];
 }

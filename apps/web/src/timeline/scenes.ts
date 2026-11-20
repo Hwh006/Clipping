@@ -93,9 +93,9 @@ export function findCurrentScene({
 export function getProjectDurationFromScenes({
 	scenes,
 }: {
-	scenes: TScene[];
+	scenes: ReadonlyArray<Pick<TScene, "isMain" | "tracks">>;
 }): MediaTime {
-	const mainScene = getMainScene({ scenes }) ?? scenes[0] ?? null;
+	const mainScene = scenes.find((scene) => scene.isMain) ?? scenes[0];
 	if (!mainScene?.tracks) {
 		return ZERO_MEDIA_TIME;
 	}

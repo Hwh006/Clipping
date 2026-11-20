@@ -172,6 +172,10 @@ function EditorMenu() {
 	);
 }
 
+function focusProjectName(input: HTMLInputElement | null) {
+	input?.focus();
+}
+
 function EditableProjectName({
 	name,
 	onRename,
@@ -195,7 +199,7 @@ function EditableProjectName({
 	}
 	return (
 		<input
-			autoFocus
+			ref={focusProjectName}
 			data-project-name
 			data-handles-escape
 			aria-label="项目名称"

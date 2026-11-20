@@ -31,6 +31,7 @@ type FormProps<
 > = UseFormReturn<TFieldValues, TContext> & {
 	children: React.ReactNode;
 	persistKey?: string;
+	parseDraft?: (value: unknown) => DefaultValues<TFieldValues> | undefined;
 	storage?: DraftStorage;
 };
 
@@ -39,6 +40,7 @@ function Form<
 	TContext = unknown,
 >({
 	persistKey,
+	parseDraft,
 	storage,
 	children,
 	...methods
@@ -48,16 +50,16 @@ function Form<
 	const persistKeyOnMount = React.useRef(persistKey);
 	const storageOnMount = React.useRef(storage);
 	const resetRef = React.useRef(reset);
+	const parseDraftOnMount = React.useRef(parseDraft);
 
 	React.useEffect(() => {
 		if (!persistKeyOnMount.current) return;
 		const store = storageOnMount.current ?? window.localStorage;
 		try {
 			const stored = store.getItem(persistKeyOnMount.current);
-			if (stored) {
-				resetRef.current(
-					JSON.parse(stored) as DefaultValues<TFieldValues>,
-				);
+			if (stored && parseDraftOnMount.current) {
+				const restored = parseDraftOnMount.current(JSON.parse(stored));
+				if (restored) resetRef.current(restored);
 			}
 		} catch {
 			// Storage may be unavailable (private browsing, storage blocked)
@@ -109,9 +111,7 @@ type FormFieldContextValue<
 	name: TName;
 };
 
-const FormFieldContext = React.createContext<FormFieldContextValue>(
-	{} as FormFieldContextValue,
-);
+const FormFieldContext = React.createContext<FormFieldContextValue | null>(null);
 
 const FormField = <
 	TFieldValues extends FieldValues = FieldValues,
@@ -131,11 +131,10 @@ const useFormField = () => {
 	const itemContext = React.useContext(FormItemContext);
 	const { getFieldState, formState } = useFormContext();
 
-	const fieldState = getFieldState(fieldContext.name, formState);
-
-	if (!fieldContext) {
-		throw new Error("useFormField should be used within <FormField>");
+	if (!fieldContext || !itemContext) {
+		throw new Error("useFormField requires a FormField and FormItem.");
 	}
+	const fieldState = getFieldState(fieldContext.name, formState);
 
 	const { id } = itemContext;
 
@@ -153,9 +152,7 @@ type FormItemContextValue = {
 	id: string;
 };
 
-const FormItemContext = React.createContext<FormItemContextValue>(
-	{} as FormItemContextValue,
-);
+const FormItemContext = React.createContext<FormItemContextValue | null>(null);
 
 const FormItem = React.forwardRef<
 	HTMLDivElement,

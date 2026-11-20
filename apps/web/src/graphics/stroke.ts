@@ -72,8 +72,8 @@ export function applyAlignedStroke({
 			width: ctx.canvas.width,
 			height: ctx.canvas.height,
 		});
-		const strokeCtx = strokeCanvas.getContext("2d") as GraphicRenderContext | null;
-		if (!strokeCtx) {
+		const strokeCtx = strokeCanvas.getContext("2d");
+		if (!strokeCtx || !("globalCompositeOperation" in strokeCtx)) {
 			return;
 		}
 

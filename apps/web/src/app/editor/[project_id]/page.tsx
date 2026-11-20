@@ -38,8 +38,7 @@ import {
 } from "@/timeline/bookmarks/index";
 
 export default function Editor() {
-	const params = useParams();
-	const projectId = params.project_id as string;
+	const { project_id: projectId } = useParams<{ project_id: string }>();
 
 	return (
 		<MobileGate>

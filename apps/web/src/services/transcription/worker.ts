@@ -57,7 +57,7 @@ async function handleInit({ modelId }: { modelId: string }) {
 	fileBytes.clear();
 
 	try {
-		transcriber = (await pipeline("automatic-speech-recognition", modelId, {
+		transcriber = await pipeline<"automatic-speech-recognition">("automatic-speech-recognition", modelId, {
 			dtype: "q4",
 			device: "auto",
 			progress_callback: (progressInfo: {
@@ -105,7 +105,7 @@ async function handleInit({ modelId }: { modelId: string }) {
 					} satisfies WorkerResponse);
 				}
 			},
-		})) as unknown as AutomaticSpeechRecognitionPipeline;
+		});
 
 		self.postMessage({ type: "init-complete" } satisfies WorkerResponse);
 	} catch (error) {

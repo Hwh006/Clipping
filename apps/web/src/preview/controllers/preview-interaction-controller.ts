@@ -335,7 +335,7 @@ export class PreviewInteractionController {
 	}: ReactPointerEvent): void {
 		if (this.editingTextState) return;
 		if (this.deps.preview.isMaskMode()) return;
-		if (button !== PRIMARY_POINTER_BUTTON) return;
+		if (button !== PRIMARY_POINTER_BUTTON || !(currentTarget instanceof HTMLElement)) return;
 
 		const startPos = this.deps.viewport.screenToCanvas({
 			clientX,
@@ -354,7 +354,7 @@ export class PreviewInteractionController {
 			kind: "pending",
 			origin: startPos,
 			pointerId,
-			captureTarget: currentTarget as HTMLElement,
+			captureTarget: currentTarget,
 			topmostHit: hits[0] ?? null,
 			selectedHit: resolvePreferredHit({
 				hits,

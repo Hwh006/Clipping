@@ -20,8 +20,9 @@ export function useFontAtlas({ open }: { open: boolean }) {
 	useEffect(() => {
 		if (!open || atlas) return;
 
-		setStatus("loading");
+		let live = true;
 		loadFontAtlas().then((data) => {
+			if (!live) return;
 			if (data) {
 				setAtlas(data);
 				setStatus("idle");
@@ -29,6 +30,7 @@ export function useFontAtlas({ open }: { open: boolean }) {
 				setStatus("error");
 			}
 		});
+		return () => { live = false; };
 	}, [open, atlas]);
 
 	const retry = useCallback(() => {

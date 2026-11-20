@@ -10,7 +10,7 @@ import { Dialog, DialogBody, DialogContent, DialogTitle } from "../ui/dialog";
 
 export function Onboarding() {
 	const [step, setStep] = useState(0);
-	const [hasSeenOnboarding, setHasSeenOnboarding] = useLocalStorage({
+	const [hasSeenOnboarding, setHasSeenOnboarding] = useLocalStorage<boolean>({
 		key: "hasSeenOnboarding",
 		defaultValue: false,
 	});
