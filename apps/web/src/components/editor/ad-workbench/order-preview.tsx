@@ -97,7 +97,7 @@ export function OrderPreview({
 					})}
 				</div>
 				<div className="ad-footer">
-					<span>仅应用顺序。换片和文案可在对应分镜单独应用。</span>
+					<span>{task.pendingCaption ? "确认后同时保存镜序和上述字幕。" : "确认后保存镜序。"}</span>
 					<button
 						className="ad-action"
 						disabled={busy}
