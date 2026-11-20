@@ -70,6 +70,7 @@ export interface AdTimelineShot {
 	queryFailed: boolean;
 	gapReason?: string;
 	segments: AdTimelineSegment[];
+	subtitles?: { elementId: string; text: string; start: number; duration: number }[];
 }
 
 export interface AdTimelineReceipt {

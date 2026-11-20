@@ -1,3 +1,5 @@
+import type { AdoptedCopy } from "./copy";
+
 export type AdFocus = "使用演示" | "外观展示";
 export type AdEngine = "local" | "codex";
 export type AdSku = { id: string; name: string };
@@ -61,6 +63,16 @@ export interface AdShot {
 	requiredView?: string;
 	/** Used to recognize a changed picture requirement on subsequent searches. */
 	evidenceVisual?: string;
+	timingBasis?: string;
+	search?: {
+		runId?: string;
+		queryId: string;
+		criteriaRevision: number;
+		criteria: string;
+		searchedAssetIds: string[];
+		pendingAssetIds: string[];
+		status: "hit" | "empty" | "pending" | "failed";
+	};
 }
 export interface DraftInput {
 	query: string;
@@ -69,10 +81,14 @@ export interface DraftInput {
 	catalog: AdCatalog;
 	focus?: AdFocus;
 	existingScript?: string;
+	adoptedCopy?: AdoptedCopy;
+	trialClipIds?: string[];
 	engine?: AdEngine;
 	signal?: AbortSignal;
 }
 export interface DraftResult {
+	adoptedCopy?: AdoptedCopy;
+	timing?: { seconds: number; targetSeconds?: number; difference: number };
 	shots: AdShot[];
 	focus: AdFocus;
 	focusSuggested: boolean;

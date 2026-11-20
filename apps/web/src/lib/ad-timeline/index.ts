@@ -233,6 +233,18 @@ export async function replaceAdShot({
 	);
 }
 
+export async function updateAdSubtitle({ editor, sceneId, rowId, elementId, expectedRevision, text }: {
+	editor: EditorCore; sceneId: string; rowId: string; elementId: string; expectedRevision: string; text: string;
+}) {
+	const scene = sceneForEdit(editor, sceneId, expectedRevision);
+	const current = describeScene(scene, editor.media.getAssets()).shots.find((row) => row.id === rowId);
+	if (current?.subtitles?.length !== 1 || current.subtitles[0].elementId !== elementId) throw new Error("字幕目标已变化，请重新选择字幕。");
+	const overlay = scene.tracks.overlay.map((track) => track.type !== "text" ? track : { ...track,
+		elements: track.elements.map((element) => element.id !== elementId ? element : { ...element, name: "字幕 · " + text, params: { ...element.params, content: text } }),
+	});
+	return publish(editor, { ...scene, tracks: { ...scene.tracks, overlay }, updatedAt: new Date() });
+}
+
 export async function setAdQueryStatus({
 	editor,
 	sceneId,

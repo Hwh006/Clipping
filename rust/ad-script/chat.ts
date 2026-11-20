@@ -3,6 +3,10 @@ import type { AdEngine, AdFocus, AdShot } from "./types";
 export interface PendingAdBrief {
 	query: string;
 	existingScript?: string;
+	awaitingCopy?: boolean;
+	awaitingGoal?: boolean;
+	operationId?: string;
+	copy?: string;
 	productId?: string;
 	skuId?: string;
 	focus?: AdFocus;
@@ -195,7 +199,7 @@ export function fixedChatPlan(message: string): ChatPlan | undefined {
 		.replace(/[。！!?？\s]+$/g, "")
 		.replace(politePrefix, "");
 	if (
-		/^(?:查找|找(?:一下)?|搜索|检索|查询).*(?:素材|片段|候选)/.test(plain) &&
+		/^(?:(?:[\p{L}\d-]{1,16}款)\s*)?(?:查找|找(?:一下)?|搜索|检索|查询).*(?:素材|片段|候选)/u.test(plain) &&
 		!amendment &&
 		!requestsNewStoryboard(message)
 	)
@@ -372,7 +376,7 @@ export function planLocalChat({
 	)
 		return plan("find", "按本次商品和规格查找可预览的素材。");
 	if (
-		/改(?:成|为|一下)|修改|替换|换成|移到|移至|调到|删掉|增加一镜|添加一镜/.test(
+		/改(?:成|为|一下)|修改|替换|换成|移到|移至|调到|重做|重写|删掉|增加一镜|添加一镜/.test(
 			command,
 		)
 	)

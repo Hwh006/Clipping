@@ -1,4 +1,4 @@
-import type { AdClip, AdShot } from "@/lib/ad-script";
+import type { AdClip, AdShot, DraftResult } from "@/lib/ad-script";
 import type { AdTimelineReceipt } from "@/lib/ad-timeline";
 
 export type Focus = "使用演示" | "外观展示";
@@ -8,6 +8,8 @@ export type QueryFailures = Record<
 	{ attempts: number; reason: string }
 >;
 export interface Storyboard {
+	adoptedCopy?: DraftResult["adoptedCopy"];
+	timing?: DraftResult["timing"];
 	shots: AdShot[];
 	focus: Focus;
 	focusSuggested: boolean;
@@ -30,7 +32,17 @@ export interface AdTask extends Storyboard {
 	failures: QueryFailures;
 	initial?: Storyboard & { clips: Record<string, AdClip> };
 	sceneId?: string;
+	generationOperationId?: string;
+	draftOperationId?: string;
 	receipt?: AdTimelineReceipt;
+	trial?: {
+		queryId: string;
+		skuId: string;
+		criteria: string;
+		clipIds: string[];
+		searchedAssetIds: string[];
+		pendingAssetIds: string[];
+	};
 	pendingOrder?: string[];
 	pendingShotIds?: string[];
 	replacementTargets?: Record<string, string>;
@@ -40,7 +52,7 @@ let opening: Promise<IDBDatabase> | undefined;
 export function storyboardDatabase() {
 	if (!opening) {
 		opening = new Promise<IDBDatabase>((resolve, reject) => {
-			const request = indexedDB.open("opencut-ad-storyboards", 2);
+			const request = indexedDB.open("opencut-ad-storyboards", 3);
 			request.onupgradeneeded = () => {
 				const db = request.result;
 				const tasks = db.objectStoreNames.contains("tasks")
@@ -48,7 +60,10 @@ export function storyboardDatabase() {
 					: db.createObjectStore("tasks", { keyPath: "id" });
 				if (!tasks.indexNames.contains("project"))
 					tasks.createIndex("project", "projectId");
-				db.createObjectStore("projectQueues", { keyPath: "messageId" });
+				if (!db.objectStoreNames.contains("projectQueues"))
+					db.createObjectStore("projectQueues", { keyPath: "messageId" });
+				if (!db.objectStoreNames.contains("storyboardWrites"))
+					db.createObjectStore("storyboardWrites");
 			};
 			request.onsuccess = () => {
 				const db = request.result;
@@ -81,30 +96,50 @@ export async function loadTasks(projectId: string): Promise<AdTask[]> {
 	});
 }
 
-export async function saveTask(task: AdTask): Promise<AdTask> {
+export async function saveTask(
+	task: AdTask,
+	operationId?: string,
+): Promise<AdTask> {
 	const db = await storyboardDatabase();
 	return new Promise((resolve, reject) => {
-		const tx = db.transaction("tasks", "readwrite");
+		const tx = db.transaction(["tasks", "storyboardWrites"], "readwrite");
 		const store = tx.objectStore("tasks");
-		const prior = store.get(task.id);
-		let conflict = false;
-		const next = {
-			...task,
-			revision: task.revision + 1,
-			updatedAt: Date.now(),
-		};
-		prior.onsuccess = () => {
-			if ((prior.result?.revision ?? 0) !== task.revision) {
-				conflict = true;
-				tx.abort();
-			} else store.put(next);
-		};
-		tx.oncomplete = () => resolve(next);
+		const receipts = tx.objectStore("storyboardWrites");
+		const key = operationId && [task.projectId, task.id, operationId];
+		let error: Error | undefined;
+		let saved: AdTask;
+		function write() {
+			const prior = store.get(task.id);
+			prior.onsuccess = () => {
+				const existing = prior.result as AdTask | undefined;
+				if (
+					(existing && existing.projectId !== task.projectId) ||
+					(existing?.revision ?? 0) !== task.revision
+				) {
+					error = new Error(
+						"分镜已在另一处更新，当前修订 " +
+							(existing?.projectId === task.projectId ? existing.revision : 0) +
+							"。请核对最新内容。",
+					);
+					tx.abort();
+					return;
+				}
+				saved = { ...task, revision: task.revision + 1, updatedAt: Date.now() };
+				store.put(saved);
+				if (key) receipts.add(saved, key);
+			};
+		}
+		if (key) {
+			const replay = receipts.get(key);
+			replay.onsuccess = () => {
+				if (replay.result) saved = replay.result;
+				else write();
+			};
+		} else write();
+		tx.oncomplete = () => resolve(saved);
 		tx.onabort = () =>
 			reject(
-				conflict
-					? new Error("分镜已在另一处更新。请核对最新内容，再提交本次修改。")
-					: (tx.error ?? new Error("脚本保存失败，请检查浏览器可用空间。")),
+				error ?? tx.error ?? new Error("脚本保存失败，请检查浏览器可用空间。"),
 			);
 	});
 }

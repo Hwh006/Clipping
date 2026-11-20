@@ -19,7 +19,7 @@ export function inspectAdExport(scene: TScene, assets: MediaAsset[]) {
 	const failed = shots.filter((shot) => shot.queryFailed);
 	if (failed.length)
 		throw new Error(
-			`仍有 ${failed.length} 镜查询失败，请在广告脚本中重试查询。`,
+			`第 ${failed.map((shot) => shots.indexOf(shot) + 1).join("、")} 镜查询失败：${failed.map((shot) => shot.gapReason || "素材查询未完成").join("、")}。请在广告脚本中重试查询。`,
 		);
 	if (!shots.length) throw new Error("当前广告时间线没有可导出的分镜。");
 	const required = new Set<string>();

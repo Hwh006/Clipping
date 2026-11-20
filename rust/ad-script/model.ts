@@ -100,6 +100,7 @@ export function buildPrompt(input: DraftInput | AmendInput, amend: boolean) {
 			: product.sellingPoints,
 		request: input.query,
 		suppliedScript: input.existingScript,
+		adoptedCopy: input.adoptedCopy?.text,
 		focus: input.focus,
 		existing,
 		observations,
@@ -230,6 +231,7 @@ export function materializeModel(
 			[
 				input.query,
 				input.existingScript,
+				input.adoptedCopy?.text,
 				input.catalog.products.find((p) => p.id === input.productId)
 					?.sellingPoints,
 				prior?.subtitle,
@@ -267,7 +269,7 @@ export function materializeModel(
 		}
 		const goal = goalDuration(input.query);
 		if (
-			goal &&
+			!input.adoptedCopy && goal &&
 			Math.abs(shots.reduce((sum, s) => sum + s.duration, 0) - goal) > 0.01
 		)
 			throw new Error("模型分镜总时长与指定时长不一致。");

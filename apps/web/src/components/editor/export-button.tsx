@@ -46,6 +46,9 @@ import {
 	SectionTitle,
 } from "@/components/section";
 import { useEditor } from "@/editor/use-editor";
+import { issueEditorConfirmation, runEditorTool } from "@/lib/ad-runtime/host";
+import { describeScene } from "@/lib/ad-timeline/receipt";
+import { verifyRenderedVideo } from "@/lib/ad-timeline/verify-export";
 import { DEFAULT_EXPORT_OPTIONS } from "@/export/defaults";
 
 function isExportFormat(value: string): value is ExportFormat {
@@ -193,12 +196,19 @@ function ExportPopover({
 					const current = captureAdExport(editor);
 					if (!current) throw new Error("当前场景已改变，请重新打开导出面板。");
 					try {
-						confirmed = await confirmAdExport(
-							scope,
-							current,
-							{ ...options, fps: current.settings.fps },
-							job?.id ?? null,
-						);
+						const clickId = crypto.randomUUID();
+						const identity = { name: "export_start" as const, entry: "button" as const, runId: clickId, projectId: scope[0], input: { projectId: scope[0], sceneId: scope[1], snapshotId: scope[1] + "/" + current.revision, settings: options } };
+						const confirmation = issueEditorConfirmation({ ...identity, source: { kind: "button", id: clickId } });
+						const started = await runEditorTool({ ...identity, callId: crypto.randomUUID(), operationId: clickId, confirmation,
+							validateTarget: async () => {
+								const active = editor.scenes.getActiveSceneOrNull();
+								if (editor.project.getActiveOrNull()?.metadata.id !== scope[0] || active?.id !== scope[1] || timelineRevision(active.tracks) !== current.revision)
+									return { result: "conflict" as const, value: null };
+							},
+							execute: async () => ({ result: "success", value: await confirmAdExport(scope, current, { ...options, fps: current.settings.fps }, job?.id ?? null, clickId) }),
+						});
+						if (started.status !== "completed" || !started.value) throw new Error(started.message || "确认的场景或修订已变化，请重新打开导出。");
+						confirmed = started.value;
 					} finally {
 						releaseAdExport(current);
 					}
@@ -247,6 +257,7 @@ function ExportPopover({
 				return;
 			}
 			if (attempt) {
+				await verifyRenderedVideo(result.buffer, getExportMimeType({ format: options.format }));
 				const updated = await finishAdExport(attempt, "rendered");
 				if (!updated)
 					throw new Error("其他窗口已开始新的导出，此次结果未下载。");
@@ -287,6 +298,7 @@ function ExportPopover({
 			{scene?.tracks.main.adSkuId && (
 				<p className="px-3 pt-3 text-xs text-muted-foreground">
 					{scene.name} · 剪辑版本 {timelineRevision(scene.tracks)}
+					{describeScene(scene, editor.media.getAssets()).shots.flatMap((shot, i) => shot.gap ? ["；第 " + (i + 1) + " 镜待补：" + (shot.gapReason || "缺素材")] : []).join("")}
 				</p>
 			)}
 			{adScene && job && (

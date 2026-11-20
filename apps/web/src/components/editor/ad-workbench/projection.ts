@@ -2,11 +2,14 @@ import {
 	candidateGap,
 	refreshShot,
 	pickClip,
-	type AdCatalog,
-	type AdClip,
-	type AdShot,
-} from "@/lib/ad-script";
+} from "../../../../../../rust/ad-script/search";
+import type {
+	AdCatalog,
+	AdClip,
+	AdShot,
+} from "../../../../../../rust/ad-script/types";
 import type { AdTimelineReceipt, AdTimelineRow } from "@/lib/ad-timeline";
+import { storyboardStep } from "./storyboard-run";
 import { api } from "../ad-library/client";
 import type { QueryResult } from "../ad-library/types";
 import type { AdTask, QueryFailures } from "./task-store";
@@ -33,16 +36,17 @@ export function actualTask(task: AdTask, receipt: AdTimelineReceipt): AdTask {
 			...new Set(actual.segments.flatMap((item) => item.tags)),
 		];
 		if (known) {
-			const previouslyGap = task.receipt?.shots.find(
-				(row) => row.id === actual.id,
-			)?.gap;
-			if (
-				actual.segments.length &&
-				(previouslyGap || (!task.receipt && known.gap))
-			) {
-				return { ...known, gap: "" };
-			}
-			return known;
+			const texts = actual.subtitles?.map((element) => element.text);
+			return {
+				...known,
+				duration: actual.duration,
+				subtitle: texts?.length
+					? texts.join("\n")
+					: actual.gap
+						? known.subtitle
+						: "",
+				gap: actual.gap ? (actual.gapReason ?? known.gap) : "",
+			};
 		}
 		return {
 			id: actual.id,
@@ -132,24 +136,107 @@ export async function fetchCatalog(projectId: string): Promise<AdCatalog> {
 	return result;
 }
 
+export function searchCriteria(shot: AdShot) {
+	return JSON.stringify([
+		shot.productId,
+		shot.skuId,
+		shot.visual,
+		shot.tags,
+		shot.tagRequirements ?? [],
+		shot.requiredView ?? "",
+		shot.duration,
+	]);
+}
+const inFlight = new Map<string, string>();
+class SupersededQuery extends Error {}
+
 export async function searchRow(
 	projectId: string,
 	shot: AdShot,
 	catalog: AdCatalog,
+	runId?: string,
 ): Promise<AdShot> {
-	const result = await api.command<QueryResult>(projectId, "find_clips", {
-		targetSkuId: shot.skuId,
-		shotId: shot.id,
-		queryId: crypto.randomUUID(),
-		criteria: { tags: shot.tags, description: shot.visual },
-	});
-	if (result.queryStatus !== "succeeded")
-		throw new Error(result.reason || "素材查询未完成。");
-	const ids = new Set(result.matches.map((s) => s.segmentId));
-	return refreshShot(shot, {
-		...catalog,
-		clips: catalog.clips.filter((clip) => ids.has(clip.id)),
-	});
+	const key = JSON.stringify([projectId, shot.id]);
+	const criteria = searchCriteria(shot);
+	const criteriaRevision =
+		(shot.search?.criteriaRevision ?? 0) +
+		Number(shot.search?.criteria !== criteria);
+	const queryId = crypto.randomUUID();
+	inFlight.set(key, queryId);
+	try {
+		const perform = () =>
+			api.command<QueryResult>(projectId, "find_clips", {
+				targetSkuId: shot.skuId,
+				shotId: shot.id,
+				queryId,
+				criteriaRevision,
+				criteria: {
+					tags: shot.tags,
+					description: shot.visual,
+					plannedDuration: shot.duration,
+				},
+			});
+		const result = runId
+			? await storyboardStep(
+					{
+						name: "clip_search",
+						projectId,
+						runId,
+						callId: queryId,
+						input: {
+							skuId: shot.skuId,
+							shotId: shot.id,
+							criteriaRevision,
+							criteria,
+						},
+					},
+					perform,
+				)
+			: await perform();
+		if (inFlight.get(key) !== queryId)
+			throw new SupersededQuery("旧查询的结果已过期。");
+		if (result.queryStatus !== "succeeded")
+			throw new Error(result.reason || "素材查询未完成。");
+		const ids = new Set(result.matches.map((match) => match.segmentId));
+		const next = refreshShot(shot, {
+			...catalog,
+			clips: catalog.clips.filter((clip) => ids.has(clip.id)),
+		});
+		const pendingAssetIds = result.unprocessedAssetIds ?? [];
+		return {
+			...next,
+			search: {
+				runId,
+				queryId,
+				criteriaRevision,
+				criteria,
+				searchedAssetIds: result.coverage?.searchedAssetIds ?? [],
+				pendingAssetIds,
+				status: next.candidateIds.length
+					? "hit"
+					: pendingAssetIds.length
+						? "pending"
+						: "empty",
+			},
+		};
+	} catch (error) {
+		if (inFlight.get(key) !== queryId)
+			throw new SupersededQuery("旧查询的结果已过期。");
+		const reason = error instanceof Error ? error.message : String(error);
+		throw Object.assign(new Error(reason), {
+			search: {
+				runId,
+				queryId,
+				criteriaRevision,
+				criteria,
+				searchedAssetIds: [],
+				pendingAssetIds: [],
+				status: "failed",
+			},
+		});
+	} finally {
+		if (inFlight.get(key) === queryId) inFlight.delete(key);
+	}
 }
 
 export async function searchRows(
@@ -157,6 +244,7 @@ export async function searchRows(
 	rows: AdShot[],
 	catalog: AdCatalog,
 	signal: AbortSignal,
+	runId?: string,
 ) {
 	let offset = 0;
 	const shots = [...rows];
@@ -167,9 +255,15 @@ export async function searchRows(
 			const i = offset++,
 				row = rows[i];
 			try {
-				shots[i] = await searchRow(projectId, row, catalog);
+				shots[i] = await searchRow(projectId, row, catalog, runId);
 			} catch (e) {
-				shots[i] = { ...row, candidateIds: [], gap: "" };
+				if (e instanceof SupersededQuery) throw e;
+				shots[i] = {
+					...row,
+					search: (e as { search?: AdShot["search"] }).search,
+					candidateIds: [],
+					gap: "",
+				};
 				failures[row.id] = {
 					attempts: 1,
 					reason: e instanceof Error ? e.message : String(e),

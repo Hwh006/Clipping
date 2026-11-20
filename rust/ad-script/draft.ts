@@ -135,6 +135,10 @@ export function goalsFrom(input: DraftInput) {
 			product?.skus.find((s) => s.id === input.skuId)?.name ?? "\u0000",
 			"",
 		);
+	if (input.adoptedCopy) {
+		const primary = text.match(/(?:主推(?:卖点)?|主旨|主题|主打|突出|卖点)[：:为是]?\s*([^，,。；;\n]+)/);
+		if (primary) text = primary[1];
+	}
 	const marked = text.match(
 		/(?:展示(?:卖点)?|侧重于|突出|主打|卖点(?:是|为|[：:])|内容(?:为|是|[：:]))\s*[：:]?\s*(.+)/,
 	);
@@ -549,13 +553,18 @@ export function amendLocal(input: AmendInput): {
 		shots.splice(to, 0, row);
 	} else {
 		// A shot followed directly by “换成…” refers to its picture.
-		const namesSku = catalog.products.some((p) =>
-			p.skus.some((sku) => query.includes(sku.name)),
-		);
+		const matchingSkus = catalog.products.find((product) => product.id === row.productId)?.skus.filter((sku) => query.includes(sku.name)) ?? [];
+		const namesSku = matchingSkus.length > 0;
+		if (namesSku && /改用|换成|换为|改成|改为|用.{0,10}规格/.test(query)) {
+			if (matchingSkus.length !== 1) throw new Error("请明确该镜要采用的唯一规格。");
+			row = { ...row, skuId: matchingSkus[0].id, selectedIds: null, candidateIds: [], search: undefined, tagRequirements: undefined, catalogTags: false };
+			shots[i] = groundShotTags(row, catalog);
+			return { shots, method: "更新指定镜头的规格" };
+		}
 		const instructionText = namesSku
 			? query
 			: query.replace(
-					/(第\s*[\d一二三四五六七八九十]+\s*镜)\s*(换成|换为)/,
+					/(第\s*[\d一二三四五六七八九十]+\s*镜)(?:后半段|前半段|最后一段|第一段)?\s*(换成|换为)/,
 					"$1画面换成",
 				);
 		const instruction = instructionText.match(
@@ -566,7 +575,7 @@ export function amendLocal(input: AmendInput): {
 		);
 		if (instruction) {
 			const [, field, raw] = instruction;
-			const value = raw.trim().replace(/^[「“"]|[」”"]$/g, "");
+			const value = raw.trim().replace(/^[「『“"]|[」』”"]$/g, "");
 			switch (field) {
 				case "字幕":
 					row.subtitle = value;

@@ -11,6 +11,7 @@ export interface AdExportJob {
 	filename: string;
 	options: ExportOptions;
 	confirmedAt: number;
+	operationId?: string;
 	state: "ready" | "rendering" | Outcome;
 	attempt?: string;
 	detail?: string;
@@ -141,11 +142,13 @@ export async function confirmAdExport(
 	snapshot: CutExportSnapshot,
 	options: ExportOptions,
 	expectedId: string | null,
+	operationId?: string,
 ) {
 	const job: AdExportJob = {
 		scope,
 		id: crypto.randomUUID(),
 		confirmedAt: Date.now(),
+		operationId,
 		revision: snapshot.revision,
 		filename: snapshot.filename,
 		options: structuredClone(options),

@@ -1,6 +1,7 @@
 // Run against a local Classic dev server. Only browser-local projects are created.
 // The catalog and media endpoints below always use isolated fixtures.
 import assert from "node:assert/strict";
+import { verifyNativeSubtitle, verifyNativeExport, verifyDraftCase, verifyExportOutcome } from "./ad-editor-native-checks.mjs";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
@@ -112,10 +113,16 @@ async function checkReadOnlyChat(page, projectId, draftId) {
 		return exists ? record(page, dbName, "jobs") : [];
 	};
 	const previousJobs = await exportJobs();
+	const playback = async () => ({
+		position: await page.getByTitle("点击编辑时间", { exact:true }).first().innerText(),
+		action: await page.getByRole("button", { name: /^(?:播放|暂停)时间线$/ }).getAttribute("aria-label"),
+	});
+	const initialPlayback = await playback();
 	const replies = page.locator('[data-role="assistant"][data-state="done"]');
 	for (const [message, expected] of [
 		["第二镜换成剪肉，先给我看看", /待应用[\s\S]*第 2 镜：画面 → 剪肉/],
 		["别重做，先看第二镜", /暂不支持/],
+		...["查看第二镜","跳到第 3 秒","预览当前初剪","播放视频"].map((phrase) => [phrase, /暂不支持/]),
 		["帮我导出", /点击编辑器顶部的「导出」/],
 		[
 			"这版可以导出吗",
@@ -141,6 +148,7 @@ async function checkReadOnlyChat(page, projectId, draftId) {
 		assert.deepEqual(stored.scenes, project.scenes, message);
 		assert.equal(stored.currentSceneId, project.currentSceneId, message);
 		assert.deepEqual(await exportJobs(), previousJobs, message);
+		assert.deepEqual(await playback(), initialPlayback, message);
 		assert.equal(
 			await page
 				.getByRole("button", { name: "导出", exact: true })
@@ -149,6 +157,64 @@ async function checkReadOnlyChat(page, projectId, draftId) {
 			message,
 		);
 	}
+	const original = await record(page, "opencut-ad-conversations", "chats", "fixture-chat");
+	const v1 = {
+		id: original.id, projectId: original.projectId, updated: original.updated, title: original.title,
+		messages: original.messages.map(({ projectId, projectName, runId, intent, ...message }) => message),
+	};
+	const editorUrl = page.url();
+	await page.route("**/__legacy-conversation", (route) => route.fulfill({ contentType: "text/html", body: "<title>Import V1 conversation</title>" }));
+	await page.goto(new URL("/__legacy-conversation", editorUrl).href);
+	await page.evaluate(async (record) => {
+		await new Promise((yes,no) => { const r=indexedDB.deleteDatabase("opencut-ad-conversations");r.onsuccess=yes;r.onerror=()=>no(r.error);r.onblocked=()=>no(Error("legacy import blocked")); });
+		await new Promise((yes,no) => {
+			const r=indexedDB.open("opencut-ad-conversations",1);
+			r.onupgradeneeded=()=>r.result.createObjectStore("chats",{keyPath:"id"}).createIndex("project","projectId");
+			r.onsuccess=()=>{const db=r.result,tx=db.transaction("chats","readwrite");tx.objectStore("chats").put(record);tx.oncomplete=()=>{db.close();yes()};tx.onabort=()=>no(tx.error);};
+		});
+	}, v1);
+	await page.goto(editorUrl,{ waitUntil:"domcontentloaded" });
+	for (let refresh=0; refresh<2; refresh++) {
+		await page.reload({waitUntil:"domcontentloaded"});
+		await page.getByRole("button",{name:"查看分镜脚本",exact:true}).waitFor();
+		await page.waitForFunction(({id,p,scene})=>new Promise(done=>{const r=indexedDB.open("opencut-ad-conversations");r.onsuccess=()=>{const db=r.result,q=db.transaction("chats").objectStore("chats").get(id);q.onsuccess=()=>{db.close();done(q.result?.bindings[p]?.sceneId===scene)};};}),{id:v1.id,p:projectId,scene:baseline.sceneId});
+		const migrated=await record(page,"opencut-ad-conversations","chats",v1.id);
+		assert.deepEqual(migrated.projectIds,[projectId]);assert.deepEqual(Object.keys(migrated.bindings),[projectId]);
+		assert.equal(migrated.bindings[projectId].draftId,draftId);
+		assert.deepEqual(migrated.messages.map((m)=>[m.id,m.text,m.projectId]),v1.messages.map((m)=>[m.id,m.text,projectId]));
+		assert.deepEqual(await record(page,tasksDb,"tasks",draftId),baseline);
+		assert.deepEqual((await record(page,projectsDb,"projects",projectId)).scenes, project.scenes);
+		assert.deepEqual(await exportJobs(),previousJobs);
+	}
+	console.log("C03.4", JSON.stringify({ chat:v1.id, project:projectId, draft:draftId, scene:baseline.sceneId, revision:baseline.revision, initialShots:baseline.initial.shots.length, reloads:2 }));
+	const originalCut = await record(page, tasksDb, "tasks", draftId);
+	const originalScene = await record(page, projectsDb, "projects", projectId);
+	const n = await replies.count();
+	await page.getByLabel("给剪辑 Agent 发消息").fill("继续这条广告，按刚才卖点重起草");
+	await page.getByRole("button",{name:"发送消息"}).click();
+	const finalTurn = page.locator('[data-role="assistant"]:not([data-state="running"])').nth(n);
+	await finalTurn.waitFor();
+	assert.match(await finalTurn.innerText(),/已更新当前脚本/);
+	const reworked = await record(page,tasksDb,"tasks",draftId);
+	assert.equal(reworked.id,draftId);assert.ok(reworked.revision>originalCut.revision);
+	assert.deepEqual(reworked.initial,originalCut.initial);
+	assert.deepEqual(reworked.receipt,originalCut.receipt);
+	assert.deepEqual((await record(page,projectsDb,"projects",projectId)).scenes,originalScene.scenes);
+	console.log("C02.6 confirmed cut preserved", reworked.id,originalCut.revision,reworked.revision,originalCut.receipt.revision);
+	const failedProject = structuredClone(project);
+	const scene = failedProject.scenes.find((item) => item.id === baseline.sceneId);
+	const gap = scene.tracks.overlay.flatMap((track) => track.elements).find((element) => element.ad?.role === "gap");
+	gap.ad.queryFailed = true;
+	gap.ad.reason = "本次查询连接中断";
+	await record(page, projectsDb, "projects", projectId, failedProject);
+	await page.reload({ waitUntil: "domcontentloaded" });
+	await page.getByLabel("对话引擎").selectOption("local");
+	const count = await replies.count();
+	await page.getByLabel("给剪辑 Agent 发消息").fill("这版可以导出吗");
+	await page.getByRole("button", { name: "发送消息" }).click();
+	await replies.nth(count).getByText(/版本 [0-9a-f]+ 暂无法导出.*第 2 镜查询失败.*本次查询连接中断/).waitFor();
+	assert.deepEqual(await exportJobs(), previousJobs);
+	console.log("C01.2 four requests preserved", initialPlayback, "C01.4 read both actual export states, no jobs");
 }
 
 async function installFixtures(page, hasReadyClip) {
@@ -169,6 +235,10 @@ async function installFixtures(page, hasReadyClip) {
 		switch (url.pathname.split("/").at(-1)) {
 			case "catalog":
 				return route.fulfill({ json: catalog });
+			case "find_clips": {
+				const request = route.request().postDataJSON();
+				return route.fulfill({ json: { queryStatus: "succeeded", matches: /剪辣椒/.test(request.criteria.description) && hasReadyClip ? [{ segmentId: clip.id }] : [], coverage: { searchedAssetIds: hasReadyClip ? [clip.sourceAssetId] : [] }, unprocessedAssetIds: ["queued-original"] } });
+			}
 			case "listAssets":
 				return route.fulfill({ json: { assets: [] } });
 			case "listProducts":
@@ -202,6 +272,11 @@ async function run(browser, scenario) {
 		await page.getByRole("button", { name: "创建第一个项目" }).click();
 		await page.getByText("请开始对话", { exact: true }).waitFor();
 		const projectId = new URL(page.url()).pathname.split("/").at(-1);
+		if (scenario.startsWith("draft-")) {
+			await verifyDraftCase({page,projectId,record,scenario});
+			assert.deepEqual(pageErrors,[]);
+			return;
+		}
 		const draft = {
 			id: "reviewed-draft",
 			projectId,
@@ -223,15 +298,27 @@ async function run(browser, scenario) {
 				draftShot("pending", "冲洗", plannedGap, []),
 			],
 		};
+		if (scenario === "all-excluded") draft.shots[0].selectedIds = [];
+		if (scenario === "query-error") draft.failures.pending = { attempts:1, reason:"检索超时" };
+		if (scenario === "button") {
+			draft.query = "验收剪刀使用演示，主推卖点：方便清洗，文案：剪完冲洗、擦干收好。";
+			draft.shots[0].subtitle = "剪完冲洗";
+			draft.shots[1].subtitle = "擦干收好";
+		}
+		if (scenario === "subtitle" || scenario.startsWith("export")) {
+			draft.shots[0].subtitle = "XXXXXXXX";
+			draft.shots.reverse();
+		}
 		await record(page, tasksDb, "tasks", draft.id, draft);
 		await record(page, "opencut-ad-conversations", "chats", "fixture-chat", {
 			id: "fixture-chat",
-			projectId,
+			projectId, projectIds: [projectId], selectedProjectId: projectId,
+			bindings: { [projectId]: { projectId, draftId: draft.id } },
 			updated: Date.now(),
 			title: "初剪验收",
 			messages: [
 				{
-					id: "fixture-message",
+					id: "fixture-message", projectId, runId: "fixture-run", intent: "script_generate",
 					role: "assistant",
 					state: "done",
 					text: "请核对分镜。",
@@ -247,10 +334,22 @@ async function run(browser, scenario) {
 		await board.getByRole("table").waitFor();
 		const projectBefore = await record(page, projectsDb, "projects", projectId);
 		const generation = board.getByRole("button", { name: "生成", exact: true });
-		if (scenario === "all-empty") {
+		if (scenario === "subtitle" || scenario.startsWith("export")) {
+			await generation.click(); await board.waitFor({ state: "hidden" });
+			const test = scenario === "subtitle" ? verifyNativeSubtitle : scenario === "export" ? verifyNativeExport : verifyExportOutcome;
+			await test({ page, projectId, draft, record, context, installFixtures, scenario });
+		} else if (scenario === "query-error") {
+			await generation.click();
+			await board.getByText(/第 2 镜的候选查询失败/).waitFor();
+			const unchanged=await record(page,tasksDb,"tasks",draft.id);assert.equal(unchanged.revision,1);
+			await board.getByRole("button",{name:/重试/}).click();
+			await board.getByText(/检索超时/).waitFor({state:"hidden"});
+			const retried=await record(page,tasksDb,"tasks",draft.id);assert.equal(retried.failures.pending,undefined);assert.deepEqual(retried.shots[0],draft.shots[0]);
+			await generation.click();await board.waitFor({state:"hidden"});assert.ok((await record(page,tasksDb,"tasks",draft.id)).sceneId);
+		} else if (scenario === "all-empty" || scenario === "all-excluded") {
 			await generation.click();
 			await page
-				.getByText(/整份分镜没有可用片段.*待解析/)
+				.getByText(/整份分镜没有可用片段/)
 				.first()
 				.waitFor();
 			assert.deepEqual(await record(page, tasksDb, "tasks", draft.id), draft);
@@ -272,7 +371,7 @@ async function run(browser, scenario) {
 					});
 				}
 				await page.getByLabel("给剪辑 Agent 发消息").fill("按当前这版生成");
-				await page.getByRole("button", { name: "发送消息" }).click();
+				await page.getByLabel("给剪辑 Agent 发消息").press("Enter");
 				const reply = page
 					.locator('[data-role="assistant"][data-state="done"]')
 					.last();
@@ -349,7 +448,7 @@ async function run(browser, scenario) {
 
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 try {
-	for (const scenario of ["all-empty", "button", "chat", "stale-chat"]) {
+	for (const scenario of (process.argv.slice(2).length ? process.argv.slice(2) : ["all-empty", "button", "chat", "stale-chat", "subtitle", "export"])) {
 		await run(browser, scenario);
 	}
 } finally {

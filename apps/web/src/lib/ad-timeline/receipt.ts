@@ -74,6 +74,15 @@ export function describeScene(
 			shots.set(id, shot);
 		}
 	}
+	for (const track of scene.tracks.overlay) {
+		if (track.type !== "text") continue;
+		for (const element of track.elements) {
+			if (element.ad?.role !== "subtitle") continue;
+			const shot = shots.get(element.ad.rowId);
+			if (!shot) continue;
+			(shot.subtitles ??= []).push({ elementId: element.id, text: String(element.params.content ?? ""), start: element.startTime / TICKS_PER_SECOND, duration: element.duration / TICKS_PER_SECOND });
+		}
+	}
 	const sorted = [...shots.values()].sort((a, b) => a.start - b.start);
 	for (const shot of sorted) shot.segments.sort((a, b) => a.start - b.start);
 	return {
