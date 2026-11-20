@@ -1,0 +1,76 @@
+{
+  "classicSource": "6e959fd81f39f1727072f2ed670c6f156f330bd4",
+  "mediaSource": "b3c3b26cc32664c5d83f0b98672e8c3eccaa4a10",
+  "webTypes": {
+    "exitCode": 0,
+    "diagnostics": 0
+  },
+  "webLint": {
+    "exitCode": 0,
+    "errors": 0,
+    "warnings": 28
+  },
+  "productionBuild": {
+    "exitCode": 0,
+    "buildId": "8R0Rzcht-rEzYAmToXfes",
+    "elapsed": "39.853s"
+  },
+  "productionEditor": {
+    "projects": 200,
+    "editor": "/editor/656661b2-c87c-4818-89f6-24866b237ea2",
+    "health": 200,
+    "catalog": 200,
+    "reopenedImportedMedia": "kitchen-scissors.mp4",
+    "pageErrors": []
+  },
+  "unitTests": {
+    "passed": 52,
+    "failed": 0,
+    "assertions": 264,
+    "files": 8
+  },
+  "editorReadinessCases": [
+    "all-empty",
+    "stale-chat",
+    "subtitle",
+    "all-excluded",
+    "query-error",
+    "split"
+  ],
+  "editorSmoke": {
+    "focusClarifiedInChat": true,
+    "allCandidatesSelectedByDefault": true,
+    "candidateVideoSwitches": true,
+    "queryFailureRecovered": true,
+    "manualEmptyPersisted": true,
+    "emptySelectionPreservesDraft": true,
+    "choicesSurviveReload": true,
+    "approvedOrderWithImmutableHistory": true,
+    "oneScriptPerChat": true,
+    "separateChatsKeepSeparateScripts": true,
+    "editedAndRegenerated": true,
+    "skuLimitsTagSelectionAndCandidateQuery": true,
+    "videoPropertyTabs": true,
+    "candidateButtonUsesCheckedCount": true,
+    "pageErrors": []
+  },
+  "multiProject": {
+    "a-b": "PASS",
+    "b-a": "PASS",
+    "shared": "PASS",
+    "ambiguous": "PASS",
+    "resume": "PASS",
+    "cancel": "PASS",
+    "missing": "PASS"
+  },
+  "exportSha256": "ca3abe86c7f7b959fe30e7f70e6969a2c197a14f7542c2e797f7ceef98bee149",
+  "productionNativeSaveFailure": {
+    "exitCode": 0,
+    "case": "manual",
+    "knownCutAndDraftPreserved": true
+  },
+  "checklist": {
+    "tasksPassed": 26,
+    "checksPassed": 109
+  }
+}

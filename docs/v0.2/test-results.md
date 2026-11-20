@@ -2,7 +2,7 @@
 
 2026-11-21（上海时间），产品基线为 `codex/classic-v0.2` 的 `f6eb01c37ea10b106ecc47024ac7086a7ac9b46d`。本轮新增 Q06 验收脚本，并加强了生成回执与实际已保存场景修订的对照。Web 实测使用本机 3101 开发服务、隔离的 Chrome 浏览器存储及本地对话引擎。环境为 Node v24.14.0、Bun 1.4.3、TypeScript 5.9.3、Chrome 157。除明确标出目录的命令外，从 Classic 仓库根执行。
 
-当前开发代码为 `fce1332`。T04 分镜草稿字幕修改已通过六项验收，工程类型检查、生产构建及启动导入通过。整版仍有全量 lint、真实模型和跨模块端到端等未通过或待验项。E01–E09 保留初始基线记录和复现输入，开发后的结果见 [T04 复验](#e10) 与 [工程复验](#e11)。
+E01–E11 保留初始基线、T04 的首次实现及当时的工程复验。当前版本的工程和端到端结果见 [E12](#e12)，每个任务的验收按 [Checklist](./checklist.md) 的原编号定位。
 
 <a id="e01"></a>
 
@@ -153,3 +153,21 @@ bun test --preload ../../script/opencut-wasm-test-preload.mjs src/actions/keybin
 ## 整版完成条件
 
 当前 109 条检查中，16 条已有完整通过证据，1 条明确失败，92 条尚待补全。T04 全部六项已通过。T26 仍有 C26.3 全量 lint 失败，C26.5 的真实模型导入至导出、C26.6 的跨模块异常恢复未通过完整实测。其余任务逐条按 [Checklist](./checklist.md) 判定。
+
+<a id="e12"></a>
+
+## E12 V0.2 本地验收
+
+26 项任务和 109 条验收均通过。
+工作台使用隔离 Chrome，服务与生产检查使用独立检出。实拍链使用用户授权的厨房剪刀抽帧，文本模型使用独立项目的文案和查片条件。独立回归中用于控制的 HTTP 响应和故障均在各报告中注明。Node 24.14.0、Bun 1.4.3、TypeScript 5.9.3、Next 16.1.3、Chrome 157。Classic 的发布候选源版本取 `6e959fd`，素材引擎取 OpenFilm-Ads `b3c3b26`。
+
+| 检查 | 命令、结果及证据 |
+| --- | --- |
+| C26.1 类型 | `cd apps/web && ./node_modules/.bin/tsc --noEmit --incremental false`，退出 0，无类型诊断。 |
+| C26.2 构建与启动 | `bun run build:web` 在独立检出构建。用 `node script/ad-production-smoke.mjs <已构建检出>` 从生产产物新建工程并打开编辑器，项目、健康检查及素材接口返回 200，导入 MP4 后刷新重开仍能读到媒体，无页面异常。 |
+| C26.3 Lint | `bun run lint:web`。历史基线有 186 个错误，最终 0 个错误、28 个警告，退出 0。工作台业务及旧模块修正均保留原有 lint 规则。 |
+| C26.4 单测及回归 | U 及本轮涉及的时间线、选择、贴纸和分镜 52 个测试、264 条断言通过。W 对文案澄清、候选、多镜查片故障重试、工作稿留存、改序、SKU、视频属性等断言通过，Chrome 无页面异常。G 使用受控目录验证两个入口的实际生成、版本冲突、回执及导出。另从生产产物复验两轮字幕、原生插片和持久化失败；Q 的 a-b、b-a、shared、ambiguous、resume、cancel、missing 七个场景均退出 0，通过真实数据库检查顺序、取消、失败、歧义及重开恢复。 [编辑回归](./editor-verification.md) · [多项目回归](./conversation-verification.md) |
+| C26.5 正式端到端 | 同一工程上传并绑定厨房剪刀素材，真实 Luna 分析发布后，Codex 从企划生成分镜、进入两轮改稿至修订 3、确认初剪、只改第二镜字幕，再在工作台确认导出。下载 H.264 1080×1920/AAC，时长 3.088254 秒、2,344,876 字节，FFmpeg 完整解码通过。 [版本链及解码数据](./evidence/editor-e2e/result.json) · [验收成片](<./evidence/editor-e2e/厨房剪刀 d8633210-成片-64ae28b2.mp4>) |
+| C26.6 异常端到端 | A 的实际查片回包延迟至切换 B 后，仍回到 A。随后丢弃已持久化场景的工作稿回执。重开自动核对原运行及场景，只补原工作稿回执。B 无写入，两项目基线及原生场景、工作稿和运行身份链均有记录。 [恢复运行记录](./evidence/editor-e2e/recovery.json) |
+
+[最终工程执行摘要](./evidence/release/smoke.json)。其余任务对应 [对话与项目](./conversation-verification.md)、[剪辑与导出](./editor-verification.md)、[素材](./media-verification.md)、[工具及模型](./runtime-verification.md) 和 [工作台界面](./ui-verification.md)。真实模型推理与合成故障分别留证，发布配置中的费用和质量阈值在规格文档另有适用条件。
