@@ -58,7 +58,12 @@ const media = createMediaService(catalog, {
 	analyze: async ({ asset }) =>
 		JSON.parse(
 			await readFile(
-				join(evidence, asset.filename.replace(".mp4", ".json")),
+				join(
+					evidence,
+					asset.filename === "crossing.mp4"
+						? "boundaries/verified-action.json"
+						: asset.filename.replace(".mp4", ".json"),
+				),
 				"utf8",
 			),
 		),

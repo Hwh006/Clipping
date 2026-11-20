@@ -1,0 +1,37 @@
+{
+  "sample": "IMG_1880.MOV from source 4.75 s, resampled clip 30 fps",
+  "timeBase": "seconds from the start of the calibrated clip",
+  "continuousAction": {
+    "fromSec": 1.8,
+    "toSec": 6.8
+  },
+  "startCriterion": "Blade first reaches the held stalk, including a short withdrawal to reposition before the first cut.",
+  "endCriterion": "The last visibly detached floret lands and remains in the bowl.",
+  "observedResults": [
+    {
+      "detachedAtSec": 4.3,
+      "visibleInBowlAtSec": 4.5,
+      "settledAtSec": 5.0
+    },
+    {
+      "detachedAtSec": 6.5,
+      "visibleInBowlAtSec": 6.7,
+      "settledAtSec": 6.8
+    }
+  ],
+  "falseExtraResult": {
+    "fromSec": 4.8,
+    "toSec": 5.9,
+    "reason": "The first floret rolls and settles. No further floret is seen separating or falling in this interval."
+  },
+  "unusable": [],
+  "toleranceSecPerEndpoint": 1,
+  "obscuredSample": {
+    "source": "opening of the same original, duration 3 s",
+    "unusable": {
+      "fromSec": 0,
+      "toSec": 0.75
+    },
+    "reason": "In the opening the lens is covered by a finger. The photograph sampled at 0.5 seconds is still obstructed, and the frame at 1 second shows the held vegetable again."
+  }
+}

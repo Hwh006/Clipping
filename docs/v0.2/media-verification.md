@@ -10,9 +10,9 @@
 | C13.2 | 同时登记两条同类别原片，取回两个不同 assetId、jobRef 和自己的片段记录，规则表只有一行。单独改变 SKU、类别、SKU 描述和模型配置后取得不同规则键。 |
 | C13.3 | 规则保存商品与 SKU、功能和卖点观察重点、分段要求、标签要求、选取与截取条件。API 替身在实际模型请求 JSON 中检查规则与抽帧；本机 Codex 以相同上下文的提示与 JPEG 识别厨房剪刀。查片读回该发布的选取条件，加入剪辑使用 clip_inspect 复核仍可用的片段和源区间。 |
 | C14.1 | 合成 5.3 秒原片发出 0、0.5、…、5 与 5.2 秒真实末帧，同一请求含图片与全部源时码；1/600 秒时基的不等间隔视频按原始显示时间归格。实拍序列逐帧复核见「采样与实拍」。 |
-| C14.2 | IMG_1880.MOV 从原片 4.75 秒裁出 7.266667 秒。标定图中样本 2.233 秒剪刀环住花梗，4.000 秒刀刃靠拢，4.400 秒花朵正在落下，5.233 秒花朵已在碗内。Luna 返回 2–7.266667 秒连续操作演示。Chrome 实际播放这一已发布短片。 [标定画面](evidence/media/crossing-frames.jpg) · [模型返回](evidence/media/crossing.json) |
-| C14.3 | 提示的卖点为「承重 100 公斤」。三份实拍返回的描述和标签均未声称看到了该能力。IMG_1880 开头 3 秒中，模型把 0–1.5 秒列为遮挡，唯一候选为 2–3 秒，没有剪切完成的声明。IMG_5707 最末手部遮挡被列为 2.8–3.451678 秒的问题，已发布候选避开该段。 [遮挡画面](evidence/media/obscured-frames.jpg) · [遮挡样本返回](evidence/media/obscured.json) · [陈列样本返回](evidence/media/display.json) |
-| C14.4 | 负起点、反序与越界分别失败，另一次让第二个预览成为不可解码文件。每次整片发布指针都指向旧版。短样本跨界已实测。长原片只在本地核验，远端模型整片容量和业务认可的动作边界容差仍待验。 |
+| C14.2 | 从 IMG_1880.MOV 原片 4.75 秒处截得 7.266667 秒的跨界样本。剪具约在样本 1.80 秒首次接触花梗，连续两次剪落花朵，最后一朵 6.80 秒落定。新规则下 Luna 返回单个 2.00–7.233333 秒操作段，包含两次可见结果，跨过 4 秒处。实际发布预览中也能分别解码出两次分离和落碗。[已发布短片取帧](evidence/media/boundaries/published-results.jpg) · [短片与 FFprobe 回执](evidence/media/boundaries/published-cut.json) · [真实模型输出](evidence/media/boundaries/verified-action.json) · [动作开始](evidence/media/boundaries/entry.jpg) · [第一次落碗](evidence/media/boundaries/result1.jpg) · [第二次落碗](evidence/media/boundaries/result2.jpg) |
+| C14.3 | 产品资料提供「承重 100 公斤」，修订规则处理的跨界与遮挡样本均未将承重写成画面证据。3 秒遮挡样本的 0–1 秒为问题区间，整片无可采用候选。IMG_5707 的独立陈列样本在 2.8–3.451678 秒手部遮挡，发布候选避开该段。 [遮挡原画面](evidence/media/obscured-frames.jpg) · [新版模型输出](evidence/media/boundaries/verified-obscuration.json) · [陈列样本](evidence/media/display.json) |
+| C14.4 | 负起点、反序、越界出点与第二个预览文件不可解码四种故障均单独注入，每次发布检查失败后仍读取旧版。85.971667 秒原片的 173 张 JPEG 已由真实 gpt-5.6-luna 在单次请求内处理完成。用户确认每端容差 1 秒、必须保留可见结果并排除遮挡。新版短样本起点偏差 0.20 秒，终点偏差 0.433333 秒，两次落碗都在可用范围内。遮挡样本的所有问题区间均无候选。 [长片容量](evidence/media/long.json) · [独立标定](evidence/media/boundaries/reference.json) · [自动对照](../../script/ad-media-v02-boundaries.test.mjs) |
 | C15.1 | 第一段已生成而第二段等待时，查片只返回旧发布；第二段文件损坏后再次查询仍只有旧发布。原片详情失败图标可查看错误，重新解析键发送新的请求 ID。Chrome 中实际点击失败图标读回错误、再点击重试，取得与失败作业不同的新 jobRef，SQLite 中旧发布继续存在。 [失败与重试](evidence/media/retry.png) |
 | C15.2 | 第一次发布有片段，再次成功发布零片段。重开素材服务读取新的 publishedRunId，查询结果为 empty，候选为空。详情状态文案为「已处理，无可用片段」。 |
 | C15.3 | 分别控制改绑和同 SKU 的任务逆序完成，最后返回的旧回调不能覆盖最新发布。改绑后 A 的候选和覆盖随即退出。 |
@@ -28,7 +28,11 @@
 
 ## 采样与实拍
 
-模型对同一原片可以返回不同边界。本轮跨界动作满足先前标定的开始、经过和落碗结果。模型另外把 4.5–7.266667 秒列为商品清晰可见的展示用途，与完整操作段有重叠。该输出保留在原始响应中，未把「能看到商品」等同于单独的静态展示。IMG_5707 单独提供了明确静态展示的实拍证据。遮挡样本的模型区间也有保守余量，3 秒样本在约 1 秒时已经部分可见。记录实际偏差，尚未冻结可接受误差阈值。
+四分之一秒预览与原片每 0.1 秒的局部画面用于独立核验。短样本中 1.8 秒剪具首次接触，短暂松开、重新对位后继续操作。4.30 秒第一块花簇分离，4.50 秒已在碗内，约 5.00 秒停定。6.50 秒另一块花簇分离，6.70 秒已在碗中，6.80 秒停定。前后是同一持续剪切任务；刀刃调整和第一块花簇的弹动没有产生新的独立落碗结果。[原片局部图一](evidence/media/boundaries/entry.jpg) · [原片局部图二](evidence/media/boundaries/result1.jpg) · [原片局部图三](evidence/media/boundaries/result2.jpg)
+
+旧规则曾给持续剪切加一条重叠的静态展示。试行「每个结果分别截取」又把 4.8–5.9 秒错报为第二次落碗。这两个输出原样留存。修订后的规则按商品、对象、用途和动作是否持续确定区间，区分结果发生与同一结果的移动、回弹或停留；移动到徒手动作或商品离场时另判断。真实模型将剪切合并为一条动作区间，未再把使用中的剪具作为静态展示。[早期重叠候选](evidence/media/crossing.json) · [试行时多报的结果](evidence/media/boundaries/early-repeated-action.json) · [修订后结果](evidence/media/boundaries/verified-action.json)
+
+长片检查验证这一条 85.971667 秒实拍的单次传输和返回。长片的初次输出把 55 秒后端碗及食材画面归为产品展示，该错误留在原始响应。该记录用于容量验收；目前 ±1 秒边界与结果可见性的逐帧实测范围为上述标定短样本。其他片长和其他拍摄题材的模型质量需分别评测。
 
 正式模型输入在运输层始终是一串 JPEG 加对应时码。长片及末尾不足一格的独立核验工具另由 FFprobe 获得原片各帧的显示时间，按时间格计算源帧编号，再独立按编号解码。检查模型采样与独立解码的 JPEG 内容逐字节一致，记录各帧的 SHA-256。 [采样清单](evidence/media/frames.json)
 
@@ -38,6 +42,7 @@
 
 ```sh
 PATH="$PWD/OpenFilm-Ads/packages/openfilm/.dev/tools/bin:$PATH" node --test OpenFilm-Ads/packages/openfilm/studio/server/ad-media.test.mjs
+node --test OpenCut-classic/script/ad-media-v02-boundaries.test.mjs
 OPENCUT_V02_SOURCE_DIR="$source_dir" node OpenCut-classic/script/ad-media-v02-browser.mjs
 OPENCUT_V02_FRAME_REPORT="$report_path" node OpenCut-classic/script/ad-media-v02-frames.mjs "$source_dir/使用/IMG_1880.MOV" "$source_dir/展示/IMG_5707.MP4" "$crossing_sample"
 ```

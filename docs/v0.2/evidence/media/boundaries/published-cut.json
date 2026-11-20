@@ -1,0 +1,29 @@
+{
+  "segment": {
+    "segmentId": "c456bdcf-76bf-4bf7-bb90-90a5350b3f2b",
+    "previewRef": "assets/ad-library/segments/17944397-be97-41f3-9712-3316d055b0ea/50de3df9-8937-43a0-897f-1eb4c6039c36/0.mp4",
+    "contentHash": "b5cb6aac038641989d5992680d9d530b6b1dc2aeb45dc63306845c4475adb290",
+    "sourceInSec": 2.0,
+    "sourceOutSec": 7.233333,
+    "runId": "17944397-be97-41f3-9712-3316d055b0ea"
+  },
+  "ffprobe": {
+    "programs": [],
+    "stream_groups": [],
+    "streams": [
+      {
+        "codec_name": "h264",
+        "width": 480,
+        "height": 854,
+        "avg_frame_rate": "30/1"
+      }
+    ],
+    "format": {
+      "duration": "5.233333"
+    }
+  },
+  "verifiedOutcomeSourceTimes": [
+    4.5,
+    6.7
+  ]
+}
