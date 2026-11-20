@@ -71,7 +71,8 @@ import { ScriptTable } from "./script-table";
 import { OrderPreview } from "./order-preview";
 import { api } from "../ad-library/client";
 import type { QueryResult } from "../ad-library/types";
-import { ChatSidebar } from "./chat-sidebar";
+import { ChatSidebar, type ChatTurn } from "./chat-sidebar";
+import { dispatchProjectChat, resumeProjectChat } from "./project-chat";
 import "./workbench.css";
 
 const emptyCatalog: AdCatalog = { products: [], clips: [] };
@@ -768,18 +769,22 @@ export function AdWorkbench({
 			return "场景「" + scene.name + "」暂无法导出。" + messageOf(error);
 		}
 	}
-	async function send(
-		message: string,
-		turns: { role: "user" | "assistant"; text: string }[],
-		signal: AbortSignal,
-		chatId: string,
-		linkedTaskId?: string,
-		images?: { dataUrl: string }[],
-		pendingBrief?: PendingAdBrief,
-	) {
+	async function send({
+		message, turns, signal, chatId, messageId, choice, linkedTaskId, images, pendingBrief,
+	}: ChatTurn) {
 		return work(
 			"正在理解消息…",
 			async (activeSignal) => {
+				const projectReply = await dispatchProjectChat({
+					turn: { messageId, conversationId: chatId, sourceProjectId: projectId, text: message },
+					linkedTaskId,
+					signal: activeSignal,
+					choice,
+				});
+				if (projectReply) {
+					await reload();
+					return projectReply;
+				}
 				const fixed = fixedChatPlan(message);
 				if (fixed?.action === "unsupported" || fixed?.action === "export_guide")
 					return { text: fixed.text, pendingBrief };
@@ -1147,6 +1152,18 @@ export function AdWorkbench({
 				status={status}
 				onStop={() => abort.current?.abort()}
 				onSend={send}
+				onResume={({ sourceId, chatId, signal }) =>
+					work("正在核对项目任务…", async (activeSignal) => {
+						const result = await resumeProjectChat({
+							messageId: sourceId,
+							conversationId: chatId,
+							sourceProjectId: projectId,
+							signal: activeSignal,
+						});
+						await reload();
+						return result;
+					}, signal)
+				}
 				onOpenTask={selectTask}
 				collapsed={collapsed}
 				onFold={onFold}

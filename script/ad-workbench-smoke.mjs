@@ -123,7 +123,7 @@ try {
 		page.evaluate(
 			() =>
 				new Promise((resolve, reject) => {
-					const open = indexedDB.open("opencut-ad-storyboards", 1);
+					const open = indexedDB.open("opencut-ad-storyboards");
 					open.onerror = () => reject(open.error);
 					open.onsuccess = () => {
 						const db = open.result;

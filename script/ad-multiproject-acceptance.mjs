@@ -17,7 +17,6 @@ const product = {
 	id: "test-shears",
 	name: "验收厨房剪刀",
 	status: "active",
-	skus: [{ id: "test-sku", name: "标准款" }],
 };
 const cases = {
 	shared: {
@@ -38,20 +37,34 @@ const cases = {
 		order: [1, 0],
 	},
 };
+cases.resume = cases["a-b"];
+cases.ambiguous = {
+	input: cases["a-b"].input,
+	subtitles: ["旧字幕", "擦干收好", "用后冲洗"],
+	order: [2, 1],
+};
 const scenario = process.argv[2] ?? "a-b";
-assert.ok(Object.hasOwn(cases, scenario), "Choose a-b, b-a or shared");
+assert.ok(
+	Object.hasOwn(cases, scenario),
+	"Choose a-b, b-a, shared, resume or ambiguous",
+);
 const { input, subtitles, order } = cases[scenario];
 
-async function readDrafts(page) {
+async function readStore(page, store, database = "opencut-ad-storyboards") {
 	return page.evaluate(
-		() =>
+		({ database, store }) =>
 			new Promise((resolve, reject) => {
-				const open = indexedDB.open("opencut-ad-storyboards");
+				const open = indexedDB.open(database);
 				open.onerror = () => reject(open.error);
 				open.onsuccess = () => {
 					const db = open.result;
-					const tx = db.transaction("tasks");
-					const request = tx.objectStore("tasks").getAll();
+					if (!db.objectStoreNames.contains(store)) {
+						db.close();
+						reject(new Error(database + " is missing " + store));
+						return;
+					}
+					const tx = db.transaction(store);
+					const request = tx.objectStore(store).getAll();
 					tx.oncomplete = () => {
 						db.close();
 						resolve(request.result);
@@ -62,7 +75,13 @@ async function readDrafts(page) {
 					};
 				};
 			}),
+		{ database, store },
 	);
+}
+
+async function submit(page, text) {
+	await page.getByLabel("给剪辑 Agent 发消息").fill(text);
+	await page.getByRole("button", { name: "发送消息" }).click();
 }
 
 async function send(page, text) {
@@ -70,10 +89,54 @@ async function send(page, text) {
 		'[data-role="assistant"]:not([data-state="running"])',
 	);
 	const index = await replies.count();
-	await page.getByLabel("给剪辑 Agent 发消息").fill(text);
-	await page.getByRole("button", { name: "发送消息" }).click();
+	await submit(page, text);
 	await replies.nth(index).waitFor();
 	return replies.nth(index).innerText();
+}
+
+// Stop the document before its second project transaction starts. No database
+// entry is injected, removed or rolled back to manufacture a recovery state.
+async function interruptBetweenProjects(page, context, firstDraftId) {
+	const cdp = await context.newCDPSession(page);
+	await cdp.send("Debugger.enable");
+	await page.evaluate((draftId) => {
+		let firstWriteRequested = false;
+		const put = IDBObjectStore.prototype.put;
+		IDBObjectStore.prototype.put = function (record, ...args) {
+			if (this.name === "tasks" && record?.id === draftId)
+				firstWriteRequested = true;
+			return put.call(this, record, ...args);
+		};
+		const transaction = IDBDatabase.prototype.transaction;
+		IDBDatabase.prototype.transaction = function (names, mode, options) {
+			if (
+				this.name === "opencut-ad-storyboards" &&
+				mode === "readwrite" &&
+				[names].flat().includes("projectQueues") &&
+				firstWriteRequested
+			) {
+				debugger;
+			}
+			return transaction.call(this, names, mode, options);
+		};
+	}, firstDraftId);
+	const paused = new Promise((resolve, reject) => {
+		const timeout = setTimeout(
+			() => reject(new Error("No checkpoint between the two project writes")),
+			20_000,
+		);
+		cdp.once("Debugger.paused", () => {
+			clearTimeout(timeout);
+			resolve();
+		});
+	});
+	await page.getByLabel("给剪辑 Agent 发消息").fill(input);
+	const clicked = page.getByRole("button", { name: "发送消息" }).click();
+	await Promise.race([paused, clicked.then(() => paused)]);
+	await page.close();
+	await clicked.catch((error) => {
+		if (!/closed/i.test(error.message)) throw error;
+	});
 }
 
 const browser = await chromium.launch({ channel: "chrome", headless: true });
@@ -114,11 +177,18 @@ try {
 			return request;
 		};
 	});
-	const page = await context.newPage();
-	await page.route("**/api/ad-library/**", (route) => {
-		const endpoint = new URL(route.request().url()).pathname.split("/").at(-1);
+	let page = await context.newPage();
+	await context.route("**/api/ad-library/**", (route) => {
+		const url = new URL(route.request().url());
+		const endpoint = url.pathname.split("/").at(-1);
+		const scopedProduct = {
+			...product,
+			skus: [
+				{ id: "test-sku-" + url.searchParams.get("projectId"), name: "标准款" },
+			],
+		};
 		const fixtures = {
-			catalog: { products: [product], clips: [], coverage: [] },
+			catalog: { products: [scopedProduct], clips: [], coverage: [] },
 			listProducts: [],
 			listAssets: { assets: [] },
 			getMediaProfile: {},
@@ -133,13 +203,15 @@ try {
 	await page.goto(origin + "/projects", { waitUntil: "domcontentloaded" });
 	await page.getByRole("button", { name: "创建第一个项目" }).click();
 	const scopes = [];
-	for (const name of ["A 项目", "B 项目"]) {
+	const projectNames = ["A 项目", "B 项目"];
+	if (scenario === "ambiguous") projectNames.push("A 项目");
+	for (const name of projectNames) {
 		const bar = page.getByRole("banner", { name: "项目栏" });
 		if (scopes.length) {
 			await bar.getByRole("button", { name: "新建项目", exact: true }).click();
 			await page.waitForURL(
 				(url) =>
-					url.href !== scopes[0].url && url.pathname.startsWith("/editor/"),
+					url.href !== scopes.at(-1).url && url.pathname.startsWith("/editor/"),
 			);
 		}
 		await page.getByText("请开始对话", { exact: true }).waitFor();
@@ -151,18 +223,27 @@ try {
 			.getByRole("button", { name: "修改项目名称，当前为" + name })
 			.waitFor();
 		await page.getByLabel("对话引擎").selectOption("local");
-		await send(
+		const draftReply = await send(
 			page,
 			"请按已有脚本起草验收厨房剪刀的广告分镜。\n0–2s 画面：剪辣椒；字幕：剪辣椒\n2–4s 画面：清洁刀片；字幕：旧字幕",
 		);
-		await send(page, "使用演示");
+		const focusReply = await send(page, "使用演示");
 		const url = page.url();
 		const projectId = new URL(url).pathname.split("/").at(-1);
-		const drafts = (await readDrafts(page)).filter(
+		const drafts = (await readStore(page, "tasks")).filter(
 			(draft) => draft.projectId === projectId,
 		);
-		assert.equal(drafts.length, 1, name + " should have one saved draft");
+		assert.equal(
+			drafts.length,
+			1,
+			name +
+				" should have one saved draft. Replies: " +
+				draftReply +
+				" / " +
+				focusReply,
+		);
 		assert.equal(drafts[0].shots[1].subtitle, "旧字幕");
+		assert.equal(drafts[0].skuId, "test-sku-" + projectId);
 		scopes.push({ name, url, projectId, draft: drafts[0] });
 	}
 	await page.goto(scopes[0].url, { waitUntil: "domcontentloaded" });
@@ -170,81 +251,204 @@ try {
 		.getByRole("button", { name: "查看分镜脚本", exact: true })
 		.waitFor();
 	await page.getByLabel("对话引擎").selectOption("local");
-	console.log("Prepared two saved drafts. Submitting:", input);
+	console.log("Submitting", scenario, "to", scopes.length, "isolated projects");
 	recordChanges = true;
-	const reply = await send(page, input);
-	function results(stored) {
-		return scopes.map(({ name, draft }) => {
-			const after = stored.find((item) => item.id === draft.id);
-			assert.ok(after, name + " original draft must remain accessible");
-			return {
-				name,
-				id: after.id,
-				projectId: after.projectId,
-				revision: after.revision,
-				shotId: after.shots[1]?.id,
-				firstSubtitle: after.shots[0]?.subtitle,
-				subtitle: after.shots[1]?.subtitle,
-			};
-		});
-	}
-	// Dispatch can acknowledge the chat message before the second task persists.
-	// A terminal unsupported reply already gives a conclusive failure.
-	let after = results(await readDrafts(page));
-	function committedDraftOrder() {
-		const applied = commits.filter((event) =>
-			scopes.some(
-				({ projectId, draft }, index) =>
-					event.projectId === projectId &&
-					event.draftId === draft.id &&
-					event.revision > draft.revision &&
-					event.subtitle === subtitles[index],
-			),
+	let interrupted;
+	if (scenario === "resume") {
+		await interruptBetweenProjects(page, context, scopes[0].draft.id);
+		page = await context.newPage();
+		await page.route("**/__q06_checkpoint", (route) =>
+			route.fulfill({
+				contentType: "text/html",
+				body: "<title>Read-only checkpoint</title>",
+			}),
 		);
-		return [...new Set(applied.map((event) => event.draftId))];
-	}
-	if (!reply.includes("尚未接入多项目顺序执行")) {
-		const deadline = Date.now() + 30_000;
-		while (
-			(!after.every((item, index) => item.subtitle === subtitles[index]) ||
-				committedDraftOrder().length < scopes.length) &&
-			Date.now() < deadline
-		) {
-			await delay(100);
-			after = results(await readDrafts(page));
+		await page.goto(origin + "/__q06_checkpoint");
+		const entries = await readStore(page, "projectQueues");
+		assert.equal(entries.length, 1);
+		interrupted = entries[0];
+		assert.deepEqual(
+			interrupted.runs.map((run) => run.status),
+			["applied", "queued"],
+		);
+		const checkpointDrafts = await readStore(page, "tasks");
+		for (const [i, { draft }] of scopes.entries()) {
+			const saved = checkpointDrafts.find((entry) => entry.id === draft.id);
+			assert.equal(saved.revision, draft.revision + (i === 0 ? 1 : 0));
+			assert.equal(saved.shots[1].subtitle, i === 0 ? subtitles[0] : "旧字幕");
+		}
+		await page.goto(scopes[0].url, { waitUntil: "domcontentloaded" });
+		await page
+			.getByRole("button", { name: "恢复项目任务", exact: true })
+			.click();
+	} else {
+		const reply = await send(page, input);
+		console.log("Initial reply:", reply);
+		if (scenario === "ambiguous") {
+			const choices = [scopes[0], scopes[2]].map(({ name, projectId }) =>
+				page.getByRole("button", {
+					name: "选择项目 " + name + "（" + projectId + "）",
+					exact: true,
+				}),
+			);
+			for (const choice of choices) await choice.waitFor();
+			const candidates = page.getByRole("button", { name: /^选择项目 / });
+			assert.equal(await candidates.count(), choices.length);
+			const unchanged = await readStore(page, "tasks");
+			for (const { draft } of scopes)
+				assert.deepEqual(
+					unchanged.find((item) => item.id === draft.id),
+					draft,
+				);
+			await choices[1].click();
 		}
 	}
-	console.log(
-		JSON.stringify({
-			input,
-			reply,
-			before: scopes.map(({ name, draft }) => ({
-				name,
-				revision: draft.revision,
-			})),
-			after,
-			committedOrder: commits,
-		}),
+
+	const conversations = await readStore(
+		page,
+		"chats",
+		"opencut-ad-conversations",
 	);
-	for (const [i, scope] of scopes.entries()) {
-		assert.equal(after[i].projectId, scope.projectId);
-		assert.equal(after[i].shotId, scope.draft.shots[1].id);
-		assert.equal(after[i].firstSubtitle, scope.draft.shots[0].subtitle);
-		assert.equal(
-			after[i].subtitle,
-			subtitles[i],
-			"Q06: " + scope.name + " second shot must change",
+	const sourceTurns = conversations.flatMap((chat) =>
+		chat.messages
+			.filter((message) => message.role === "user" && message.text === input)
+			.map((message) => ({ conversationId: chat.id, messageId: message.id })),
+	);
+	assert.equal(sourceTurns.length, 1, "one original user turn for both tasks");
+	const [source] = sourceTurns;
+	let queue;
+	const deadline = Date.now() + 15_000;
+	do {
+		const entries = await readStore(page, "projectQueues");
+		queue = entries.find((item) => item.messageId === source.messageId);
+		if (
+			queue?.runs.every((run) => run.status === "applied") ||
+			queue?.runs.some((run) => run.status === "failed")
+		)
+			break;
+		await delay(100);
+	} while (Date.now() < deadline);
+	assert.ok(queue, "the original message must have a durable queue");
+	assert.equal(queue.text, input);
+	assert.equal(queue.conversationId, source.conversationId);
+	assert.equal(queue.sourceProjectId, scopes[0].projectId);
+	assert.deepEqual(
+		queue.runs.map((run) => run.status),
+		["applied", "applied"],
+	);
+	const runIds = queue.runs.map((run) => run.runId);
+	assert.ok(runIds.every((id) => typeof id === "string" && id.length));
+	assert.equal(new Set(runIds).size, order.length);
+	const operations = queue.runs.map((run) => run.operationId);
+	assert.ok(operations.every((id) => typeof id === "string" && id.length));
+	assert.equal(new Set(operations).size, order.length);
+	if (interrupted) {
+		assert.equal(interrupted.messageId, source.messageId);
+		assert.deepEqual(
+			interrupted.runs.map((run) => run.runId),
+			runIds,
 		);
-		assert.ok(after[i].revision > scope.draft.revision);
+		assert.deepEqual(
+			interrupted.runs[0],
+			queue.runs[0],
+			"first receipt and timestamps must survive resumption",
+		);
 	}
 	assert.deepEqual(
-		committedDraftOrder(),
-		order.map((index) => scopes[index].draft.id),
-		"Q06: the first committed changes must follow the named project order",
+		queue.runs.map((run) => run.ordinal),
+		[1, 2],
 	);
-	// This uses the current storyboard persistence contract. When the run store
-	// is implemented, also check its two distinct run IDs and recovery in T04.
-	console.log("PASS Q06 two-project draft results and durable commit order");
+	for (const [index, run] of queue.runs.entries()) {
+		const i = order[index];
+		const { projectId, draft } = scopes[i];
+		assert.equal(run.projectId, projectId);
+		assert.equal(run.draftId, draft.id);
+		assert.equal(run.expectedRevision, draft.revision);
+		assert.equal(run.shotId, draft.shots[1].id);
+		assert.ok(
+			Number.isFinite(run.startedAt) && Number.isFinite(run.completedAt),
+		);
+		assert.ok(run.startedAt <= run.completedAt);
+		assert.equal(run.receipt.projectId, projectId);
+		assert.equal(run.receipt.draftId, draft.id);
+		assert.equal(run.receipt.revision, draft.revision + 1);
+		assert.equal(run.receipt.shotId, draft.shots[1].id);
+		assert.equal(run.receipt.subtitle, subtitles[i]);
+	}
+	assert.ok(queue.runs[0].completedAt <= queue.runs[1].startedAt);
+	const receipt = page
+		.locator('[data-role="assistant"][data-state="done"]')
+		.filter({ hasText: "分镜版本" })
+		.last();
+	await receipt.waitFor();
+	const lines = (await receipt.innerText())
+		.split("\n")
+		.filter((line) => line.includes("分镜版本"));
+	assert.equal(
+		lines.length,
+		order.length,
+		"both operation receipts must be shown in chat",
+	);
+	for (const [index, i] of order.entries()) {
+		assert.ok(
+			lines[index].includes(scopes[i].name) &&
+				lines[index].includes("「" + subtitles[i] + "」"),
+		);
+		assert.ok(
+			lines[index].includes("分镜版本 " + queue.runs[index].receipt.revision),
+		);
+	}
+
+	// Compare actual committed writes, including unexpected duplicate updates.
+	// Browsers deliver the host binding asynchronously after IndexedDB completes.
+	const wantedIds = order.map((i) => scopes[i].draft.id);
+	const committed = () =>
+		commits.filter((event) =>
+			scopes.some(
+				({ draft }) =>
+					event.draftId === draft.id && event.revision > draft.revision,
+			),
+		);
+	const commitDeadline = Date.now() + 2000;
+	while (committed().length < order.length && Date.now() < commitDeadline)
+		await delay(20);
+
+	for (const [i, { url, projectId, draft }] of scopes.entries()) {
+		await page.goto(url, { waitUntil: "domcontentloaded" });
+		await page
+			.getByRole("button", { name: "查看分镜脚本", exact: true })
+			.click();
+		const table = page.getByRole("table", { name: "分镜脚本", exact: true });
+		await table.getByText(subtitles[i], { exact: true }).waitFor();
+		const saved = (await readStore(page, "tasks")).find(
+			(item) => item.id === draft.id,
+		);
+		assert.equal(saved.projectId, projectId);
+		assert.equal(saved.skuId, draft.skuId);
+		assert.equal(saved.shots[1].skuId, draft.shots[1].skuId);
+		assert.equal(saved.shots[1].id, draft.shots[1].id);
+		assert.deepEqual(saved.shots[0], draft.shots[0]);
+		assert.equal(saved.shots[1].subtitle, subtitles[i]);
+		assert.equal(saved.revision, draft.revision + (order.includes(i) ? 1 : 0));
+	}
+	assert.deepEqual(
+		committed().map((event) => event.draftId),
+		wantedIds,
+		"each intended draft must be committed exactly once in named order",
+	);
+	const finalQueues = await readStore(page, "projectQueues");
+	assert.equal(finalQueues.length, 1, "no new queue on refresh or resumption");
+	assert.deepEqual(finalQueues[0], queue);
+	console.log(
+		JSON.stringify({
+			scenario,
+			input,
+			source,
+			runs: queue.runs,
+			committed: committed(),
+		}),
+	);
+	console.log("PASS Q06", scenario);
 } finally {
 	await browser.close();
 }

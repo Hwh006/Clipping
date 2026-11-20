@@ -125,8 +125,8 @@ export function fixedChatPlan(message: string): ChatPlan | undefined {
 	const amendment = clauses.find(
 		(s) => changeRequest.test(s) && !negativeChange.test(s),
 	);
-	// Until the multi-project dispatcher is connected, do not send a multi-
-	// target write to the mounted editor. Ignore replacement copy and examples.
+	// Multi-project requests that reach this single-project planner must not
+	// be applied to the mounted project. Ignore replacement copy and examples.
 	const targetClause = request.split(/改成|改为|换成|替换为|设为/, 1)[0];
 	const multipleProjects =
 		/(?:项目|工程).{0,24}(?:和|与|及|、).{0,24}(?:项目|工程)|(?:两|多|所有|全部|各)(?:个)?(?:项目|工程)/.test(
@@ -144,7 +144,7 @@ export function fixedChatPlan(message: string): ChatPlan | undefined {
 	)
 		return {
 			action: "answer",
-			text: "当前开发版尚未接入多项目顺序执行，本条请求未写入。",
+			text: "请按项目明确要执行的操作，本条请求未写入。",
 		};
 	if (clauses.length === 1 && amendment) {
 		const prefix = request.match(
@@ -272,7 +272,7 @@ export function describeAmendment(before: AdShot[], after: AdShot[]) {
 	});
 }
 const chineseDigits = "零一二三四五六七八九";
-function mentionedShot(message: string) {
+export function mentionedShot(message: string) {
 	const raw = message.match(
 		/(?:第\s*([\d一二三四五六七八九十]+)\s*(?:个)?镜|镜头\s*(\d+))/,
 	);

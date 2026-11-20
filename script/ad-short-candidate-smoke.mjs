@@ -89,7 +89,7 @@ async function runScenario(browser, repairGap) {
 				shots,
 			};
 			await new Promise((resolve, reject) => {
-				const req = indexedDB.open("opencut-ad-storyboards", 1);
+				const req = indexedDB.open("opencut-ad-storyboards");
 				req.onerror = () => reject(req.error);
 				req.onsuccess = () => {
 					const db = req.result;
@@ -169,7 +169,7 @@ async function runScenario(browser, repairGap) {
 		const receipt = await page.evaluate(
 			(id) =>
 				new Promise((resolve, reject) => {
-					const req = indexedDB.open("opencut-ad-storyboards", 1);
+					const req = indexedDB.open("opencut-ad-storyboards");
 					req.onsuccess = () => {
 						const db = req.result,
 							get = db.transaction("tasks").objectStore("tasks").get(id);

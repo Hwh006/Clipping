@@ -37,15 +37,18 @@ export interface AdTask extends Storyboard {
 }
 
 let opening: Promise<IDBDatabase> | undefined;
-function database() {
+export function storyboardDatabase() {
 	if (!opening) {
 		opening = new Promise<IDBDatabase>((resolve, reject) => {
-			const request = indexedDB.open("opencut-ad-storyboards", 1);
+			const request = indexedDB.open("opencut-ad-storyboards", 2);
 			request.onupgradeneeded = () => {
-				const store = request.result.createObjectStore("tasks", {
-					keyPath: "id",
-				});
-				store.createIndex("project", "projectId");
+				const db = request.result;
+				const tasks = db.objectStoreNames.contains("tasks")
+					? request.transaction!.objectStore("tasks")
+					: db.createObjectStore("tasks", { keyPath: "id" });
+				if (!tasks.indexNames.contains("project"))
+					tasks.createIndex("project", "projectId");
+				db.createObjectStore("projectQueues", { keyPath: "messageId" });
 			};
 			request.onsuccess = () => {
 				const db = request.result;
@@ -65,23 +68,21 @@ function database() {
 }
 
 export async function loadTasks(projectId: string): Promise<AdTask[]> {
-	const db = await database();
+	const db = await storyboardDatabase();
 	return new Promise((resolve, reject) => {
-		const request = db
+		const request: IDBRequest<AdTask[]> = db
 			.transaction("tasks")
 			.objectStore("tasks")
 			.index("project")
 			.getAll(projectId);
 		request.onsuccess = () =>
-			resolve(
-				(request.result as AdTask[]).sort((a, b) => b.updatedAt - a.updatedAt),
-			);
+			resolve(request.result.sort((a, b) => b.updatedAt - a.updatedAt));
 		request.onerror = () => reject(request.error);
 	});
 }
 
 export async function saveTask(task: AdTask): Promise<AdTask> {
-	const db = await database();
+	const db = await storyboardDatabase();
 	return new Promise((resolve, reject) => {
 		const tx = db.transaction("tasks", "readwrite");
 		const store = tx.objectStore("tasks");

@@ -29,6 +29,8 @@ import { useContainerSize } from "@/hooks/use-container-size";
 import { Button } from "@/components/ui/button";
 import { useOverlayOpenChange } from "@/components/ui/use-overlay-open-change";
 import type { AdCatalog, PendingAdBrief } from "@/lib/ad-script";
+import type { PendingProjectChoice, ProjectReply } from "./project-chat";
+import { loadProjectQueue } from "./project-queue";
 import "./chat-sidebar.css";
 
 type Role = "user" | "assistant";
@@ -36,9 +38,8 @@ interface ClipLink {
 	label: string;
 	url: string;
 }
-interface Reply {
+interface Reply extends ProjectReply {
 	pendingBrief?: PendingAdBrief;
-	text: string;
 	taskId?: string;
 	clips?: ClipLink[];
 }
@@ -50,6 +51,7 @@ type DraftFile =
 	| { kind: "image"; name: string; dataUrl: string }
 	| { kind: "script"; name: string; content: string };
 interface ChatMessage extends Reply {
+	sourceMessageId?: string;
 	images?: ChatImage[];
 	id: string;
 	role: Role;
@@ -62,6 +64,17 @@ interface Chat {
 	title: string;
 	messages: ChatMessage[];
 }
+export interface ChatTurn {
+	message: string;
+	turns: { role: Role; text: string }[];
+	signal: AbortSignal;
+	chatId: string;
+	linkedTaskId?: string;
+	images?: { dataUrl: string }[];
+	pendingBrief?: PendingAdBrief;
+	messageId: string;
+	choice?: { pending: PendingProjectChoice; projectId: string };
+}
 export interface ChatSidebarProps {
 	projectId: string;
 	engine: "local" | "codex";
@@ -69,15 +82,12 @@ export interface ChatSidebarProps {
 	busy: boolean;
 	status: string;
 	onStop: () => void;
-	onSend: (
-		message: string,
-		history: { role: Role; text: string }[],
-		signal: AbortSignal,
-		chatId: string,
-		linkedTaskId?: string,
-		images?: { dataUrl: string }[],
-		pendingBrief?: PendingAdBrief,
-	) => Promise<Reply>;
+	onSend: (turn: ChatTurn) => Promise<Reply>;
+	onResume: (input: {
+		sourceId: string;
+		chatId: string;
+		signal: AbortSignal;
+	}) => Promise<Reply | undefined>;
 	captureFrame?: () => Promise<string>;
 	onOpenTask: (id?: string) => void;
 	collapsed: boolean;
@@ -191,6 +201,41 @@ export function ChatSidebar(props: ChatSidebarProps) {
 	return <ProjectChat key={props.projectId} {...props} />;
 }
 
+function QueueRecovery({
+	sourceId,
+	chatId,
+	disabled,
+	onRecover,
+}: {
+	sourceId: string;
+	chatId: string;
+	disabled: boolean;
+	onRecover: () => void;
+}) {
+	const [available, setAvailable] = useState(false);
+	useEffect(() => {
+		let active = true;
+		void loadProjectQueue(sourceId)
+			.then((queue) => {
+				if (active) setAvailable(queue?.conversationId === chatId);
+			})
+			.catch(() => {});
+		return () => {
+			active = false;
+		};
+	}, [sourceId, chatId]);
+	return available ? (
+		<button
+			type="button"
+			className="ad-chat-card"
+			disabled={disabled}
+			onClick={onRecover}
+		>
+			恢复项目任务
+		</button>
+	) : null;
+}
+
 function ProjectChat({
 	projectId,
 	catalog,
@@ -199,6 +244,7 @@ function ProjectChat({
 	busy,
 	status,
 	onSend,
+	onResume,
 	onStop,
 	onOpenTask,
 	collapsed,
@@ -378,19 +424,56 @@ function ProjectChat({
 		loaded &&
 		(!!text.trim() || files.length > 0) &&
 		(!hasImages || engine === "codex");
-	async function send() {
-		const images = files.flatMap((f) =>
+	async function send(selection?: {
+		pending: PendingProjectChoice;
+		projectId: string;
+	}) {
+		const latestReply = current?.messages.at(-1);
+		const waiting = latestReply?.pendingProject;
+		const ordinalReply = text
+			.trim()
+			.match(/^(?:选择|选)?第?\s*(\d+)\s*(?:个|项)?$/);
+		const selected =
+			ordinalReply && waiting?.candidates[Number(ordinalReply[1]) - 1];
+		const choice =
+			selection ??
+			(selected && waiting && !files.length
+				? { pending: waiting, projectId: selected.id }
+				: undefined);
+		if (
+			choice &&
+			(waiting?.source.messageId !== choice.pending.source.messageId ||
+				!waiting?.candidates.some((item) => item.id === choice.projectId))
+		)
+			return;
+		const attachments = choice ? [] : files;
+		const images = attachments.flatMap((f) =>
 			f.kind === "image" ? [{ name: f.name, dataUrl: f.dataUrl }] : [],
 		);
-		const scripts = files.flatMap((f) =>
+		const scripts = attachments.flatMap((f) =>
 			f.kind === "script"
 				? ["【附带脚本原文 · " + f.name + "】\n" + f.content]
 				: [],
 		);
-		const input =
-			[text.trim(), ...scripts].filter(Boolean).join("\n\n") ||
-			(images.length ? "请查看本轮附带的参考图。" : "");
-		if (!canSend || !input || !current || controller.current) return;
+		const input = selection
+			? "选择项目 " +
+				selection.pending.candidates.find(
+					(item) => item.id === selection.projectId,
+				)?.name +
+				"（" +
+				selection.projectId +
+				"）"
+			: [text.trim(), ...scripts].filter(Boolean).join("\n\n") ||
+				(images.length ? "请查看本轮附带的参考图。" : "");
+		if (
+			(selection ? busy || !loaded : !canSend) ||
+			!input ||
+			!current ||
+			controller.current
+		)
+			return;
+		const messageId = crypto.randomUUID();
+		const sourceMessageId = choice?.pending.source.messageId ?? messageId;
 		const chat = current,
 			pendingId = crypto.randomUUID(),
 			runner = new AbortController();
@@ -409,31 +492,41 @@ function ProjectChat({
 				messages: [
 					...c.messages,
 					{
-						id: crypto.randomUUID(),
+						id: messageId,
 						role: "user",
 						text: input,
 						state: "done",
 						...(images.length ? { images } : {}),
 					},
-					{ id: pendingId, role: "assistant", text: "", state: "running" },
+					{
+						id: pendingId,
+						sourceMessageId,
+						role: "assistant",
+						text: "",
+						state: "running",
+					},
 				],
 			}));
 			sent = true;
-			setFiles([]);
-			setText("");
+			if (!selection) {
+				setFiles([]);
+				setText("");
+			}
 			setPreference(pref + ":active", chat.id);
 			runner.signal.throwIfAborted();
-			const result = await onSend(
-				input,
-				previous,
-				runner.signal,
-				chat.id,
-				currentTaskId,
-				images.map(({ dataUrl }) => ({ dataUrl })),
-				chat.messages
-					.filter((m) => m.role === "assistant" && m.state === "done")
-					.at(-1)?.pendingBrief,
-			);
+			const result = await onSend({
+				message: input,
+				turns: previous,
+				signal: runner.signal,
+				chatId: chat.id,
+				messageId,
+				choice,
+				linkedTaskId: currentTaskId,
+				images: images.map(({ dataUrl }) => ({ dataUrl })),
+				pendingBrief: chat.messages.findLast(
+					(m) => m.role === "assistant" && m.state === "done",
+				)?.pendingBrief,
+			});
 			runner.signal.throwIfAborted();
 			await save(chat, (c) => ({
 				...c,
@@ -449,6 +542,13 @@ function ProjectChat({
 					? e.message
 					: "对话执行失败。";
 			if (sent) {
+				// Closing the editor can interrupt delivery after a durable write.
+				// Keep that reply recoverable under its original user message.
+				if (
+					!alive.current &&
+					(await loadProjectQueue(sourceMessageId).catch(() => undefined))
+				)
+					return;
 				try {
 					await save(chat, (c) => ({
 						...c,
@@ -468,6 +568,39 @@ function ProjectChat({
 				controller.current = null;
 				if (alive.current) setLive("");
 			}
+		}
+	}
+	async function recover({
+		chat,
+		message,
+	}: {
+		chat: Chat;
+		message: ChatMessage;
+	}) {
+		if (controller.current || busy || !message.sourceMessageId) return;
+		const runner = new AbortController();
+		controller.current = runner;
+		setLive(message.id);
+		setError("");
+		try {
+			const reply = await onResume({
+				sourceId: message.sourceMessageId,
+				chatId: chat.id,
+				signal: runner.signal,
+			});
+			if (!reply) throw new Error("未找到本对话的任务记录。");
+			await save(chat, (saved) => ({
+				...saved,
+				messages: saved.messages.map((item) =>
+					item.id === message.id ? { ...item, ...reply, state: "done" } : item,
+				),
+			}));
+		} catch (cause) {
+			if (alive.current)
+				setError(cause instanceof Error ? cause.message : "无法恢复项目任务。");
+		} finally {
+			controller.current = null;
+			if (alive.current) setLive("");
 		}
 	}
 	function stop() {
@@ -596,7 +729,7 @@ function ProjectChat({
 														{status || "正在处理…"}
 													</>
 												) : (
-													"此轮未收到执行结果，可重新发送需求。"
+													"此轮尚未收到执行结果。"
 												)}
 											</p>
 										) : (
@@ -605,6 +738,37 @@ function ProjectChat({
 												{m.text}
 											</p>
 										)}
+										{m.sourceMessageId &&
+											(m.state === "running" || m.state === "error") &&
+											m.id !== live &&
+											current && (
+												<QueueRecovery
+													sourceId={m.sourceMessageId}
+													chatId={current.id}
+													disabled={working}
+													onRecover={() =>
+														void recover({ chat: current, message: m })
+													}
+												/>
+											)}
+										{m.pendingProject &&
+											m.id === current?.messages.at(-1)?.id &&
+											m.pendingProject.candidates.map((project) => (
+												<button
+													type="button"
+													key={project.id}
+													className="ad-chat-card"
+													disabled={working}
+													onClick={() =>
+														void send({
+															pending: m.pendingProject!,
+															projectId: project.id,
+														})
+													}
+												>
+													选择项目 {project.name}（{project.id}）
+												</button>
+											))}
 										{m.images?.map((img, i) => (
 											<figure key={i} className="ad-chat-picture">
 												<img src={img.dataUrl} alt={img.name} />

@@ -109,3 +109,9 @@ export async function planChat(input: PlanChatInput): Promise<ChatPlan> {
 	if (!res.ok) throw new Error(result.error || "聊天 Agent 调用失败。");
 	return guardChatPlan(input.message, result);
 }
+
+export {
+	mayContainProjectRequests,
+	parseProjectRequests,
+	type ProjectChoice,
+} from "../../../../../rust/ad-script/project-requests";
