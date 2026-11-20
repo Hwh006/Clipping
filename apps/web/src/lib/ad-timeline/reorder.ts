@@ -13,11 +13,15 @@ interface Slot {
 	delta: number;
 }
 
-export function reorderAdTracks(
-	scene: TScene,
-	receipt: AdTimelineReceipt,
-	order: string[],
-) {
+export function reorderAdTracks({
+	scene,
+	receipt,
+	order,
+}: {
+	scene: TScene;
+	receipt: AdTimelineReceipt;
+	order: string[];
+}) {
 	const slots: Slot[] = receipt.shots.map(({ id, start, duration }) => ({
 		id,
 		start: Math.round(start * TICKS_PER_SECOND),
@@ -53,21 +57,27 @@ export function reorderAdTracks(
 		cursor += slot.end - slot.start;
 	}
 	const moved = slots.filter((s) => s.delta !== 0);
-	const touched = (start: number, end: number) =>
+	const touched = ({ start, end }: { start: number; end: number }) =>
 		moved.some(
 			(s) =>
 				(start < s.end && end > s.start) ||
 				(start < s.end + s.delta && end > s.start + s.delta),
 		);
 	const bookmark = scene.bookmarks.find((mark) =>
-		touched(mark.time, mark.time + (mark.duration || 1)),
+		touched({ start: mark.time, end: mark.time + (mark.duration || 1) }),
 	);
 	if (bookmark)
 		throw new Error(
 			`拟移动区间内有时间标记「${bookmark.note || (bookmark.time / TICKS_PER_SECOND).toFixed(2) + " 秒"}」，请先确认或移开标记。`,
 		);
 
-	function shiftElement(el: TimelineElement, track: TimelineTrack) {
+	function shiftElement({
+		el,
+		track,
+	}: {
+		el: TimelineElement;
+		track: TimelineTrack;
+	}) {
 		const rowId =
 			el.ad?.rowId ??
 			(el.type === "video" || el.type === "image"
@@ -77,7 +87,7 @@ export function reorderAdTracks(
 		const start = el.startTime;
 		const end = start + el.duration;
 		if (!slot) {
-			if (touched(start, end))
+			if (touched({ start, end }))
 				throw new Error(
 					`轨道「${track.name}」的「${el.name}」位于拟移动区间，但尚未关联分镜。请先在时间线调整它的位置。`,
 				);
@@ -85,7 +95,7 @@ export function reorderAdTracks(
 		}
 		if (
 			(start < slot.start || end > slot.end) &&
-			(slot.delta || touched(start, end))
+			(slot.delta || touched({ start, end }))
 		)
 			throw new Error(
 				`轨道「${track.name}」的「${el.name}」跨出了所属分镜，请先对齐该元素再改序。`,
@@ -95,7 +105,7 @@ export function reorderAdTracks(
 			: el;
 	}
 	function shiftTrack<T extends TimelineTrack>(track: T): T {
-		const elements = track.elements.map((el) => shiftElement(el, track));
+		const elements = track.elements.map((el) => shiftElement({ el, track }));
 		if (elements.every((el, index) => el === track.elements[index]))
 			return track;
 		return {
@@ -113,13 +123,26 @@ export function reorderAdTracks(
 // Recompute positions from the live scene on undo/redo. This preserves edits
 // made to colours, trims and unrelated tracks after the reorder was saved.
 export class AdOrderCommand extends Command {
-	constructor(
-		private editor: EditorCore,
-		private sceneId: string,
-		private before: string[],
-		private after: string[],
-	) {
+	private readonly editor: EditorCore;
+	private readonly sceneId: string;
+	private readonly before: string[];
+	private readonly after: string[];
+	constructor({
+		editor,
+		sceneId,
+		before,
+		after,
+	}: {
+		editor: EditorCore;
+		sceneId: string;
+		before: string[];
+		after: string[];
+	}) {
 		super();
+		this.editor = editor;
+		this.sceneId = sceneId;
+		this.before = before;
+		this.after = after;
 	}
 	execute() {
 		this.apply(this.after);
@@ -134,11 +157,14 @@ export class AdOrderCommand extends Command {
 		const scene = scenes.find((s) => s.id === this.sceneId);
 		if (!scene) return;
 		try {
-			const tracks = reorderAdTracks(
+			const tracks = reorderAdTracks({
 				scene,
-				describeScene(scene, this.editor.media.getAssets()),
+				receipt: describeScene({
+					scene,
+					assets: this.editor.media.getAssets(),
+				}),
 				order,
-			);
+			});
 			if (tracks === scene.tracks) return;
 			if (this.editor.scenes.getActiveSceneOrNull()?.id === scene.id)
 				this.editor.timeline.updateTracks(tracks);

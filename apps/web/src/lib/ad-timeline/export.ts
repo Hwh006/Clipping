@@ -14,8 +14,14 @@ export interface CutExportSnapshot {
 }
 
 /** Read the same export conditions for chat and for the confirmed snapshot. */
-export function inspectAdExport(scene: TScene, assets: MediaAsset[]) {
-	const { shots, revision } = describeScene(scene, assets);
+export function inspectAdExport({
+	scene,
+	assets,
+}: {
+	scene: TScene;
+	assets: MediaAsset[];
+}) {
+	const { shots, revision } = describeScene({ scene, assets });
 	const failed = shots.filter((shot) => shot.queryFailed);
 	if (failed.length)
 		throw new Error(
@@ -43,10 +49,10 @@ export function captureAdExport(
 ): CutExportSnapshot | undefined {
 	const scene = editor.scenes.getActiveScene();
 	if (!scene.tracks.main.adSkuId) return;
-	const { shots, revision, referenced } = inspectAdExport(
+	const { shots, revision, referenced } = inspectAdExport({
 		scene,
-		editor.media.getAssets(),
-	);
+		assets: editor.media.getAssets(),
+	});
 	const project = editor.project.getActive();
 	const title = scene.name.replace(/\s*·\s*广告初剪$/, "").trim() || "广告";
 	const label = shots.some((shot) => shot.gap) ? "初剪" : "成片";

@@ -20,11 +20,15 @@ import type { AdTimelineReceipt, AdTimelineRow } from "./types";
 export * from "./types";
 export { readAdTimeline } from "./receipt";
 
-function sceneForEdit(
-	editor: EditorCore,
-	sceneId: string,
-	expectedRevision?: string,
-) {
+function sceneForEdit({
+	editor,
+	sceneId,
+	expectedRevision,
+}: {
+	editor: EditorCore;
+	sceneId: string;
+	expectedRevision?: string;
+}) {
 	const scene = editor.scenes.getScenes().find((item) => item.id === sceneId);
 	if (!scene?.tracks.main.adSkuId) throw new Error("找不到已保存的广告初剪。");
 	if (expectedRevision && timelineRevision(scene.tracks) !== expectedRevision)
@@ -32,11 +36,15 @@ function sceneForEdit(
 	return scene;
 }
 
-async function publish(
-	editor: EditorCore,
-	scene: TScene,
-	seek?: number,
-): Promise<AdTimelineReceipt> {
+async function publish({
+	editor,
+	scene,
+	seek,
+}: {
+	editor: EditorCore;
+	scene: TScene;
+	seek?: number;
+}): Promise<AdTimelineReceipt> {
 	const before = editor.scenes.getScenes();
 	const previousScene = editor.scenes.getActiveScene();
 	const exists = before.some((item) => item.id === scene.id);
@@ -65,11 +73,12 @@ async function publish(
 		editor.playback.pause();
 		editor.playback.seek({ time: mediaTimeFromSeconds({ seconds: seek }) });
 	}
-	return describeScene(scene, editor.media.getAssets());
+	return describeScene({ scene, assets: editor.media.getAssets() });
 }
 
 const pending = new Map<string, Promise<AdTimelineReceipt>>();
 type GenerateParams = {
+	generation?: { operationId: string; storyboardRevision: number };
 	editor: EditorCore;
 	sceneId?: string;
 	rows: AdTimelineRow[];
@@ -91,6 +100,7 @@ export function generateAdTimeline(
 }
 
 async function generateScene({
+	generation,
 	editor,
 	rows,
 	title,
@@ -104,7 +114,7 @@ async function generateScene({
 	if (previous) {
 		if (previous.tracks.main.adSkuId !== skuId)
 			throw new Error("目标场景已用于其他任务。");
-		return describeScene(previous, editor.media.getAssets());
+		return describeScene({ scene: previous, assets: editor.media.getAssets() });
 	}
 	if (
 		!skuId ||
@@ -112,17 +122,21 @@ async function generateScene({
 		new Set(rows.map((row) => row.id)).size !== rows.length
 	)
 		throw new Error("请提供已确认且镜头编号唯一的分镜。");
-	for (const row of rows) validateRow(row, skuId);
+	for (const row of rows) validateRow({ row, skuId });
 	requireReadyFootage(rows);
 	const assets = new Map<string, MediaAsset>();
 	for (const row of rows) {
 		if (row.clip && !assets.has(row.clip.id))
 			assets.set(
 				row.clip.id,
-				await importAdClip(editor, project.metadata.id, row.clip),
+				await importAdClip({
+					editor,
+					projectId: project.metadata.id,
+					clip: row.clip,
+				}),
 			);
 	}
-	checkProject(editor, project.metadata.id);
+	checkProject({ editor, projectId: project.metadata.id });
 	const scene = buildDefaultScene({ name: title || "广告初剪", isMain: false });
 	scene.id = sceneId;
 	scene.tracks.main.adSkuId = skuId;
@@ -151,7 +165,7 @@ async function generateScene({
 			canvas,
 			asset: row.clip ? assets.get(row.clip.id) : undefined,
 		});
-		scene.tracks = addRowElements(scene.tracks, built);
+		scene.tracks = addRowElements({ tracks: scene.tracks, built });
 		startTicks += built.duration;
 	}
 	if (canvas !== editor.project.getActive().settings.canvasSize)
@@ -159,7 +173,14 @@ async function generateScene({
 			settings: { canvasSize: canvas, originalCanvasSize: canvas },
 			pushHistory: false,
 		});
-	return publish(editor, scene, 0);
+	if (generation) {
+		const revision = timelineRevision(scene.tracks);
+		scene.tracks = {
+			...scene.tracks,
+			main: { ...scene.tracks.main, adGeneration: { ...generation, revision } },
+		};
+	}
+	return publish({ editor, scene, seek: 0 });
 }
 
 export async function replaceAdShot({
@@ -178,14 +199,14 @@ export async function replaceAdShot({
 	targetElementId?: string;
 }) {
 	const projectId = editor.project.getActive().metadata.id;
-	const original = sceneForEdit(editor, sceneId, expectedRevision);
+	const original = sceneForEdit({ editor, sceneId, expectedRevision });
 	if (skuId !== original.tracks.main.adSkuId)
 		throw new Error("该场景属于其他规格。");
-	validateRow(row, skuId);
-	const originalShot = describeScene(
-		original,
-		editor.media.getAssets(),
-	).shots.find((shot) => shot.id === row.id);
+	validateRow({ row, skuId });
+	const originalShot = describeScene({
+		scene: original,
+		assets: editor.media.getAssets(),
+	}).shots.find((shot) => shot.id === row.id);
 	if (!originalShot) throw new Error("目标镜头已移除，请刷新脚本。");
 	const segment = targetElementId
 		? originalShot.segments.find((item) => item.elementId === targetElementId)
@@ -195,10 +216,10 @@ export async function replaceAdShot({
 	if (!row.clip && !originalShot.gap)
 		throw new Error("未找到可采用的替换素材，已保留原画面。");
 	const asset = row.clip
-		? await importAdClip(editor, projectId, row.clip)
+		? await importAdClip({ editor, projectId, clip: row.clip })
 		: undefined;
-	checkProject(editor, projectId);
-	const scene = sceneForEdit(editor, sceneId, expectedRevision);
+	checkProject({ editor, projectId });
+	const scene = sceneForEdit({ editor, sceneId, expectedRevision });
 	const target = segment ?? originalShot;
 	const built = composeRow({
 		row,
@@ -215,34 +236,73 @@ export async function replaceAdShot({
 			: el.ad?.rowId === row.id || elementIds.has(el.id);
 	const start = mediaTimeFromSeconds({ seconds: target.start });
 	const previousDuration = mediaTimeFromSeconds({ seconds: target.duration });
-	const changed = removeAndShift(
-		scene.tracks,
-		belongs,
-		start + previousDuration,
-		built.duration - previousDuration,
-		{
+	const changed = removeAndShift({
+		tracks: scene.tracks,
+		remove: belongs,
+		after: start + previousDuration,
+		delta: built.duration - previousDuration,
+		options: {
 			segment: targetElementId ? { rowId: row.id, start } : undefined,
 		},
-	);
+	});
 	if (targetElementId) built.text = undefined;
-	const tracks = addRowElements(changed, built);
-	return publish(
+	const tracks = addRowElements({ tracks: changed, built });
+	return publish({
 		editor,
-		{ ...scene, tracks, updatedAt: new Date() },
-		target.start,
-	);
+		scene: { ...scene, tracks, updatedAt: new Date() },
+		seek: target.start,
+	});
 }
 
-export async function updateAdSubtitle({ editor, sceneId, rowId, elementId, expectedRevision, text }: {
-	editor: EditorCore; sceneId: string; rowId: string; elementId: string; expectedRevision: string; text: string;
+export async function updateAdSubtitle({
+	editor,
+	sceneId,
+	rowId,
+	elementId,
+	expectedRevision,
+	text,
+}: {
+	editor: EditorCore;
+	sceneId: string;
+	rowId: string;
+	elementId: string;
+	expectedRevision: string;
+	text: string;
 }) {
-	const scene = sceneForEdit(editor, sceneId, expectedRevision);
-	const current = describeScene(scene, editor.media.getAssets()).shots.find((row) => row.id === rowId);
-	if (current?.subtitles?.length !== 1 || current.subtitles[0].elementId !== elementId) throw new Error("字幕目标已变化，请重新选择字幕。");
-	const overlay = scene.tracks.overlay.map((track) => track.type !== "text" ? track : { ...track,
-		elements: track.elements.map((element) => element.id !== elementId ? element : { ...element, name: "字幕 · " + text, params: { ...element.params, content: text } }),
+	const scene = sceneForEdit({ editor, sceneId, expectedRevision });
+	const current = describeScene({
+		scene,
+		assets: editor.media.getAssets(),
+	}).shots.find((row) => row.id === rowId);
+	if (
+		current?.subtitles?.length !== 1 ||
+		current.subtitles[0].elementId !== elementId
+	)
+		throw new Error("字幕目标已变化，请重新选择字幕。");
+	const overlay = scene.tracks.overlay.map((track) =>
+		track.type !== "text"
+			? track
+			: {
+					...track,
+					elements: track.elements.map((element) =>
+						element.id !== elementId
+							? element
+							: {
+									...element,
+									name: "字幕 · " + text,
+									params: { ...element.params, content: text },
+								},
+					),
+				},
+	);
+	return publish({
+		editor,
+		scene: {
+			...scene,
+			tracks: { ...scene.tracks, overlay },
+			updatedAt: new Date(),
+		},
 	});
-	return publish(editor, { ...scene, tracks: { ...scene.tracks, overlay }, updatedAt: new Date() });
 }
 
 export async function setAdQueryStatus({
@@ -260,7 +320,7 @@ export async function setAdQueryStatus({
 	expectedRevision?: string;
 	gapReason?: string;
 }) {
-	const scene = sceneForEdit(editor, sceneId, expectedRevision);
+	const scene = sceneForEdit({ editor, sceneId, expectedRevision });
 	function update<T extends TimelineTrack>(track: T): T {
 		return {
 			...track,
@@ -281,29 +341,64 @@ export async function setAdQueryStatus({
 		main: update(scene.tracks.main),
 		overlay: scene.tracks.overlay.map(update),
 	};
-	return publish(editor, { ...scene, tracks, updatedAt: new Date() });
+	return publish({
+		editor,
+		scene: { ...scene, tracks, updatedAt: new Date() },
+	});
 }
 
 export async function reorderAdTimeline({
 	editor,
 	sceneId,
 	order,
+	caption,
 	expectedRevision,
 }: {
 	editor: EditorCore;
 	sceneId: string;
 	order: string[];
+	caption?: { rowId: string; elementId: string; text: string };
 	expectedRevision: string;
 }): Promise<AdTimelineReceipt> {
 	if (!expectedRevision) throw new Error("缺少预览版本，请重新预览顺序。");
-	const scene = sceneForEdit(editor, sceneId, expectedRevision);
-	const baseline = describeScene(scene, editor.media.getAssets());
-	const tracks = reorderAdTracks(scene, baseline, order);
+	const scene = sceneForEdit({ editor, sceneId, expectedRevision });
+	const baseline = describeScene({ scene, assets: editor.media.getAssets() });
+	let tracks = reorderAdTracks({ scene, receipt: baseline, order });
+	if (caption) {
+		const row = baseline.shots.find((shot) => shot.id === caption.rowId);
+		if (
+			row?.subtitles?.length !== 1 ||
+			row.subtitles[0].elementId !== caption.elementId
+		)
+			throw new Error("字幕已变化，请重新预览。");
+		tracks = {
+			...tracks,
+			overlay: tracks.overlay.map((track) =>
+				track.type !== "text"
+					? track
+					: {
+							...track,
+							elements: track.elements.map((element) =>
+								element.id !== caption.elementId
+									? element
+									: {
+											...element,
+											name: "字幕 · " + caption.text,
+											params: { ...element.params, content: caption.text },
+										},
+							),
+						},
+			),
+		};
+	}
 	if (tracks === scene.tracks) return baseline;
-	const saved = await publish(editor, {
-		...scene,
-		tracks,
-		updatedAt: new Date(),
+	const saved = await publish({
+		editor,
+		scene: {
+			...scene,
+			tracks,
+			updatedAt: new Date(),
+		},
 	});
 	// Register only committed changes. A native command made during the save
 	// has its own history and must not be overwritten by an older snapshot.
@@ -311,12 +406,12 @@ export async function reorderAdTimeline({
 		editor.scenes.getScenes().find((s) => s.id === sceneId)?.tracks === tracks
 	)
 		editor.command.push({
-			command: new AdOrderCommand(
+			command: new AdOrderCommand({
 				editor,
 				sceneId,
-				baseline.shots.map((shot) => shot.id),
-				[...order],
-			),
+				before: baseline.shots.map((shot) => shot.id),
+				after: [...order],
+			}),
 		});
 	return saved;
 }

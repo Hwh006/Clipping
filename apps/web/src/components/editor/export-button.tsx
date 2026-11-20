@@ -151,10 +151,7 @@ function ExportPopover({
 	const restoreSaved = Boolean(adScene && job && !choosingCurrent);
 	useEffect(() => {
 		let active = true;
-		if (!adScene || !scene) {
-			setLoaded(true);
-			return;
-		}
+		if (!adScene || !scene) return;
 		getAdExportJob([activeProject.metadata.id, scene.id])
 			.then((saved) => {
 				if (active) {
@@ -176,7 +173,7 @@ function ExportPopover({
 	}, [activeProject.metadata.id, adScene, scene?.id]);
 
 	const handleExport = async () => {
-		if (busy.current || isExporting || !loaded) return;
+		if (busy.current || isExporting || (adScene && !loaded)) return;
 		busy.current = true;
 		setPreparing(true);
 		setGateError("");
@@ -197,17 +194,51 @@ function ExportPopover({
 					if (!current) throw new Error("当前场景已改变，请重新打开导出面板。");
 					try {
 						const clickId = crypto.randomUUID();
-						const identity = { name: "export_start" as const, entry: "button" as const, runId: clickId, projectId: scope[0], input: { projectId: scope[0], sceneId: scope[1], snapshotId: scope[1] + "/" + current.revision, settings: options } };
-						const confirmation = issueEditorConfirmation({ ...identity, source: { kind: "button", id: clickId } });
-						const started = await runEditorTool({ ...identity, callId: crypto.randomUUID(), operationId: clickId, confirmation,
+						const identity = {
+							name: "export_start" as const,
+							entry: "button" as const,
+							runId: clickId,
+							projectId: scope[0],
+							input: {
+								projectId: scope[0],
+								sceneId: scope[1],
+								snapshotId: scope[1] + "/" + current.revision,
+								settings: options,
+							},
+						};
+						const confirmation = issueEditorConfirmation({
+							...identity,
+							source: { kind: "button", id: clickId },
+						});
+						const started = await runEditorTool({
+							...identity,
+							callId: crypto.randomUUID(),
+							operationId: clickId,
+							confirmation,
 							validateTarget: async () => {
 								const active = editor.scenes.getActiveSceneOrNull();
-								if (editor.project.getActiveOrNull()?.metadata.id !== scope[0] || active?.id !== scope[1] || timelineRevision(active.tracks) !== current.revision)
+								if (
+									editor.project.getActiveOrNull()?.metadata.id !== scope[0] ||
+									active?.id !== scope[1] ||
+									timelineRevision(active.tracks) !== current.revision
+								)
 									return { result: "conflict" as const, value: null };
 							},
-							execute: async () => ({ result: "success", value: await confirmAdExport(scope, current, { ...options, fps: current.settings.fps }, job?.id ?? null, clickId) }),
+							execute: async () => ({
+								result: "success",
+								value: await confirmAdExport({
+									scope,
+									snapshot: current,
+									options: { ...options, fps: current.settings.fps },
+									expectedId: job?.id ?? null,
+									operationId: clickId,
+								}),
+							}),
 						});
-						if (started.status !== "completed" || !started.value) throw new Error(started.message || "确认的场景或修订已变化，请重新打开导出。");
+						if (started.status !== "completed" || !started.value)
+							throw new Error(
+								started.message || "确认的场景或修订已变化，请重新打开导出。",
+							);
 						confirmed = started.value;
 					} finally {
 						releaseAdExport(current);
@@ -218,7 +249,7 @@ function ExportPopover({
 					}
 					if (!isOpen.current) return;
 				}
-				const run = await beginAdExport(scope, confirmed.id);
+				const run = await beginAdExport({ scope, jobId: confirmed.id });
 				attempt = run.job;
 				snapshot = run.snapshot;
 				options = {
@@ -231,11 +262,11 @@ function ExportPopover({
 			}
 			if (!isOpen.current) {
 				if (attempt)
-					await finishAdExport(
-						attempt,
-						"cancelled",
-						"面板已关闭，请重新打开后导出。",
-					);
+					await finishAdExport({
+						job: attempt,
+						state: "cancelled",
+						detail: "面板已关闭，请重新打开后导出。",
+					});
 				return;
 			}
 			const result = await editor.project.export({ snapshot, options });
@@ -245,11 +276,11 @@ function ExportPopover({
 					? "导出已取消。"
 					: result.error || "渲染未返回视频。";
 				if (attempt) {
-					const updated = await finishAdExport(
-						attempt,
-						cancelled ? "cancelled" : "failed",
+					const updated = await finishAdExport({
+						job: attempt,
+						state: cancelled ? "cancelled" : "failed",
 						detail,
-					);
+					});
 					if (isOpen.current && updated) setJob(updated);
 				}
 				if (result.cancelled && isOpen.current)
@@ -257,8 +288,14 @@ function ExportPopover({
 				return;
 			}
 			if (attempt) {
-				await verifyRenderedVideo(result.buffer, getExportMimeType({ format: options.format }));
-				const updated = await finishAdExport(attempt, "rendered");
+				await verifyRenderedVideo({
+					buffer: result.buffer,
+					mime: getExportMimeType({ format: options.format }),
+				});
+				const updated = await finishAdExport({
+					job: attempt,
+					state: "rendered",
+				});
 				if (!updated)
 					throw new Error("其他窗口已开始新的导出，此次结果未下载。");
 				if (isOpen.current) setJob(updated);
@@ -276,9 +313,11 @@ function ExportPopover({
 		} catch (error) {
 			const detail = error instanceof Error ? error.message : String(error);
 			if (attempt) {
-				const updated = await finishAdExport(attempt, "failed", detail).catch(
-					() => undefined,
-				);
+				const updated = await finishAdExport({
+					job: attempt,
+					state: "failed",
+					detail,
+				}).catch(() => undefined);
 				if (isOpen.current && updated) setJob(updated);
 			}
 			if (isOpen.current) setGateError(detail);
@@ -298,7 +337,18 @@ function ExportPopover({
 			{scene?.tracks.main.adSkuId && (
 				<p className="px-3 pt-3 text-xs text-muted-foreground">
 					{scene.name} · 剪辑版本 {timelineRevision(scene.tracks)}
-					{describeScene(scene, editor.media.getAssets()).shots.flatMap((shot, i) => shot.gap ? ["；第 " + (i + 1) + " 镜待补：" + (shot.gapReason || "缺素材")] : []).join("")}
+					{describeScene({ scene, assets: editor.media.getAssets() })
+						.shots.flatMap((shot, i) =>
+							shot.gap
+								? [
+										"；第 " +
+											(i + 1) +
+											" 镜待补：" +
+											(shot.gapReason || "缺素材"),
+									]
+								: [],
+						)
+						.join("")}
 				</p>
 			)}
 			{adScene && job && (
@@ -386,9 +436,7 @@ function ExportPopover({
 													</div>
 													<div className="flex items-center space-x-2">
 														<RadioGroupItem value="webm" id="webm" />
-														<Label htmlFor="webm">
-															WebM（VP9）· 文件更小
-														</Label>
+														<Label htmlFor="webm">WebM（VP9）· 文件更小</Label>
 													</div>
 												</RadioGroup>
 											</SectionContent>
@@ -409,9 +457,7 @@ function ExportPopover({
 												>
 													<div className="flex items-center space-x-2">
 														<RadioGroupItem value="low" id="low" />
-														<Label htmlFor="low">
-															低 · 文件最小
-														</Label>
+														<Label htmlFor="low">低 · 文件最小</Label>
 													</div>
 													<div className="flex items-center space-x-2">
 														<RadioGroupItem value="medium" id="medium" />
@@ -423,9 +469,7 @@ function ExportPopover({
 													</div>
 													<div className="flex items-center space-x-2">
 														<RadioGroupItem value="very_high" id="very_high" />
-														<Label htmlFor="very_high">
-															极高 · 文件最大
-														</Label>
+														<Label htmlFor="very_high">极高 · 文件最大</Label>
 													</div>
 												</RadioGroup>
 											</SectionContent>
@@ -444,9 +488,7 @@ function ExportPopover({
 															setShouldIncludeAudio(!!checked)
 														}
 													/>
-													<Label htmlFor="include-audio">
-														导出时包含音频
-													</Label>
+													<Label htmlFor="include-audio">导出时包含音频</Label>
 												</div>
 											</SectionContent>
 										</Section>
@@ -456,13 +498,13 @@ function ExportPopover({
 								<div className="p-3 pt-0">
 									<Button
 										onClick={handleExport}
-										disabled={!loaded || preparing}
+										disabled={(adScene && !loaded) || preparing}
 										className="w-full gap-2"
 									>
 										<Download className="size-4" />
 										{preparing
 											? "正在准备导出…"
-											: !loaded
+											: adScene && !loaded
 												? "读取确认记录…"
 												: restoreSaved
 													? "按已确认版本导出"

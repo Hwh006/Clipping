@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import {
+	useCallback,
+	useEffect,
+	useEffectEvent,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { Clapperboard, History } from "lucide-react";
 import { toast } from "sonner";
 import { useEditor } from "@/editor/use-editor";
@@ -118,8 +125,18 @@ function allowedClips(draft: AdTask) {
 
 function clipSource(clip: AdCatalog["clips"][number] | undefined) {
 	if (!clip) return undefined;
-	return JSON.stringify([clip.productId, clip.skuId, clip.sourceAssetId, clip.sourceUrl,
-		clip.previewUrl, clip.sourceIn, clip.sourceOut, clip.previewSourceIn, clip.actionIn, clip.actionOut]);
+	return JSON.stringify([
+		clip.productId,
+		clip.skuId,
+		clip.sourceAssetId,
+		clip.sourceUrl,
+		clip.previewUrl,
+		clip.sourceIn,
+		clip.sourceOut,
+		clip.previewSourceIn,
+		clip.actionIn,
+		clip.actionOut,
+	]);
 }
 
 export function AdWorkbench({
@@ -240,12 +257,12 @@ export function AdWorkbench({
 				if (!existing || !inProject()) return;
 				const receipt = readAdTimeline({ editor, sceneId });
 				if (receipt && existing.generationOperationId && !existing.receipt) {
-					const marker = receipt?.generation;
+					const marker = receipt.generation;
 					if (
-						marker &&
-							(marker.operationId !== existing.generationOperationId ||
-								marker.revision !== receipt.revision ||
-								marker.storyboardRevision + 1 !== existing.revision)
+						!marker ||
+						marker.operationId !== existing.generationOperationId ||
+						marker.revision !== receipt.revision ||
+						marker.storyboardRevision + 1 !== existing.revision
 					) {
 						setError(
 							"原初剪的场景或分镜版本已变化，自动回写已暂停。请核对当前工程。",
@@ -260,51 +277,99 @@ export function AdWorkbench({
 			}),
 		[editor, projectId, put],
 	);
-	const resumeMissingGeneration = useEffectEvent(async ({
-		projectId: targetProjectId, input, operationId,
-	}: {
-		projectId: string;
-		input: Record<string, unknown>;
-		operationId: string;
-	}): Promise<ToolOutcome<AdTimelineReceipt | string> | undefined> => {
-		const inProject = () => mounted.current && targetProjectId === projectId &&
-			editor.project.getActiveOrNull()?.metadata.id === projectId;
-		if (!inProject()) return;
-		const conflict = (value: string): ToolOutcome<string> => {
-			setError(value);
-			return { result: "conflict", value };
-		};
-		const draft = (await loadTasks(projectId)).find((item) => item.id === input.storyboardId);
-		if (!draft) return conflict("原分镜已删除，已停止恢复初剪。");
-		const reserved = draft.generationOperationId === operationId && !!draft.initial && !draft.receipt;
-		const sceneId = typeof input.sceneId === "string" ? input.sceneId : reserved ? draft.sceneId : undefined;
-		if (!sceneId) return;
-		const stored = (await storageService.loadProject({id: projectId}))?.project;
-		if (!stored || !inProject()) return;
-		const scene = stored.scenes.find((item) => item.id === sceneId);
-		const mountedScene = editor.scenes.getScenes().find((item) => item.id === sceneId);
-		if (scene || mountedScene) {
-			if (!scene || !mountedScene) return;
-			const marker = scene.tracks.main.adGeneration;
-			if (reserved && marker?.operationId === operationId &&
-				marker.storyboardRevision + 1 === draft.revision &&
-				marker.revision === timelineRevision(scene.tracks) &&
-				marker.revision === timelineRevision(mountedScene.tracks)) return;
-			return conflict("原初剪的场景已变化，当前修订 " + timelineRevision(scene.tracks) + "。请核对当前工程。");
-		}
-		const authorizedDraft = !draft.receipt && (reserved ?
-			draft.sceneId === sceneId && draft.revision === Number(input.storyboardRevision) + 1 :
-			draft.revision === input.storyboardRevision);
-		if (!authorizedDraft || JSON.stringify(allowedClips(draft)) !== JSON.stringify(input.allowed))
-			return conflict("原分镜或候选已变化，当前分镜修订 " + draft.revision + "。请重新核对。");
-		const catalog = await latestCatalog();
-		const byId = new Map(catalog.clips.map((clip) => [clip.id, clip]));
-		if (allowedClips(draft).some((shot) => shot.candidateIds.some((id) =>
-			!byId.has(id) || clipSource(byId.get(id)) !== clipSource(draft.clips[id]))))
-			return conflict("原先确认的素材片段已更新，请重新核对分镜。");
-		if (!inProject()) return;
-		return { result: "success", value: await generateConfirmed({ script: draft, operationId, sceneId }) };
-	});
+	const resumeMissingGeneration = useEffectEvent(
+		async ({
+			projectId: targetProjectId,
+			input,
+			operationId,
+		}: {
+			projectId: string;
+			input: Record<string, unknown>;
+			operationId: string;
+		}): Promise<ToolOutcome<AdTimelineReceipt | string> | undefined> => {
+			const inProject = () =>
+				mounted.current &&
+				targetProjectId === projectId &&
+				editor.project.getActiveOrNull()?.metadata.id === projectId;
+			if (!inProject()) return;
+			const conflict = (value: string): ToolOutcome<string> => {
+				setError(value);
+				toast.error(value);
+				return { result: "conflict", value };
+			};
+			const draft = (await loadTasks(projectId)).find(
+				(item) => item.id === input.storyboardId,
+			);
+			if (!draft) return conflict("原分镜已删除，已停止恢复初剪。");
+			const reserved =
+				draft.generationOperationId === operationId &&
+				!!draft.initial &&
+				!draft.receipt;
+			const sceneId =
+				typeof input.sceneId === "string"
+					? input.sceneId
+					: reserved
+						? draft.sceneId
+						: undefined;
+			if (!sceneId) return;
+			const stored = (await storageService.loadProject({ id: projectId }))
+				?.project;
+			if (!stored || !inProject()) return;
+			const scene = stored.scenes.find((item) => item.id === sceneId);
+			const mountedScene = editor.scenes
+				.getScenes()
+				.find((item) => item.id === sceneId);
+			if (scene || mountedScene) {
+				if (!scene || !mountedScene) return;
+				const marker = scene.tracks.main.adGeneration;
+				if (
+					reserved &&
+					marker?.operationId === operationId &&
+					marker.storyboardRevision + 1 === draft.revision &&
+					marker.revision === timelineRevision(scene.tracks) &&
+					marker.revision === timelineRevision(mountedScene.tracks)
+				)
+					return;
+				return conflict(
+					"原初剪的场景已变化，当前修订 " +
+						timelineRevision(scene.tracks) +
+						"。请核对当前工程。",
+				);
+			}
+			const authorizedDraft =
+				!draft.receipt &&
+				(reserved
+					? draft.sceneId === sceneId &&
+						draft.revision === Number(input.storyboardRevision) + 1
+					: draft.revision === input.storyboardRevision);
+			if (
+				!authorizedDraft ||
+				JSON.stringify(allowedClips(draft)) !== JSON.stringify(input.allowed)
+			)
+				return conflict(
+					"原分镜或候选已变化，当前分镜修订 " +
+						draft.revision +
+						"。请重新核对。",
+				);
+			const catalog = await latestCatalog();
+			const byId = new Map(catalog.clips.map((clip) => [clip.id, clip]));
+			if (
+				allowedClips(draft).some((shot) =>
+					shot.candidateIds.some(
+						(id) =>
+							!byId.has(id) ||
+							clipSource(byId.get(id)) !== clipSource(draft.clips[id]),
+					),
+				)
+			)
+				return conflict("原先确认的素材片段已更新，请重新核对分镜。");
+			if (!inProject()) return;
+			return {
+				result: "success",
+				value: await generateConfirmed({ script: draft, operationId, sceneId }),
+			};
+		},
+	);
 	// Recover a completed native write after reload; also follow edits made directly on the timeline.
 	useEffect(() => {
 		let timer: ReturnType<typeof setTimeout>;
@@ -772,6 +837,7 @@ export function AdWorkbench({
 		const shots = result.shots.map((row) => {
 			const checkedRow = checked.shots.find((item) => item.id === row.id);
 			const prior = t.shots.find((old) => old.id === row.id);
+			if (prior && !changed.some((item) => item.id === row.id)) return prior;
 			return (
 				checkedRow ??
 				(prior
@@ -779,7 +845,7 @@ export function AdWorkbench({
 							...row,
 							candidateIds: prior.candidateIds,
 							selectedIds: prior.selectedIds,
-							search: prior.search,
+							...(prior.search && { search: prior.search }),
 							gap: prior.gap,
 						}
 					: row)
@@ -855,7 +921,13 @@ export function AdWorkbench({
 			clips: catalogClips({ shots: checked.shots, catalog: live }),
 		});
 	}
-	function preparedStoryboard({task: t, sceneId}: {task: AdTask; sceneId: string}): AdTask {
+	function preparedStoryboard({
+		task: t,
+		sceneId,
+	}: {
+		task: AdTask;
+		sceneId: string;
+	}): AdTask {
 		return {
 			...t,
 			sceneId,
@@ -1270,7 +1342,10 @@ export function AdWorkbench({
 			runId?: string;
 		};
 	}) {
-		const sceneId = script.initial && script.sceneId && !script.receipt ? script.sceneId : crypto.randomUUID();
+		const sceneId =
+			script.initial && script.sceneId && !script.receipt
+				? script.sceneId
+				: crypto.randomUUID();
 		await editorWrite({
 			t: script,
 			name: "timeline_generate",

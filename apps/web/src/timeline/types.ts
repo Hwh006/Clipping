@@ -35,6 +35,7 @@ interface BaseTrack {
 
 export interface VideoTrack extends BaseTrack {
 	adSkuId?: string;
+	adGeneration?: { operationId: string; storyboardRevision: number; revision: string };
 	type: "video";
 	elements: (VideoElement | ImageElement)[];
 	muted: boolean;

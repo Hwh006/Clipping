@@ -9,16 +9,22 @@ import { roundMediaTime, mediaTimeFromSeconds, ZERO_MEDIA_TIME } from "@/wasm";
 
 // Agent-approved duration changes move following elements together. The native
 // drag-to-fill workflow only ripples picture/gap positions; voice and titles stay editable.
-export function removeAndShift(
-	tracks: SceneTracks,
-	remove: (el: TimelineElement) => boolean,
-	after: number,
-	delta: number,
-	options: {
+export function removeAndShift({
+	tracks,
+	remove,
+	after,
+	delta,
+	options = {},
+}: {
+	tracks: SceneTracks;
+	remove: (el: TimelineElement) => boolean;
+	after: number;
+	delta: number;
+	options?: {
 		onlyPictures?: boolean;
 		segment?: { rowId: string; start: number };
-	} = {},
-): SceneTracks {
+	};
+}): SceneTracks {
 	function shift(el: TimelineElement): TimelineElement {
 		if (!delta) return el;
 		if (el.startTime >= after) {
@@ -72,7 +78,13 @@ export function removeAndShift(
 	};
 }
 
-export function findAdGap(tracks: SceneTracks, time: number) {
+export function findAdGap({
+	tracks,
+	time,
+}: {
+	tracks: SceneTracks;
+	time: number;
+}) {
 	return tracks.overlay
 		.flatMap((track) => (track.type === "text" ? track.elements : []))
 		.find(
@@ -83,21 +95,24 @@ export function findAdGap(tracks: SceneTracks, time: number) {
 		);
 }
 
-export function fillAdGap(
-	tracks: SceneTracks,
-	picture: VideoElement | ImageElement,
-): SceneTracks | null {
+export function fillAdGap({
+	tracks,
+	picture,
+}: {
+	tracks: SceneTracks;
+	picture: VideoElement | ImageElement;
+}): SceneTracks | null {
 	if (!tracks.main.adSkuId) return null;
-	const gap = findAdGap(tracks, picture.startTime);
+	const gap = findAdGap({ tracks, time: picture.startTime });
 	if (!gap?.ad) return null;
 	const after = gap.startTime + gap.duration;
-	const adjusted = removeAndShift(
+	const adjusted = removeAndShift({
 		tracks,
-		(el) => el.id === gap.id,
+		remove: (el) => el.id === gap.id,
 		after,
-		picture.duration - gap.duration,
-		{ onlyPictures: true },
-	);
+		delta: picture.duration - gap.duration,
+		options: { onlyPictures: true },
+	});
 	return {
 		...adjusted,
 		main: {
@@ -116,11 +131,15 @@ export function fillAdGap(
 
 // A deliberate drop on an existing ad picture replaces just that native element.
 // Keep its crop/transform/effects and the split segment's stable shot identity.
-export function replaceDroppedPicture(
-	tracks: SceneTracks,
-	elementId: string,
-	asset: import("@/media/types").MediaAsset,
-): SceneTracks | null {
+export function replaceDroppedPicture({
+	tracks,
+	elementId,
+	asset,
+}: {
+	tracks: SceneTracks;
+	elementId: string;
+	asset: import("@/media/types").MediaAsset;
+}): SceneTracks | null {
 	if (!tracks.main.adSkuId || asset.type !== "video" || !asset.duration)
 		return null;
 	const videoTracks = [
@@ -136,13 +155,13 @@ export function replaceDroppedPicture(
 		const duration = roundMediaTime({
 			time: Math.min(sourceDuration, target.duration),
 		});
-		const changed = removeAndShift(
+		const changed = removeAndShift({
 			tracks,
-			() => false,
-			target.startTime + target.duration,
-			duration - target.duration,
-			{ onlyPictures: true },
-		);
+			remove: () => false,
+			after: target.startTime + target.duration,
+			delta: duration - target.duration,
+			options: { onlyPictures: true },
+		});
 		const replacement: VideoElement = {
 			...target,
 			name: asset.name,

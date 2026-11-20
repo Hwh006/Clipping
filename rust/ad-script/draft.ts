@@ -632,8 +632,8 @@ export function amendLocal(input: AmendInput): {
 			row.catalogTags = undefined;
 			row.tagRequirements = undefined;
 		}
-		row = groundShotTags(row, catalog);
-		shots[i] = row;
+		const copyOnly = instruction && ["字幕", "口播", "关键词", "转场"].includes(instruction[1]);
+		shots[i] = copyOnly ? row : groundShotTags(row, catalog);
 	}
 	return { shots, method: "逐镜修改（本地）" };
 }

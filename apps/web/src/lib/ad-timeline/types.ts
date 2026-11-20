@@ -70,10 +70,20 @@ export interface AdTimelineShot {
 	queryFailed: boolean;
 	gapReason?: string;
 	segments: AdTimelineSegment[];
-	subtitles?: { elementId: string; text: string; start: number; duration: number }[];
+	subtitles?: {
+		elementId: string;
+		text: string;
+		start: number;
+		duration: number;
+	}[];
 }
 
 export interface AdTimelineReceipt {
+	generation?: {
+		operationId: string;
+		storyboardRevision: number;
+		revision: string;
+	};
 	sceneId: string;
 	revision: string;
 	shots: AdTimelineShot[];

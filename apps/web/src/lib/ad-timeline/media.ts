@@ -4,12 +4,18 @@ import type { MediaAsset } from "@/media/types";
 import { storageService } from "@/services/storage/service";
 import type { AdTimelineClip } from "./types";
 
-export function checkProject(editor: EditorCore, projectId: string) {
+export function checkProject({
+	editor,
+	projectId,
+}: {
+	editor: EditorCore;
+	projectId: string;
+}) {
 	if (editor.project.getActiveOrNull()?.metadata.id !== projectId)
 		throw new Error("剪辑项目已切换，请返回原项目重试。");
 }
 
-async function probe(url: string, name: string) {
+async function probe({ url, name }: { url: string; name: string }) {
 	const response = await fetch(url);
 	if (!response.ok) throw new Error(`读取视频失败（${response.status}）`);
 	const blob = await response.blob();
@@ -20,13 +26,18 @@ async function probe(url: string, name: string) {
 	return { file, data };
 }
 
-export async function importAdClip(
-	editor: EditorCore,
-	projectId: string,
-	clip: AdTimelineClip,
-	{ segment = false }: { segment?: boolean } = {},
-): Promise<MediaAsset> {
-	checkProject(editor, projectId);
+export async function importAdClip({
+	editor,
+	projectId,
+	clip,
+	segment = false,
+}: {
+	editor: EditorCore;
+	projectId: string;
+	clip: AdTimelineClip;
+	segment?: boolean;
+}): Promise<MediaAsset> {
+	checkProject({ editor, projectId });
 	const existing = editor.media
 		.getAssets()
 		.find(
@@ -64,17 +75,20 @@ export async function importAdClip(
 	let offset = segment ? (clip.previewSourceIn ?? clip.sourceIn) : 0;
 	let video: Awaited<ReturnType<typeof probe>>;
 	try {
-		video = await probe(key, segment ? `${clip.label}.mp4` : clip.sourceName);
+		video = await probe({
+			url: key,
+			name: segment ? `${clip.label}.mp4` : clip.sourceName,
+		});
 	} catch (originalError) {
 		if (!clip.previewUrl || clip.previewUrl === key) throw originalError;
 		key = clip.previewUrl;
 		offset = clip.previewSourceIn ?? clip.sourceIn;
-		video = await probe(key, `${clip.label}.mp4`);
+		video = await probe({ url: key, name: `${clip.label}.mp4` });
 	}
 	const { data, file } = video;
 	const { canStore } = await storageService.canStoreFile({ size: file.size });
 	if (!canStore) throw new Error("浏览器空间不足，无法保存选中的视频。");
-	checkProject(editor, projectId);
+	checkProject({ editor, projectId });
 	const url = URL.createObjectURL(file);
 	const asset = await editor.media.addMediaAsset({
 		projectId,

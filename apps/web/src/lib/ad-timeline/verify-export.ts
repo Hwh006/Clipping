@@ -1,5 +1,11 @@
 /** Confirm a decoded video frame before recording the render as completed. */
-export async function verifyRenderedVideo(buffer: ArrayBuffer, mime: string) {
+export async function verifyRenderedVideo({
+	buffer,
+	mime,
+}: {
+	buffer: ArrayBuffer;
+	mime: string;
+}) {
 	if (!buffer.byteLength) throw new Error("渲染未生成可读取的视频文件。");
 	const url = URL.createObjectURL(new Blob([buffer], { type: mime }));
 	const video = document.createElement("video");

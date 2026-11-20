@@ -11,7 +11,7 @@ export function timelineRevision(tracks: SceneTracks): string {
 	if (cached) return cached;
 	// Native commands replace tracks immutably. The fingerprint survives reopening the project.
 	const data = JSON.stringify(tracks, (key, value) =>
-		key === "buffer" ? undefined : value,
+		key === "buffer" || key === "adGeneration" ? undefined : value,
 	);
 	let hash = 2166136261;
 	for (let i = 0; i < data.length; i++)
@@ -21,10 +21,13 @@ export function timelineRevision(tracks: SceneTracks): string {
 	return revision;
 }
 
-export function describeScene(
-	scene: TScene,
-	assets: MediaAsset[],
-): AdTimelineReceipt {
+export function describeScene({
+	scene,
+	assets,
+}: {
+	scene: TScene;
+	assets: MediaAsset[];
+}): AdTimelineReceipt {
 	const shots = new Map<string, AdTimelineShot>();
 	const byId = new Map(assets.map((asset) => [asset.id, asset]));
 	for (const track of [scene.tracks.main, ...scene.tracks.overlay]) {
@@ -80,13 +83,21 @@ export function describeScene(
 			if (element.ad?.role !== "subtitle") continue;
 			const shot = shots.get(element.ad.rowId);
 			if (!shot) continue;
-			(shot.subtitles ??= []).push({ elementId: element.id, text: String(element.params.content ?? ""), start: element.startTime / TICKS_PER_SECOND, duration: element.duration / TICKS_PER_SECOND });
+			(shot.subtitles ??= []).push({
+				elementId: element.id,
+				text: String(element.params.content ?? ""),
+				start: element.startTime / TICKS_PER_SECOND,
+				duration: element.duration / TICKS_PER_SECOND,
+			});
 		}
 	}
 	const sorted = [...shots.values()].sort((a, b) => a.start - b.start);
 	for (const shot of sorted) shot.segments.sort((a, b) => a.start - b.start);
 	return {
 		sceneId: scene.id,
+		...(scene.tracks.main.adGeneration && {
+			generation: scene.tracks.main.adGeneration,
+		}),
 		revision: timelineRevision(scene.tracks),
 		shots: sorted,
 	};
@@ -101,6 +112,6 @@ export function readAdTimeline({
 }): AdTimelineReceipt | null {
 	const scene = editor.scenes.getScenes().find((item) => item.id === sceneId);
 	return scene?.tracks.main.adSkuId
-		? describeScene(scene, editor.media.getAssets())
+		? describeScene({ scene, assets: editor.media.getAssets() })
 		: null;
 }

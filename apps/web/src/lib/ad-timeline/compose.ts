@@ -19,7 +19,13 @@ import {
 } from "@/wasm";
 import type { AdTimelineRow } from "./types";
 
-export function validateRow(row: AdTimelineRow, skuId: string) {
+export function validateRow({
+	row,
+	skuId,
+}: {
+	row: AdTimelineRow;
+	skuId: string;
+}) {
 	if (
 		!row.id ||
 		!Number.isFinite(row.duration) ||
@@ -149,10 +155,13 @@ export function composeRow({
 	};
 }
 
-export function addRowElements(
-	tracks: SceneTracks,
-	built: ReturnType<typeof composeRow>,
-): SceneTracks {
+export function addRowElements({
+	tracks,
+	built,
+}: {
+	tracks: SceneTracks;
+	built: ReturnType<typeof composeRow>;
+}): SceneTracks {
 	const main = built.picture
 		? { ...tracks.main, elements: [...tracks.main.elements, built.picture] }
 		: tracks.main;

@@ -74,11 +74,15 @@ export async function getAdExportJob(
 	const db = await openDb();
 	return stored(db.transaction("jobs").objectStore("jobs").get(scope));
 }
-async function freezeInput(
-	snapshot: CutExportSnapshot,
-	jobId: string,
-	includeAudio: boolean,
-): Promise<StoredInput> {
+async function freezeInput({
+	snapshot,
+	jobId,
+	includeAudio,
+}: {
+	snapshot: CutExportSnapshot;
+	jobId: string;
+	includeAudio: boolean;
+}): Promise<StoredInput> {
 	const sources = new Map<string, SourceAudio>();
 	const tracks = {
 		...snapshot.tracks,
@@ -137,13 +141,19 @@ async function freezeInput(
 		libraryAudio: [...sources.values()],
 	};
 }
-export async function confirmAdExport(
-	scope: Scope,
-	snapshot: CutExportSnapshot,
-	options: ExportOptions,
-	expectedId: string | null,
-	operationId?: string,
-) {
+export async function confirmAdExport({
+	scope,
+	snapshot,
+	options,
+	expectedId,
+	operationId,
+}: {
+	scope: Scope;
+	snapshot: CutExportSnapshot;
+	options: ExportOptions;
+	expectedId: string | null;
+	operationId?: string;
+}) {
 	const job: AdExportJob = {
 		scope,
 		id: crypto.randomUUID(),
@@ -154,11 +164,11 @@ export async function confirmAdExport(
 		options: structuredClone(options),
 		state: "ready",
 	};
-	const input = await freezeInput(
+	const input = await freezeInput({
 		snapshot,
-		job.id,
-		options.includeAudio ?? true,
-	);
+		jobId: job.id,
+		includeAudio: options.includeAudio ?? true,
+	});
 	const db = await openDb();
 	// An atomic replacement keeps the previous confirmed job usable when a Blob write or quota check fails.
 	const tx = db.transaction(["jobs", "inputs"], "readwrite");
@@ -181,7 +191,13 @@ export async function confirmAdExport(
 		throw quotaMessage(error);
 	}
 }
-function hydrate(input: StoredInput, includeAudio: boolean): CutExportSnapshot {
+function hydrate({
+	input,
+	includeAudio,
+}: {
+	input: StoredInput;
+	includeAudio: boolean;
+}): CutExportSnapshot {
 	const snapshot: CutExportSnapshot = {
 		tracks: input.tracks,
 		settings: input.settings,
@@ -230,7 +246,13 @@ function hydrate(input: StoredInput, includeAudio: boolean): CutExportSnapshot {
 		throw error;
 	}
 }
-export async function beginAdExport(scope: Scope, jobId: string) {
+export async function beginAdExport({
+	scope,
+	jobId,
+}: {
+	scope: Scope;
+	jobId: string;
+}) {
 	const db = await openDb(),
 		tx = db.transaction(["jobs", "inputs"], "readwrite");
 	const done = committed(tx);
@@ -252,14 +274,17 @@ export async function beginAdExport(scope: Scope, jobId: string) {
 		try {
 			return {
 				job,
-				snapshot: hydrate(input, job.options.includeAudio ?? true),
+				snapshot: hydrate({
+					input,
+					includeAudio: job.options.includeAudio ?? true,
+				}),
 			};
 		} catch (e) {
-			await finishAdExport(
+			await finishAdExport({
 				job,
-				"failed",
-				"恢复已确认的媒体失败，请重新确认当前时间线。",
-			);
+				state: "failed",
+				detail: "恢复已确认的媒体失败，请重新确认当前时间线。",
+			});
 			throw e;
 		}
 	} catch (error) {
@@ -268,11 +293,15 @@ export async function beginAdExport(scope: Scope, jobId: string) {
 	}
 }
 /** A stale attempt cannot mark a more recent confirmation as successful. */
-export async function finishAdExport(
-	job: AdExportJob,
-	state: Outcome,
-	detail?: string,
-): Promise<AdExportJob | undefined> {
+export async function finishAdExport({
+	job,
+	state,
+	detail,
+}: {
+	job: AdExportJob;
+	state: Outcome;
+	detail?: string;
+}): Promise<AdExportJob | undefined> {
 	const db = await openDb(),
 		tx = db.transaction("jobs", "readwrite"),
 		done = committed(tx);
