@@ -211,7 +211,10 @@ export async function searchRow({
 					queryId,
 					criteriaRevision,
 					criteria: {
-						tags: shot.tags,
+						tags: [...new Set([
+							...shot.tags,
+							...(shot.tagRequirements ?? []).filter((tag) => tag.includes("/")),
+						])],
 						description: shot.visual,
 						plannedDuration: shot.duration,
 					},
