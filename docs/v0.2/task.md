@@ -1,14 +1,14 @@
 # OpenCut Classic V0.2 开发任务与任务级测试
 
-适用版本为 V0.2 开发稿，审计的产品提交为 `f6eb01c`。这里的 T 是开发任务；每个 T 下的 C 是可单独失败的验收用例；E 是在指定环境中得到的执行证据。交付一个任务需核对该任务的全部适用 C。若只测过正常分支、依赖使用替身或缺少真实服务验证，应记录对应范围；正式发布还须通过 T26。
+适用版本为 V0.2 开发稿，初次审计的产品提交为 `f6eb01c`，T04 开发提交为 `361cbe9`。这里的 T 是开发任务；每个 T 下的 C 是可单独失败的验收用例；E 是在指定环境中得到的执行证据。交付一个任务需核对该任务的全部适用 C。若只测过正常分支、依赖使用替身或缺少真实服务验证，应记录对应范围；正式发布还须通过 T26。
 
 [需求与原文出处](./spec.md) · [实施 Plan](./plan.md) · [逐项验收 Checklist](./checklist.md) · [实际测试记录](./test-results.md)
 
-当前 26 个任务共有 109 条检查。8 条已有完整通过证据，7 条已有失败证据，余下 94 条尚缺完整结论。按整项任务统计，26 项均未满足各自全部完成条件。失败集中在 T04 多项目写入和 T26 工程及整版回归。[按检查项查看结果](./checklist.md)
+当前 26 个任务共有 109 条检查。16 条已有完整通过证据，1 条实测失败，92 条仍待补齐证据。T04 的六项均已通过。T26 的全量 lint 失败，真实模型端到端和跨模块异常恢复仍待验收。[逐条状态](./checklist.md) · [开发后复验](./test-results.md#e10)
 
 ## 开发者如何复验一个任务
 
-以 T04 为例，PRD 的 F02 要求一场对话可操作多个项目，用户在 Q06 明确了点名顺序。Plan P02 给出队列与运行身份。准备两份可区分的稿件，从聊天提交一次写入两个项目的请求，记录两次持久化结果及顺序，并核对各自的运行身份。只观察「两个项目都没被改错」无法证明两项操作已执行。[T04 验收场景](./checklist.md#t04) · [本次正向测试 E04](./test-results.md#e04)
+以 T04 为例，PRD 的 F02 要求一场对话可操作多个项目，用户在 Q06 明确了点名顺序。Plan P02 给出队列与运行身份。准备两份可区分的稿件，从聊天提交一次写入两个项目的请求，记录两次持久化结果及顺序，并核对各自的运行身份。只观察「两个项目都没被改错」无法证明两项操作已执行。[T04 验收场景](./checklist.md#t04) · [开发后正向与恢复测试 E10](./test-results.md#e10)
 
 下列命令在 Classic 仓库根目录运行，M 在相邻共享引擎目录运行。U、G、W 为已有回归，Q 为本次补的多项目正向探针。浏览器脚本需要本机 Chrome、Playwright 依赖和 3101 开发服务；W 还需原有实拍基准素材。G 使用隔离素材响应和可解码 MP4。每项测试的实际环境及退出码见执行记录。
 
@@ -17,7 +17,7 @@
 | U | `cd apps/web && bun test ../../rust/ad-script/storyboard.test.ts src/core/managers/__tests__/save-manager.test.ts` | 本地商品/分镜/路由规则、保存与切项目。 |
 | G | `node script/ad-generation-readiness-smoke.mjs` | 隔离项目的真实原生时间线、聊天无写入边界、两入口、陈旧确认。 |
 | W | `node script/ad-workbench-smoke.mjs` | 实拍目录、本地规则、工作台 UI、查片、改稿与生成回归。 |
-| Q | `node script/ad-multiproject-acceptance.mjs` | 默认分别改 A、B 的字幕。参数 `b-a` 反转点名顺序，`shared` 测试两项目修改成相同字幕。 |
+| Q | `node script/ad-multiproject-acceptance.mjs` | 默认分别改 A、B 的字幕。参数 `b-a` 反转点名顺序，`shared` 测相同字幕，`resume` 测中断恢复，`ambiguous` 测同名选择。 |
 | M | `cd ../OpenFilm-Ads && PATH="$PWD/packages/openfilm/.dev/tools/bin:$PATH" node --test packages/openfilm/studio/server/ad-media.test.mjs` | 共享引擎现有合同；需检查跳过项。旧分窗用例通过不能验收新版整片算法。 |
 | TS / L / B | `cd apps/web && ./node_modules/.bin/tsc --noEmit --incremental false`；分别从仓库根运行 `bun run lint:web`、`bun run build:web` | 类型、静态风格与生产构建分别判定；具体失败或环境限制见执行记录。 |
 
@@ -86,8 +86,8 @@
 | 当前代码与测试位置 | [chat-sidebar.tsx](../../apps/web/src/components/editor/ad-workbench/chat-sidebar.tsx) · [task-store.ts](../../apps/web/src/components/editor/ad-workbench/task-store.ts) · [ad-multiproject-acceptance.mjs](../../script/ad-multiproject-acceptance.mjs) |
 | 输入、改动与交付 | 在会话提交和运行调度之间新增持久化队列。保留 messageId、用户原文顺序、每项独立 runId 与 projectId，后续写入和回执按任务归属提交。 |
 | 任务完成判据 | 准备 A、B 两个实际项目和各自基线，从同一聊天点名先 A 后 B。读取两个运行、两次实际结果和时间顺序，核实同消息重放不重复提交。再换 B、A 顺序，结果随用户顺序改变。 |
-| 验证入口 | 运行 Q。它检验真实项目写入和顺序；运行身份、等待及重放另按本组核查。 |
-| 当前证据 | 多项目正向实测三次均失败。要求 A、B 改成不同字幕时，无论点名顺序如何，都只有当前项目 A 升到修订 2，第二镜字幕混入了另一条子指令；B 保持修订 1。两边共享同一句字幕时，系统拒绝执行，两份稿均未修改。 [E04](./test-results.md#e04) · [E02](./test-results.md#e02) |
+| 验证入口 | 运行 Q 的五种参数检验持久化、执行身份、回执归属、中断恢复和同名候选，另运行 G 的 button 场景验证点名不存在的项目时没有误写。 |
+| 当前证据 | T04 通过。两项目从真实聊天入口依序各写一次，每项有独立运行身份和提交回执。同名项目选择及 A 完成后刷新恢复均已验证。范围为已保存的分镜草稿字幕。 [E10](./test-results.md#e10) |
 
 <a id="t05"></a>
 
@@ -425,4 +425,4 @@
 | 输入、改动与交付 | 从真实编辑器串联可绑定素材、已发布片段、同会话两个项目、文案/起草/改稿/初剪以及工作台导出。按同一提交记录单测、类型检查、全仓 lint、生产构建和外部依赖版本。 |
 | 任务完成判据 | 实拍素材进入工作台直至可解码的下载文件，注入跨项目切换和旧版确认，各环节对照版本/区间/作用域。工程命令分别记录退出码；输出缺失、只跑本地规则或任一必需检查未通过均不得整版签收。 |
 | 验证入口 | U、G、W、Q、TS、L、B，以及本组真实媒体和模型的全流程。 |
-| 当前证据 | 单测及两组既有浏览器回归通过。多项目正向测试、全量类型检查、lint 和生产构建均失败。真实模型从素材处理到导出的全链路仍待验收。 [E04](./test-results.md#e04) · [E05](./test-results.md#e05) · [E07](./test-results.md#e07) · [E08](./test-results.md#e08) |
+| 当前证据 | 定向单测、工作台、初剪和多项目回归通过。Web 全量类型检查和生产构建已通过，已从生产产物新建项目、导入视频并刷新读回。全量 lint 和真实跨模块验收仍未通过。 [E10](./test-results.md#e10) · [E11](./test-results.md#e11) |

@@ -2,7 +2,7 @@
 
 2026-11-21（上海时间），产品基线为 `codex/classic-v0.2` 的 `f6eb01c37ea10b106ecc47024ac7086a7ac9b46d`。本轮新增 Q06 验收脚本，并加强了生成回执与实际已保存场景修订的对照。Web 实测使用本机 3101 开发服务、隔离的 Chrome 浏览器存储及本地对话引擎。环境为 Node v24.14.0、Bun 1.4.3、TypeScript 5.9.3、Chrome 157。除明确标出目录的命令外，从 Classic 仓库根执行。
 
-整版尚未通过。两个分镜与保存测试文件、生成场景和工作台回归已通过其现有断言。Q06 按正反两个顺序分别点名项目，都只更新当前项目 A，把另一项目的指令也写进了 A 的字幕。Web 全量类型检查、lint、生产构建均失败。任务及检查项逐项对照见 [Task](./task.md) 和 [Checklist](./checklist.md)。
+当前开发代码为 `fce1332`。T04 分镜草稿字幕修改已通过六项验收，工程类型检查、生产构建及启动导入通过。整版仍有全量 lint、真实模型和跨模块端到端等未通过或待验项。E01–E09 保留初始基线记录和复现输入，开发后的结果见 [T04 复验](#e10) 与 [工程复验](#e11)。
 
 <a id="e01"></a>
 
@@ -39,7 +39,7 @@ button 同时回归否定重做后的查看、先看改稿方案、聊天导出�
 
 <a id="e04"></a>
 
-## E04 Q06 点名两个真实项目的正向验收 · 失败
+## E04 Q06 点名两个真实项目的正向验收 · 初始基线失败
 
 通过编辑器新建且命名 A、B 两个不同项目，分别通过聊天起草并保存有两镜的工作稿，第一镜为「剪辣椒」，第二镜为「旧字幕」，两稿基线修订均为 1。回到 A 原聊天，一次发送两个项目的改动。测试隔离了素材目录，对话使用产品本地引擎，执行结果从两个项目自己的 IndexedDB 草稿读回，并记录提交成功的草稿写入事件。每条命令都重建独立基线。[新增验收脚本](../../script/ad-multiproject-acceptance.mjs) · [T04 场景](./checklist.md#t04)
 
@@ -62,7 +62,7 @@ node script/ad-multiproject-acceptance.mjs shared
 
 <a id="e05"></a>
 
-## E05 Web 全量类型检查 · 失败
+## E05 Web 全量类型检查 · 初始基线失败
 
 在 `apps/web` 执行 `./node_modules/.bin/tsc --noEmit --incremental false`。C26.1 要求零诊断并成功退出。实测退出码 2，12 条诊断如下，路径相对 `apps/web/src/`。
 
@@ -87,13 +87,13 @@ node script/ad-multiproject-acceptance.mjs shared
 
 <a id="e07"></a>
 
-## E07 Web 全量 lint · 失败
+## E07 Web 全量 lint · 初始基线失败
 
 在 Classic 仓库根执行 `bun run lint:web`，退出码 1。C26.3 要求退出码 0。实际报告 218 项，其中 188 个错误、30 个警告。本轮未逐项比较旧版 lint 输出，无法给出本期新增和遗留数。
 
 <a id="e08"></a>
 
-## E08 Web 生产构建与启动 · 构建失败，启动未执行
+## E08 Web 生产构建与启动 · 初始基线构建失败
 
 在 `f6eb01c` 的隔离副本从根执行 `NEXT_TELEMETRY_DISABLED=1 TURBO_TELEMETRY_DISABLED=1 bun run build:web`。首轮因沙箱无法获取 Google Inter 字体退出 1；允许网络取字体后重跑，11.7 秒完成代码编译，接着在 TypeScript 检查退出 1。首个失败位于 `apps/web/src/actions/keybindings/persistence.ts:2:10`，模块未导出 isShortcutKey，与 E05 对应。C26.2 还要求启动构建产物访问项目列表和编辑器；构建未成功，该项未执行。E02–E04 使用的是开发服务。
 
@@ -110,6 +110,46 @@ PATH="$PWD/packages/openfilm/.dev/tools/bin:$PATH" node --test packages/openfilm
 
 最终 10 例通过、0 失败、0 跳过，退出码 0。样本视频真实生成、解码，状态写入 SQLite。识别响应用测试端点或测试注入构造。覆盖旧分窗方式的绝对源时码及局部重试、SKU 重绑后的撤回、刷新失败保留旧结果、空集替换和停机后恢复。最初未加工具路径时只跑了 1 例并跳过 9 例，回环受限时 4 例遇到 EPERM；最终统计取两个条件均满足时的运行。T14、T15 可引用对应的既有行为。新版 0.5 秒全片识别、真实模型的可见证据、六次尝试边界和跨层 UI 仍需专门验收。[共享引擎测试](../../../OpenFilm-Ads/packages/openfilm/studio/server/ad-media.test.mjs)
 
+<a id="e10"></a>
+
+## E10 多项目草稿字幕与恢复 · 通过
+
+功能提交为 `361cbe9`，最终代码复验于 `fce1332`。在本机 3101 开发服务上，每个场景用独立 Chrome 存储，通过工作台创建工程、命名、起草两镜并保存。使用本地对话引擎和受控素材响应。每条命令单独运行，退出码均为 0。[浏览器验收脚本](../../script/ad-multiproject-acceptance.mjs) · [队列与事务](../../apps/web/src/components/editor/ad-workbench/project-queue.ts)
+
+| 检查 | 执行 | 读回结果 |
+| --- | --- | --- |
+| C04.1 | `node script/ad-multiproject-acceptance.mjs a-b` | A 的第二镜仅为「用后冲洗」，B 的第二镜仅为「擦干收好」。原消息生成两个运行及操作 ID，依次提交 A、B。各自分镜从版本 1 到 2，首镜及 SKU 保持正确，聊天分别报告结果。 |
+| C04.2 | 同脚本参数 `b-a` | 同样两份目标字幕，执行和提交顺序同时反转。重开项目的分镜与其各自回执相符。 |
+| C04.3 | 同脚本参数 `resume` | 在 A 的事务完成、B 的写事务开始之前关闭页面。独立只读页看到 A 已提交、B 排队，修订分别为 2、1。回原对话点击「恢复项目任务」后，原消息 ID 和两个运行 ID 均保留，两份稿各只更新一次。 |
+| C04.4 | `node script/ad-generation-readiness-smoke.mjs` 的 button 场景 | 第三个项目打开时，点名两个不存在的工程。发出生成和改字幕请求后，原工程的稿件、场景、活动场景和导出作业均与基线一致。 |
+| C04.5 | Q 脚本参数 `ambiguous` | 两个同名 A 都显示真实项目 ID，选择前两份 A 和 B 的稿均未变。选择另一个 A 后，仅所选 A 和 B 各升到版本 2，当前打开的同名 A 保持版本 1。 |
+| C04.6 | Q 脚本参数 `shared` | 同一个「清洗」写入两份目标稿，按 A、B 顺序分别提交。两项目均读回版本 2 和目标字幕。 |
+
+上述检查覆盖有明确镜号的草稿字幕修改。已有初剪时，入口会提示需要对应项目的时间线能力。生成、换片及人工剪辑回写仍由相关 Task 验收。队列不会把已知失败后的下一项自动派发，人工跳过和取消后的推进政策仍待产品确定。
+
+<a id="e11"></a>
+
+## E11 本轮工程检查与回归
+
+代码提交为 `fce1332`。以下相对工作目录以 Classic 仓库为起点。
+
+| 检查 | 命令或场景 | 结果 |
+| --- | --- | --- |
+| C26.1 全量类型 | 在 `apps/web` 运行 `./node_modules/.bin/tsc --noEmit --incremental false` | 退出 0，无诊断。初始 E05 的 12 条诊断已消除。 |
+| C26.2 生产构建与导入 | 仓库根运行 `bun run build:web`，然后运行 `node script/ad-production-smoke.mjs`，可传另一个已构建的 Classic 检出目录 | 在隔离副本完成正式构建。从构建产物启动独立本机服务，项目列表、重开编辑器、健康与素材目录 API 均返回 200。通过媒体面板导入真实 MP4，刷新同一工程后仍可读，浏览器页面异常为零。 |
+| C26.3 全量 lint | 仓库根运行 `bun run lint:web` | 未通过。结果和基线比较见下文。 |
+| C26.4 用户入口回归 | `apps/web` 内运行 `bun test ../../rust/ad-script/project-requests.test.ts ../../rust/ad-script/storyboard.test.ts src/core/managers/__tests__/save-manager.test.ts`。仓库根运行 G、W 和 E10 的五个 Q 场景 | 单测 25/25，163 个断言。G 的 4 个初剪场景、W 的工作台全流程及 Q 的 5 个浏览器场景各自退出 0。W 保存和重新生成了换 SKU 后的实际片段，页面异常为零。 |
+
+在相同工具链下，旧提交 `4ae72af` 的 lint 为 188 个错误、30 个警告，最终提交为 186 个错误、30 个警告，均退出 1。按文件和严重级别对照，聊天工作台入口和分镜存储各少 1 个错误，其余文件数量相同。
+
+工程层另运行快捷键、旧工程存储迁移、时间线计算和贴纸相关测试，在 `apps/web` 执行以下命令。23 个文件、126 个测试、323 个断言全部通过。预加载器使用项目的真实 WebAssembly 模块。[测试预加载器](../../script/opencut-wasm-test-preload.mjs) · [生产验收](../../script/ad-production-smoke.mjs)
+
+```sh
+bun test --preload ../../script/opencut-wasm-test-preload.mjs src/actions/keybindings/__tests__/persistence.test.ts src/services/storage/migrations/__tests__ src/timeline/__tests__/update-pipeline.test.ts src/timeline/placement/__tests__/resolve.test.ts src/stickers/__tests__
+```
+
+使用原生 Chrome 的独立旧版数据库额外注入了迁移中断和并发修改。中断后原始记录仍可读，重试成功，再次启动无重复迁移。另一窗口的改名和同版本的字段更新被保留，连续冲突会回报可恢复错误。以上检查覆盖工程层的本地状态。
+
 ## 整版完成条件
 
-本次清单共 109 条。7 条已实测失败，分别为多项目 C04.1、C04.2、C04.6 以及工程验收 C26.1–C26.4。其余各项按独立业务断言判断。已有完整通过证据的 8 条为 C01.1、C01.3、C04.4、C10.1、C10.2、C11.1、C11.5、C22.1。其他行即使已有单个分支、代码或历史截图，仍按 [检查清单](./checklist.md) 里的独立断言验收。当前没有一项 T01–T26 的所有子项均有通过证据。真实模型和三项 Skill 的编排、跨项目运行及恢复、0.5 秒整片发布、初剪后字幕编辑，以及从导入贯通到可解码导出文件的 C26.5 / 异常恢复的 C26.6 尚未获得相应整条证据。
+当前 109 条检查中，16 条已有完整通过证据，1 条明确失败，92 条尚待补全。T04 全部六项已通过。T26 仍有 C26.3 全量 lint 失败，C26.5 的真实模型导入至导出、C26.6 的跨模块异常恢复未通过完整实测。其余任务逐条按 [Checklist](./checklist.md) 判定。
