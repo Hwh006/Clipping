@@ -115,6 +115,17 @@
   --ring: hsl(0, 0%, 52%);
 }
 
+.editor-workspace [data-panel] > .panel,
+.editor-workspace .ad-conversation {
+  border: 0;
+  border-radius: 0;
+}
+
+.editor-workspace .editor-divider {
+  flex-shrink: 0;
+  background-color: #000;
+}
+
 @layer base {
   /*
     The default border color has changed to `currentcolor` in Tailwind CSS v4,

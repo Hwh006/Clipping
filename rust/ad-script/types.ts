@@ -29,6 +29,11 @@ export interface AdClip {
 export interface AdCatalog {
 	products: AdProduct[];
 	clips: AdClip[];
+	coverage?: {
+		skuId: string;
+		searchedAssetIds: string[];
+		unprocessedDetails: { assetId: string; status: string; reason?: string }[];
+	}[];
 }
 export interface AdShot {
 	id: string;

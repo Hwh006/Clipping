@@ -14,8 +14,8 @@ import {
 	MessageSquare,
 	Camera,
 	Paperclip,
-	PanelLeftClose,
-	PanelLeftOpen,
+	PanelRightClose,
+	PanelRightOpen,
 	Plus,
 	Square,
 	X,
@@ -494,7 +494,7 @@ function ProjectChat({
 					title="展开 AI 对话"
 					onClick={() => fold(false)}
 				>
-					<PanelLeftOpen />
+					<PanelRightOpen />
 				</Button>
 			) : (
 				<>
@@ -531,7 +531,7 @@ function ProjectChat({
 							title="收起 AI 对话"
 							onClick={() => fold(true)}
 						>
-							<PanelLeftClose />
+							<PanelRightClose />
 						</Button>
 					</header>
 					<ResizablePanelGroup

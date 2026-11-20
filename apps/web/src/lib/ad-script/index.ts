@@ -1,6 +1,10 @@
 // Framework-independent storyboard rules are shared with local tooling.
 export * from "../../../../../rust/ad-script/types";
 export {
+	requestsCurrentCut,
+	requireReadyFootage,
+} from "../../../../../rust/ad-script/generation";
+export {
 	resolveScope,
 	candidateGap,
 	applyShotEdit,
@@ -14,11 +18,15 @@ export {
 export {
 	statedFocus,
 	requestsNewStoryboard,
+	fixedChatPlan,
+	asksForExplanation,
+	describeAmendment,
 	type PendingAdBrief,
 } from "../../../../../rust/ad-script/chat";
 export {
 	requiredView,
 	refocusStoryboard,
+	targetIndex,
 } from "../../../../../rust/ad-script/draft";
 import { draftLocal, amendLocal } from "../../../../../rust/ad-script/draft";
 import type {
@@ -76,13 +84,15 @@ export type {
 	PlanChatInput,
 } from "../../../../../rust/ad-script/chat";
 import {
+	guardChatPlan,
 	planLocalChat,
 	type ChatPlan,
 	type PlanChatInput,
 } from "../../../../../rust/ad-script/chat";
 export async function planChat(input: PlanChatInput): Promise<ChatPlan> {
 	input.signal?.throwIfAborted();
-	if (input.engine !== "codex") return planLocalChat(input);
+	if (input.engine !== "codex")
+		return guardChatPlan(input.message, planLocalChat(input));
 	const res = await fetch("/api/ad-script", {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
@@ -97,5 +107,5 @@ export async function planChat(input: PlanChatInput): Promise<ChatPlan> {
 	});
 	const result = await res.json();
 	if (!res.ok) throw new Error(result.error || "聊天 Agent 调用失败。");
-	return result;
+	return guardChatPlan(input.message, result);
 }

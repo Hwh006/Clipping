@@ -548,7 +548,17 @@ export function amendLocal(input: AmendInput): {
 		shots.splice(i, 1);
 		shots.splice(to, 0, row);
 	} else {
-		const instruction = query.match(
+		// A shot followed directly by “换成…” refers to its picture.
+		const namesSku = catalog.products.some((p) =>
+			p.skus.some((sku) => query.includes(sku.name)),
+		);
+		const instructionText = namesSku
+			? query
+			: query.replace(
+					/(第\s*[\d一二三四五六七八九十]+\s*镜)\s*(换成|换为)/,
+					"$1画面换成",
+				);
+		const instruction = instructionText.match(
 			/(字幕|口播|画面|主体|动作|景别|运镜|标签|关键词|时长|转场)\s*(?:请)?(?:改成|改为|换成|设为|替换为|调整为|设置为|[：:])\s*([\s\S]+)$/,
 		);
 		const view = query.match(

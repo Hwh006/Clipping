@@ -80,7 +80,10 @@ export class ProjectManager {
 		await this.storageMigrationPromise;
 	}
 
-	async createNewProject({ name }: { name: string }): Promise<string> {
+	async createNewProject({
+		name,
+		activate = true,
+	}: { name: string; activate?: boolean }): Promise<string> {
 		const mainScene = buildDefaultScene({ name: "主场景", isMain: true });
 		const newProject: TProject = {
 			metadata: {
@@ -106,17 +109,18 @@ export class ProjectManager {
 			version: CURRENT_PROJECT_VERSION,
 		};
 
-		this.active = newProject;
-		this.notify();
-
-		this.editor.media.clearAllAssets();
-		this.editor.scenes.initializeScenes({
-			scenes: newProject.scenes,
-			currentSceneId: newProject.currentSceneId,
-		});
-
 		try {
 			await storageService.saveProject({ project: newProject });
+			if (activate) {
+				this.active = newProject;
+				this.notify();
+
+				this.editor.media.clearAllAssets();
+				this.editor.scenes.initializeScenes({
+					scenes: newProject.scenes,
+					currentSceneId: newProject.currentSceneId,
+				});
+			}
 			this.updateMetadata(newProject);
 
 			return newProject.metadata.id;

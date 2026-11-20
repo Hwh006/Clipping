@@ -1,4 +1,5 @@
 import type { EditorCore } from "@/core";
+import { requireReadyFootage } from "../../../../../rust/ad-script/generation";
 import type { MediaAsset } from "@/media/types";
 import { buildDefaultScene } from "@/timeline/scenes";
 import type {
@@ -112,6 +113,7 @@ async function generateScene({
 	)
 		throw new Error("请提供已确认且镜头编号唯一的分镜。");
 	for (const row of rows) validateRow(row, skuId);
+	requireReadyFootage(rows);
 	const assets = new Map<string, MediaAsset>();
 	for (const row of rows) {
 		if (row.clip && !assets.has(row.clip.id))

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Tags, TagFields } from "./media-tags";
+import { TagFields } from "./media-tags";
 import { useEditor } from "@/editor/use-editor";
 import { importAdClip } from "@/lib/ad-timeline/media";
 import { api } from "./client";
@@ -31,69 +31,14 @@ export function SkuOptions({ products }: { products: Product[] }) {
 	);
 }
 
-type EditOpening = (s: Segment, next: string[]) => void;
-const openingLabels = ["动作开场", "结果开场", "部件细节开场"];
-
-function OpeningTags({
-	segment,
-	save,
-	busy,
-}: {
-	segment: Segment;
-	save: EditOpening;
-	busy: boolean;
-}) {
-	const [draft, setDraft] = useState(segment.openingTags);
-	return (
-		<details>
-			<summary className="cursor-pointer text-xs text-muted-foreground">
-				调整开场用途
-			</summary>
-			<small>
-				模型建议 · {segment.modelOpeningTags.join("、") || "无"}
-				{segment.openingMode === "manual" ? " · 已由运营设置" : ""}
-			</small>
-			<fieldset disabled={busy}>
-				<div className="my-1 flex flex-wrap gap-2">
-					{openingLabels.map((label) => (
-						<label key={label}>
-							<input
-								type="checkbox"
-								checked={draft.includes(label)}
-								onChange={(e) =>
-									setDraft((values) =>
-										e.target.checked
-											? [...values, label]
-											: values.filter((v) => v !== label),
-									)
-								}
-							/>
-							{label}
-						</label>
-					))}
-					<Button
-						size="sm"
-						variant="outline"
-						onClick={() => save(segment, draft)}
-					>
-						保存开场用途
-					</Button>
-				</div>
-			</fieldset>
-		</details>
-	);
-}
-
 export function ClipRows({
 	products,
 	segments,
 	assets,
 	view,
-	editOpening,
 	busy = false,
 }: {
 	products: Product[];
-	editOpening?: EditOpening;
 	busy?: boolean;
 	segments: Segment[];
 	assets: Asset[];
@@ -151,16 +96,7 @@ export function ClipRows({
 							</small>
 						</div>
 						<dl className="my-2 grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-2">
-							<TagFields
-								tags={s.tags.filter((tag) => !tag.startsWith("开场用途/"))}
-								fallback="片段标签"
-							/>
-							<div>
-								<dt className="mb-1 text-muted-foreground">开场用途</dt>
-								<dd>
-									<Tags tags={s.openingTags} />
-								</dd>
-							</div>
+							<TagFields tags={s.tags} fallback="片段标签" />
 						</dl>
 						<div className="my-1 flex flex-wrap gap-2">
 							<Button
@@ -190,32 +126,7 @@ export function ClipRows({
 									加入剪辑素材
 								</Button>
 							)}
-							{original && (
-								<Button
-									size="sm"
-									variant="outline"
-									onClick={() =>
-										view(
-											original.mediaRef,
-											"video",
-											original.filename,
-											s.sourceInSec,
-											s.sourceOutSec,
-										)
-									}
-								>
-									定位原片
-								</Button>
-							)}
 						</div>
-						{editOpening && (
-							<OpeningTags
-								key={s.openingRevision}
-								segment={s}
-								save={editOpening}
-								busy={busy}
-							/>
-						)}
 					</li>
 				);
 			})}

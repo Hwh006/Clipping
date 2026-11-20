@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Clapperboard, History } from "lucide-react";
 import { toast } from "sonner";
 import { useEditor } from "@/editor/use-editor";
-import { mediaTimeFromSeconds, TICKS_PER_SECOND } from "@/wasm";
+import { TICKS_PER_SECOND } from "@/wasm";
 import {
 	Dialog,
 	DialogContent,
@@ -19,10 +19,16 @@ import {
 } from "@/components/ui/tooltip";
 import {
 	amendStoryboard,
+	requestsCurrentCut,
+	requireReadyFootage,
 	candidateGap,
 	refocusStoryboard,
 	draftStoryboard,
 	planChat,
+	fixedChatPlan,
+	asksForExplanation,
+	describeAmendment,
+	targetIndex,
 	statedFocus,
 	matchShotTags,
 	requiredView,
@@ -41,6 +47,7 @@ import {
 	replaceAdShot,
 	setAdQueryStatus,
 } from "@/lib/ad-timeline";
+import { inspectAdExport } from "@/lib/ad-timeline/export";
 import {
 	loadTasks,
 	saveTask,
@@ -547,9 +554,7 @@ export function AdWorkbench({
 			pendingShotIds: undefined,
 			replacementTargets: undefined,
 		};
-		await put(
-			Object.keys(next.failures).length ? next : preparedStoryboard(next),
-		);
+		await put(next);
 		setEditing(false);
 	}
 	async function retryShot(t: AdTask, s: AdShot) {
@@ -680,7 +685,7 @@ export function AdWorkbench({
 		});
 		return put(actualTask(t, receipt));
 	}
-	async function confirm(t: AdTask) {
+	async function confirm(t: AdTask, latest: AdCatalog) {
 		const issues = t.shots.flatMap((s, i) =>
 			shotIssues(s, { editableOnly: true }).map(
 				(issue) => "第 " + (i + 1) + " 镜：" + issue,
@@ -693,7 +698,6 @@ export function AdWorkbench({
 			throw new Error(
 				"第 " + failed.join("、") + " 镜的候选查询失败，请重试后再生成。",
 			);
-		const latest = await latestCatalog();
 		const shots = t.shots.map((s) => {
 			if (t.failures[s.id]) return s;
 			const allowed = new Set(s.candidateIds);
@@ -703,6 +707,7 @@ export function AdWorkbench({
 			});
 		});
 		const clips = catalogClips(shots, latest, t.clips);
+		requireReadyFootage(timelineRows(shots, latest, t.failures));
 		if (
 			shots.some(
 				(s, i) => s.candidateIds.join() !== t.shots[i].candidateIds.join(),
@@ -714,20 +719,24 @@ export function AdWorkbench({
 		return put(preparedStoryboard({ ...t, shots, clips }));
 	}
 	async function generate(script: AdTask) {
+		const inProject = () =>
+			editor.project.getActiveOrNull()?.metadata.id === projectId;
+		if (!inProject() || script.projectId !== projectId)
+			throw new Error("项目已切换，请回到分镜所属项目后再生成。");
+		const live = await latestCatalog();
 		const t =
 			script.initial && script.sceneId && !script.receipt
 				? script
-				: await confirm(script);
+				: await confirm(script, live);
 		const sceneId = t.sceneId!;
 		if (Object.values(t.failures).some((f) => f.attempts < 4))
 			throw new Error("请先重试对应镜头的失败查询。");
-		const live = await latestCatalog();
 		const rows = timelineRows(t.shots, live, t.failures);
 		await navigator.locks.request("opencut-ad-scene-" + sceneId, async () => {
 			const latest = (await loadTasks(projectId)).find(
 				(saved) => saved.id === t.id,
 			);
-			if (latest?.revision !== t.revision)
+			if (!inProject() || latest?.revision !== t.revision)
 				throw new Error("脚本已在另一处更新，请核对最新版本。");
 			const receipt = await generateAdTimeline({
 				editor,
@@ -742,13 +751,22 @@ export function AdWorkbench({
 		setOpen(false);
 		toast.success("初剪已保存，可在时间线预览和导出。");
 	}
-	async function locate(t: AdTask, time = 0, play = false) {
-		if (!t.sceneId || !t.receipt) throw new Error("请先确认脚本并生成初剪。");
-		await editor.scenes.switchToScene({ sceneId: t.sceneId });
-		editor.playback.pause();
-		editor.playback.seek({ time: mediaTimeFromSeconds({ seconds: time }) });
-		setOpen(false);
-		if (play) editor.playback.play();
+	function describeExport(sceneId?: string) {
+		const scenes = editor.scenes;
+		const scene = sceneId ? scenes.getScenes().find((s) => s.id === sceneId) : scenes.getActiveSceneOrNull();
+		if (!scene) return "未找到要核对的场景。请先选择场景，再点击编辑器顶部的「导出」。";
+		if (!scene.tracks.main.adSkuId) {
+			const hasElements = [scene.tracks.main, ...scene.tracks.overlay, ...scene.tracks.audio].some((track) => track.elements.length);
+			return hasElements
+				? "当前场景「" + scene.name + "」含有时间线内容，可点击编辑器顶部的「导出」核对设置。"
+				: "当前场景「" + scene.name + "」的时间线为空，请先添加内容。";
+		}
+		try {
+			const { revision, shots } = inspectAdExport(scene, editor.media.getAssets());
+			return "场景「" + scene.name + "」版本 " + revision + " 的 " + shots.length + " 镜通过导出预检。请选择该场景并点击编辑器顶部的「导出」。";
+		} catch (error) {
+			return "场景「" + scene.name + "」暂无法导出。" + messageOf(error);
+		}
 	}
 	async function send(
 		message: string,
@@ -762,6 +780,11 @@ export function AdWorkbench({
 		return work(
 			"正在理解消息…",
 			async (activeSignal) => {
+				const fixed = fixedChatPlan(message);
+				if (fixed?.action === "unsupported" || fixed?.action === "export_guide")
+					return { text: fixed.text, pendingBrief };
+				if (fixed?.action === "answer")
+					return { text: fixed.text };
 				let libraryError = "";
 				const live = await latestCatalog().catch((e) => {
 					libraryError = messageOf(e);
@@ -770,35 +793,36 @@ export function AdWorkbench({
 				let current = (await loadTasks(projectId)).find(
 					(t) => t.id === (linkedTaskId ?? chatId),
 				);
-				if (current?.sceneId)
-					current =
-						(await syncTimeline({ sceneId: current.sceneId })) ?? current;
+				if (fixed?.action === "export_check")
+					return { text: describeExport(current?.sceneId), pendingBrief };
+				const isGeneration = requestsCurrentCut(message);
+				if (current?.sceneId) {
+					const receipt = readAdTimeline({ editor, sceneId: current.sceneId });
+					// An interrupted generation can already have a saved scene. Preserve
+					// its pending scene ID so a retry reconciles the original write.
+					if (
+						receipt &&
+						(!isGeneration || current.receipt) &&
+						receipt.revision !== current.receipt?.revision
+					)
+						current = actualTask(current, receipt);
+				}
 				const now = editor.playback.getCurrentTime() / TICKS_PER_SECOND;
 				const trimmed = message.trim();
-				if (
-					current &&
-					/^(?:请|现在|帮我|确认|开始|立即|直接|重新|按(?:此|当前|已确认)(?:版|脚本))*生成(?:本版|当前|这版)?初剪[。！! ]*$/.test(
-						trimmed,
+				if (isGeneration) {
+					const shown = tasks.find((item) => item.id === (linkedTaskId ?? chatId));
+					if (!current || !shown)
+						return { text: "请先在当前项目确定要生成的分镜版本。" };
+					if (
+						shown.revision !== current.revision ||
+						shown.receipt?.revision !== current.receipt?.revision
 					)
-				) {
+						return { taskId: current.id, text: "分镜已更新，请查看最新版本后再确认生成。" };
 					setStatus("正在按当前分镜生成初剪…");
 					await generate(current);
 					return {
 						taskId: current.id,
 						text: "已按当前分镜生成初剪，时间线已打开。",
-					};
-				}
-				if (
-					current?.receipt &&
-					/^(?:请|帮我|打开|确认|现在|开始|我要|准备)*导出(?:当前|这版|成片|视频|初剪|广告|面板|版本)*[。！! ]*$/.test(
-						trimmed,
-					)
-				) {
-					await locate(current);
-					window.dispatchEvent(new Event("opencut-ad-review-export"));
-					return {
-						taskId: current.id,
-						text: "已打开该版初剪的导出面板，可核对版本和导出格式。",
 					};
 				}
 				const startNewDraft = (query: string) => {
@@ -824,7 +848,7 @@ export function AdWorkbench({
 					);
 				};
 				// A complete new request takes priority over both the last task and any pending clarification.
-				if (!images?.length && requestsNewStoryboard(trimmed))
+				if (!fixed && !images?.length && requestsNewStoryboard(trimmed))
 					return startNewDraft(trimmed);
 				const focus =
 					statedFocus(trimmed) ??
@@ -833,6 +857,7 @@ export function AdWorkbench({
 						: undefined);
 				if (
 					pendingBrief &&
+					!fixed && !asksForExplanation(trimmed) &&
 					!images?.length &&
 					!/[?？]|^(为什么|如何|怎么)/.test(trimmed)
 				) {
@@ -869,7 +894,7 @@ export function AdWorkbench({
 				}
 				if (images?.length && engine !== "codex")
 					throw new Error("图片分析需要选择 Codex Agent。");
-				const plan = await planChat({
+				const plan = fixed ?? await planChat({
 					message,
 					history: turns,
 					engine,
@@ -939,7 +964,10 @@ export function AdWorkbench({
 				const query = plan.query || message;
 				if (libraryError && ["find", "draft", "amend"].includes(plan.action))
 					throw new Error(libraryError);
-				if (plan.action === "answer") return { text: plan.text, pendingBrief };
+				if (plan.action === "answer" || plan.action === "unsupported" || plan.action === "export_guide")
+					return { text: plan.text, pendingBrief };
+				if (plan.action === "export_check")
+					return { text: describeExport(current?.sceneId), pendingBrief };
 				if (plan.action === "draft") return startNewDraft(query);
 				if (plan.action === "find") {
 					setStatus("正在按规格查找实拍片段…");
@@ -1024,7 +1052,7 @@ export function AdWorkbench({
 				}
 				setId(current.id);
 				if (plan.action === "amend") {
-					setStatus("正在修改当前分镜…");
+					setStatus(plan.previewOnly ? "正在拟定修改方案…" : "正在修改当前分镜…");
 					const positionQuery = message.match(
 						/(?:第|到|位置|时间)\s*(\d+(?:\.\d+)?)\s*(?:秒|s)/i,
 					);
@@ -1053,6 +1081,28 @@ export function AdWorkbench({
 									},
 								}
 							: current;
+					if (plan.previewOnly) {
+						const target = actual && (plan.shotNumber || positionQuery)
+							? scoped.shots.findIndex((s) => s.id === actual.id)
+							: plan.shotNumber ? plan.shotNumber - 1 : targetIndex(query, scoped.shots);
+						if (!scoped.shots[target]) return { text: "请指出要看修改方案的镜头或时间点。" };
+						const segment = actual?.segments.find((s) => s.elementId === targetId);
+						const proposal = await amendStoryboard({
+							projectId, query: "第 " + (target + 1) + " 镜 " + query,
+							productId: scoped.productId, skuId: scoped.skuId, focus: focus ?? scoped.focus,
+							shots: scoped.shots, catalog: live, engine, signal: activeSignal,
+						});
+						activeSignal.throwIfAborted();
+						const changes = describeAmendment(scoped.shots, proposal.shots);
+						return {
+							taskId: current.id,
+							text: changes.length
+								? "分镜第 " + current.revision + " 版的修改方案（待应用）\n" +
+									(segment ? "目标片段：" + segment.sourceName + " · 原片 " + seconds(segment.sourceIn) + "–" + seconds(segment.sourceOut) + "s\n" : "") +
+									changes.join("\n")
+								: "当前方案与已保存的分镜相同。",
+						};
+					}
 					const next = await amendTask(scoped, query, activeSignal, focus);
 					const changed = next.shots.flatMap((s, i) =>
 						JSON.stringify(s) !== JSON.stringify(current.shots[i])
@@ -1070,66 +1120,6 @@ export function AdWorkbench({
 								: current.initial
 									? "请重新确认修改后的脚本。"
 									: "可打开脚本核对。"),
-					};
-				}
-				if (plan.action === "preview" && current.receipt) {
-					const shot = plan.shotNumber
-						? current.receipt.shots[plan.shotNumber - 1]
-						: undefined;
-					if (plan.shotNumber && !shot)
-						throw new Error("当前时间线没有该镜号。");
-					await locate(current, shot?.start ?? 0, true);
-					return {
-						taskId: current.id,
-						text:
-							"已在 OpenCut 播放" +
-							(plan.shotNumber ? "第 " + plan.shotNumber + " 镜" : "当前初剪") +
-							"。",
-					};
-				}
-				if (plan.action === "inspect" && current.receipt) {
-					const at = message.match(
-						/(?:第|到|位置|时间)?\s*(\d+(?:\.\d+)?)\s*(?:秒|s)/i,
-					);
-					const time = at ? Number(at[1]) : now;
-					const shot = plan.shotNumber
-						? current.receipt.shots[plan.shotNumber - 1]
-						: current.receipt.shots.find(
-								(s) => time >= s.start && time < s.start + s.duration,
-							);
-					if (!shot) throw new Error("该镜号或时间未落在当前初剪的分镜内。");
-					const target = /后(?:半)?段|最后一段/.test(message)
-						? shot.segments.at(-1)
-						: /前(?:半)?段|第一段/.test(message)
-							? shot.segments[0]
-							: at
-								? shot.segments.find(
-										(segment) =>
-											time >= segment.start &&
-											time < segment.start + segment.duration,
-									)
-								: undefined;
-					const seek = at ? time : (target?.start ?? shot.start);
-					await locate(current, seek);
-					return {
-						taskId: current.id,
-						text:
-							"已定位到 " +
-							seconds(seek) +
-							"s。" +
-							(shot.gap
-								? shot.gapReason
-								: (target ? [target] : shot.segments)
-										.map(
-											(s) =>
-												s.sourceName +
-												" · 原片 " +
-												seconds(s.sourceIn) +
-												"–" +
-												seconds(s.sourceOut) +
-												"s",
-										)
-										.join("、")),
 					};
 				}
 				selectTask(current.id);
@@ -1224,7 +1214,7 @@ export function AdWorkbench({
 					)}
 					{!task || !storyboard ? (
 						<p className="px-5 py-6 text-sm text-muted-foreground">
-							暂无分镜脚本。请在左侧 AI 对话中描述剪辑需求。
+							暂无分镜脚本。请在右侧 AI 对话中描述剪辑需求。
 						</p>
 					) : editing ? (
 						<StoryboardEdit

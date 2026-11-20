@@ -146,15 +146,6 @@ export function MediaDetail({
 							segments={segments}
 							view={view}
 							busy={busy}
-							editOpening={(s, openingTags) =>
-								run(async () => {
-									await command("setOpeningTags", {
-										segmentId: s.segmentId,
-										expectedRevision: s.openingRevision,
-										openingTags,
-									});
-								})
-							}
 						/>
 					) : (
 						<p className="mt-1 text-xs text-muted-foreground">

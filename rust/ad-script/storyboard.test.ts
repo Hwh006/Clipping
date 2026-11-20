@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
 import { amendLocal, draftLocal } from "./draft";
-import { planLocalChat, parsePlan } from "./chat";
+import {
+	describeAmendment,
+	fixedChatPlan,
+	guardChatPlan,
+	planLocalChat,
+	parsePlan,
+} from "./chat";
 import { buildPrompt, materializeModel } from "./model";
 import {
 	applyShotEdit,
@@ -278,6 +284,70 @@ test("questions never become cuts; history can resolve follow-up shot numbers", 
 			shotNumber: 0,
 		}),
 	).toThrow();
+});
+
+test("local and model routes share the V0.2 boundaries for viewing, export and negation", () => {
+	for (const [message, action] of [
+		["不要重做，先看第二镜", "unsupported"],
+		["请跳到第 2 秒", "unsupported"],
+		["请播放当前初剪", "unsupported"],
+		["查看第二镜", "unsupported"],
+		["导出当前版", "export_guide"],
+		["帮我导出", "export_guide"],
+		["当前项目能导出吗", "export_check"],
+		["这版目前可以导出吗？", "export_check"],
+		["先别修改第二镜", "answer"],
+		["为什么第二镜没有素材", "answer"],
+		["不要把第二镜字幕改成清洗", "answer"],
+		["帮我在 A 项目和 B 项目生成初剪", "answer"],
+		["把 A 项目和 B 项目的第二镜字幕改成清洗", "answer"],
+		["如果我说「导出当前版」会怎样？", "answer"],
+		["帮我找包含「导出当前版」的素材", "find"],
+		["查找带有标签 A 和 B 的素材", "find"],
+		["查找包含「把 A 项目和 B 项目的字幕改成清洗」的素材", "find"],
+	]) {
+		expect(planLocalChat({ message, history: [], context: {} }).action).toBe(
+			action,
+		);
+		expect(
+			guardChatPlan(message, { action: "amend", text: "model result" }).action,
+		).toBe(action);
+	}
+	const cmd = "第2镜字幕改成「导出当前版」";
+	expect(fixedChatPlan(cmd)).toBeUndefined();
+	expect(fixedChatPlan("第二镜字幕改成 A 项目和 B 项目")).toBeUndefined();
+	expect(planLocalChat({ message: cmd, history: [], context: {} }).action).toBe(
+		"amend",
+	);
+});
+
+test("a preview produces a concrete amendment from the original version without changing it", () => {
+	const shots = [shot(), { ...shot(), id: "shot-2" }];
+	const before = structuredClone(shots);
+	for (const message of [
+		"第二镜换成剪肉，先给我看看",
+		"先预览第二镜换成剪肉的效果",
+	]) {
+		const plan = guardChatPlan(message, {
+			action: "amend",
+			text: "model result",
+		});
+		expect(plan).toMatchObject({
+			action: "amend",
+			shotNumber: 2,
+			query: "第二镜换成剪肉",
+			previewOnly: true,
+		});
+		const result = amendLocal({ ...task, shots, query: plan.query! });
+		expect(describeAmendment(shots, result.shots).join()).toContain(
+			"第 2 镜：画面 → 剪肉",
+		);
+		expect(shots).toEqual(before);
+	}
+	const quoted = fixedChatPlan(
+		"第二镜字幕改成「先给我看看，剪肉」，先给我看看",
+	);
+	expect(quoted?.query).toBe("第二镜字幕改成「先给我看看，剪肉」");
 });
 
 test("generated and edited labels use the current SKU and preserve evidenced gaps", () => {

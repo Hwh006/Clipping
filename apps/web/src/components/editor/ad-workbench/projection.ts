@@ -182,19 +182,7 @@ export async function searchRows(
 }
 
 export function coverageNotice(catalog: AdCatalog, skuId: string) {
-	const info = (
-		catalog as AdCatalog & {
-			coverage?: {
-				skuId: string;
-				searchedAssetIds: string[];
-				unprocessedDetails: {
-					assetId: string;
-					reason?: string;
-					status: string;
-				}[];
-			}[];
-		}
-	).coverage?.find((c) => c.skuId === skuId);
+	const info = catalog.coverage?.find((c) => c.skuId === skuId);
 	if (!info?.unprocessedDetails.length) return "";
 	return (
 		"已查 " +

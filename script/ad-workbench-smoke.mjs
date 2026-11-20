@@ -32,12 +32,57 @@ try {
 	await page.getByRole("button", { name: "创建第一个项目" }).click();
 	await page.waitForURL("**/editor/**", { waitUntil: "commit" });
 	await page.getByText("请开始对话", { exact: true }).waitFor();
-	// The timeline and its resize handle stay inside the right editing column.
+	const bar = page.getByRole("banner", { name: "项目栏" });
+	const firstProjectUrl = page.url();
+	const nameButton = bar.getByTitle("修改项目名称");
+	const nameInput = bar.getByRole("textbox", { name: "项目名称" });
+	await nameButton.click();
+	await nameInput.fill("验收项目 A");
+	await nameInput.press("Enter");
+	await bar
+		.getByRole("button", { name: "修改项目名称，当前为验收项目 A" })
+		.waitFor();
+	for (const [draft, key] of [
+		["取消这次修改", "Escape"],
+		["  ", "Enter"],
+	]) {
+		await nameButton.click();
+		await nameInput.fill(draft);
+		await nameInput.press(key);
+		await bar
+			.getByRole("button", { name: "修改项目名称，当前为验收项目 A" })
+			.waitFor();
+	}
+	await nameButton.click();
+	await nameInput.fill("工作台验收");
+	await bar.getByRole("button", { name: "新建项目", exact: true }).click();
+	await page.waitForURL(
+		(url) =>
+			url.href !== firstProjectUrl && url.pathname.startsWith("/editor/"),
+		{ waitUntil: "commit" },
+	);
+	await bar
+		.getByRole("button", { name: "修改项目名称，当前为新建项目" })
+		.waitFor();
+	await page.goto(firstProjectUrl, { waitUntil: "domcontentloaded" });
+	await bar
+		.getByRole("button", { name: "修改项目名称，当前为工作台验收" })
+		.waitFor();
+	// The timeline and its resize handle stay inside the editing column, left of the full-height conversation.
 	const sidebar = page.getByRole("complementary", { name: "剪辑 Agent 对话" });
 	const divider = page.getByRole("separator", { name: "调整时间线高度" });
 	const before = await sidebar.boundingBox();
 	const handle = await divider.boundingBox();
-	assert.ok(handle.x >= before.x + before.width);
+	assert.ok(handle.x + handle.width <= before.x);
+	const barBox = await bar.boundingBox();
+	assert.equal(barBox.height, 44);
+	assert.equal(before.y, barBox.y + barBox.height);
+	assert.equal(Math.round(before.x + before.width), page.viewportSize().width);
+	assert.equal(handle.height, 1);
+	assert.equal(
+		await divider.evaluate((el) => getComputedStyle(el).backgroundColor),
+		"rgb(0, 0, 0)",
+	);
 	const x = handle.x + handle.width / 2;
 	const y = handle.y + handle.height / 2;
 	await page.mouse.move(x, y);
@@ -245,6 +290,14 @@ try {
 	assert.equal(await choices.first().isDisabled(), false);
 	await page.keyboard.press("Escape");
 	await page.locator(".ad-candidates").waitFor({ state: "hidden" });
+	const unselectedDrafts = await loadDrafts();
+	await board.getByRole("button", { name: "生成", exact: true }).click();
+	await board.getByText(/整份分镜没有可用片段/).waitFor();
+	assert.deepEqual(await loadDrafts(), unselectedDrafts);
+	await rows.first().getByRole("button", { name: /段候选/ }).click();
+	await choices.first().check();
+	await page.getByRole("button", { name: "保存选择" }).click();
+	await page.locator(".ad-candidates").waitFor({ state: "hidden" });
 	await page.getByRole("button", { name: "生成", exact: true }).click();
 	await page.locator(".ad-board").waitFor({ state: "hidden" });
 	await page.getByLabel("对话引擎").selectOption("local");
@@ -389,7 +442,7 @@ try {
 	assert.equal(generated.shots[0].skuId, scopedSku);
 	assert.notEqual(generated.shots[1].skuId, scopedSku);
 	assert.equal(generated.receipt.shots[0].segments[0].clipId, scopedClipId);
-	// The selected video has stacked property sections in the right panel.
+	// Regeneration must keep the selected clip available for property inspection.
 	// Reopen a generated script and use the footer to regenerate, not just jump to its old scene.
 	await openBoard();
 	const footer = board.locator(".ad-footer");
@@ -413,7 +466,9 @@ try {
 		.getByText(/\.(?:mov|mp4)$/i)
 		.first()
 		.click();
-	for (const name of ["变换", "音频", "速度", "混合", "蒙版", "特效"]) {
+	const propertyTabs = page.getByRole("tablist", { name: "属性分类" });
+	await propertyTabs.getByRole("tab", { name: "视频属性" }).click();
+	for (const name of ["变换", "音频", "速度", "混合"]) {
 		await page
 			.getByRole("region", { name, exact: true })
 			.waitFor({ state: "attached" });
@@ -423,6 +478,11 @@ try {
 		["蒙版", "暂无蒙版"],
 		["特效", "暂无特效"],
 	]) {
+		await propertyTabs.getByRole("tab", { name: section, exact: true }).click();
+		assert.equal(
+			await page.getByRole("region", { name: "变换", exact: true }).count(),
+			0,
+		);
 		const spacing = await page
 			.getByRole("region", { name: section, exact: true })
 			.getByRole("heading", { name: label })
@@ -529,7 +589,7 @@ try {
 	});
 	const zoomValue = await zoom.getAttribute("aria-valuenow");
 	assert.notEqual(zoomValue, previousZoom);
-	await page.getByRole("button", { name: "项目缩略图" }).click();
+	await page.getByRole("button", { name: "更多操作" }).click();
 	await page.getByRole("menuitem", { name: "退出项目" }).click();
 	await page.waitForURL("**/projects");
 	await page.locator(`a[href="${projectPath}"]`).first().click();
@@ -549,13 +609,14 @@ try {
 			candidateVideoSwitches: true,
 			queryFailureRecovered: true,
 			manualEmptyPersisted: true,
+			emptySelectionPreservesDraft: true,
 			choicesSurviveReload: true,
 			approvedOrderWithImmutableHistory: true,
 			oneScriptPerChat: true,
 			separateChatsKeepSeparateScripts: true,
 			editedAndRegenerated: true,
 			skuLimitsTagSelectionAndCandidateQuery: true,
-			stackedVideoProperties: true,
+			videoPropertyTabs: true,
 			candidateButtonUsesCheckedCount: true,
 			pageErrors: fatal,
 		}),

@@ -421,6 +421,11 @@ export function refreshShot(shot: AdShot, catalog: AdCatalog): AdShot {
 	return { ...refreshed, gap: candidateGap(refreshed, catalog) };
 }
 export function candidateGap(shot: AdShot, catalog: AdCatalog): string {
+	if (!shot.candidateIds.length) {
+		const pending = catalog.coverage?.find((item) => item.skuId === shot.skuId)
+			?.unprocessedDetails.some((asset) => asset.status === "queued" || asset.status === "running");
+		if (pending) return "已发布片段未匹配，本规格仍有素材待解析。";
+	}
 	return !shot.candidateIds.length
 		? "已查本规格，缺少「" +
 				(shot.requiredView ? shot.requiredView + " · " : "") +

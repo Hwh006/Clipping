@@ -10,6 +10,8 @@ import {
 import type { AdCatalog, AdShot, AmendInput } from "@/lib/ad-script";
 import {
 	buildChatPrompt,
+	fixedChatPlan,
+	guardChatPlan,
 	parsePlan,
 	planSchema,
 } from "../../../../../../rust/ad-script/chat";
@@ -209,16 +211,17 @@ export async function POST(request: Request) {
 						.optional(),
 				})
 				.parse(data);
-			return Response.json(
-				parsePlan(
-					await runModel(
-						buildChatPrompt(chat),
-						request.signal,
-						planSchema,
-						chat.images,
-					),
+			const fixed = fixedChatPlan(chat.message);
+			if (fixed) return Response.json(fixed);
+			const plan = parsePlan(
+				await runModel(
+					buildChatPrompt(chat),
+					request.signal,
+					planSchema,
+					chat.images,
 				),
 			);
+			return Response.json(guardChatPlan(chat.message, plan));
 		}
 		const body = bodyShape.parse(data);
 		if (body.action === "amend" && !body.shots?.length)

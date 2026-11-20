@@ -47,6 +47,8 @@ export function useKeybindingsListener() {
 			const boundAction = binding ? keybindings.get(binding) : undefined;
 
 			if (normalizedKey === "escape" && isTextInput) {
+				// Inline editors can cancel drafts before blur commits them.
+				if (activeElement.hasAttribute("data-handles-escape")) return;
 				activeElement.blur();
 				return;
 			}

@@ -46,7 +46,7 @@ export default function Editor() {
 			<EditorProvider projectId={projectId}>
 				<div className="bg-background flex h-screen w-screen flex-col overflow-hidden">
 					<DegradedRendererBanner />
-					<EditorHeader />
+					<EditorHeader key={projectId} />
 					<div className="min-h-0 min-w-0 flex-1">
 						<EditorWorkspace key={projectId} projectId={projectId} />
 					</div>
@@ -86,12 +86,16 @@ function EditorWorkspace({ projectId }: { projectId: string }) {
 	return (
 		<ResizablePanelGroup
 			direction="horizontal"
-			autoSaveId={`editor-chat-${projectId}`}
-			className="gap-[0.19rem] px-3 pb-3"
+			autoSaveId={`editor-right-chat-${projectId}`}
+			className="editor-workspace panel"
 		>
+			<ResizablePanel id="editor" order={1} defaultSize={78} minSize={58}>
+				<EditorLayout />
+			</ResizablePanel>
+			<ResizableHandle className="editor-divider" aria-label="调整 AI 对话宽度" />
 			<ResizablePanel
 				id="chat"
-				order={1}
+				order={2}
 				ref={chatPanel}
 				collapsible
 				collapsedSize={3.5}
@@ -109,10 +113,6 @@ function EditorWorkspace({ projectId }: { projectId: string }) {
 						else chatPanel.current?.expand();
 					}}
 				/>
-			</ResizablePanel>
-			<ResizableHandle aria-label="调整 AI 对话宽度" />
-			<ResizablePanel id="editor" order={2} minSize={58}>
-				<EditorLayout />
 			</ResizablePanel>
 		</ResizablePanelGroup>
 	);
@@ -168,7 +168,7 @@ function EditorLayout() {
 	return (
 		<ResizablePanelGroup
 			direction="vertical"
-			className="size-full gap-[0.18rem]"
+			className="size-full"
 			onLayout={(sizes) => {
 				setPanel({
 					panel: "mainContent",
@@ -188,7 +188,7 @@ function EditorLayout() {
 			>
 				<ResizablePanelGroup
 					direction="horizontal"
-					className="size-full gap-[0.19rem]"
+					className="size-full"
 					onLayout={(sizes) => {
 						setPanel({ panel: "tools", size: sizes[0] ?? panels.tools });
 						setPanel({
@@ -210,7 +210,7 @@ function EditorLayout() {
 						<AssetsPanel />
 					</ResizablePanel>
 
-					<ResizableHandle withHandle />
+					<ResizableHandle className="editor-divider" />
 
 					<ResizablePanel
 						defaultSize={panels.preview}
@@ -224,7 +224,7 @@ function EditorLayout() {
 						/>
 					</ResizablePanel>
 
-					<ResizableHandle withHandle />
+					<ResizableHandle className="editor-divider" />
 
 					<ResizablePanel
 						defaultSize={panels.properties}
@@ -237,7 +237,7 @@ function EditorLayout() {
 				</ResizablePanelGroup>
 			</ResizablePanel>
 
-			<ResizableHandle withHandle aria-label="调整时间线高度" />
+			<ResizableHandle className="editor-divider" aria-label="调整时间线高度" />
 
 			<ResizablePanel
 				defaultSize={panels.timeline}

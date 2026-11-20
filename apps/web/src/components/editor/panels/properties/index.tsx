@@ -5,7 +5,7 @@ import { useEditor } from "@/editor/use-editor";
 import { useElementSelection } from "@/timeline/hooks/element/use-element-selection";
 import { usePropertiesStore } from "./stores/properties-store";
 import { getPropertiesConfig, type PropertySection } from "./registry";
-import { useEffect, useRef } from "react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { TimelineElement } from "@/timeline";
 import { EmptyView } from "./empty-view";
 
@@ -63,51 +63,81 @@ function PropertySections({
 	trackId: string;
 	elementType: TimelineElement["type"];
 }) {
-	const selectedSection = usePropertiesStore(
+	const selected = usePropertiesStore(
 		(state) => state.activeTabPerType[elementType],
 	);
-	const setSelectedSection = usePropertiesStore((state) => state.setActiveTab);
-	const container = useRef<HTMLDivElement>(null);
-	useEffect(() => {
-		if (selectedSection === "effects")
-			container.current
-				?.querySelector('[data-section="effects"]')
-				?.scrollIntoView({ block: "nearest" });
-	}, [selectedSection]);
+	const setSelected = usePropertiesStore((state) => state.setActiveTab);
+	const tabs = [
+		{
+			id: "properties",
+			label: "视频属性",
+			sections: sections.filter((s) => s.id !== "effects" && s.id !== "masks"),
+		},
+		{
+			id: "effects",
+			label: "特效",
+			sections: sections.filter((s) => s.id === "effects"),
+		},
+		{
+			id: "masks",
+			label: "蒙版",
+			sections: sections.filter((s) => s.id === "masks"),
+		},
+	];
+	const active =
+		tabs.find((tab) => tab.id === selected && tab.sections.length) ??
+		tabs.find((tab) => tab.sections.length);
+
 	return (
-		<div
-			ref={container}
-			className="panel bg-background @container flex h-full min-h-0 flex-col overflow-hidden rounded-sm border"
+		<Tabs
+			variant="underline"
+			value={active?.id ?? "properties"}
+			onValueChange={(tabId) => setSelected({ elementType, tabId })}
+			className="panel bg-background @container flex h-full min-h-0 flex-col overflow-hidden"
 		>
-			<ScrollArea className="min-h-0 flex-1">
-				{sections.map((section) => (
-					<section
-						key={section.id}
-						data-section={section.id}
-						aria-label={section.label}
-						className="border-b last:border-b-0"
-						onFocusCapture={() =>
-							setSelectedSection({ elementType, tabId: section.id })
-						}
-						onPointerDown={() =>
-							setSelectedSection({ elementType, tabId: section.id })
-						}
+			<TabsList aria-label="属性分类" className="shrink-0 px-1">
+				{tabs.map((tab) => (
+					<TabsTrigger
+						key={tab.id}
+						value={tab.id}
+						disabled={!tab.sections.length}
+						className="min-w-0 flex-1 px-1 text-xs"
 					>
-						{["transform", "audio", "blending", "text"].includes(
-							section.id,
-						) && (
-							<h3 className="px-3 pt-3 text-xs font-medium">
-								{section.id === "transform"
-									? "位置与大小"
-									: section.id === "blending"
-										? "外观"
-										: section.label}
-							</h3>
-						)}
-						{section.content({ trackId })}
-					</section>
+						{tab.label}
+					</TabsTrigger>
 				))}
-			</ScrollArea>
-		</div>
+			</TabsList>
+			{tabs.map((tab) => (
+				<TabsContent
+					key={tab.id}
+					value={tab.id}
+					className="min-h-0 flex-1 px-0"
+				>
+					<ScrollArea className="h-full">
+						{tab.sections.map((section) => (
+							<section
+								key={section.id}
+								data-section={section.id}
+								aria-label={section.label}
+								className="border-b last:border-b-0"
+							>
+								{["transform", "audio", "blending", "text"].includes(
+									section.id,
+								) && (
+									<h3 className="px-3 pt-3 text-xs font-medium">
+										{section.id === "transform"
+											? "位置与大小"
+											: section.id === "blending"
+												? "外观"
+												: section.label}
+									</h3>
+								)}
+								{section.content({ trackId })}
+							</section>
+						))}
+					</ScrollArea>
+				</TabsContent>
+			))}
+		</Tabs>
 	);
 }

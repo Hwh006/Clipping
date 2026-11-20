@@ -1,7 +1,7 @@
 import type { EditorCore } from "@/core";
 import type { MediaAsset } from "@/media/types";
 import type { TProjectSettings } from "@/project/types";
-import type { SceneTracks } from "@/timeline/types";
+import type { SceneTracks, TScene } from "@/timeline/types";
 import { describeScene } from "./receipt";
 
 export interface CutExportSnapshot {
@@ -13,14 +13,8 @@ export interface CutExportSnapshot {
 	resourceUrls?: string[];
 }
 
-/** Native commands use immutable tracks, File bytes and replacement settings.
- * Hold private URLs for this job so deleting a live media item cannot revoke the export input. */
-export function captureAdExport(
-	editor: EditorCore,
-): CutExportSnapshot | undefined {
-	const scene = editor.scenes.getActiveScene();
-	if (!scene.tracks.main.adSkuId) return;
-	const assets = editor.media.getAssets();
+/** Read the same export conditions for chat and for the confirmed snapshot. */
+export function inspectAdExport(scene: TScene, assets: MediaAsset[]) {
 	const { shots, revision } = describeScene(scene, assets);
 	const failed = shots.filter((shot) => shot.queryFailed);
 	if (failed.length)
@@ -39,6 +33,20 @@ export function captureAdExport(
 	const referenced = assets.filter((asset) => required.has(asset.id));
 	if (referenced.length !== required.size)
 		throw new Error("确认版本引用的素材不齐，请补回素材后导出。");
+	return { shots, revision, referenced };
+}
+
+/** Native commands use immutable tracks, File bytes and replacement settings.
+ * Hold private URLs for this job so deleting a live media item cannot revoke the export input. */
+export function captureAdExport(
+	editor: EditorCore,
+): CutExportSnapshot | undefined {
+	const scene = editor.scenes.getActiveScene();
+	if (!scene.tracks.main.adSkuId) return;
+	const { shots, revision, referenced } = inspectAdExport(
+		scene,
+		editor.media.getAssets(),
+	);
 	const project = editor.project.getActive();
 	const title = scene.name.replace(/\s*·\s*广告初剪$/, "").trim() || "广告";
 	const label = shots.some((shot) => shot.gap) ? "初剪" : "成片";

@@ -62,12 +62,6 @@ export function ExportButton() {
 	const activeProject = useEditor((e) => e.project.getActiveOrNull());
 	const sceneId = useEditor((e) => e.scenes.getActiveSceneOrNull()?.id);
 	const hasProject = !!activeProject;
-	useEffect(() => {
-		const review = () => setIsExportPopoverOpen(true);
-		window.addEventListener("opencut-ad-review-export", review);
-		return () => window.removeEventListener("opencut-ad-review-export", review);
-	}, []);
-
 	const handlePopoverOpenChange = ({ open }: { open: boolean }) => {
 		if (!open) {
 			if (editor.project.getExportState().isExporting)
