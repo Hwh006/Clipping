@@ -170,10 +170,14 @@ try {
 		localStorage.setItem("opencut-storage-persist-dismissed", "true");
 	});
 	const page = await ctx.newPage();
-	page.setDefaultTimeout(20000);
+	page.on("pageerror", (error) =>
+		console.error("Browser error:", error.message),
+	);
+	page.setDefaultTimeout(45000);
 	await page.goto(origin + "/projects", { waitUntil: "domcontentloaded" });
 	await page.getByRole("button", { name: "创建第一个项目" }).click();
 	await page.waitForURL("**/editor/**");
+	await page.getByRole("button", { name: "媒体", exact: true }).click();
 	const editorProject = new URL(page.url()).pathname.split("/").pop();
 	await mkdir(output, { recursive: true });
 	const more = page.getByRole("button", { name: "更多媒体操作" });
@@ -216,15 +220,20 @@ try {
 				join(root, "verification/ad-workbench/kitchen-scissors.mp4"),
 			),
 		});
-		await page
-			.getByRole("dialog", { name: "导入媒体" })
-			.getByRole("button", { name: "导入媒体" })
-			.click();
-		await page.waitForResponse(
-			async (r) =>
-				r.url().includes("/api/ad-library/upload?") &&
-				(await r.json()).uploadCategory === name,
-		);
+		await Promise.all([
+			page.waitForResponse((response) => {
+				const url = new URL(response.url());
+				return (
+					url.pathname.endsWith("/upload") &&
+					url.searchParams.get("uploadCategory") === name &&
+					response.ok()
+				);
+			}),
+			page
+				.getByRole("dialog", { name: "导入媒体" })
+				.getByRole("button", { name: "导入媒体" })
+				.click(),
+		]);
 	}
 	for (const a of (await media.execute(project, "listAssets")).assets.filter(
 		(a) => a.filename.includes("演示") || a.filename.includes("展示"),
