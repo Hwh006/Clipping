@@ -7,6 +7,7 @@ import type {
 	TProjectSettings,
 	TTimelineViewState,
 } from "@/project/types";
+import type { CutExportSnapshot } from "@/lib/ad-timeline/export";
 import type { ExportOptions, ExportResult, ExportState } from "@/export";
 import { storageService } from "@/services/storage/service";
 import { toast } from "sonner";
@@ -80,7 +81,7 @@ export class ProjectManager {
 	}
 
 	async createNewProject({ name }: { name: string }): Promise<string> {
-		const mainScene = buildDefaultScene({ name: "Main scene", isMain: true });
+		const mainScene = buildDefaultScene({ name: "主场景", isMain: true });
 		const newProject: TProject = {
 			metadata: {
 				id: generateUUID(),
@@ -120,23 +121,26 @@ export class ProjectManager {
 
 			return newProject.metadata.id;
 		} catch (error) {
-			toast.error("Failed to save new project");
+			toast.error("无法保存新项目");
 			throw error;
 		}
 	}
 
 	async loadProject({ id }: { id: string }): Promise<void> {
+		if (this.active && this.editor.save.getIsDirty()) {
+			await this.editor.save.flush();
+		}
 		if (!this.isInitialized) {
 			this.isLoading = true;
 			this.notify();
 		}
 
 		this.editor.save.pause();
-		await this.ensureStorageMigrations();
-		this.editor.media.clearAllAssets();
-		this.editor.scenes.clearScenes();
-
 		try {
+			await this.ensureStorageMigrations();
+			this.editor.media.clearAllAssets();
+			this.editor.scenes.clearScenes();
+
 			const result = await storageService.loadProject({ id });
 			if (!result) {
 				throw new Error(`Project with id ${id} not found`);
@@ -186,10 +190,11 @@ export class ProjectManager {
 		}
 	}
 
-	async saveCurrentProject(): Promise<void> {
+	async saveCurrentProject({ throwOnError = false }: { throwOnError?: boolean } = {}): Promise<void> {
 		if (!this.active) return;
 
 		try {
+			const snapshot = this.active;
 			const scenes = this.editor.scenes.getScenes();
 			const updatedProject = {
 				...this.active,
@@ -202,20 +207,21 @@ export class ProjectManager {
 			};
 
 			await storageService.saveProject({ project: updatedProject });
-			this.active = updatedProject;
+			if (this.active === snapshot) this.active = updatedProject;
 			this.updateMetadata(updatedProject);
 		} catch (error) {
 			console.error("Failed to save project:", error);
+			if (throwOnError) throw error;
 		}
 	}
 
-	async export({ options }: { options: ExportOptions }): Promise<ExportResult> {
+	async export({ options, snapshot }: { options: ExportOptions; snapshot?: CutExportSnapshot }): Promise<ExportResult> {
 		this.exportCancelRequested = false;
 		this.exportState = { isExporting: true, progress: 0, result: null };
 		this.notify();
 
 		const result = await this.editor.renderer.exportProject({
-			options,
+			options, snapshot,
 			onProgress: ({ progress }) => {
 				this.exportState = { ...this.exportState, progress };
 				this.notify();
@@ -297,6 +303,7 @@ export class ProjectManager {
 
 			if (shouldClearActive) {
 				this.active = null;
+				this.editor.save.discardPending();
 				this.editor.media.clearAllAssets();
 				this.editor.scenes.clearScenes();
 			}
@@ -309,6 +316,7 @@ export class ProjectManager {
 
 	closeProject(): void {
 		this.active = null;
+		this.editor.save.discardPending();
 		this.notify();
 
 		this.editor.media.clearAllAssets();
@@ -325,8 +333,8 @@ export class ProjectManager {
 		try {
 			const result = await storageService.loadProject({ id });
 			if (!result) {
-				toast.error("Project not found", {
-					description: "Please try again",
+				toast.error("未找到项目", {
+					description: "请重试",
 				});
 				return;
 			}
@@ -350,9 +358,9 @@ export class ProjectManager {
 			this.updateMetadata(updatedProject);
 		} catch (error) {
 			console.error("Failed to rename project:", error);
-			toast.error("Failed to rename project", {
+			toast.error("项目重命名失败", {
 				description:
-					error instanceof Error ? error.message : "Please try again",
+					error instanceof Error ? error.message : "请重试",
 			});
 		}
 	}
@@ -383,13 +391,13 @@ export class ProjectManager {
 			if (missingProjectIds.length > 0) {
 				toast.error(
 					missingProjectIds.length === 1
-						? "Project not found"
-						: "Projects not found",
+						? "未找到项目"
+						: "未找到对应项目",
 					{
 						description:
 							missingProjectIds.length === 1
-								? "Please try again"
-								: "Some projects could not be found",
+								? "请重试"
+								: "未找到部分项目",
 					},
 				);
 				throw new Error(`Projects not found: ${missingProjectIds.join(", ")}`);
@@ -475,9 +483,9 @@ export class ProjectManager {
 			return duplicationPlans.map((plan) => plan.newProjectId);
 		} catch (error) {
 			console.error("Failed to duplicate projects:", error);
-			toast.error("Failed to duplicate projects", {
+			toast.error("项目复制失败", {
 				description:
-					error instanceof Error ? error.message : "Please try again",
+					error instanceof Error ? error.message : "请重试",
 			});
 			throw error;
 		}
@@ -532,15 +540,17 @@ export class ProjectManager {
 	}
 
 	async prepareExit(): Promise<void> {
-		if (!this.active) return;
+		const projectId = this.active?.metadata.id;
+		if (!projectId) return;
 
 		try {
-			const didUpdateThumbnail = await this.updateThumbnailFromTimeline();
-			if (didUpdateThumbnail) {
-				await this.editor.save.flush();
-			}
+			await this.updateThumbnailFromTimeline();
 		} catch (error) {
 			console.error("Failed to generate project thumbnail on exit:", error);
+		}
+
+		if (this.active?.metadata.id === projectId && this.editor.save.getIsDirty()) {
+			await this.editor.save.flush();
 		}
 	}
 
@@ -648,7 +658,8 @@ export class ProjectManager {
 	}
 
 	private async updateThumbnailFromTimeline(): Promise<boolean> {
-		if (!this.active) return false;
+		const projectId = this.active?.metadata.id;
+		if (!this.active || !projectId) return false;
 
 		const tracks = this.editor.scenes.getActiveScene().tracks;
 		const mediaAssets = this.editor.media.getAssets();
@@ -679,6 +690,7 @@ export class ProjectManager {
 			targetCanvas: tempCanvas,
 		});
 
+		if (this.active?.metadata.id !== projectId) return false;
 		const thumbnailDataUrl = tempCanvas.toDataURL("image/png");
 
 		await this.updateThumbnail({ thumbnail: thumbnailDataUrl });

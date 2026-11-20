@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { fetchSounds, soundFetchError } from "./fetch-sounds";
 import { useSoundsStore } from "@/sounds/sounds-store";
 
 export function useSoundSearch({
@@ -12,7 +13,6 @@ export function useSoundSearch({
 		searchResults,
 		isSearching,
 		searchError,
-		lastSearchQuery,
 		currentPage,
 		hasNextPage,
 		isLoadingMore,
@@ -20,7 +20,6 @@ export function useSoundSearch({
 		setSearchResults,
 		setSearching,
 		setSearchError,
-		setLastSearchQuery,
 		setCurrentPage,
 		setHasNextPage,
 		setTotalCount,
@@ -30,11 +29,14 @@ export function useSoundSearch({
 		resetPagination,
 	} = useSoundsStore();
 
+	const [loadAttempt, setLoadAttempt] = useState(0);
+
 	const loadMore = async () => {
 		if (isLoadingMore || !hasNextPage) return;
 
 		try {
 			setLoadingMore({ loading: true });
+			setSearchError({ error: null });
 			const nextPage = currentPage + 1;
 
 			const searchParams = new URLSearchParams({
@@ -47,29 +49,17 @@ export function useSoundSearch({
 			}
 
 			searchParams.set("commercial_only", commercialOnly.toString());
-			const response = await fetch(
-				`/api/sounds/search?${searchParams.toString()}`,
-			);
-
-			if (response.ok) {
-				const data = await response.json();
-
-				if (query.trim()) {
-					appendSearchResults(data.results);
-				} else {
-					appendTopSounds(data.results);
-				}
-
-				setCurrentPage({ page: nextPage });
-				setHasNextPage({ hasNext: !!data.next });
-				setTotalCount(data.count);
+			const data = await fetchSounds(searchParams);
+			if (query.trim()) {
+				appendSearchResults({ results: data.results });
 			} else {
-				setSearchError({ error: `Load more failed: ${response.status}` });
+				appendTopSounds({ results: data.results });
 			}
-		} catch (err) {
-			setSearchError({
-				error: err instanceof Error ? err.message : "Load more failed",
-			});
+			setCurrentPage({ page: nextPage });
+			setHasNextPage({ hasNext: !!data.next });
+			setTotalCount({ count: data.count });
+		} catch (error) {
+			setSearchError({ error: soundFetchError(error) });
 		} finally {
 			setLoadingMore({ loading: false });
 		}
@@ -78,64 +68,47 @@ export function useSoundSearch({
 	useEffect(() => {
 		if (!query.trim()) {
 			setSearchResults({ results: [] });
+			setSearching({ searching: false });
 			setSearchError({ error: null });
-			setLastSearchQuery({ query: "" });
 			return;
 		}
 
-		if (query === lastSearchQuery && searchResults.length > 0) {
-			return;
-		}
-
-		let ignore = false;
+		const controller = new AbortController();
 
 		const timeoutId = setTimeout(async () => {
+			setSearching({ searching: true });
+			setSearchError({ error: null });
+			resetPagination();
 			try {
-				setSearching({ searching: true });
-				setSearchError({ error: null });
-				resetPagination();
-
-				const response = await fetch(
-					`/api/sounds/search?q=${encodeURIComponent(query)}&type=effects&page=1`,
+				const data = await fetchSounds(
+					new URLSearchParams({ q: query, type: "effects", page: "1" }),
+					controller.signal,
 				);
-
-				if (!ignore) {
-					if (response.ok) {
-						const data = await response.json();
-						setSearchResults({ results: data.results });
-						setLastSearchQuery({ query: query });
-						setHasNextPage({ hasNext: !!data.next });
-						setTotalCount({ count: data.count });
-						setCurrentPage({ page: 1 });
-					} else {
-						setSearchError({ error: `Search failed: ${response.status}` });
-					}
-				}
-			} catch (err) {
-				if (!ignore) {
-					setSearchError({
-						error: err instanceof Error ? err.message : "Search failed",
-					});
+				if (controller.signal.aborted) return;
+				setSearchResults({ results: data.results });
+				setHasNextPage({ hasNext: !!data.next });
+				setTotalCount({ count: data.count });
+				setCurrentPage({ page: 1 });
+			} catch (error) {
+				if (!controller.signal.aborted) {
+					setSearchResults({ results: [] });
+					setSearchError({ error: soundFetchError(error) });
 				}
 			} finally {
-				if (!ignore) {
-					setSearching({ searching: false });
-				}
+				if (!controller.signal.aborted) setSearching({ searching: false });
 			}
 		}, 300);
 
 		return () => {
 			clearTimeout(timeoutId);
-			ignore = true;
+			controller.abort();
 		};
 	}, [
 		query,
-		lastSearchQuery,
-		searchResults.length,
+		loadAttempt,
 		setSearchResults,
 		setSearching,
 		setSearchError,
-		setLastSearchQuery,
 		setCurrentPage,
 		setHasNextPage,
 		setTotalCount,
@@ -146,6 +119,7 @@ export function useSoundSearch({
 		results: searchResults,
 		isLoading: isSearching,
 		error: searchError,
+		retry: () => setLoadAttempt((attempt) => attempt + 1),
 		loadMore,
 		hasNextPage,
 		isLoadingMore,

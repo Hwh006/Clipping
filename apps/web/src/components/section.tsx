@@ -123,7 +123,7 @@ export function SectionHeader({
 					<Button
 						variant="ghost"
 						size="icon"
-						aria-label={isOpen ? "Collapse section" : "Expand section"}
+						aria-label={isOpen ? "收起分区" : "展开分区"}
 						onClick={handleClick}
 					>
 						{chevronIcon}
@@ -210,12 +210,26 @@ export function SectionField({
 	beforeLabel,
 	children,
 	className,
+	layout = "stacked",
 }: {
 	label: string;
 	beforeLabel?: React.ReactNode;
 	children: React.ReactNode;
 	className?: string;
+	layout?: "stacked" | "inline";
 }) {
+	if (layout === "inline") {
+		return (
+			<div className={cn("flex min-h-7 items-center gap-2", className)}>
+				<Label className="shrink-0 text-xs">{label}</Label>
+				<div className="flex min-w-0 flex-1 items-center justify-end gap-2">
+					{children}
+				</div>
+				{beforeLabel}
+			</div>
+		);
+	}
+
 	return (
 		<div className={cn("flex flex-col gap-2", className)}>
 			<div className="flex h-4 items-center gap-1.5">

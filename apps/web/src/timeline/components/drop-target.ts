@@ -1,5 +1,6 @@
 import type { TimelineTrack, TimelineElement } from "@/timeline";
 import type { ComputeDropTargetParams, DropTarget } from "@/timeline";
+import { findAdGap } from "@/lib/ad-timeline/placement";
 import { resolveTrackPlacement } from "@/timeline/placement";
 import { TIMELINE_TRACK_GAP_PX } from "./layout";
 import { getTrackHeight } from "./track-layout";
@@ -101,6 +102,7 @@ function fallbackNewTrackDropTarget({
 }
 
 export function computeDropTarget({
+	allowAdGapFill,
 	elementType,
 	mouseX,
 	mouseY,
@@ -193,6 +195,13 @@ export function computeDropTarget({
 
 	const { trackIndex, relativeY } = trackAtMouse;
 	const track = orderedTracks[trackIndex];
+
+	if (allowAdGapFill && tracks.main.adSkuId && (elementType === "video" || elementType === "image")) {
+		const hoveredTime = Math.max(0, mouseX / (pixelsPerSecond * zoomLevel)) * TICKS_PER_SECOND;
+		const gap = findAdGap(tracks, hoveredTime);
+		if (gap && (track.id === tracks.main.id || track.elements.some(el => el.id === gap.id)))
+			return { trackIndex: mainTrackIndex, isNewTrack: false, insertPosition: null, xPosition: gap.startTime, targetElement: null };
+	}
 
 	if (targetElementTypes && targetElementTypes.length > 0) {
 		const targetElement = findElementAtPosition({

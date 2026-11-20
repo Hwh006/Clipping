@@ -17,7 +17,6 @@ interface SoundsStore {
 	searchResults: SoundEffect[];
 	isSearching: boolean;
 	searchError: string | null;
-	lastSearchQuery: string;
 	scrollPosition: number;
 	currentPage: number;
 	hasNextPage: boolean;
@@ -37,7 +36,6 @@ interface SoundsStore {
 	setSearchResults: ({ results }: { results: SoundEffect[] }) => void;
 	setSearching: ({ searching }: { searching: boolean }) => void;
 	setSearchError: ({ error }: { error: string | null }) => void;
-	setLastSearchQuery: ({ query }: { query: string }) => void;
 	setScrollPosition: ({ position }: { position: number }) => void;
 	setCurrentPage: ({ page }: { page: number }) => void;
 	setHasNextPage: ({ hasNext }: { hasNext: boolean }) => void;
@@ -77,7 +75,6 @@ export const useSoundsStore = create<SoundsStore>((set, get) => ({
 	searchResults: [],
 	isSearching: false,
 	searchError: null,
-	lastSearchQuery: "",
 	scrollPosition: 0,
 	currentPage: 1,
 	hasNextPage: false,
@@ -97,7 +94,6 @@ export const useSoundsStore = create<SoundsStore>((set, get) => ({
 		set({ searchResults: results, currentPage: 1 }),
 	setSearching: ({ searching }) => set({ isSearching: searching }),
 	setSearchError: ({ error }) => set({ searchError: error }),
-	setLastSearchQuery: ({ query }) => set({ lastSearchQuery: query }),
 	setScrollPosition: ({ position }) => set({ scrollPosition: position }),
 	setCurrentPage: ({ page }) => set({ currentPage: page }),
 	setHasNextPage: ({ hasNext }) => set({ hasNextPage: hasNext }),
@@ -135,7 +131,7 @@ export const useSoundsStore = create<SoundsStore>((set, get) => ({
 			});
 		} catch (error) {
 			const errorMessage =
-				error instanceof Error ? error.message : "Failed to load saved sounds";
+				error instanceof Error ? error.message : "收藏加载失败";
 			set({
 				savedSoundsError: errorMessage,
 				isLoadingSavedSounds: false,
@@ -152,9 +148,9 @@ export const useSoundsStore = create<SoundsStore>((set, get) => ({
 			set({ savedSounds: savedSoundsData.sounds });
 		} catch (error) {
 			const errorMessage =
-				error instanceof Error ? error.message : "Failed to save sound";
+				error instanceof Error ? error.message : "声音收藏失败";
 			set({ savedSoundsError: errorMessage });
-			toast.error("Failed to save sound");
+			toast.error("声音收藏失败");
 			console.error("Failed to save sound:", error);
 		}
 	},
@@ -168,9 +164,9 @@ export const useSoundsStore = create<SoundsStore>((set, get) => ({
 			}));
 		} catch (error) {
 			const errorMessage =
-				error instanceof Error ? error.message : "Failed to remove sound";
+				error instanceof Error ? error.message : "移除声音失败";
 			set({ savedSoundsError: errorMessage });
-			toast.error("Failed to remove sound");
+			toast.error("移除声音失败");
 			console.error("Failed to remove sound:", error);
 		}
 	},
@@ -199,9 +195,9 @@ export const useSoundsStore = create<SoundsStore>((set, get) => ({
 			});
 		} catch (error) {
 			const errorMessage =
-				error instanceof Error ? error.message : "Failed to clear saved sounds";
+				error instanceof Error ? error.message : "清空收藏失败";
 			set({ savedSoundsError: errorMessage });
-			toast.error("Failed to clear saved sounds");
+			toast.error("清空收藏失败");
 			console.error("Failed to clear saved sounds:", error);
 		}
 	},
@@ -209,7 +205,7 @@ export const useSoundsStore = create<SoundsStore>((set, get) => ({
 	addSoundToTimeline: async ({ sound }) => {
 		const audioUrl = sound.previewUrl;
 		if (!audioUrl) {
-			toast.error("Sound file not available");
+			toast.error("声音文件不可用");
 			return false;
 		}
 
@@ -243,7 +239,7 @@ export const useSoundsStore = create<SoundsStore>((set, get) => ({
 			toast.error(
 				error instanceof Error
 					? error.message
-					: "Failed to add sound to timeline",
+					: "无法将声音添加到时间线",
 				{ id: `sound-${sound.id}` },
 			);
 			return false;

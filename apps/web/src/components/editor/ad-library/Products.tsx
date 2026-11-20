@@ -1,0 +1,493 @@
+"use client";
+
+import {
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+	type FormEvent,
+} from "react";
+import { ChevronRight, Plus, RefreshCw } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+	Dialog,
+	DialogBody,
+	DialogContent,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PanelView } from "@/components/editor/panels/assets/views/base-panel";
+import { api, ApiError } from "./client";
+import type { Product, Sku } from "./types";
+
+const fields = [
+	["name", "商品名称"],
+	["functions", "功能"],
+	["uses", "用途"],
+	["problemsSolved", "解决的问题"],
+	["sellingPoints", "卖点"],
+	["basicInfo", "基本信息（选填）"],
+] as const;
+
+type ProductDialog =
+	| { type: "product"; product?: Product }
+	| { type: "sku"; product?: Product; sku?: Sku };
+
+function attachmentName(ref: string) {
+	const name = ref.split("/").pop() ?? ref;
+	try {
+		return decodeURIComponent(name);
+	} catch {
+		return name;
+	}
+}
+
+function errorMessage(error: unknown) {
+	return error instanceof Error ? error.message : String(error);
+}
+
+export function ProductManagementPanel({ projectId }: { projectId: string }) {
+	const [tab, setTab] = useState("products");
+	const [products, setProducts] = useState<Product[]>([]);
+	const [includeInactive, setIncludeInactive] = useState(false);
+	const [loading, setLoading] = useState(true);
+	const [error, setError] = useState("");
+	const [editor, setEditor] = useState<ProductDialog | null>(null);
+	const serial = useRef(0);
+	const refresh = useCallback(async () => {
+		const request = ++serial.current;
+		setLoading(true);
+		setError("");
+		try {
+			const list = await api.command<Product[]>(projectId, "listProducts", {
+				includeInactive: true,
+			});
+			if (serial.current === request) setProducts(list);
+		} catch (e) {
+			if (serial.current === request) setError(errorMessage(e));
+		} finally {
+			if (serial.current === request) setLoading(false);
+		}
+	}, [projectId]);
+
+	useEffect(() => {
+		void refresh();
+		window.addEventListener("opencut-ad-library-change", refresh);
+		return () => {
+			serial.current++;
+			window.removeEventListener("opencut-ad-library-change", refresh);
+		};
+	}, [refresh]);
+
+	const activeProducts = products.filter((p) => p.status === "active");
+	const visible = includeInactive ? products : activeProducts;
+	const skuRows = visible.flatMap((product) =>
+		product.skus.map((sku) => ({ product, sku })),
+	);
+	const isProducts = tab === "products";
+	return (
+		<PanelView
+			title="商品管理"
+			aria-label="商品管理"
+			contentClassName="px-0"
+			scrollClassName="pt-0"
+			actions={
+				<Button
+					size="sm"
+					variant="ghost"
+					aria-label="刷新商品列表"
+					onClick={refresh}
+					disabled={loading}
+				>
+					<RefreshCw className={loading ? "animate-spin" : ""} />
+				</Button>
+			}
+		>
+			<Tabs value={tab} onValueChange={setTab} variant="underline">
+				<TabsList aria-label="商品管理分类">
+					<TabsTrigger value="products">商品档案</TabsTrigger>
+					<TabsTrigger value="skus">商品规格</TabsTrigger>
+				</TabsList>
+				<div className="flex flex-wrap items-center justify-between gap-2 px-3 py-3">
+					<Button
+						size="sm"
+						variant="secondary"
+						disabled={loading || (!isProducts && !activeProducts.length)}
+						onClick={() => setEditor({ type: isProducts ? "product" : "sku" })}
+					>
+						<Plus />
+						{isProducts ? "新增商品" : "新增规格"}
+					</Button>
+					<label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+						<input
+							type="checkbox"
+							checked={includeInactive}
+							onChange={(e) => setIncludeInactive(e.target.checked)}
+						/>
+						含停用和已删除
+					</label>
+				</div>
+				{error && (
+					<p role="alert" className="px-3 py-2 text-xs text-destructive">
+						{error}
+					</p>
+				)}
+				<TabsContent value="products" className="px-0">
+					<ul aria-label="商品档案列表" className="divide-y border-y">
+						{visible.map((product) => (
+							<li key={product.productId}>
+								<button
+									className="flex w-full items-center gap-2 px-3 py-2.5 text-left hover:bg-accent focus-visible:bg-accent"
+									onClick={() => setEditor({ type: "product", product })}
+								>
+									<span className="min-w-0 flex-1">
+										<span className="block truncate text-sm font-medium">
+											{product.name}
+										</span>
+										<span className="block truncate text-xs text-muted-foreground">
+											{product.sellingPoints}
+										</span>
+									</span>
+									<span className="shrink-0 text-xs text-muted-foreground">
+										{product.status === "active"
+											? `${product.skus.length} 个规格`
+											: product.status === "inactive"
+												? "已停用"
+												: "已删除"}
+									</span>
+									<ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+								</button>
+							</li>
+						))}
+					</ul>
+					{!loading && !error && !visible.length && (
+						<p className="p-3 text-xs text-muted-foreground">暂无商品档案</p>
+					)}
+				</TabsContent>
+				<TabsContent value="skus" className="px-0">
+					<ul aria-label="商品规格列表" className="divide-y border-y">
+						{skuRows.map(({ product, sku }) => (
+							<li key={sku.skuId}>
+								<button
+									className="flex w-full items-center gap-2 px-3 py-2.5 text-left hover:bg-accent focus-visible:bg-accent"
+									onClick={() => setEditor({ type: "sku", product, sku })}
+								>
+									<span className="min-w-0 flex-1">
+										<span className="block truncate text-sm font-medium">
+											{sku.name}
+										</span>
+										<span className="block truncate text-xs text-muted-foreground">
+											{product.name}
+										</span>
+									</span>
+									<ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+								</button>
+							</li>
+						))}
+					</ul>
+					{!loading && !error && !skuRows.length && (
+						<p className="p-3 text-xs text-muted-foreground">
+							{activeProducts.length
+								? "暂无商品规格"
+								: "请先在商品档案中新增商品"}
+						</p>
+					)}
+				</TabsContent>
+			</Tabs>
+			{editor && (
+				<RecordEditor
+					editor={editor}
+					activeProducts={activeProducts}
+					projectId={projectId}
+					onClose={() => setEditor(null)}
+					onSaved={() => {
+						setEditor(null);
+						window.dispatchEvent(new Event("opencut-ad-library-change"));
+					}}
+				/>
+			)}
+		</PanelView>
+	);
+}
+
+function RecordEditor({
+	editor,
+	projectId,
+	activeProducts,
+	onClose,
+	onSaved,
+}: {
+	editor: ProductDialog;
+	projectId: string;
+	activeProducts: Product[];
+	onClose: () => void;
+	onSaved: () => void;
+}) {
+	const product = editor.product;
+	const sku = editor.type === "sku" ? editor.sku : undefined;
+	const isProduct = editor.type === "product";
+	const editable = !product || product.status === "active";
+	const [refs, setRefs] = useState(product?.attachmentRefs ?? []);
+	const [pendingStatus, setPendingStatus] = useState<
+		"inactive" | "deleted" | null
+	>(null);
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState("");
+	const [invalidField, setInvalidField] = useState("");
+	const running = useRef(false);
+	const title = isProduct
+		? product
+			? "商品档案"
+			: "新增商品"
+		: sku
+			? "商品规格"
+			: "新增规格";
+	async function perform(action: () => Promise<void>) {
+		if (running.current) return;
+		running.current = true;
+		setBusy(true);
+		setError("");
+		setInvalidField("");
+		try {
+			await action();
+		} catch (e) {
+			if (e instanceof ApiError) setInvalidField(e.body.field ?? "");
+			setError(errorMessage(e));
+		} finally {
+			running.current = false;
+			setBusy(false);
+		}
+	}
+	function save(event: FormEvent<HTMLFormElement>) {
+		event.preventDefault();
+		const values = Object.fromEntries(new FormData(event.currentTarget));
+		void perform(async () => {
+			if (isProduct) {
+				await api.command(projectId, "saveProduct", {
+					...values,
+					attachmentRefs: refs,
+					productId: product?.productId,
+					expectedRevision: product?.revision,
+				});
+			} else {
+				await api.command(projectId, "saveSku", {
+					...values,
+					productId: product?.productId ?? values.productId,
+					skuId: sku?.skuId,
+					expectedRevision: sku?.revision,
+				});
+			}
+			onSaved();
+		});
+	}
+	return (
+		<Dialog
+			open
+			onOpenChange={(open) => {
+				if (!open && !running.current) onClose();
+			}}
+		>
+			<DialogContent
+				aria-describedby={undefined}
+				className="max-h-[90dvh] max-w-xl overflow-hidden"
+			>
+				<form className="flex min-h-0 flex-col" onSubmit={save}>
+					<DialogHeader>
+						<DialogTitle>{title}</DialogTitle>
+					</DialogHeader>
+					<DialogBody className="min-h-0 overflow-y-auto">
+						<fieldset disabled={busy || !editable} className="grid gap-4">
+							{isProduct ? (
+								<div className="grid gap-4 sm:grid-cols-2">
+									{fields.map(([name, label]) => (
+										<label className="grid gap-1.5 text-sm" key={name}>
+											{label}
+											<Input
+												name={name}
+												aria-invalid={name === invalidField || undefined}
+												defaultValue={product?.[name] ?? ""}
+												required={name !== "basicInfo"}
+											/>
+										</label>
+									))}
+								</div>
+							) : (
+								<>
+									<label className="grid gap-1.5 text-sm">
+										所属商品
+										{product ? (
+											<Input readOnly value={product.name} />
+										) : (
+											<select
+												className="h-9 rounded-md border bg-input px-3"
+												name="productId"
+												required
+												defaultValue={
+													activeProducts.length === 1
+														? activeProducts[0].productId
+														: ""
+												}
+											>
+												<option value="" disabled>
+													选择商品
+												</option>
+												{activeProducts.map((p) => (
+													<option key={p.productId} value={p.productId}>
+														{p.name}
+													</option>
+												))}
+											</select>
+										)}
+									</label>
+									<label className="grid gap-1.5 text-sm">
+										规格名称
+										<Input
+											name="name"
+											required
+											aria-invalid={invalidField === "name" || undefined}
+											defaultValue={sku?.name}
+										/>
+									</label>
+									<label className="grid gap-1.5 text-sm">
+										规格描述（选填）
+										<Input name="description" defaultValue={sku?.description} />
+									</label>
+								</>
+							)}
+							{isProduct && editable && (
+								<label className="grid gap-1.5 text-sm">
+									商品资料（选填）
+									<Input
+										type="file"
+										multiple
+										onChange={(e) => {
+											const files = Array.from(e.target.files ?? []);
+											e.target.value = "";
+											if (!files.length) return;
+											void perform(async () => {
+												for (const file of files) {
+													const { ref } = await api.addProductAttachment(
+														projectId,
+														file,
+													);
+													setRefs((previous) => [
+														...new Set([...previous, ref]),
+													]);
+												}
+											});
+										}}
+									/>
+								</label>
+							)}
+						</fieldset>
+						{isProduct &&
+							refs.map((ref) => (
+								<div
+									key={ref}
+									className="flex min-w-0 items-center justify-between gap-3 text-sm"
+								>
+									<a
+										className="truncate underline"
+										href={api.productAttachmentUrl(projectId, ref)}
+										download={attachmentName(ref)}
+									>
+										{attachmentName(ref)}
+									</a>
+									{editable && (
+										<Button
+											size="sm"
+											variant="ghost"
+											disabled={busy}
+											onClick={() =>
+												setRefs((list) => list.filter((item) => item !== ref))
+											}
+										>
+											移除资料
+										</Button>
+									)}
+								</div>
+							))}
+						{isProduct && product && product.status !== "deleted" && (
+							<div className="border-t pt-3">
+								{pendingStatus ? (
+									<>
+										<p className="mb-2 text-sm">
+											此商品将退出新的素材绑定和选片范围，已保存的项目仍可回看。
+										</p>
+										<div className="flex gap-2">
+											<Button
+												size="sm"
+												variant="destructive-foreground"
+												disabled={busy}
+												onClick={() =>
+													void perform(async () => {
+														await api.command(projectId, "setProductStatus", {
+															productId: product.productId,
+															expectedRevision: product.revision,
+															status: pendingStatus,
+														});
+														onSaved();
+													})
+												}
+											>
+												确认{pendingStatus === "inactive" ? "停用" : "删除"}
+											</Button>
+											<Button
+												size="sm"
+												variant="ghost"
+												disabled={busy}
+												onClick={() => setPendingStatus(null)}
+											>
+												返回
+											</Button>
+										</div>
+									</>
+								) : (
+									<div className="flex gap-2">
+										{editable && (
+											<Button
+												size="sm"
+												variant="ghost"
+												disabled={busy}
+												onClick={() => setPendingStatus("inactive")}
+											>
+												停用商品
+											</Button>
+										)}
+										<Button
+											size="sm"
+											variant="ghost"
+											className="text-destructive"
+											disabled={busy}
+											onClick={() => setPendingStatus("deleted")}
+										>
+											删除商品
+										</Button>
+									</div>
+								)}
+							</div>
+						)}
+						{error && (
+							<p className="text-sm text-destructive" role="alert">
+								{error}
+							</p>
+						)}
+					</DialogBody>
+					<DialogFooter>
+						<Button variant="outline" onClick={onClose} disabled={busy}>
+							{editable ? "取消" : "关闭"}
+						</Button>
+						{editable && (
+							<Button type="submit" disabled={busy || !!pendingStatus}>
+								{busy ? "正在处理…" : isProduct ? "保存商品" : "保存规格"}
+							</Button>
+						)}
+					</DialogFooter>
+				</form>
+			</DialogContent>
+		</Dialog>
+	);
+}

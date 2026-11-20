@@ -12,6 +12,18 @@ const FLAGS_PROVIDER_ID = "flags";
 const DEFAULT_SEARCH_LIMIT = 100;
 const DEFAULT_FLAGS_BASE_URL = "/flags";
 
+const regionNames = new Intl.DisplayNames(["zh-CN"], { type: "region" });
+const subdivisionNames: Record<string, string> = {
+	"GB-ENG": "英格兰",
+	"GB-NIR": "北爱尔兰",
+	"GB-SCT": "苏格兰",
+	"GB-WLS": "威尔士",
+};
+
+function flagName(country: CountryRecord): string {
+	return subdivisionNames[country.code] ?? regionNames.of(country.code) ?? country.name;
+}
+
 let countriesPromise: Promise<CountryRecord[]> | null = null;
 
 function getFlagsBaseUrl(): string {
@@ -46,7 +58,7 @@ function toStickerItem({ country }: { country: CountryRecord }): StickerItem {
 			providerValue: normalizedCode,
 		}),
 		provider: FLAGS_PROVIDER_ID,
-		name: country.name,
+		name: flagName(country),
 		previewUrl: buildFlagUrl({ code: normalizedCode }),
 		metadata: {
 			code: normalizedCode,
@@ -119,7 +131,7 @@ function filterCountriesByQuery({
 	return countries.filter((country) => {
 		const normalizedName = country.name.toLowerCase();
 		const normalizedCode = country.code.toLowerCase();
-		return normalizedName.includes(query) || normalizedCode.includes(query);
+		return flagName(country).includes(query) || normalizedName.includes(query) || normalizedCode.includes(query);
 	});
 }
 

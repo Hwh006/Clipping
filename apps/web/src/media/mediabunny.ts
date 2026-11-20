@@ -47,7 +47,7 @@ export async function readVideoFile({
 		let thumbnailUrl: string | null = null;
 		if (canDecode) {
 			const sink = new VideoSampleSink(videoTrack);
-			const frame = await sink.getSample(1);
+			const frame = await sink.getSample(await videoTrack.getFirstTimestamp());
 			if (frame) {
 				try {
 					thumbnailUrl = renderThumbnailDataUrl({

@@ -97,11 +97,14 @@ function scrubAcrossRanges({
 	return clampScrubValue({ value: currentValue, min, max });
 }
 
-interface NumberFieldProps
-	extends Omit<ComponentProps<"input">, "size" | "type"> {
+interface NumberFieldProps extends Omit<
+	ComponentProps<"input">,
+	"size" | "type"
+> {
 	icon?: React.ReactNode;
 	suffix?: string;
 	suffixClassName?: string;
+	compact?: boolean;
 	dragSensitivity?: DragSensitivity;
 	scrubRanges?: readonly ScrubRange[];
 	scrubClamp?: ScrubClamp;
@@ -117,6 +120,7 @@ function NumberField({
 	icon,
 	suffix,
 	suffixClassName,
+	compact = false,
 	disabled,
 	dragSensitivity = "default",
 	scrubRanges,
@@ -141,13 +145,12 @@ function NumberField({
 	const cumulativeDeltaRef = useRef(0);
 	const [isInputFocused, setIsInputFocused] = useState(false);
 	const [suffixLeft, setSuffixLeft] = useState(0);
-	const ghostValue = Array.isArray(value) ? value.join(", ") : String(value ?? "");
+	const ghostValue = Array.isArray(value)
+		? value.join(", ")
+		: String(value ?? "");
 
 	useLayoutEffect(() => {
-		if (!suffix) {
-			setSuffixLeft(0);
-			return;
-		}
+		if (!suffix || compact) return;
 		if (!ghostRef.current || !inputRef.current) return;
 		if (ghostRef.current.textContent !== ghostValue) {
 			ghostRef.current.textContent = ghostValue;
@@ -155,7 +158,7 @@ function NumberField({
 		const paddingLeft =
 			parseFloat(getComputedStyle(inputRef.current).paddingLeft) || 0;
 		setSuffixLeft(paddingLeft + ghostRef.current.offsetWidth);
-	}, [ghostValue, suffix]);
+	}, [compact, ghostValue, suffix]);
 
 	const { containerRef: wrapperRef } = useFocusLock<HTMLDivElement>({
 		isActive: isInputFocused,
@@ -204,6 +207,8 @@ function NumberField({
 	};
 
 	const canScrub = Boolean(icon && onScrub);
+	const showReset = onReset && !isDefault;
+	const shareSuffixSpace = compact && Boolean(suffix) && showReset;
 
 	const inputNode = (
 		<input
@@ -212,7 +217,10 @@ function NumberField({
 			ref={inputRef}
 			disabled={disabled}
 			value={value}
-			className="text-sm leading-none bg-transparent outline-none min-w-0 flex-1 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+			className={cn(
+				"leading-none bg-transparent outline-none min-w-0 flex-1 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none",
+				compact ? "text-xs tabular-nums" : "text-sm",
+			)}
 			onMouseDown={(event) => {
 				const inputElement = event.currentTarget;
 				const shouldPreventNativeCaretPlacement =
@@ -248,6 +256,8 @@ function NumberField({
 			className={cn(
 				"border-border bg-accent flex h-7 w-full min-w-0 items-center rounded-md border text-sm outline-none cursor-text disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 focus-within:border-primary focus-within:ring-0 focus-within:ring-primary/10 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40",
 				disabled && "pointer-events-none cursor-not-allowed opacity-50",
+				compact &&
+					"group/number-field relative rounded-sm [&>button]:pl-1.5 [&>button]:text-xs",
 				className,
 			)}
 		>
@@ -256,7 +266,7 @@ function NumberField({
 					<button
 						ref={iconRef}
 						type="button"
-						aria-label="Drag to adjust value"
+						aria-label="拖动调整数值"
 						disabled={disabled}
 						className="text-muted-foreground [&_svg]:size-3.5! shrink-0 select-none pl-2.5 text-sm leading-none cursor-ew-resize"
 						onMouseDown={(event) => event.preventDefault()}
@@ -274,10 +284,11 @@ function NumberField({
 					"relative flex flex-1 min-w-0 items-center",
 					icon ? "px-1.5" : "pl-2.5",
 					onReset ? "pr-0" : "pr-2.5",
+					compact && "px-1.5",
 				)}
 			>
 				{inputNode}
-				{suffix && (
+				{suffix && !compact && (
 					<>
 						{/* Ghost mirrors value text to measure width for suffix positioning */}
 						<span
@@ -299,12 +310,34 @@ function NumberField({
 					</>
 				)}
 			</span>
-			{onReset && !isDefault && (
-				<div className="shrink-0 pr-2 flex items-center">
+			{suffix && compact && (
+				<span
+					aria-hidden="true"
+					className={cn(
+						"text-muted-foreground shrink-0 select-none pr-1.5 text-[10px]",
+						shareSuffixSpace &&
+							"min-w-5 text-right group-hover/number-field:invisible group-focus-within/number-field:invisible",
+						suffixClassName,
+					)}
+				>
+					{suffix}
+				</span>
+			)}
+			{showReset && (
+				<div
+					className={cn(
+						"flex shrink-0 items-center",
+						shareSuffixSpace
+							? "pointer-events-none absolute right-1 opacity-0 group-hover/number-field:pointer-events-auto group-hover/number-field:opacity-100 group-focus-within/number-field:pointer-events-auto group-focus-within/number-field:opacity-100"
+							: compact
+								? "pr-1"
+								: "pr-2",
+					)}
+				>
 					<Button
 						variant="text"
 						size="text"
-						aria-label="Reset to default"
+						aria-label="恢复默认设置"
 						onClick={onReset}
 					>
 						<HugeiconsIcon icon={ArrowTurnBackwardIcon} className="size-3.5!" />

@@ -138,7 +138,7 @@ export function buildTextLayoutParamsFromElement({
 		content: readStringParam({
 			params: element.params,
 			key: "content",
-			fallback: "Default text",
+			fallback: "默认文字",
 		}),
 		fontSize: readNumberParam({
 			params: element.params,

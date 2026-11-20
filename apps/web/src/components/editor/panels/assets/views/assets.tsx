@@ -29,7 +29,11 @@ import { DEFAULT_NEW_ELEMENT_DURATION } from "@/timeline/creation";
 import { mediaTimeFromSeconds, type MediaTime } from "@/wasm";
 import { useEditor } from "@/editor/use-editor";
 import { useFileUpload } from "@/media/use-file-upload";
-import { invokeAction } from "@/actions";
+import { BatchCommand, RemoveMediaAssetCommand } from "@/commands";
+import {
+	ExcludeCatalogAssetsCommand,
+	setCatalogExclusion,
+} from "@/components/editor/ad-library/catalog-exclusion";
 import { processMediaAssets } from "@/media/processing";
 import { showMediaUploadToast } from "@/media/upload-toast";
 import {
@@ -59,10 +63,154 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 
+import { Ellipsis, Film, Plus, Search as SearchIcon } from "lucide-react";
+import { api } from "@/components/editor/ad-library/client";
+import {
+	MediaDialogs,
+	type Preview,
+} from "@/components/editor/ad-library/media-dialogs";
+import { useMediaLibrary } from "@/components/editor/ad-library/use-media-library";
+import { MediaDetail } from "@/components/editor/ad-library/media-detail";
+import { statusText, type Asset } from "@/components/editor/ad-library/types";
+import {
+	ResizablePanelGroup,
+	ResizablePanel,
+	ResizableHandle,
+} from "@/components/ui/resizable";
+
+type MediaEntry = {
+	id: string;
+	local?: MediaAsset;
+	catalog?: Asset;
+	name: string;
+	type: string;
+	duration: number;
+	size: number;
+};
+
+function catalogSource(asset: Asset): MediaAsset["adSource"] {
+	if (!asset.boundSkuId) return;
+	const sourceUrl = api.mediaUrl(asset.mediaRef);
+	return {
+		skuId: asset.boundSkuId,
+		sourceName: asset.filename,
+		sourceUrl,
+		key: sourceUrl,
+		offset: 0,
+		tags: asset.tags,
+	};
+}
+
 export function MediaView() {
 	const editor = useEditor();
 	const mediaFiles = useEditor((e) => e.media.getAssets());
-	const activeProject = useEditor((e) => e.project.getActive());
+	const projectId = useEditor((e) => e.project.getActive().metadata.id);
+	const library = useMediaLibrary(projectId);
+	const [filter, setFilter] = useState("");
+	const [selected, select] = useState<string | null>(null);
+	const [tool, setTool] = useState<"settings" | "search" | null>(null);
+	const [preview, setPreview] = useState<Preview | null>(null);
+	const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+	const [retryAddition, setRetryAddition] = useState<(() => void) | null>(null);
+	const checkProject = () => {
+		if (editor.project.getActiveOrNull()?.metadata.id !== projectId)
+			throw new Error("项目已切换，请在原项目重试。");
+	};
+
+	async function register(local: MediaAsset, skuId?: string) {
+		const result = await api.upload<Asset>(local.file, { skuId });
+		await editor.media.linkAdLibraryAsset({
+			projectId,
+			mediaId: local.id,
+			adLibraryAssetId: result.assetId,
+			adSource: catalogSource(result),
+		});
+	}
+	async function addToProject(asset: Asset) {
+		const file = await api.downloadMedia({
+			ref: asset.mediaRef,
+			name: asset.filename,
+			size: asset.size,
+		});
+		const [processed] = await processMediaAssets({ files: [file] });
+		if (!processed) throw new Error("无法导入此素材");
+		checkProject();
+		if (asset.mediaKind === "video" && !processed.duration)
+			throw new Error("无法读取原片时长，请检查视频格式。");
+		const local = await editor.media.addMediaAsset({
+			projectId,
+			asset: {
+				...processed,
+				adLibraryAssetId: asset.assetId,
+				adSource: catalogSource(asset),
+			},
+		});
+		if (!local) throw new Error("素材未能保存到当前项目");
+		select(local.id);
+		return local;
+	}
+
+	function addToTimeline({
+		entry,
+		startTime,
+	}: {
+		entry: MediaEntry;
+		startTime: MediaTime;
+	}) {
+		const sceneId = editor.scenes.getActiveSceneOrNull()?.id;
+		library.run(async () => {
+			setRetryAddition(null);
+			try {
+				checkProject();
+				const asset =
+					entry.local ??
+					(entry.catalog ? await addToProject(entry.catalog) : undefined);
+				if (!asset) throw new Error("素材已移除，请刷新后重试。");
+				if (entry.local && entry.catalog && !asset.adSource?.clipId) {
+					const adSource = catalogSource(entry.catalog);
+					if (adSource) {
+						await editor.media.linkAdLibraryAsset({
+							projectId,
+							mediaId: asset.id,
+							adLibraryAssetId: entry.catalog.assetId,
+							adSource,
+						});
+					}
+				}
+				checkProject();
+				if (editor.scenes.getActiveSceneOrNull()?.id !== sceneId)
+					throw new Error("时间线已切换，请在目标场景重新添加。");
+				const element = buildElementFromMedia({
+					mediaId: asset.id,
+					mediaType: asset.type,
+					name: asset.name,
+					duration:
+						asset.duration != null
+							? mediaTimeFromSeconds({ seconds: asset.duration })
+							: DEFAULT_NEW_ELEMENT_DURATION,
+					startTime,
+				});
+				editor.timeline.insertElement({ element, placement: { mode: "auto" } });
+			} catch (error) {
+				setRetryAddition(() => () => {
+					if (editor.scenes.getActiveSceneOrNull()?.id !== sceneId) return;
+					const current = editor.media
+						.getAssets()
+						.find(
+							(asset) =>
+								entry.catalog &&
+								asset.adLibraryAssetId === entry.catalog.assetId &&
+								!asset.adSource?.clipId,
+						);
+					addToTimeline({
+						entry: { ...entry, local: entry.local ?? current },
+						startTime,
+					});
+				});
+				throw error;
+			}
+		});
+	}
 
 	const {
 		mediaViewMode,
@@ -77,12 +225,8 @@ export function MediaView() {
 	const [isProcessing, setIsProcessing] = useState(false);
 	const [progress, setProgress] = useState(0);
 
-	const processFiles = async ({ files }: { files: File[] }) => {
+	const processFiles = async (files: File[], skuId?: string) => {
 		if (!files || files.length === 0) return;
-		if (!activeProject) {
-			toast.error("No active project");
-			return;
-		}
 
 		setIsProcessing(true);
 		setProgress(0);
@@ -95,16 +239,29 @@ export function MediaView() {
 						onProgress: (progress: { progress: number }) =>
 							setProgress(progress.progress),
 					});
+					const names: string[] = [];
 					for (const asset of processedAssets) {
-						await editor.media.addMediaAsset({
-							projectId: activeProject.metadata.id,
+						checkProject();
+						const local = await editor.media.addMediaAsset({
+							projectId,
 							asset,
 						});
+						if (!local) continue;
+						names.push(asset.name);
+						if (local.type === "audio") continue;
+						setFilter("");
+						select(local.id);
+						try {
+							await register(local, skuId);
+						} catch (cause) {
+							toast.error(`「${local.name}」已保存，登记解析失败`, {
+								description:
+									cause instanceof Error ? cause.message : String(cause),
+							});
+						}
 					}
-					return {
-						uploadedCount: processedAssets.length,
-						assetNames: processedAssets.map((asset) => asset.name),
-					};
+					window.dispatchEvent(new Event("opencut-ad-library-change"));
+					return { uploadedCount: names.length, assetNames: names };
 				},
 			});
 		} catch (error) {
@@ -119,23 +276,16 @@ export function MediaView() {
 		useFileUpload({
 			accept: "image/*,video/*,audio/*",
 			multiple: true,
-			onFilesSelected: (files) => processFiles({ files }),
+			onFilesSelected: (files) => {
+				if (isProcessing) return;
+				const skus = library.products
+					.filter((p) => p.status === "active")
+					.flatMap((p) => p.skus);
+				const visual = files.some((f) => !f.type.startsWith("audio/"));
+				if (visual && skus.length > 1) setPendingFiles(files);
+				else void processFiles(files, visual ? skus[0]?.skuId : undefined);
+			},
 		});
-
-	const handleRemove = ({
-		event,
-		ids,
-	}: {
-		event: React.MouseEvent;
-		ids: string[];
-	}) => {
-		event.stopPropagation();
-
-		invokeAction("remove-media-assets", {
-			projectId: activeProject.metadata.id,
-			assetIds: ids,
-		});
-	};
 
 	const handleSort = ({ key }: { key: MediaSortKey }) => {
 		if (mediaSortBy === key) {
@@ -148,89 +298,266 @@ export function MediaView() {
 		}
 	};
 
-	const filteredMediaItems = useMemo(() => {
-		const filtered = mediaFiles.filter((item) => !item.ephemeral);
-
-		filtered.sort((a, b) => {
-			let valueA: string | number;
-			let valueB: string | number;
-
-			switch (mediaSortBy) {
-				case "name":
-					valueA = a.name.toLowerCase();
-					valueB = b.name.toLowerCase();
-					break;
-				case "type":
-					valueA = a.type;
-					valueB = b.type;
-					break;
-				case "duration":
-					valueA = a.duration || 0;
-					valueB = b.duration || 0;
-					break;
-				case "size":
-					valueA = a.file.size;
-					valueB = b.file.size;
-					break;
-				default:
-					return 0;
-			}
-
-			if (valueA < valueB) return mediaSortOrder === "asc" ? -1 : 1;
-			if (valueA > valueB) return mediaSortOrder === "asc" ? 1 : -1;
-			return 0;
+	const entries = useMemo(() => {
+		const byId = new Map(library.assets.map((a) => [a.assetId, a]));
+		const byUrl = new Map(
+			library.assets.map((a) => [api.mediaUrl(a.mediaRef), a]),
+		);
+		const represented = new Set<string>();
+		const result: MediaEntry[] = [];
+		for (const local of mediaFiles.filter((f) => !f.ephemeral)) {
+			const catalog =
+				byId.get(local.adLibraryAssetId ?? "") ??
+				byUrl.get(local.adSource?.sourceUrl ?? "");
+			if (catalog && !local.adSource?.clipId) represented.add(catalog.assetId);
+			result.push({
+				id: local.id,
+				local,
+				catalog,
+				name: local.name,
+				type: local.type,
+				size: local.file.size,
+				duration: local.duration ?? 0,
+			});
+		}
+		for (const catalog of library.assets) {
+			if (!represented.has(catalog.assetId))
+				result.push({
+					id: "library:" + catalog.assetId,
+					catalog,
+					name: catalog.filename,
+					type: catalog.mediaKind,
+					size: catalog.size,
+					duration: catalog.durationSec ?? 0,
+				});
+		}
+		return result.sort((a, b) => {
+			const x = a[mediaSortBy],
+				y = b[mediaSortBy];
+			const order =
+				typeof x === "number" && typeof y === "number"
+					? x - y
+					: String(x).localeCompare(String(y), "zh-CN");
+			return mediaSortOrder === "asc" ? order : -order;
 		});
+	}, [mediaFiles, library.assets, mediaSortBy, mediaSortOrder]);
+	const handleRemove = ({
+		event,
+		ids,
+	}: {
+		event: React.MouseEvent;
+		ids: string[];
+	}) => {
+		event.stopPropagation();
+		const selectedEntries = entries.filter((entry) => ids.includes(entry.id));
+		const localIds = selectedEntries.flatMap((entry) =>
+			entry.local ? [entry.local.id] : [],
+		);
+		const catalogIds = [
+			...new Set(
+				selectedEntries.flatMap(({ local, catalog }) => {
+					// A trimmed segment is a separate local entry, even when its original is in the library.
+					const id =
+						!local?.adSource?.clipId &&
+						(catalog?.assetId ?? local?.adLibraryAssetId);
+					return id ? [id] : [];
+				}),
+			),
+		];
+		if (!catalogIds.length) {
+			editor.media.removeMediaAssets({ projectId, ids: localIds });
+			return;
+		}
 
-		return filtered;
-	}, [mediaFiles, mediaSortBy, mediaSortOrder]);
-	const orderedMediaIds = useMemo(() => {
-		return filteredMediaItems.map((item) => item.id);
-	}, [filteredMediaItems]);
+		void library.run(async () => {
+			checkProject();
+			await setCatalogExclusion(projectId, catalogIds, true);
+			if (
+				editor.project.getActiveOrNull()?.metadata.id !== projectId &&
+				localIds.length
+			) {
+				await setCatalogExclusion(projectId, catalogIds, false);
+				throw new Error("项目已切换，请在原项目重试。");
+			}
+			library.forgetAssets(catalogIds);
+			setPreview(null);
+			select((current) => (current && ids.includes(current) ? null : current));
+			if (editor.project.getActiveOrNull()?.metadata.id !== projectId) return;
+			const commands = [
+				new ExcludeCatalogAssetsCommand(projectId, catalogIds),
+				...localIds
+					.filter((id) =>
+						editor.media.getAssets().some((asset) => asset.id === id),
+					)
+					.map(
+						(assetId) => new RemoveMediaAssetCommand({ projectId, assetId }),
+					),
+			];
+			editor.command.execute({ command: new BatchCommand(commands) });
+		});
+	};
+
+	const visibleEntries = useMemo(() => {
+		const query = filter.trim().toLocaleLowerCase();
+		if (!query) return entries;
+		const owners = new Map(
+			library.products.flatMap((p) =>
+				p.skus.map((s) => [s.skuId, p.name + " " + s.name] as const),
+			),
+		);
+		return entries.filter(({ name, catalog }) =>
+			[
+				name,
+				owners.get(catalog?.boundSkuId ?? ""),
+				...(catalog?.tags ?? []),
+				...(catalog?.contentTypes ?? []),
+			].some((value) => value?.toLocaleLowerCase().includes(query)),
+		);
+	}, [filter, entries, library.products]);
+	const orderedMediaIds = useMemo(
+		() => visibleEntries.map((item) => item.id),
+		[visibleEntries],
+	);
+	const current = entries.find(
+		(item) => item.id === selected && item.type !== "audio",
+	);
 
 	return (
 		<>
 			<input {...fileInputProps} />
 
-			<PanelView
-				title="Assets"
-				actions={
-					<MediaActions
-						mediaViewMode={mediaViewMode}
-						setMediaViewMode={setMediaViewMode}
-						isProcessing={isProcessing}
-						sortBy={mediaSortBy}
-						sortOrder={mediaSortOrder}
-						onSort={handleSort}
-						onImport={openFilePicker}
-					/>
-				}
-				className={cn(isDragOver && "bg-accent/30")}
-				contentClassName="h-full"
-				{...dragProps}
-			>
-				{isDragOver || filteredMediaItems.length === 0 ? (
-					<MediaDragOverlay
-						isVisible={true}
-						isProcessing={isProcessing}
-						progress={progress}
-						onClick={openFilePicker}
-					/>
-				) : (
-					<SelectableSurface
-						ariaLabel="Assets"
-						orderedIds={orderedMediaIds}
-						revealId={highlightMediaId}
-						onRevealComplete={clearHighlight}
+			<MediaDialogs
+				projectId={projectId}
+				library={library}
+				files={pendingFiles}
+				cancelImport={() => setPendingFiles([])}
+				confirmImport={(sku) => {
+					void processFiles(pendingFiles, sku || undefined);
+					setPendingFiles([]);
+				}}
+				tool={tool}
+				closeTool={() => setTool(null)}
+				preview={preview}
+				setPreview={setPreview}
+			/>
+			<ResizablePanelGroup direction="vertical">
+				<ResizablePanel id="media-browser" order={1} minSize={25}>
+					<PanelView
+						title="媒体"
+						actions={
+							<MediaActions
+								mediaViewMode={mediaViewMode}
+								setMediaViewMode={setMediaViewMode}
+								isProcessing={isProcessing}
+								sortBy={mediaSortBy}
+								sortOrder={mediaSortOrder}
+								onSort={handleSort}
+								setTool={setTool}
+								onImport={openFilePicker}
+							/>
+						}
+						className={cn(isDragOver && "bg-accent/30")}
+						contentClassName="h-full"
+						{...dragProps}
 					>
-						<MediaScopeRegistrar />
-						<MediaItemList
-							items={filteredMediaItems}
-							mode={mediaViewMode}
-							onRemove={handleRemove}
+						{entries.length > 0 && (
+							<label className="mb-2 flex h-7 items-center gap-1.5 rounded border bg-background px-2 text-muted-foreground">
+								<SearchIcon className="size-3.5 shrink-0" />
+								<input
+									aria-label="筛选素材"
+									placeholder="搜索素材、商品或标签"
+									className="min-w-0 flex-1 text-xs text-foreground outline-none"
+									value={filter}
+									onChange={(e) => {
+										setFilter(e.target.value);
+										select(null);
+									}}
+								/>
+							</label>
+						)}
+						{library.error && (
+							<div
+								role="alert"
+								className="mb-2 flex items-center gap-2 text-xs text-destructive"
+							>
+								<span className="min-w-0 break-all">{library.error}</span>
+								<Button
+									variant="ghost"
+									size="sm"
+									onClick={retryAddition ?? library.reload}
+								>
+									重试
+								</Button>
+							</div>
+						)}
+						{isDragOver || entries.length === 0 ? (
+							<MediaDragOverlay
+								isVisible={true}
+								isProcessing={isProcessing}
+								progress={progress}
+								onClick={openFilePicker}
+							/>
+						) : !visibleEntries.length ? (
+							<p className="py-3 text-center text-xs text-muted-foreground">
+								没有匹配的素材
+							</p>
+						) : (
+							<SelectableSurface
+								ariaLabel="素材"
+								orderedIds={orderedMediaIds}
+								revealId={highlightMediaId}
+								onRevealComplete={clearHighlight}
+							>
+								<MediaScopeRegistrar />
+								<MediaItemList
+									items={visibleEntries}
+									onAdd={(entry) =>
+										addToTimeline({
+											entry,
+											startTime: editor.playback.getCurrentTime(),
+										})
+									}
+									busy={library.busy}
+									onSelect={select}
+									mode={mediaViewMode}
+									onRemove={handleRemove}
+								/>
+							</SelectableSurface>
+						)}
+					</PanelView>
+				</ResizablePanel>
+				{current && (
+					<>
+						<ResizableHandle
+							aria-label="调整素材详情高度"
+							className="z-20 h-1 border-t hover:bg-accent"
 						/>
-					</SelectableSurface>
+						<ResizablePanel
+							order={2}
+							id="media-detail"
+							defaultSize={25}
+							minSize={15}
+							maxSize={75}
+						>
+							<MediaDetail
+								key={current.id + ":" + (current.catalog?.bindingRevision ?? 0)}
+								local={current.local}
+								asset={current.catalog}
+								library={{ ...library, busy: isProcessing || library.busy }}
+								close={() => select(null)}
+								view={(path, kind, title, from, to) =>
+									setPreview({ path, kind, title, from, to })
+								}
+								register={register}
+								addToProject={async (asset) => {
+									await addToProject(asset);
+								}}
+								onConfig={() => setTool("settings")}
+							/>
+						</ResizablePanel>
+					</>
 				)}
-			</PanelView>
+			</ResizablePanelGroup>
 		</>
 	);
 }
@@ -245,38 +572,16 @@ function MediaAssetDraggable({
 	preview,
 	variant,
 	isRounded,
+	onAdd,
+	busy,
 }: {
 	item: MediaAsset;
 	preview: React.ReactNode;
 	variant: "card" | "compact";
 	isRounded?: boolean;
+	onAdd: () => void;
+	busy: boolean;
 }) {
-	const editor = useEditor();
-
-	const addElementAtTime = ({
-		asset,
-		startTime,
-	}: {
-		asset: MediaAsset;
-		startTime: MediaTime;
-	}) => {
-		const duration =
-			asset.duration != null
-				? mediaTimeFromSeconds({ seconds: asset.duration })
-				: DEFAULT_NEW_ELEMENT_DURATION;
-		const element = buildElementFromMedia({
-			mediaId: asset.id,
-			mediaType: asset.type,
-			name: asset.name,
-			duration,
-			startTime,
-		});
-		editor.timeline.insertElement({
-			element,
-			placement: { mode: "auto" },
-		});
-	};
-
 	return (
 		<DraggableItem
 			name={item.name}
@@ -291,9 +596,10 @@ function MediaAssetDraggable({
 				}),
 			}}
 			shouldShowPlusOnDrag={false}
-			onAddToTimeline={({ currentTime }) =>
-				addElementAtTime({ asset: item, startTime: currentTime })
-			}
+			onAddToTimeline={onAdd}
+			addButtonPlacement="top-right"
+			addButtonDisabled={busy}
+			containerClassName="w-full min-w-0"
 			variant={variant}
 			isRounded={isRounded}
 		/>
@@ -305,7 +611,7 @@ function MediaItemWithContextMenu({
 	children,
 	onRemove,
 }: {
-	item: MediaAsset;
+	item: MediaEntry;
 	children: React.ReactNode;
 	onRemove: ({
 		event,
@@ -318,13 +624,13 @@ function MediaItemWithContextMenu({
 	const { isSelected, selectedIds } = useSelection();
 	const idsToDelete = isSelected(item.id) ? selectedIds : [item.id];
 	const deleteLabel =
-		idsToDelete.length > 1 ? `Delete ${idsToDelete.length} items` : "Delete";
+		idsToDelete.length > 1 ? `删除 ${idsToDelete.length} 个素材` : "删除";
 
 	return (
 		<ContextMenu>
 			<ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
 			<ContextMenuContent>
-				<ContextMenuItem>Export clips</ContextMenuItem>
+				{item.local && <ContextMenuItem>导出片段</ContextMenuItem>}
 				<ContextMenuItem
 					variant="destructive"
 					onClick={(event: React.MouseEvent<HTMLDivElement>) =>
@@ -342,44 +648,138 @@ function MediaItemList({
 	items,
 	mode,
 	onRemove,
+	onSelect,
+	onAdd,
+	busy,
 }: {
-	items: MediaAsset[];
+	busy: boolean;
+	onAdd: (entry: MediaEntry) => void;
+	items: MediaEntry[];
 	mode: MediaViewMode;
-	onRemove: ({
-		event,
-		ids,
-	}: {
-		event: React.MouseEvent;
-		ids: string[];
-	}) => void;
+	onSelect: (id: string) => void;
+	onRemove: (args: { event: React.MouseEvent; ids: string[] }) => void;
 }) {
-	const isGrid = mode === "grid";
-
+	const grid = mode === "grid";
 	return (
 		<div
-			className={cn(isGrid ? "grid gap-4" : "flex flex-col gap-1.5")}
-			style={
-				isGrid ? { gridTemplateColumns: "repeat(auto-fill, 7rem)" } : undefined
+			className={
+				grid
+					? "grid grid-cols-[repeat(auto-fill,minmax(min(100%,7rem),1fr))] content-start gap-2"
+					: "flex flex-col gap-1"
 			}
 		>
-			{items.map((item) => (
-				<MediaItemWithContextMenu item={item} onRemove={onRemove} key={item.id}>
-					<SelectableItem className={cn(!isGrid && "w-full")} id={item.id}>
-						<MediaAssetDraggable
-							item={item}
-							preview={
-								<MediaPreview
-									item={item}
-									variant={isGrid ? "grid" : "compact"}
-								/>
-							}
-							variant={isGrid ? "card" : "compact"}
-							isRounded={isGrid ? false : undefined}
-						/>
+			{items.map((entry) => {
+				const { local, catalog } = entry;
+				const card = (
+					<SelectableItem
+						key={entry.id}
+						id={entry.id}
+						aria-label={entry.name}
+						className="min-w-0 rounded-sm"
+						onClick={() => onSelect(entry.id)}
+						onKeyDown={(e) => {
+							if (e.key === "Enter" || e.key === " ") onSelect(entry.id);
+						}}
+					>
+						{local ? (
+							<MediaAssetDraggable
+								item={local}
+								preview={
+									local.type === "video" && !local.thumbnailUrl && catalog ? (
+										<CatalogThumbnail asset={catalog} />
+									) : (
+										<MediaPreview
+											item={local}
+											variant={grid ? "grid" : "compact"}
+										/>
+									)
+								}
+								variant={grid ? "card" : "compact"}
+								isRounded
+								onAdd={() => onAdd(entry)}
+								busy={busy}
+							/>
+						) : (
+							catalog && (
+								<div
+									className={
+										grid
+											? "group min-w-0"
+											: "group flex h-10 items-center gap-2 px-1"
+									}
+								>
+									<div
+										className={cn(
+											"relative overflow-hidden rounded-sm bg-muted",
+											grid ? "aspect-video w-full" : "h-8 w-12 shrink-0",
+										)}
+									>
+										<CatalogThumbnail asset={catalog} />
+										<Button
+											aria-label={`将${entry.name}添加到时间线`}
+											size="icon"
+											variant="background"
+											className="absolute top-1 right-1 size-5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100"
+											disabled={busy}
+											onClick={(e) => {
+												e.stopPropagation();
+												onAdd(entry);
+											}}
+										>
+											<Plus className="size-3" />
+										</Button>
+										{grid && (
+											<MediaDurationBadge
+												duration={catalog.durationSec ?? undefined}
+											/>
+										)}
+									</div>
+									<div className="min-w-0">
+										<div
+											className="truncate text-[11px] leading-5"
+											title={entry.name}
+										>
+											{entry.name}
+										</div>
+										{!grid && (
+											<div className="truncate text-[10px] text-muted-foreground">
+												{statusText(catalog)}
+											</div>
+										)}
+									</div>
+								</div>
+							)
+						)}
 					</SelectableItem>
-				</MediaItemWithContextMenu>
-			))}
+				);
+				return (
+					<MediaItemWithContextMenu
+						key={entry.id}
+						item={entry}
+						onRemove={onRemove}
+					>
+						{card}
+					</MediaItemWithContextMenu>
+				);
+			})}
 		</div>
+	);
+}
+
+function CatalogThumbnail({ asset }: { asset: Asset }) {
+	const [failed, setFailed] = useState(false);
+	return failed ? (
+		<div className="flex size-full items-center justify-center text-muted-foreground">
+			<Film size={18} />
+		</div>
+	) : (
+		<img
+			className="size-full object-cover"
+			alt=""
+			loading="lazy"
+			src={api.thumbnailUrl(asset.assetId)}
+			onError={() => setFailed(true)}
+		/>
 	);
 }
 
@@ -482,7 +882,7 @@ function MediaPreview({
 		return (
 			<MediaTypePlaceholder
 				icon={Video01Icon}
-				label="Video"
+				label="视频"
 				duration={item.duration}
 				variant="muted"
 			/>
@@ -493,7 +893,7 @@ function MediaPreview({
 		return (
 			<MediaTypePlaceholder
 				icon={MusicNote03Icon}
-				label="Audio"
+				label="音频"
 				duration={item.duration}
 				variant="bordered"
 			/>
@@ -501,7 +901,7 @@ function MediaPreview({
 	}
 
 	return (
-		<MediaTypePlaceholder icon={Image02Icon} label="Unknown" variant="muted" />
+		<MediaTypePlaceholder icon={Image02Icon} label="未知" variant="muted" />
 	);
 }
 
@@ -513,7 +913,9 @@ function MediaActions({
 	sortOrder,
 	onSort,
 	onImport,
+	setTool,
 }: {
+	setTool: (tool: "search" | "settings") => void;
 	mediaViewMode: MediaViewMode;
 	setMediaViewMode: (mode: MediaViewMode) => void;
 	isProcessing: boolean;
@@ -523,13 +925,31 @@ function MediaActions({
 	onImport: () => void;
 }) {
 	return (
-		<div className="flex gap-1.5">
+		<div className="flex items-center gap-0.5">
+			<DropdownMenu>
+				<DropdownMenuTrigger asChild>
+					<Button size="icon" variant="ghost" aria-label="更多媒体操作">
+						<Ellipsis />
+					</Button>
+				</DropdownMenuTrigger>
+				<DropdownMenuContent align="end">
+					<DropdownMenuItem onSelect={() => setTool("search")}>
+						查找片段
+					</DropdownMenuItem>
+					<DropdownMenuItem onSelect={() => setTool("settings")}>
+						解析设置
+					</DropdownMenuItem>
+				</DropdownMenuContent>
+			</DropdownMenu>
 			<TooltipProvider>
 				<Tooltip>
 					<TooltipTrigger asChild>
 						<Button
 							size="icon"
 							variant="ghost"
+							aria-label={
+								mediaViewMode === "grid" ? "切换为列表视图" : "切换为网格视图"
+							}
 							onClick={() =>
 								setMediaViewMode(mediaViewMode === "grid" ? "list" : "grid")
 							}
@@ -545,9 +965,7 @@ function MediaActions({
 					</TooltipTrigger>
 					<TooltipContent>
 						<p>
-							{mediaViewMode === "grid"
-								? "Switch to list view"
-								: "Switch to grid view"}
+							{mediaViewMode === "grid" ? "切换为列表视图" : "切换为网格视图"}
 						</p>
 					</TooltipContent>
 				</Tooltip>
@@ -558,6 +976,7 @@ function MediaActions({
 								<Button
 									size="icon"
 									variant="ghost"
+									aria-label="排序方式"
 									disabled={isProcessing}
 									className="items-center justify-center"
 								>
@@ -567,28 +986,28 @@ function MediaActions({
 						</TooltipTrigger>
 						<DropdownMenuContent align="end">
 							<SortMenuItem
-								label="Name"
+								label="名称"
 								sortKey="name"
 								currentSortBy={sortBy}
 								currentSortOrder={sortOrder}
 								onSort={onSort}
 							/>
 							<SortMenuItem
-								label="Type"
+								label="类型"
 								sortKey="type"
 								currentSortBy={sortBy}
 								currentSortOrder={sortOrder}
 								onSort={onSort}
 							/>
 							<SortMenuItem
-								label="Duration"
+								label="时长"
 								sortKey="duration"
 								currentSortBy={sortBy}
 								currentSortOrder={sortOrder}
 								onSort={onSort}
 							/>
 							<SortMenuItem
-								label="File size"
+								label="文件大小"
 								sortKey="size"
 								currentSortBy={sortBy}
 								currentSortOrder={sortOrder}
@@ -598,8 +1017,16 @@ function MediaActions({
 					</DropdownMenu>
 					<TooltipContent>
 						<p>
-							Sort by {sortBy} (
-							{sortOrder === "asc" ? "ascending" : "descending"})
+							排序方式：
+							{
+								{
+									name: "名称",
+									duration: "时长",
+									size: "文件大小",
+									type: "类型",
+								}[sortBy]
+							}
+							（{sortOrder === "asc" ? "升序" : "降序"}）
 						</p>
 					</TooltipContent>
 				</Tooltip>
@@ -612,7 +1039,7 @@ function MediaActions({
 				className="items-center justify-center gap-1.5"
 			>
 				<HugeiconsIcon icon={CloudUploadIcon} />
-				Import
+				导入
 			</Button>
 		</div>
 	);

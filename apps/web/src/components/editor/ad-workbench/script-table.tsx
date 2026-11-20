@@ -1,0 +1,126 @@
+import { ChevronRight, Film } from "lucide-react";
+import type { AdCatalog, AdShot } from "@/lib/ad-script";
+import type { AdTimelineReceipt, AdTimelineRow } from "@/lib/ad-timeline";
+import type { AdTask } from "./task-store";
+import { seconds } from "./shot-inspector";
+
+function selectedCandidateCount(shot: AdShot) {
+	const selected = shot.selectedIds;
+	return selected === null
+		? shot.candidateIds.length
+		: shot.candidateIds.filter((id) => selected.includes(id)).length;
+}
+
+export function ScriptTable({
+	task,
+	shots,
+	catalog,
+	rows,
+	historical,
+	onCandidates,
+	onRetry,
+}: {
+	task: AdTask;
+	shots: AdShot[];
+	catalog: AdCatalog;
+	rows: AdTimelineRow[];
+	historical: boolean;
+	onCandidates: (s: AdShot) => void;
+	onRetry: (s: AdShot) => void;
+}) {
+	let elapsed = 0;
+	const receipt: AdTimelineReceipt | undefined = historical
+		? undefined
+		: task.receipt;
+	return (
+		<table className="ad-table">
+			<caption className="sr-only">分镜脚本</caption>
+			<thead>
+				<tr>
+					{["时间 / 节奏", "画面", "字幕", "产品规格", "标签", "视频候选"].map(
+						(s) => (
+							<th key={s}>{s}</th>
+						),
+					)}
+				</tr>
+			</thead>
+			<tbody>
+				{shots.map((shot, index) => {
+					const row = rows[index];
+					const actual = receipt?.shots.find((s) => s.id === shot.id);
+					const duration = actual?.duration ?? row.duration;
+					const start = actual?.start ?? elapsed;
+					elapsed = start + duration;
+					const failed = !historical && task.failures[shot.id];
+					const manualSegments =
+						actual?.segments.filter((segment) => !segment.clipId) ?? [];
+					const manualSources = [
+						...new Set(manualSegments.map((segment) => segment.sourceName)),
+					];
+					const tags = [
+						...new Set([
+							...shot.tags,
+							...manualSegments.flatMap((segment) => segment.tags),
+						]),
+					];
+					const note = failed
+						? `查询失败 · ${failed.reason}（${failed.attempts}/4）`
+						: actual?.segments.length
+							? manualSources.join("、")
+							: row.gapReason;
+					return (
+						<tr key={shot.id}>
+							<td>
+								<div className="ad-shot-mark">
+									镜 {String(index + 1).padStart(2, "0")}
+								</div>
+								<code>
+									{seconds(start)}–{seconds(elapsed)}s
+								</code>
+							</td>
+							<td>
+								<p className="whitespace-pre-wrap">{shot.visual}</p>
+							</td>
+							<td>
+								<p className="ad-subtitle">{shot.subtitle || "—"}</p>
+							</td>
+							<td>
+								{catalog.products
+									.find((item) => item.id === shot.productId)
+									?.skus.find((sku) => sku.id === shot.skuId)?.name ??
+									(shot.skuId === task.skuId ? task.skuName : "规格已不可用")}
+							</td>
+
+							<td>
+								<div className="ad-tags">
+									{tags.map((tag) => (
+										<span key={tag}>{tag}</span>
+									))}
+								</div>
+							</td>
+							<td>
+								<button
+									className="ad-candidate-trigger"
+									onClick={() => onCandidates(shot)}
+								>
+									<Film size={14} />
+									{selectedCandidateCount(shot)} 段候选
+									<ChevronRight size={13} />
+								</button>
+								{note && <p className="ad-note">{note}</p>}
+								{failed && (
+									<button className="ad-link" onClick={() => onRetry(shot)}>
+										重试查询
+									</button>
+								)}
+								{actual?.gap && !actual.segments.length && row.clip && (
+									<p className="ad-note">保存候选选择后可填入初剪。</p>
+								)}
+							</td>
+						</tr>
+					);
+				})}
+			</tbody>
+		</table>
+	);
+}

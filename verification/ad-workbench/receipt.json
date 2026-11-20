@@ -1,0 +1,136 @@
+{
+  "query": "做一条 6 秒的瑞士力康磁吸厨房剪刀广告，演示剪肉和修剪西兰花。",
+  "method": "已有脚本整理（本地）",
+  "engine": "local",
+  "product": "瑞士力康磁吸厨房剪刀",
+  "sku": "导入测试批次（规格待核对）",
+  "source": "OpenCut Classic 浏览器界面（本地素材规则）",
+  "exportFile": "瑞士力康磁吸厨房剪刀-成片-8a4d8d08.mp4",
+  "shots": [
+    {
+      "id": "5e8a9a8d-a01b-445e-80c6-e7fb2c307158",
+      "visual": "厨房剪刀持续剪肉条",
+      "duration": 3,
+      "transition": 0.5,
+      "subtitle": "厨房剪刀剪肉条",
+      "keywords": [
+        "剪肉"
+      ],
+      "tags": [
+        "剪肉"
+      ],
+      "candidateCount": 4
+    },
+    {
+      "id": "f0712d76-3e66-43bd-acad-93ef6ed7f61e",
+      "visual": "厨房剪刀修剪西兰花",
+      "duration": 3,
+      "transition": 0.5,
+      "subtitle": "西兰花也能剪",
+      "keywords": [
+        "西兰花"
+      ],
+      "tags": [
+        "修剪西兰花"
+      ],
+      "candidateCount": 2
+    }
+  ],
+  "native": {
+    "sceneId": "5ff78096-18ab-4534-ae57-a110a770c737",
+    "revision": "8a4d8d08",
+    "shots": [
+      {
+        "id": "5e8a9a8d-a01b-445e-80c6-e7fb2c307158",
+        "start": 0,
+        "duration": 3,
+        "segments": [
+          {
+            "elementId": "034382f4-e3bd-4767-8a86-a3cace2ae73c",
+            "mediaId": "28bb2c70-ae45-4ba7-8b31-14664cf68e4b",
+            "clipId": "4c4098a8-31bd-438c-b124-5cec4863a841",
+            "sourceName": "IMG_3417.MP4",
+            "sourceUrl": "/api/ad-library/media?ref=assets%2Fad-library%2Foriginals%2F12dfd823-f9e4-424b-a111-a6a64fc84b46%2FIMG_3417.MP4",
+            "sourceIn": 6.2716666666666665,
+            "sourceOut": 9.271666666666667,
+            "start": 0,
+            "duration": 3,
+            "tags": [
+              "操作演示/剪肉",
+              "展示对象/黄色握柄厨房剪刀",
+              "展示对象/生肉",
+              "操作阶段/持续剪切",
+              "景别/近景",
+              "拍摄方位/正面侧方",
+              "场所/厨房"
+            ]
+          }
+        ],
+        "gap": false,
+        "queryFailed": false
+      },
+      {
+        "id": "f0712d76-3e66-43bd-acad-93ef6ed7f61e",
+        "start": 3,
+        "duration": 3,
+        "segments": [
+          {
+            "elementId": "94a19efa-91c8-4130-8e7d-6f4195ee68d5",
+            "mediaId": "ecef2c17-1b73-4515-a9d3-13a9c8be3f77",
+            "clipId": "01dd0650-3fa8-461e-9f22-cfec9d826e67",
+            "sourceName": "IMG_1880.MOV",
+            "sourceUrl": "/api/ad-library/media?ref=assets%2Fad-library%2Foriginals%2Fa4f0cb88-ac46-461c-8adb-dffa7aea13db%2FIMG_1880.MOV",
+            "sourceIn": 27.355,
+            "sourceOut": 30.355,
+            "start": 3,
+            "duration": 3,
+            "tags": [
+              "操作演示/修剪西兰花",
+              "展示对象/西兰花",
+              "产品展示/剪刀",
+              "景别/近景",
+              "拍摄方位/侧面",
+              "拍摄俯仰/平视"
+            ]
+          }
+        ],
+        "gap": false,
+        "queryFailed": false
+      }
+    ]
+  },
+  "verification": {
+    "video": {
+      "codec": "h264",
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "frames": 180,
+      "durationSeconds": 6
+    },
+    "audio": {
+      "codec": "aac",
+      "durationSeconds": 6.083628
+    },
+    "containerDurationSeconds": 6.083628,
+    "decodedFrames": [
+      {
+        "atSeconds": 1,
+        "observed": "黄柄剪刀剪肉，字幕「厨房剪刀剪肉条」中的「剪肉」为黄色。"
+      },
+      {
+        "atSeconds": 2.8,
+        "observed": "同镜画面继续，字幕已结束。"
+      },
+      {
+        "atSeconds": 4.2,
+        "observed": "粉柄剪刀修剪西兰花，字幕「西兰花也能剪」中的「西兰花」为黄色。"
+      },
+      {
+        "atSeconds": 5.8,
+        "observed": "同镜画面继续，字幕已结束。"
+      }
+    ],
+    "selection": "两镜均从本地素材库自动选片。规格沿用测试批次，商用规格待核对。"
+  }
+}

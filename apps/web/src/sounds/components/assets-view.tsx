@@ -22,6 +22,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
+import { fetchSounds, soundFetchError } from "@/sounds/fetch-sounds";
 import { useSoundSearch } from "@/sounds/use-sound-search";
 import { useSoundsStore } from "@/sounds/sounds-store";
 import type { SavedSound, SoundEffect } from "@/sounds/types";
@@ -41,8 +42,8 @@ export function SoundsView() {
 			<Tabs defaultValue="sound-effects" className="flex h-full flex-col">
 				<div className="px-3 pt-4 pb-0">
 					<TabsList>
-						<TabsTrigger value="sound-effects">Sound effects</TabsTrigger>
-						<TabsTrigger value="saved">Saved</TabsTrigger>
+						<TabsTrigger value="sound-effects">音效</TabsTrigger>
+						<TabsTrigger value="saved">已收藏</TabsTrigger>
 					</TabsList>
 				</div>
 				<Separator className="my-4" />
@@ -67,6 +68,7 @@ function SoundEffectsView() {
 	const {
 		topSoundEffects,
 		isLoading,
+		error: topSoundsError,
 		searchQuery,
 		setSearchQuery,
 		scrollPosition,
@@ -86,6 +88,8 @@ function SoundEffectsView() {
 	const {
 		results: searchResults,
 		isLoading: isSearching,
+		error: searchError,
+		retry: retrySearch,
 		loadMore,
 		hasNextPage,
 		isLoadingMore,
@@ -93,6 +97,11 @@ function SoundEffectsView() {
 		query: searchQuery,
 		commercialOnly: showCommercialOnly,
 	});
+
+	const [loadAttempt, setLoadAttempt] = useState(0);
+	const soundsError = searchQuery
+		? searchError
+		: (topSoundsError ?? searchError);
 
 	const [playingId, setPlayingId] = useState<number | null>(null);
 	const [audioElement, setAudioElement] = useState<HTMLAudioElement | null>(
@@ -114,55 +123,34 @@ function SoundEffectsView() {
 			return;
 		}
 
-		let shouldIgnore = false;
-
+		const controller = new AbortController();
 		const fetchTopSounds = async () => {
+			setLoading({ loading: true });
+			setError({ error: null });
 			try {
-				if (!shouldIgnore) {
-					setLoading({ loading: true });
-					setError({ error: null });
-				}
-
-				const response = await fetch(
-					"/api/sounds/search?page_size=50&sort=downloads",
+				const data = await fetchSounds(
+					new URLSearchParams({ page_size: "50", sort: "downloads" }),
+					controller.signal,
 				);
-
-				if (!shouldIgnore) {
-					if (!response.ok) {
-						throw new Error(`Failed to fetch: ${response.status}`);
-					}
-
-					const data = await response.json();
-					setTopSoundEffects({ sounds: data.results });
-					setHasLoaded({ loaded: true });
-
-					setCurrentPage({ page: 1 });
-					setHasNextPage({ hasNext: !!data.next });
-					setTotalCount({ count: data.count });
-				}
+				if (controller.signal.aborted) return;
+				setTopSoundEffects({ sounds: data.results });
+				setHasLoaded({ loaded: true });
+				setCurrentPage({ page: 1 });
+				setHasNextPage({ hasNext: !!data.next });
+				setTotalCount({ count: data.count });
 			} catch (error) {
-				if (!shouldIgnore) {
-					console.error("Failed to fetch top sounds:", error);
-					setError({
-						error:
-							error instanceof Error ? error.message : "Failed to load sounds",
-					});
-				}
+				if (!controller.signal.aborted)
+					setError({ error: soundFetchError(error) });
 			} finally {
-				if (!shouldIgnore) {
-					setLoading({ loading: false });
-				}
+				if (!controller.signal.aborted) setLoading({ loading: false });
 			}
 		};
 
-		const timeoutId = setTimeout(fetchTopSounds, 100, {});
-
-		return () => {
-			shouldIgnore = true;
-			clearTimeout(timeoutId);
-		};
+		void fetchTopSounds();
+		return () => controller.abort();
 	}, [
 		hasLoaded,
+		loadAttempt,
 		setTopSoundEffects,
 		setLoading,
 		setError,
@@ -227,7 +215,7 @@ function SoundEffectsView() {
 		<div className="mt-1 flex h-full flex-col gap-5">
 			<div className="flex items-center gap-3">
 				<Input
-					placeholder="Search sound effects"
+					placeholder="搜索音效"
 					className="w-full"
 					containerClassName="w-full"
 					value={searchQuery}
@@ -252,12 +240,12 @@ function SoundEffectsView() {
 							checked={showCommercialOnly}
 							onCheckedChange={() => toggleCommercialFilter()}
 						>
-							Show only commercially licensed
+							仅显示可商用音效
 						</DropdownMenuCheckboxItem>
 						<div className="text-muted-foreground px-2 py-1.5 text-xs">
 							{showCommercialOnly
-								? "Only showing sounds licensed for commercial use"
-								: "Showing all sounds regardless of license"}
+								? "当前仅显示获准商用的声音"
+								: "当前显示所有许可类型的声音"}
 						</div>
 					</DropdownMenuContent>
 				</DropdownMenu>
@@ -271,12 +259,10 @@ function SoundEffectsView() {
 				>
 					<div className="flex flex-col gap-4">
 						{isLoading && !searchQuery && (
-							<div className="text-muted-foreground text-sm">
-								Loading sounds...
-							</div>
+							<div className="text-muted-foreground text-sm">正在加载声音…</div>
 						)}
 						{isSearching && searchQuery && (
-							<div className="text-muted-foreground text-sm">Searching...</div>
+							<div className="text-muted-foreground text-sm">正在搜索…</div>
 						)}
 						{displayedSounds.map((sound) => (
 							<AudioItem
@@ -286,14 +272,37 @@ function SoundEffectsView() {
 								onPlay={playSound}
 							/>
 						))}
-						{!isLoading && !isSearching && displayedSounds.length === 0 && (
-							<div className="text-muted-foreground text-sm">
-								{searchQuery ? "No sounds found" : "No sounds available"}
+						{soundsError && (
+							<div
+								role="alert"
+								className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
+							>
+								<span>{soundsError}</span>
+								<Button
+									variant="outline"
+									size="sm"
+									onClick={() => {
+										if (displayedSounds.length > 0 && hasNextPage)
+											void loadMore();
+										else if (searchQuery) retrySearch();
+										else setLoadAttempt((attempt) => attempt + 1);
+									}}
+								>
+									重试
+								</Button>
 							</div>
 						)}
+						{!soundsError &&
+							!isLoading &&
+							!isSearching &&
+							displayedSounds.length === 0 && (
+								<div className="text-muted-foreground text-sm">
+									{searchQuery ? "未找到声音" : "暂无声音"}
+								</div>
+							)}
 						{isLoadingMore && (
 							<div className="text-muted-foreground py-4 text-center text-sm">
-								Loading more sounds...
+								正在加载更多声音…
 							</div>
 						)}
 					</div>
@@ -380,9 +389,7 @@ function SavedSoundsView() {
 	if (isLoadingSavedSounds) {
 		return (
 			<div className="flex h-full items-center justify-center">
-				<div className="text-muted-foreground text-sm">
-					Loading saved sounds...
-				</div>
+				<div className="text-muted-foreground text-sm">正在加载收藏…</div>
 			</div>
 		);
 	}
@@ -391,7 +398,7 @@ function SavedSoundsView() {
 		return (
 			<div className="flex h-full items-center justify-center">
 				<div className="text-destructive text-sm">
-					Error: {savedSoundsError}
+					错误： {savedSoundsError}
 				</div>
 			</div>
 		);
@@ -405,9 +412,9 @@ function SavedSoundsView() {
 					className="text-muted-foreground size-10"
 				/>
 				<div className="flex flex-col gap-2 text-center">
-					<p className="text-lg font-medium">No saved sounds</p>
+					<p className="text-lg font-medium">暂无收藏的声音</p>
 					<p className="text-muted-foreground text-sm text-balance">
-						Click the heart icon on any sound to save it here
+						点击声音旁的爱心即可收藏
 					</p>
 				</div>
 			</div>
@@ -418,7 +425,7 @@ function SavedSoundsView() {
 		<div className="mt-1 flex h-full flex-col gap-5">
 			<div className="flex items-center justify-between">
 				<p className="text-muted-foreground text-sm">
-					{savedSounds.length} saved{" "}
+					{savedSounds.length} 个收藏{" "}
 					{savedSounds.length === 1 ? "sound" : "sounds"}
 				</p>
 				<Dialog open={showClearDialog} onOpenChange={setShowClearDialog}>
@@ -428,20 +435,20 @@ function SavedSoundsView() {
 							size="sm"
 							className="text-muted-foreground hover:text-destructive h-auto !opacity-100"
 						>
-							Clear all
+							清空
 						</Button>
 					</DialogTrigger>
 					<DialogContent>
 						<DialogHeader>
-							<DialogTitle>Clear all saved sounds?</DialogTitle>
+							<DialogTitle>清空收藏的声音？</DialogTitle>
 							<DialogDescription>
-								This will permanently remove all {savedSounds.length} saved
-								sounds from your collection. This action cannot be undone.
+								将从收藏中永久移除全部 {savedSounds.length}{" "}
+								个声音。此操作无法撤销。
 							</DialogDescription>
 						</DialogHeader>
 						<DialogFooter>
 							<Button variant="text" onClick={() => setShowClearDialog(false)}>
-								Cancel
+								取消
 							</Button>
 							<Button
 								variant="destructive"
@@ -453,7 +460,7 @@ function SavedSoundsView() {
 									setShowClearDialog(false);
 								}}
 							>
-								Clear all sounds
+								清空收藏的声音
 							</Button>
 						</DialogFooter>
 					</DialogContent>
@@ -537,7 +544,7 @@ function AudioItem({ sound, isPlaying, onPlay }: AudioItemProps) {
 					size="icon"
 					className="text-muted-foreground hover:text-foreground w-auto !opacity-100"
 					onClick={handleAddToTimeline}
-					title="Add to timeline"
+					title="添加到时间线"
 				>
 					<HugeiconsIcon icon={PlusSignIcon} />
 				</Button>
@@ -550,7 +557,7 @@ function AudioItem({ sound, isPlaying, onPlay }: AudioItemProps) {
 							: "text-muted-foreground"
 					}`}
 					onClick={handleSaveClick}
-					title={isSaved ? "Remove from saved" : "Save sound"}
+					title={isSaved ? "取消收藏" : "收藏声音"}
 				>
 					<HugeiconsIcon
 						icon={FavouriteIcon}

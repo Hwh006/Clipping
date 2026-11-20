@@ -56,7 +56,7 @@ export function StandaloneEffectTab({
 	return (
 		<div className="flex flex-col h-full">
 			<div className="border-b px-3.5 h-11 shrink-0 flex items-center">
-				<SectionTitle>Effect</SectionTitle>
+				<SectionTitle>特效</SectionTitle>
 			</div>
 			<EffectSection
 				effect={effect}
@@ -143,7 +143,7 @@ export function ClipEffectsTab({
 	return (
 		<div className="flex flex-col h-full">
 			<div className="border-b px-3.5 h-11 shrink-0 flex items-center">
-				<SectionTitle>Effects</SectionTitle>
+				<SectionTitle>特效</SectionTitle>
 			</div>
 			{effects.length === 0 ? (
 				<EmptyView />
@@ -207,16 +207,16 @@ function EmptyView() {
 	const setActiveTab = useAssetsPanelStore((s) => s.setActiveTab);
 
 	return (
-		<div className="flex flex-col h-full items-center justify-center gap-4 text-center">
+		<div className="flex flex-col items-center justify-center gap-4 px-3 py-5 text-center">
 			<HugeiconsIcon
 				icon={MagicWand05Icon}
 				className="size-10 text-muted-foreground"
 				strokeWidth={1}
 			/>
 			<div className="flex flex-col gap-2">
-				<h3 className="font-medium text-foreground">No effects</h3>
+				<h3 className="font-medium text-foreground">暂无特效</h3>
 				<p className="text-muted-foreground text-sm text-balance max-w-44">
-					Add effects to this layer from the Assets panel.
+					从素材面板为此图层添加特效。
 				</p>
 			</div>
 			<Button
@@ -224,7 +224,7 @@ function EmptyView() {
 				size="sm"
 				onClick={() => setActiveTab("effects")}
 			>
-				Open effects
+				打开特效面板
 			</Button>
 		</div>
 	);

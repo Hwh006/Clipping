@@ -50,18 +50,34 @@ export class IndexedDBAdapter<T> implements StorageAdapter<T> {
 	async set({
 		key,
 		value,
+		validate,
 	}: {
 		key: string;
 		value: T;
+		validate?: (current: T | undefined) => void;
 	}): Promise<void> {
 		const db = await this.getDB();
 		const transaction = db.transaction([this.storeName], "readwrite");
 		const store = transaction.objectStore(this.storeName);
 
 		return new Promise((resolve, reject) => {
-			const request = store.put({ id: key, ...value });
-			request.onerror = () => reject(request.error);
-			request.onsuccess = () => resolve();
+			let validationError: unknown;
+			transaction.oncomplete = () => resolve();
+			transaction.onabort = () => reject(validationError ?? transaction.error ?? new Error("Storage write aborted"));
+			if (validate) {
+				const current = store.get(key);
+				current.onsuccess = () => {
+					try {
+						validate(current.result);
+						store.put({ id: key, ...value });
+					} catch (error) {
+						validationError = error;
+						transaction.abort();
+					}
+				};
+			} else {
+				store.put({ id: key, ...value });
+			}
 		});
 	}
 

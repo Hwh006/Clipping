@@ -149,11 +149,6 @@ function transformFreesoundResult(
 
 export async function GET(request: NextRequest) {
 	try {
-		const { limited } = await checkRateLimit({ request });
-		if (limited) {
-			return NextResponse.json({ error: "Too many requests" }, { status: 429 });
-		}
-
 		const { searchParams } = new URL(request.url);
 
 		const validationResult = searchParamsSchema.safeParse({
@@ -196,13 +191,38 @@ export async function GET(request: NextRequest) {
 			);
 		}
 
+		const apiKey = webEnv.FREESOUND_API_KEY?.trim();
+		if (!apiKey || apiKey === "your_api_key_here") {
+			return NextResponse.json(
+				{
+					error: "音效库尚未配置 Freesound API 密钥。",
+					code: "SOUNDS_NOT_CONFIGURED",
+				},
+				{ status: 503 },
+			);
+		}
+
+		const limit = await checkRateLimit({ request }).catch(() => null);
+		if (!limit) {
+			return NextResponse.json(
+				{ error: "音效服务暂不可用，无法连接限流服务。" },
+				{ status: 503 },
+			);
+		}
+		if (limit.limited) {
+			return NextResponse.json(
+				{ error: "请求过于频繁，请稍后重试。" },
+				{ status: 429 },
+			);
+		}
+
 		const baseUrl = "https://freesound.org/apiv2/search/text/";
 
 		const sortParam = buildSortParameter({ query, sort });
 
 		const params = new URLSearchParams({
 			query: query || "",
-			token: webEnv.FREESOUND_API_KEY,
+			token: apiKey,
 			page: page.toString(),
 			page_size: pageSize.toString(),
 			sort: sortParam,
@@ -215,18 +235,26 @@ export async function GET(request: NextRequest) {
 			applyEffectsFilters({ params, min_rating, commercial_only });
 		}
 
-		const response = await fetch(`${baseUrl}?${params.toString()}`);
+		const response = await fetch(`${baseUrl}?${params.toString()}`, {
+			signal: AbortSignal.timeout(12_000),
+		}).catch(() => null);
 
-		if (!response.ok) {
-			const errorText = await response.text();
-			console.error("Freesound API error:", response.status, errorText);
+		if (!response?.ok) {
+			const status = response?.status;
+			const credentialRejected = status === 401 || status === 403;
 			return NextResponse.json(
-				{ error: "Failed to search sounds" },
-				{ status: response.status },
+				{
+					error: credentialRejected
+						? "Freesound 拒绝访问，请检查音效库的 API 密钥。"
+						: status === 429
+							? "Freesound 请求过于频繁，请稍后重试。"
+							: "暂时无法加载 Freesound 音效，请重试。",
+				},
+				{ status: credentialRejected ? 503 : status === 429 ? 429 : 502 },
 			);
 		}
 
-		const rawData = await response.json();
+		const rawData: unknown = await response.json().catch(() => null);
 
 		const freesoundValidation = freesoundResponseSchema.safeParse(rawData);
 		if (!freesoundValidation.success) {
@@ -235,7 +263,7 @@ export async function GET(request: NextRequest) {
 				freesoundValidation.error,
 			);
 			return NextResponse.json(
-				{ error: "Invalid response from Freesound API" },
+				{ error: "Freesound 音效数据异常，请稍后重试。" },
 				{ status: 502 },
 			);
 		}
@@ -264,7 +292,7 @@ export async function GET(request: NextRequest) {
 				responseValidation.error,
 			);
 			return NextResponse.json(
-				{ error: "Internal response formatting error" },
+				{ error: "音效数据处理失败，请稍后重试。" },
 				{ status: 500 },
 			);
 		}
@@ -273,7 +301,7 @@ export async function GET(request: NextRequest) {
 	} catch (error) {
 		console.error("Error searching sounds:", error);
 		return NextResponse.json(
-			{ error: "Internal server error" },
+			{ error: "音效服务发生错误，请稍后重试。" },
 			{ status: 500 },
 		);
 	}

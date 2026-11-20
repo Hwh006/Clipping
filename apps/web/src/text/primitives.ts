@@ -142,6 +142,7 @@ export function drawMeasuredTextLayout({
 	ctx,
 	layout,
 	textColor,
+	keywords,
 	background,
 	backgroundColor,
 	textBaseline = "middle",
@@ -149,6 +150,7 @@ export function drawMeasuredTextLayout({
 	ctx: TextCanvasContext;
 	layout: MeasuredTextLayout;
 	textColor: string;
+	keywords?: string[];
 	background?: ResolvedTextBackgroundLike | null;
 	backgroundColor?: string;
 	textBaseline?: CanvasTextBaseline;
@@ -199,7 +201,24 @@ export function drawMeasuredTextLayout({
 
 	for (let index = 0; index < layout.lines.length; index++) {
 		const lineY = index * layout.lineHeightPx - layout.block.visualCenterOffset;
-		ctx.fillText(layout.lines[index], 0, lineY);
+		const line = layout.lines[index];
+		ctx.fillText(line, 0, lineY);
+		if (keywords?.length) {
+			const width = layout.lineMetrics[index].width;
+			const left = layout.textAlign === "center" ? -width / 2 : layout.textAlign === "right" ? -width : 0;
+			ctx.save();
+			ctx.textAlign = "left";
+			ctx.fillStyle = "#ffda59";
+			for (const word of keywords) {
+				if (!word) continue;
+				let at = line.indexOf(word);
+				while (at >= 0) {
+					ctx.fillText(word, left + ctx.measureText(line.slice(0, at)).width, lineY);
+					at = line.indexOf(word, at + word.length);
+				}
+			}
+			ctx.restore();
+		}
 		drawTextDecoration({
 			ctx,
 			textDecoration: layout.textDecoration,

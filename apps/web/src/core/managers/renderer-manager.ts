@@ -1,3 +1,5 @@
+import type { CutExportSnapshot } from "@/lib/ad-timeline/export";
+import { calculateTotalDuration } from "@/timeline";
 import type { EditorCore } from "@/core";
 import type { RootNode } from "@/services/renderer/nodes/root-node";
 import type { ExportOptions, ExportResult } from "@/export";
@@ -73,12 +75,12 @@ export class RendererManager {
 			console.error("Copy snapshot failed:", error);
 			return {
 				success: false,
-				error: error instanceof Error ? error.message : "Unknown error",
+				error: error instanceof Error ? error.message : "未知错误",
 			};
 		}
 	}
 
-	private async createSnapshot(): Promise<SnapshotResult> {
+	async createSnapshot(): Promise<SnapshotResult> {
 		try {
 			const renderTree = this.getRenderTree();
 			const activeProject = this.editor.project.getActive();
@@ -133,38 +135,40 @@ export class RendererManager {
 			console.error("Snapshot capture failed:", error);
 			return {
 				success: false,
-				error: error instanceof Error ? error.message : "Unknown error",
+				error: error instanceof Error ? error.message : "未知错误",
 			};
 		}
 	}
 
 	async exportProject({
 		options,
+		snapshot,
 		onProgress,
 		onCancel,
 	}: {
 		options: ExportOptions;
+		snapshot?: CutExportSnapshot;
 		onProgress?: ({ progress }: { progress: number }) => void;
 		onCancel?: () => boolean;
 	}): Promise<ExportResult> {
 		const { format, quality, fps, includeAudio } = options;
 
 		try {
-			const tracks = this.editor.scenes.getActiveScene().tracks;
-			const mediaAssets = this.editor.media.getAssets();
-			const activeProject = this.editor.project.getActive();
+			const tracks = snapshot?.tracks ?? this.editor.scenes.getActiveScene().tracks;
+			const mediaAssets = snapshot?.mediaAssets ?? this.editor.media.getAssets();
+			const settings = snapshot?.settings ?? this.editor.project.getActive().settings;
 
-			if (!activeProject) {
+			if (!settings) {
 				return { success: false, error: "No active project" };
 			}
 
-			const duration = this.editor.timeline.getTotalDuration();
+			const duration = calculateTotalDuration({ tracks });
 			if (duration === 0) {
 				return { success: false, error: "Project is empty" };
 			}
 
-			const exportFps = fps ?? activeProject.settings.fps;
-			const canvasSize = activeProject.settings.canvasSize;
+			const exportFps = fps ?? settings.fps;
+			const canvasSize = settings.canvasSize;
 
 			let audioBuffer: AudioBuffer | null = null;
 			if (includeAudio) {
@@ -181,7 +185,7 @@ export class RendererManager {
 				mediaAssets,
 				duration,
 				canvasSize,
-				background: activeProject.settings.background,
+				background: settings.background,
 			});
 
 			const exporter = new SceneExporter({
@@ -234,7 +238,7 @@ export class RendererManager {
 			console.error("Export failed:", error);
 			return {
 				success: false,
-				error: error instanceof Error ? error.message : "Unknown export error",
+				error: error instanceof Error ? error.message : "导出时发生未知错误",
 			};
 		}
 	}

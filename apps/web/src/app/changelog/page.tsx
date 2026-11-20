@@ -41,7 +41,7 @@ export default function ChangelogPage() {
 	const releases = getSortedReleases();
 
 	return (
-		<BasePage title="Changelog" description="See what's new in OpenCut">
+		<BasePage title="更新日志" description="查看 OpenCut 的最新变化">
 			<div className="mx-auto w-full max-w-3xl">
 				<div className="relative">
 					<div

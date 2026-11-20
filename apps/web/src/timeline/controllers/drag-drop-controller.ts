@@ -14,6 +14,9 @@ import {
 	buildElementFromMedia,
 	buildEffectElement,
 } from "@/timeline/element-utils";
+import { toast } from "sonner";
+import { TracksSnapshotCommand } from "@/commands/timeline/tracks-snapshot";
+import { replaceDroppedPicture } from "@/lib/ad-timeline/placement";
 import { AddTrackCommand, InsertElementCommand } from "@/commands/timeline";
 import { BatchCommand } from "@/commands";
 import type { Command } from "@/commands/base-command";
@@ -212,6 +215,7 @@ export class DragDropController {
 
 		const sceneTracks = this.config.getSceneTracks();
 		const target = computeDropTarget({
+			allowAdGapFill: true,
 			elementType,
 			mouseX: coords.mouseX,
 			mouseY: coords.mouseY,
@@ -372,7 +376,7 @@ export class DragDropController {
 				this.executeEffectDrop({ target, dragData });
 				return;
 			case "media":
-				this.executeMediaDrop({ target, dragData });
+				void this.executeMediaDrop({ target, dragData }).catch(error => toast.error(error instanceof Error ? error.message : String(error)));
 				return;
 		}
 	}
@@ -425,22 +429,36 @@ export class DragDropController {
 		this.insertAtTarget({ element, target, trackType: "graphic" });
 	}
 
-	private executeMediaDrop({
+	private async executeMediaDrop({
 		target,
 		dragData,
 	}: {
 		target: DropTarget;
 		dragData: Extract<TimelineDragData, { type: "media" }>;
-	}): void {
-		if (target.targetElement) {
-			// Replace media source — not yet implemented
-			return;
-		}
-
+	}): Promise<void> {
 		const mediaAsset = this.config
 			.getMediaAssets()
 			.find((asset) => asset.id === dragData.id);
 		if (!mediaAsset) return;
+		const tracks = this.config.getSceneTracks();
+		if (tracks.main.adSkuId && mediaAsset.type !== "audio") {
+			const source = mediaAsset.adSource;
+			if (source?.skuId !== tracks.main.adSkuId)
+				throw new Error("请从广告素材库选用已绑定当前规格的片段。");
+			const projectId = this.config.getActiveProjectId();
+			const response = await fetch("/api/ad-library/catalog?projectId=" + encodeURIComponent(projectId ?? ""), { cache: "no-store" });
+			if (!response.ok) throw new Error("未能核对素材规格，请重试。");
+			const catalog: { clips: { id: string; sourceUrl: string; skuId: string }[] } = await response.json();
+			if (!catalog.clips.some(clip => clip.skuId === source.skuId && clip.sourceUrl === source.sourceUrl && (!source.clipId || source.clipId === clip.id)))
+				throw new Error("该片段已退出当前规格，请重新选片。");
+			if (projectId !== this.config.getActiveProjectId() || this.config.getSceneTracks() !== tracks)
+				throw new Error("时间线已更新，请重新拖入素材。");
+		}
+		if (target.targetElement) {
+			const after = replaceDroppedPicture(tracks, target.targetElement.elementId, mediaAsset);
+			if (after) this.config.executeCommand(new TracksSnapshotCommand({ before: tracks, after, skipRipple: true }));
+			return;
+		}
 
 		const trackType: TrackType =
 			dragData.mediaType === "audio" ? "audio" : "video";
@@ -547,6 +565,7 @@ export class DragDropController {
 					}
 
 					const dropTarget = computeDropTarget({
+						allowAdGapFill: true,
 						elementType: createdAsset.type,
 						mouseX,
 						mouseY,

@@ -34,6 +34,7 @@ interface BaseTrack {
 }
 
 export interface VideoTrack extends BaseTrack {
+	adSkuId?: string;
 	type: "video";
 	elements: (VideoElement | ImageElement)[];
 	muted: boolean;
@@ -103,6 +104,7 @@ export interface LibraryAudioElement extends BaseAudioElement {
 export type AudioElement = UploadAudioElement | LibraryAudioElement;
 
 interface BaseTimelineElement {
+	ad?: import("@/lib/ad-timeline/types").AdElementBinding;
 	id: string;
 	name: string;
 	duration: MediaTime;
@@ -265,6 +267,7 @@ export interface DropTarget {
 }
 
 export interface ComputeDropTargetParams {
+	allowAdGapFill?: boolean;
 	elementType: ElementType;
 	mouseX: number;
 	mouseY: number;

@@ -81,7 +81,7 @@ export default async function BlogPostPage({ params }: PageProps) {
 }
 
 function PostHeader({ post }: { post: Post }) {
-	const formattedDate = new Date(post.publishedAt).toLocaleDateString("en-US", {
+	const formattedDate = new Date(post.publishedAt).toLocaleDateString("zh-CN", {
 		day: "numeric",
 		month: "long",
 		year: "numeric",

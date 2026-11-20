@@ -1,0 +1,485 @@
+import { randomUUID, createHash } from "node:crypto";
+import { createReadStream, createWriteStream, existsSync } from "node:fs";
+import { mkdir, rename, rm, stat } from "node:fs/promises";
+import { homedir } from "node:os";
+import {
+	basename,
+	delimiter,
+	dirname,
+	extname,
+	join,
+	resolve,
+} from "node:path";
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { firstFrame } from "./thumbnail.mjs";
+import { initializeHome } from "./seed.mjs";
+
+const repo = fileURLToPath(new URL("../../", import.meta.url));
+const toolkit = resolve(
+	process.env.OPENCUT_AD_TOOLKIT || join(repo, "..", "OpenFilm-Ads"),
+	"packages/openfilm",
+);
+const fixture = resolve(
+	process.env.OPENCUT_AD_FIXTURE ||
+		join(repo, "../../OpenFilm实拍测试数据/瑞士力康磁吸厨房剪刀"),
+);
+const home = resolve(
+	process.env.OPENCUT_AD_HOME ||
+		join(homedir(), "Library/Application Support/OpenCut/AdLibrary"),
+);
+const oldModule = (name) =>
+	import(pathToFileURL(join(toolkit, "studio/server", name + ".mjs")).href);
+const error = (message, status) =>
+	Object.assign(new Error(message), { status });
+const mediaUrl = (ref) =>
+	"/api/ad-library/media?ref=" + encodeURIComponent(ref);
+const mediaTypes = {
+	".mp4": "video/mp4",
+	".m4v": "video/mp4",
+	".mov": "video/quicktime",
+	".webm": "video/webm",
+	".mkv": "video/x-matroska",
+	".png": "image/png",
+	".jpg": "image/jpeg",
+	".jpeg": "image/jpeg",
+	".webp": "image/webp",
+};
+const sessionCommands = new Set([
+	"getMediaProfile",
+	"saveMediaProfile",
+	"getAsset",
+	"bindAsset",
+	"process_footage",
+	"setOpeningTags",
+]);
+
+function filterCoverage(coverage, excluded) {
+	if (!excluded.size) return coverage;
+	return {
+		...coverage,
+		searchedAssetIds: coverage.searchedAssetIds.filter(
+			(id) => !excluded.has(id),
+		),
+		unprocessedDetails: coverage.unprocessedDetails.filter(
+			(asset) => !excluded.has(asset.assetId),
+		),
+		refreshDetails: coverage.refreshDetails.filter(
+			(asset) => !excluded.has(asset.assetId),
+		),
+	};
+}
+
+function filterSearchResult(result, excluded) {
+	if (!excluded.size) return result;
+	return {
+		...result,
+		matches: result.matches.filter((clip) => !excluded.has(clip.sourceAssetId)),
+		unprocessedAssetIds: result.unprocessedAssetIds.filter(
+			(id) => !excluded.has(id),
+		),
+		coverage: filterCoverage(result.coverage, excluded),
+	};
+}
+
+async function openLibrary() {
+	const bin = join(toolkit, ".dev/tools/bin");
+	if (!existsSync(join(toolkit, "studio/server/ad/media.mjs")))
+		throw error(
+			"找不到广告素材工具。可用 OPENCUT_AD_TOOLKIT 指向本机 OpenFilm-Ads 目录。",
+			503,
+		);
+	if (existsSync(bin) && !process.env.PATH?.split(delimiter).includes(bin))
+		process.env.PATH = bin + delimiter + process.env.PATH;
+	process.env.OPENFILM_AD_LUNA_TRANSPORT ||= "codex";
+	const [{ openCatalog }, { createMediaService }, { inside, kindOf }] =
+		await Promise.all([
+			oldModule("ad/catalog"),
+			oldModule("ad/media"),
+			oldModule("files"),
+		]);
+	const { projectId: id } = await initializeHome(
+		home,
+		fixture,
+		Boolean(process.env.OPENCUT_AD_FIXTURE),
+	);
+	const catalog = openCatalog(home);
+	const media = createMediaService(catalog);
+	const library = { id, path: join(home, "media") };
+	const { db } = catalog;
+	media.recover(library);
+
+	db.exec(`
+		CREATE TABLE IF NOT EXISTS opencut_project_asset_exclusion (
+			projectId TEXT NOT NULL, assetId TEXT NOT NULL REFERENCES ad_asset(assetId),
+			PRIMARY KEY (projectId, assetId)
+		)
+	`);
+	const exclusions = db.prepare(
+		"SELECT assetId FROM opencut_project_asset_exclusion WHERE projectId=?",
+	);
+	function excludedAssets(editorProject) {
+		return new Set(
+			editorProject
+				? exclusions.all(editorProject).map((entry) => entry.assetId)
+				: [],
+		);
+	}
+
+	function setProjectAssetsExcluded(editorProject, body) {
+		if (!editorProject.trim()) throw error("需要当前 OpenCut 项目编号", 422);
+		if (
+			typeof body.excluded !== "boolean" ||
+			!Array.isArray(body.assetIds) ||
+			!body.assetIds.length ||
+			body.assetIds.some((assetId) => typeof assetId !== "string" || !assetId)
+		)
+			throw error("请选择要更新的素材", 422);
+
+		const assetIds = [...new Set(body.assetIds)];
+		const exists = db.prepare(
+			"SELECT 1 FROM ad_asset WHERE projectId=? AND assetId=?",
+		);
+		const update = db.prepare(
+			body.excluded
+				? "INSERT INTO opencut_project_asset_exclusion (projectId, assetId) VALUES (?, ?) ON CONFLICT DO NOTHING"
+				: "DELETE FROM opencut_project_asset_exclusion WHERE projectId=? AND assetId=?",
+		);
+		db.exec("BEGIN IMMEDIATE");
+		try {
+			for (const assetId of assetIds) {
+				if (!exists.get(id, assetId)) throw error("素材不存在", 404);
+				update.run(editorProject, assetId);
+			}
+			db.exec("COMMIT");
+		} catch (cause) {
+			db.exec("ROLLBACK");
+			throw cause;
+		}
+		return { assetIds, excluded: body.excluded };
+	}
+
+	async function command(name, body, editorProject) {
+		switch (name) {
+			case "listProducts":
+				return catalog.listProducts(body);
+			case "saveProduct":
+				return catalog.saveProduct(body);
+			case "saveSku":
+				return catalog.saveSku(body);
+			case "setProductStatus":
+				return catalog.setProductStatus(body);
+			case "lookup_product":
+			case "setDefaultSku": {
+				if (!editorProject) throw error("需要当前 OpenCut 项目编号", 422);
+				return name === "lookup_product"
+					? catalog.lookupProduct(editorProject, body)
+					: catalog.setDefaultSku(editorProject, body);
+			}
+			case "setProjectAssetsExcluded":
+				return setProjectAssetsExcluded(editorProject, body);
+			case "listAssets": {
+				const { assets } = await media.execute(library, name, body);
+				const excluded = excludedAssets(editorProject);
+				return {
+					assets: assets.filter((asset) => !excluded.has(asset.assetId)),
+				};
+			}
+			case "find_clips": {
+				if (body.taskId) {
+					const task = db
+						.prepare(
+							"SELECT status,targetSkuId FROM task WHERE projectId=? AND taskId=?",
+						)
+						.get(editorProject || "", body.taskId);
+					if (
+						task?.status !== "resolved" ||
+						task.targetSkuId !== body.targetSkuId
+					)
+						throw error("制作任务和素材查询的规格不一致", 409);
+				}
+				const result = await media.execute(library, name, {
+					...body,
+					taskId: undefined,
+				});
+				return filterSearchResult(
+					{ ...result, taskId: body.taskId },
+					excludedAssets(editorProject),
+				);
+			}
+			default:
+				if (!sessionCommands.has(name)) throw error("未知素材操作", 404);
+				return media.execute(library, name, body);
+		}
+	}
+	async function snapshot(editorProject) {
+		const all = catalog.listProducts();
+		const { assets } = await media.execute(library, "listAssets");
+		const byId = new Map(assets.map((a) => [a.assetId, a]));
+		const products = [],
+			clips = [],
+			coverage = [];
+		for (const p of all) {
+			const preferred =
+				editorProject &&
+				db
+					.prepare(
+						"SELECT selectedSkuId FROM project_product_default WHERE projectId=? AND productId=?",
+					)
+					.get(editorProject, p.productId);
+			products.push({
+				...p,
+				id: p.productId,
+				defaultSkuId: preferred?.selectedSkuId ?? null,
+				skus: p.skus.map((s) => ({ ...s, id: s.skuId })),
+			});
+			for (const sku of p.skus) {
+				const result = await media.execute(library, "find_clips", {
+					targetSkuId: sku.skuId,
+					criteria: {},
+				});
+				coverage.push({ skuId: sku.skuId, ...result.coverage });
+				for (const c of result.matches) {
+					const a = byId.get(c.sourceAssetId);
+					if (!a || a.boundSkuId !== sku.skuId)
+						throw error("查询期间素材归属已变化，请重试", 409);
+					clips.push({
+						id: c.segmentId,
+						productId: p.productId,
+						skuId: sku.skuId,
+						label: c.description,
+						tags: c.tags,
+						sourceName: a.filename,
+						sourceAssetId: a.assetId,
+						sourceUrl: mediaUrl(c.sourceRef),
+						previewUrl: mediaUrl(c.previewRef),
+						sourceIn: c.sourceInSec,
+						sourceOut: c.sourceOutSec,
+						duration: c.sourceOutSec - c.sourceInSec,
+						sourceDuration: a.durationSec,
+						width: a.width,
+						height: a.height,
+						fps: a.fps,
+					});
+				}
+			}
+		}
+		const excluded = excludedAssets(editorProject);
+		return {
+			products,
+			clips: clips.filter((clip) => !excluded.has(clip.sourceAssetId)),
+			coverage: coverage.map((item) => filterCoverage(item, excluded)),
+		};
+	}
+
+	// A relative reference must identify a registered file, including historical
+	// selections saved into an existing edit. A caller cannot pass a filesystem path.
+	async function mediaFile(request, ref) {
+		const exists = db
+			.prepare(
+				`SELECT 1 FROM ad_asset WHERE projectId=? AND mediaRef=?
+      UNION ALL SELECT 1 FROM ad_segment s JOIN ad_run r ON r.runId=s.runId JOIN ad_asset a ON a.assetId=r.assetId
+      WHERE a.projectId=? AND s.previewRef=? LIMIT 1`,
+			)
+			.get(id, ref, id, ref);
+		if (!exists) throw error("未登记的媒体引用", 404);
+		return streamFile(
+			request,
+			inside(library.path, ref),
+			mediaTypes[extname(ref).toLowerCase()] || "application/octet-stream",
+		);
+	}
+	async function thumbnail(request, assetId) {
+		const row = db
+			.prepare(
+				"SELECT assetId, mediaRef FROM ad_asset WHERE projectId=? AND assetId=?",
+			)
+			.get(id, assetId);
+		if (!row) throw error("素材不存在", 404);
+		const file = await firstFrame({
+			cacheDir: join(home, "thumbnails"),
+			assetId: row.assetId,
+			source: inside(library.path, row.mediaRef),
+		});
+		return streamFile(request, file, "image/jpeg", {
+			"cache-control": "private, max-age=31536000, immutable",
+		});
+	}
+
+	async function upload(request, name, attachment, skuId) {
+		if (
+			!request.body ||
+			!name ||
+			name.length > 255 ||
+			/[\\/\x00-\x1f\x7f]/.test(name) ||
+			[".", ".."].includes(name)
+		)
+			throw error("请选择文件", 422);
+		if (!attachment && !["video", "image"].includes(kindOf(name)))
+			throw error("请选择视频或图片", 422);
+		if (!attachment) {
+			const active = catalog
+				.listProducts()
+				.filter((product) => product.status === "active");
+			const skus = active.flatMap((product) => product.skus);
+			if (skuId && !skus.some((sku) => sku.skuId === skuId))
+				throw error("所选商品规格已不可用，请重新选择。", 422);
+			if (!skuId && skus.length === 1) skuId = skus[0].skuId;
+		}
+		const folder = attachment
+			? join(home, "ad-attachments")
+			: join(library.path, "assets", "uploads", randomUUID());
+		await mkdir(folder, { recursive: true });
+		const temp = join(folder, ".upload-" + randomUUID());
+		const hash = createHash("sha256");
+		try {
+			await pipeline(
+				Readable.fromWeb(request.body),
+				new Transform({
+					transform(chunk, encoding, done) {
+						hash.update(chunk);
+						done(null, chunk);
+					},
+				}),
+				createWriteStream(temp, { flags: "wx", mode: 0o600 }),
+			);
+			if (attachment) {
+				const digest = hash.digest("hex");
+				await rename(temp, join(folder, digest));
+				return { ref: digest + "/" + encodeURIComponent(name), name };
+			}
+			await rename(temp, join(folder, name));
+			const asset = await media.execute(library, "registerAsset", {
+				mediaRef: "assets/uploads/" + basename(folder) + "/" + name,
+			});
+			if (!skuId) return asset;
+			await media.execute(library, "bindAsset", {
+				assetId: asset.assetId,
+				skuId,
+				expectedBindingRevision: asset.bindingRevision,
+				requestId: randomUUID(),
+			});
+			return media.execute(library, "getAsset", { assetId: asset.assetId });
+		} finally {
+			// registerAsset has retained a verified managed source before this cleanup.
+			if (attachment) await rm(temp, { force: true });
+			else await rm(folder, { recursive: true, force: true });
+		}
+	}
+	return { command, snapshot, mediaFile, thumbnail, upload };
+}
+
+async function streamFile(request, file, type, extra = {}) {
+	const info = await stat(file).catch(() => null);
+	if (!info?.isFile()) throw error("媒体文件已丢失", 404);
+	const size = info.size;
+	const range = request.headers.get("range");
+	let start = 0,
+		end = size - 1;
+	if (range) {
+		const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+		if (!match || (!match[1] && !match[2]))
+			return new Response(null, {
+				status: 416,
+				headers: { "content-range": "bytes */" + size },
+			});
+		start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
+		end =
+			match[1] && match[2] ? Math.min(size - 1, Number(match[2])) : size - 1;
+		if (
+			!Number.isSafeInteger(start) ||
+			!Number.isSafeInteger(end) ||
+			start > end ||
+			start >= size
+		)
+			return new Response(null, {
+				status: 416,
+				headers: { "content-range": "bytes */" + size },
+			});
+	}
+	const headers = {
+		"accept-ranges": "bytes",
+		"content-type": type,
+		"content-length": String(end - start + 1),
+		"x-content-type-options": "nosniff",
+		...extra,
+	};
+	if (range)
+		headers["content-range"] = "bytes " + start + "-" + end + "/" + size;
+	const body =
+		request.method === "HEAD" || size === 0
+			? null
+			: Readable.toWeb(createReadStream(file, { start, end }));
+	return new Response(body, { status: range ? 206 : 200, headers });
+}
+
+let opening;
+export async function handle(request, parts) {
+	try {
+		const host = request.headers.get("host")?.toLowerCase();
+		if (!host || !/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host))
+			throw error("广告素材库仅供本机工作台使用", 403);
+		if (
+			request.method === "POST" &&
+			request.headers.has("origin") &&
+			new URL(request.headers.get("origin")).host.toLowerCase() !== host
+		)
+			throw error("请在本机工作台完成此操作", 403);
+		opening ??= openLibrary().catch((e) => {
+			opening = undefined;
+			throw e;
+		});
+		const lib = await opening;
+		const url = new URL(request.url);
+		const param = (key) => url.searchParams.get(key) || "";
+		const [action, sub, filename] = parts;
+		if (request.method === "POST") {
+			if (action === "upload" || action === "attachment")
+				return Response.json(
+					await lib.upload(
+						request,
+						param("name"),
+						action === "attachment",
+						param("skuId"),
+					),
+				);
+			if (
+				action === "command" &&
+				sub &&
+				request.headers.get("content-type")?.includes("application/json")
+			) {
+				const body = await request.json();
+				if (!body || typeof body !== "object" || Array.isArray(body))
+					throw error("无效的操作参数", 422);
+				return Response.json(await lib.command(sub, body, param("projectId")));
+			}
+		} else if (action === "catalog") {
+			return Response.json(await lib.snapshot(param("projectId")), {
+				headers: { "cache-control": "no-store" },
+			});
+		} else if (action === "thumbnail") {
+			return await lib.thumbnail(request, param("assetId"));
+		} else if (action === "media") {
+			return await lib.mediaFile(request, param("ref"));
+		} else if (
+			action === "attachment" &&
+			/^[a-f\d]{64}$/.test(sub || "") &&
+			filename
+		) {
+			return await streamFile(
+				request,
+				join(home, "ad-attachments", sub),
+				"application/octet-stream",
+				{
+					"content-disposition":
+						"attachment; filename*=UTF-8''" + encodeURIComponent(filename),
+				},
+			);
+		}
+		throw error("素材库接口不存在", 404);
+	} catch (cause) {
+		const status = cause.status || 500;
+		return Response.json({ error: cause.message, ...cause.extra }, { status });
+	}
+}

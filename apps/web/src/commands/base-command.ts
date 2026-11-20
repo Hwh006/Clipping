@@ -2,6 +2,7 @@ import type { EditorSelectionPatch } from "@/selection/editor-selection";
 import type { ElementRef } from "@/timeline/types";
 
 export interface CommandResult {
+	skipRipple?: boolean;
 	selection?: EditorSelectionPatch;
 }
 

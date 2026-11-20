@@ -17,17 +17,17 @@ type CategoryLinks = Record<Category, FooterLink[]>;
 
 const links: CategoryLinks = {
 	resources: [
-		{ label: "Roadmap", href: "/roadmap" },
-		{ label: "Changelog", href: "/changelog" },
-		{ label: "Blog", href: "/blog" },
-		{ label: "Privacy", href: "/privacy" },
-		{ label: "Terms of use", href: "/terms" },
+		{ label: "开发路线图", href: "/roadmap" },
+		{ label: "更新日志", href: "/changelog" },
+		{ label: "博客", href: "/blog" },
+		{ label: "隐私政策", href: "/privacy" },
+		{ label: "使用条款", href: "/terms" },
 	],
 	company: [
 		{ label: "Contributors", href: "/contributors" },
 		{ label: "Sponsors", href: "/sponsors" },
 		{ label: "Brand", href: "/brand" },
-		{ label: "About", href: `${SOCIAL_LINKS.github}/blob/main/README.md` },
+		{ label: "关于", href: `${SOCIAL_LINKS.github}/blob/main/README.md` },
 	],
 };
 

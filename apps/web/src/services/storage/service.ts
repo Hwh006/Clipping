@@ -1,3 +1,4 @@
+import { timelineRevision } from "@/lib/ad-timeline/receipt";
 import type { TProject, TProjectMetadata } from "@/project/types";
 import { getProjectDurationFromScenes } from "@/timeline/scenes";
 import type { MediaAsset } from "@/media/types";
@@ -55,6 +56,9 @@ class StorageService {
 	private projectsAdapter: IndexedDBAdapter<SerializedProject>;
 	private savedSoundsAdapter: IndexedDBAdapter<SavedSoundsData>;
 	private config: StorageConfig;
+	// Spreading a loaded native project preserves its creation Date object. Each
+	// independent load (and each tab) receives a separate optimistic baseline.
+	private adBaselines = new WeakMap<Date, string>();
 	private migrationsPromise: Promise<void> | null = null;
 
 	constructor() {
@@ -161,10 +165,23 @@ class StorageService {
 			timelineViewState: project.timelineViewState,
 		};
 
+		const hasAds = project.scenes.some(scene => scene.tracks.main.adSkuId);
+		const revision = hasAds ? JSON.stringify([project.metadata.name, project.settings,
+			...project.scenes.map(scene => [scene.id, scene.name, scene.bookmarks, timelineRevision(scene.tracks)])]) : undefined;
+		if (revision) serializedProject.adCutRevision = revision;
+		const document = project.metadata.createdAt;
 		await this.projectsAdapter.set({
 			key: project.metadata.id,
 			value: serializedProject,
+			validate: current => {
+				const expected = this.adBaselines.get(document);
+				if (current?.adCutRevision !== expected && current?.adCutRevision !== revision)
+					throw new Error("广告项目已在其他窗口更新，请重新打开项目，查看最新时间线后再应用。");
+				if (!current && expected) throw new Error("广告项目已移除，请返回项目列表。");
+			},
 		});
+		if (revision) this.adBaselines.set(document, revision);
+		else this.adBaselines.delete(document);
 	}
 
 	async loadProject({
@@ -221,6 +238,7 @@ class StorageService {
 			timelineViewState: serializedProject.timelineViewState,
 		};
 
+		if (serializedProject.adCutRevision) this.adBaselines.set(project.metadata.createdAt, serializedProject.adCutRevision);
 		return { project };
 	}
 
@@ -296,6 +314,10 @@ class StorageService {
 
 		const metadata: MediaAssetData = {
 			id: mediaAsset.id,
+			adSource: mediaAsset.adSource,
+			adLibraryAssetId: mediaAsset.adLibraryAssetId,
+			fps: mediaAsset.fps,
+			hasAudio: mediaAsset.hasAudio,
 			name: mediaAsset.name,
 			type: mediaAsset.type,
 			size: mediaAsset.file.size,
@@ -331,6 +353,32 @@ class StorageService {
 
 			throw error;
 		}
+	}
+
+	async linkAdLibraryAsset({
+		projectId,
+		mediaId,
+		adLibraryAssetId,
+		adSource,
+	}: {
+		projectId: string;
+		mediaId: string;
+		adLibraryAssetId: string;
+		adSource?: MediaAsset["adSource"];
+	}): Promise<void> {
+		const { mediaMetadataAdapter } = this.getProjectMediaAdapters({ projectId });
+		const metadata = await mediaMetadataAdapter.get(mediaId);
+		if (!metadata) throw new Error("所选项目素材已移除");
+		await mediaMetadataAdapter.set({
+			key: mediaId,
+			value: { ...metadata, adLibraryAssetId, ...(adSource && { adSource }) },
+			validate(current) {
+				if (!current) throw new Error("所选项目素材已移除");
+				if (current.adLibraryAssetId && current.adLibraryAssetId !== adLibraryAssetId) {
+					throw new Error("这项素材的商品关联已更新，请刷新后重试");
+				}
+			},
+		});
 	}
 
 	async loadMediaAsset({
@@ -369,6 +417,10 @@ class StorageService {
 
 		return {
 			id: metadata.id,
+			adSource: metadata.adSource,
+			adLibraryAssetId: metadata.adLibraryAssetId,
+			fps: metadata.fps,
+			hasAudio: metadata.hasAudio,
 			name: metadata.name,
 			type: metadata.type,
 			file,

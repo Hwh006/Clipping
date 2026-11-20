@@ -26,10 +26,10 @@ export default function RootLayout({
 	children: React.ReactNode;
 }>) {
 	return (
-		<html lang="en" suppressHydrationWarning>
+		<html lang="zh-CN" suppressHydrationWarning>
 			<head>
 				<BotIdClient protect={protectedRoutes} />
-				{process.env.NODE_ENV === "development" && (
+				{process.env.NODE_ENV === "development" && process.env.OPENCUT_REACT_SCAN === "1" && (
 					<>
 						<Script
 							src="//unpkg.com/react-scan/dist/auto.global.js"

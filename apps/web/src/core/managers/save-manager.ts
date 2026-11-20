@@ -7,8 +7,8 @@ type SaveManagerOptions = {
 export class SaveManager {
 	private debounceMs: number;
 	private isPaused = false;
-	private isSaving = false;
-	private hasPendingSave = false;
+	private inFlightSave: Promise<void> | null = null;
+	private pendingProjectId: string | null = null;
 	private saveTimer: ReturnType<typeof setTimeout> | null = null;
 	private unsubscribeHandlers: Array<() => void> = [];
 
@@ -42,65 +42,82 @@ export class SaveManager {
 			unsubscribe();
 		}
 		this.unsubscribeHandlers = [];
-		this.clearTimer();
+		this.discardPending();
 	}
 
 	pause(): void {
 		this.isPaused = true;
+		this.clearTimer();
 	}
 
 	resume(): void {
 		this.isPaused = false;
-		if (this.hasPendingSave) {
-			this.queueSave();
-		}
+		this.queueSave();
+	}
+
+	discardPending(): void {
+		this.pendingProjectId = null;
+		this.clearTimer();
 	}
 
 	markDirty({ force = false }: { force?: boolean } = {}): void {
-		if (this.isPaused && !force) return;
-		this.hasPendingSave = true;
+		const projectId = this.editor.project.getActiveOrNull()?.metadata.id;
+		if (!projectId || (this.isPaused && !force)) return;
+		this.pendingProjectId = projectId;
 		this.queueSave();
 	}
 
 	async flush(): Promise<void> {
-		this.hasPendingSave = true;
-		await this.saveNow();
+		const projectId = this.editor.project.getActiveOrNull()?.metadata.id;
+		if (!projectId || !this.canSave(projectId)) return;
+		this.pendingProjectId = projectId;
+		this.clearTimer();
+
+		// Wait for an in-flight snapshot and any newer edits before the caller closes the project.
+		do {
+			await this.saveNow();
+		} while (this.pendingProjectId === projectId && this.canSave(projectId));
 	}
 
 	getIsDirty(): boolean {
-		return this.hasPendingSave || this.isSaving;
+		return this.pendingProjectId !== null || this.inFlightSave !== null;
+	}
+
+	private canSave(projectId: string): boolean {
+		return (
+			!this.isPaused &&
+			this.editor.project.getActiveOrNull()?.metadata.id === projectId &&
+			!this.editor.project.getIsLoading() &&
+			!this.editor.project.getMigrationState().isMigrating
+		);
 	}
 
 	private queueSave(): void {
-		if (this.isSaving) return;
-		if (this.saveTimer) {
-			clearTimeout(this.saveTimer);
-		}
+		if (this.isPaused || this.inFlightSave || !this.pendingProjectId) return;
+		this.clearTimer();
 		this.saveTimer = setTimeout(() => {
+			this.saveTimer = null;
 			void this.saveNow();
 		}, this.debounceMs);
 	}
 
 	private async saveNow(): Promise<void> {
-		if (this.isSaving) return;
-		if (!this.hasPendingSave) return;
+		if (this.inFlightSave) return this.inFlightSave;
+		const projectId = this.editor.project.getActiveOrNull()?.metadata.id;
+		if (!projectId || this.pendingProjectId !== projectId) {
+			this.discardPending();
+			return;
+		}
+		if (!this.canSave(projectId)) return;
 
-		const activeProject = this.editor.project.getActive();
-		if (!activeProject) return;
-		if (this.editor.project.getIsLoading()) return;
-		if (this.editor.project.getMigrationState().isMigrating) return;
-
-		this.isSaving = true;
-		this.hasPendingSave = false;
-		this.clearTimer();
-
+		this.discardPending();
+		const save = this.editor.project.saveCurrentProject();
+		this.inFlightSave = save;
 		try {
-			await this.editor.project.saveCurrentProject();
+			await save;
 		} finally {
-			this.isSaving = false;
-			if (this.hasPendingSave) {
-				this.queueSave();
-			}
+			this.inFlightSave = null;
+			this.queueSave();
 		}
 	}
 

@@ -2,6 +2,7 @@
 
 import { resolveAnimationPathValueAtTime } from "@/animation";
 import { Section, SectionContent, SectionFields } from "@/components/section";
+import { cn } from "@/utils/ui";
 import { useElementPlayhead } from "@/components/editor/panels/properties/hooks/use-element-playhead";
 import { useKeyframedParamProperty } from "@/components/editor/panels/properties/hooks/use-keyframed-param-property";
 import { PropertyParamField } from "@/components/editor/panels/properties/components/property-param-field";
@@ -34,11 +35,22 @@ export function ElementParamsTab({
 		(param) => !paramKeys || paramKeys.includes(param.key),
 	);
 	const baseValues = buildValues({ element, params });
+	const isTransform = sectionKey === "transform";
+	const compact =
+		isTransform || sectionKey === "audio" || sectionKey === "blending";
 
 	return (
-		<Section sectionKey={`${element.id}:${sectionKey}`}>
-			<SectionContent className="pt-4">
-				<SectionFields>
+		<Section
+			sectionKey={`${element.id}:${sectionKey}`}
+			showBottomBorder={false}
+		>
+			<SectionContent className={compact ? "px-3 pt-2 pb-3" : "pt-4"}>
+				<SectionFields
+					className={cn(
+						compact && "gap-2",
+						isTransform && "@min-[192px]:grid @min-[192px]:grid-cols-2",
+					)}
+				>
 					{params
 						.filter((param) => isVisible({ param, values: baseValues }))
 						.map((param) => (
@@ -47,6 +59,7 @@ export function ElementParamsTab({
 								element={element}
 								trackId={trackId}
 								param={param}
+								layout={isTransform ? "paired" : compact ? "inline" : undefined}
 								baseValue={baseValues[param.key] ?? param.default}
 								localTime={localTime}
 								isPlayheadWithinElementRange={isPlayheadWithinElementRange}
@@ -62,6 +75,7 @@ function ElementParamField({
 	element,
 	trackId,
 	param,
+	layout,
 	baseValue,
 	localTime,
 	isPlayheadWithinElementRange,
@@ -69,6 +83,7 @@ function ElementParamField({
 	element: TimelineElement;
 	trackId: string;
 	param: ElementParamDefinition;
+	layout?: "paired" | "inline";
 	baseValue: ParamValue;
 	localTime: MediaTime;
 	isPlayheadWithinElementRange: boolean;
@@ -95,6 +110,7 @@ function ElementParamField({
 	return (
 		<PropertyParamField
 			param={param}
+			layout={layout}
 			value={resolvedValue}
 			onPreview={animatedParam.onPreview}
 			onCommit={animatedParam.onCommit}

@@ -45,7 +45,7 @@ class TranscriptionService {
 						onProgress?.({
 							status: "transcribing",
 							progress: response.progress,
-							message: "Transcribing audio...",
+							message: "正在转写音频…",
 						});
 						break;
 

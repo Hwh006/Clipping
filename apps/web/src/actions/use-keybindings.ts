@@ -4,6 +4,17 @@ import { useEditor } from "@/editor/use-editor";
 import { useKeybindingsStore } from "@/actions/keybindings-store";
 import { isTypableDOMElement } from "@/utils/browser";
 
+const SLIDER_NAVIGATION_KEYS = new Set([
+	"arrowleft",
+	"arrowright",
+	"arrowup",
+	"arrowdown",
+	"home",
+	"end",
+	"pageup",
+	"pagedown",
+]);
+
 /**
  * a composable that hooks to the caller component's
  * lifecycle and hooks to the keyboard events to fire
@@ -43,7 +54,13 @@ export function useKeybindingsListener() {
 			if (!binding) return;
 			if (!boundAction) return;
 
-			if (isTextInput) return;
+			const isSliderNavigation =
+				activeElement?.getAttribute("role") === "slider" &&
+				SLIDER_NAVIGATION_KEYS.has(normalizedKey) &&
+				!ev.metaKey &&
+				!ev.ctrlKey &&
+				!ev.altKey;
+			if (isTextInput || isSliderNavigation) return;
 			if (boundAction === "paste-copied") {
 				if (!editor.clipboard.hasEntry()) return;
 				ev.preventDefault();

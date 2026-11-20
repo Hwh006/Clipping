@@ -18,6 +18,8 @@ import {
 	resolveTrackPlacement,
 	validateElementTrackCompatibility,
 } from "@/timeline/placement";
+import { toast } from "sonner";
+import { fillAdGap } from "@/lib/ad-timeline/placement";
 import { roundMediaTime } from "@/wasm";
 
 type InsertElementPlacement =
@@ -65,7 +67,18 @@ export class InsertElementCommand extends Command {
 		const isFirstElement = totalElementsInTimeline === 0;
 
 		const newElement = this.buildElement({ element: this.element });
-		const updateResult = this.applyPlacementResult({
+		const isPicture = newElement.type === "video" || newElement.type === "image";
+		const onMain = this.placement.mode === "auto" || this.placement.trackId === this.savedState.main.id;
+		if (isPicture && this.savedState.main.adSkuId) {
+			const source = editor.media.getAssets().find(asset => asset.id === newElement.mediaId)?.adSource;
+			if (source?.skuId !== this.savedState.main.adSkuId) {
+				toast.error("请先在广告素材库中绑定当前规格，并将可用片段加入剪辑素材。");
+				return;
+			}
+			newElement.ad ??= { role: "picture", rowId: `manual-${newElement.id}`, clipId: source.clipId, tags: source.tags };
+		}
+		const adFilled = isPicture && onMain ? fillAdGap(this.savedState, newElement) : null;
+		const updateResult = adFilled ? { updatedTracks: adFilled, targetTrackId: adFilled.main.id } : this.applyPlacementResult({
 			tracks: this.savedState,
 			element: newElement,
 		});
@@ -113,6 +126,7 @@ export class InsertElementCommand extends Command {
 		editor.timeline.updateTracks(updatedTracks);
 
 		return {
+			skipRipple: !!adFilled,
 			selection: {
 				selectedElements: [
 					{ trackId: targetTrackId, elementId: this.elementId },

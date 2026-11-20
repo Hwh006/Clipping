@@ -13,21 +13,14 @@ import type {
 	TimelineElement,
 } from "@/timeline";
 import type { MediaAsset } from "@/media/types";
-import { HugeiconsIcon } from "@hugeicons/react";
-import {
-	TextFontIcon,
-	ArrowExpandIcon,
-	RainDropIcon,
-	MusicNote03Icon,
-	MagicWand05Icon,
-	DashboardSpeed02Icon,
-} from "@hugeicons/core-free-icons";
 import { ElementParamsTab } from "./components/element-params-tab";
-import { ClipEffectsTab, StandaloneEffectTab } from "@/effects/components/effects-tab";
+import {
+	ClipEffectsTab,
+	StandaloneEffectTab,
+} from "@/effects/components/effects-tab";
 import { MasksTab } from "@/masks/components/masks-tab";
 import { SpeedTab } from "@/speed/components/speed-tab";
 import { GraphicTab } from "@/graphics/components/graphic-tab";
-import { OcShapesIcon } from "@/components/icons";
 
 const TRANSFORM_PARAM_KEYS = [
 	"transform.positionX",
@@ -59,31 +52,28 @@ const TEXT_PARAM_KEYS = [
 	"background.offsetY",
 ] as const;
 
-export type TabContentProps = {
+export type SectionContentProps = {
 	trackId: string;
 };
 
-export type PropertiesTabDef = {
+export type PropertySection = {
 	id: string;
 	label: string;
-	icon: ReactNode;
-	content: (props: TabContentProps) => ReactNode;
+	content: (props: SectionContentProps) => ReactNode;
 };
 
 export type ElementPropertiesConfig = {
-	defaultTab: string;
-	tabs: PropertiesTabDef[];
+	sections: PropertySection[];
 };
 
 function buildTransformTab({
 	element,
 }: {
 	element: VisualElement;
-}): PropertiesTabDef {
+}): PropertySection {
 	return {
 		id: "transform",
-		label: "Transform",
-		icon: <HugeiconsIcon icon={ArrowExpandIcon} size={16} />,
+		label: "变换",
 		content: ({ trackId }) => (
 			<ElementParamsTab
 				element={element}
@@ -99,11 +89,10 @@ function buildBlendingTab({
 	element,
 }: {
 	element: VisualElement;
-}): PropertiesTabDef {
+}): PropertySection {
 	return {
 		id: "blending",
-		label: "Blending",
-		icon: <HugeiconsIcon icon={RainDropIcon} size={16} />,
+		label: "混合",
 		content: ({ trackId }) => (
 			<ElementParamsTab
 				element={element}
@@ -119,11 +108,10 @@ function buildAudioTab({
 	element,
 }: {
 	element: AudioElement | VideoElement;
-}): PropertiesTabDef {
+}): PropertySection {
 	return {
 		id: "audio",
-		label: "Audio",
-		icon: <HugeiconsIcon icon={MusicNote03Icon} size={16} />,
+		label: "音频",
 		content: ({ trackId }) => (
 			<ElementParamsTab
 				element={element}
@@ -139,11 +127,10 @@ function buildSpeedTab({
 	element,
 }: {
 	element: RetimableElement;
-}): PropertiesTabDef {
+}): PropertySection {
 	return {
 		id: "speed",
-		label: "Speed",
-		icon: <HugeiconsIcon icon={DashboardSpeed02Icon} size={16} />,
+		label: "速度",
 		content: ({ trackId }) => <SpeedTab element={element} trackId={trackId} />,
 	};
 }
@@ -152,11 +139,10 @@ function buildMasksTab({
 	element,
 }: {
 	element: MaskableElement;
-}): PropertiesTabDef {
+}): PropertySection {
 	return {
 		id: "masks",
-		label: "Masks",
-		icon: <OcShapesIcon size={16} />,
+		label: "蒙版",
 		content: ({ trackId }) => <MasksTab element={element} trackId={trackId} />,
 	};
 }
@@ -165,22 +151,20 @@ function buildClipEffectsTab({
 	element,
 }: {
 	element: VisualElement;
-}): PropertiesTabDef {
+}): PropertySection {
 	return {
 		id: "effects",
-		label: "Effects",
-		icon: <HugeiconsIcon icon={MagicWand05Icon} size={16} />,
+		label: "特效",
 		content: ({ trackId }) => (
 			<ClipEffectsTab element={element} trackId={trackId} />
 		),
 	};
 }
 
-function buildTextTab({ element }: { element: TextElement }): PropertiesTabDef {
+function buildTextTab({ element }: { element: TextElement }): PropertySection {
 	return {
 		id: "text",
-		label: "Text",
-		icon: <HugeiconsIcon icon={TextFontIcon} size={16} />,
+		label: "文字",
 		content: ({ trackId }) => (
 			<ElementParamsTab
 				element={element}
@@ -196,12 +180,13 @@ function buildGraphicTab({
 	element,
 }: {
 	element: GraphicElement;
-}): PropertiesTabDef {
+}): PropertySection {
 	return {
 		id: "graphic",
-		label: "Graphic",
-		icon: <OcShapesIcon size={16} />,
-		content: ({ trackId }) => <GraphicTab element={element} trackId={trackId} />,
+		label: "图形",
+		content: ({ trackId }) => (
+			<GraphicTab element={element} trackId={trackId} />
+		),
 	};
 }
 
@@ -209,11 +194,10 @@ function buildStandaloneEffectTab({
 	element,
 }: {
 	element: EffectElement;
-}): PropertiesTabDef {
+}): PropertySection {
 	return {
 		id: "effects",
-		label: "Effects",
-		icon: <HugeiconsIcon icon={MagicWand05Icon} size={16} />,
+		label: "特效",
 		content: ({ trackId }) => (
 			<StandaloneEffectTab element={element} trackId={trackId} />
 		),
@@ -226,8 +210,7 @@ function getTextConfig({
 	element: TextElement;
 }): ElementPropertiesConfig {
 	return {
-		defaultTab: "text",
-		tabs: [
+		sections: [
 			buildTextTab({ element }),
 			buildTransformTab({ element }),
 			buildBlendingTab({ element }),
@@ -244,8 +227,7 @@ function getVideoConfig({
 }): ElementPropertiesConfig {
 	const showAudioTab = mediaAsset?.hasAudio !== false;
 	return {
-		defaultTab: "transform",
-		tabs: [
+		sections: [
 			buildTransformTab({ element }),
 			...(showAudioTab ? [buildAudioTab({ element })] : []),
 			buildSpeedTab({ element }),
@@ -262,8 +244,7 @@ function getImageConfig({
 	element: ImageElement;
 }): ElementPropertiesConfig {
 	return {
-		defaultTab: "transform",
-		tabs: [
+		sections: [
 			buildTransformTab({ element }),
 			buildBlendingTab({ element }),
 			buildMasksTab({ element }),
@@ -278,8 +259,7 @@ function getStickerConfig({
 	element: StickerElement;
 }): ElementPropertiesConfig {
 	return {
-		defaultTab: "transform",
-		tabs: [
+		sections: [
 			buildTransformTab({ element }),
 			buildBlendingTab({ element }),
 			buildClipEffectsTab({ element }),
@@ -293,8 +273,7 @@ function getGraphicConfig({
 	element: GraphicElement;
 }): ElementPropertiesConfig {
 	return {
-		defaultTab: "graphic",
-		tabs: [
+		sections: [
 			buildGraphicTab({ element }),
 			buildTransformTab({ element }),
 			buildBlendingTab({ element }),
@@ -310,8 +289,7 @@ function getAudioConfig({
 	element: AudioElement;
 }): ElementPropertiesConfig {
 	return {
-		defaultTab: "audio",
-		tabs: [buildAudioTab({ element }), buildSpeedTab({ element })],
+		sections: [buildAudioTab({ element }), buildSpeedTab({ element })],
 	};
 }
 
@@ -321,8 +299,7 @@ function getEffectConfig({
 	element: EffectElement;
 }): ElementPropertiesConfig {
 	return {
-		defaultTab: "effects",
-		tabs: [buildStandaloneEffectTab({ element })],
+		sections: [buildStandaloneEffectTab({ element })],
 	};
 }
 

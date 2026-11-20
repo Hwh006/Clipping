@@ -1,0 +1,75 @@
+export interface AdTimelineClip {
+	id: string;
+	skuId: string;
+	productId: string;
+	label: string;
+	sourceName: string;
+	sourceUrl: string;
+	previewUrl: string;
+	previewSourceIn?: number;
+	sourceIn: number;
+	sourceOut: number;
+	tags: string[];
+}
+
+export interface AdTimelineRow {
+	id: string;
+	skuId?: string;
+	duration: number;
+	transition: number;
+	subtitle: string;
+	keywords?: string[];
+	clip?: AdTimelineClip | null;
+	gapReason?: string;
+	queryFailed?: boolean;
+}
+
+export interface AdSource {
+	clipId?: string;
+	tags?: string[];
+	sourceName: string;
+	sourceUrl: string;
+	/** Time in the original at local media time zero (nonzero for proxies). */
+	offset: number;
+	key: string;
+	skuId: string;
+}
+
+export interface AdElementBinding {
+	rowId: string;
+	role: "picture" | "subtitle" | "gap";
+	clipId?: string;
+	tags?: string[];
+	queryFailed?: boolean;
+	reason?: string;
+	keywords?: string[];
+}
+
+export interface AdTimelineSegment {
+	elementId: string;
+	mediaId: string;
+	clipId?: string;
+	sourceName: string;
+	sourceUrl?: string;
+	sourceIn: number;
+	sourceOut: number;
+	start: number;
+	duration: number;
+	tags: string[];
+}
+
+export interface AdTimelineShot {
+	id: string;
+	start: number;
+	duration: number;
+	gap: boolean;
+	queryFailed: boolean;
+	gapReason?: string;
+	segments: AdTimelineSegment[];
+}
+
+export interface AdTimelineReceipt {
+	sceneId: string;
+	revision: string;
+	shots: AdTimelineShot[];
+}

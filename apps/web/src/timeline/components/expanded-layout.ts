@@ -24,20 +24,20 @@ const PROPERTY_GROUPS: PropertyGroupDefinition[] = [
 ];
 
 const PROPERTY_LABELS: Partial<Record<string, string>> = {
-	"transform.positionX": "Position X",
-	"transform.positionY": "Position Y",
-	"transform.scaleX": "Scale X",
-	"transform.scaleY": "Scale Y",
-	"transform.rotate": "Rotation",
-	opacity: "Opacity",
-	volume: "Volume",
-	color: "Color",
-	"background.color": "BG Color",
-	"background.paddingX": "BG Pad X",
-	"background.paddingY": "BG Pad Y",
-	"background.offsetX": "BG Offset X",
-	"background.offsetY": "BG Offset Y",
-	"background.cornerRadius": "Corner Radius",
+	"transform.positionX": "水平位置",
+	"transform.positionY": "垂直位置",
+	"transform.scaleX": "水平缩放",
+	"transform.scaleY": "垂直缩放",
+	"transform.rotate": "旋转",
+	opacity: "不透明度",
+	volume: "音量",
+	color: "颜色",
+	"background.color": "背景色",
+	"background.paddingX": "背景水平内边距",
+	"background.paddingY": "背景垂直内边距",
+	"background.offsetX": "背景水平偏移",
+	"background.offsetY": "背景垂直偏移",
+	"background.cornerRadius": "圆角半径",
 };
 
 export function getPropertyLabel(path: AnimationPath): string {

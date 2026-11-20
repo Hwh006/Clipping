@@ -4,6 +4,10 @@ import { calculateTotalDuration } from "@/timeline";
 import { MAIN_TRACK_NAME } from "@/timeline/placement/main-track";
 import { type MediaTime, ZERO_MEDIA_TIME } from "@/wasm";
 
+export function getSceneDisplayName(scene: TScene): string {
+	return scene.isMain && scene.name === "Main scene" ? "主场景" : scene.name;
+}
+
 export function getMainScene({ scenes }: { scenes: TScene[] }): TScene | null {
 	return scenes.find((scene) => scene.isMain) || null;
 }
@@ -11,7 +15,7 @@ export function getMainScene({ scenes }: { scenes: TScene[] }): TScene | null {
 export function ensureMainScene({ scenes }: { scenes: TScene[] }): TScene[] {
 	const hasMain = scenes.some((scene) => scene.isMain);
 	if (!hasMain) {
-		const mainScene = buildDefaultScene({ name: "Main scene", isMain: true });
+		const mainScene = buildDefaultScene({ name: "主场景", isMain: true });
 		return [mainScene, ...scenes];
 	}
 	return scenes;

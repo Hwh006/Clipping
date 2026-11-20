@@ -29,6 +29,8 @@ export interface DraggableItemProps {
 	isRounded?: boolean;
 	variant?: "card" | "compact";
 	isDraggable?: boolean;
+	addButtonPlacement?: "top-right";
+	addButtonDisabled?: boolean;
 }
 
 export function DraggableItem({
@@ -45,6 +47,8 @@ export function DraggableItem({
 	isRounded = true,
 	variant = "card",
 	isDraggable = true,
+	addButtonPlacement,
+	addButtonDisabled,
 }: DraggableItemProps) {
 	const [isDragging, setIsDragging] = useState(false);
 	const [dragPosition, setDragPosition] = useState({ x: 0, y: 0 });
@@ -119,7 +123,13 @@ export function DraggableItem({
 							{preview}
 							{!isDragging && (
 								<PlusButton
-									className="opacity-0 group-hover:opacity-100"
+									className={cn(
+										"opacity-0 group-hover:opacity-100 focus:opacity-100",
+										addButtonPlacement === "top-right" &&
+											"top-1 right-1 bottom-auto",
+									)}
+									label={`将${name}添加到时间线`}
+									disabled={addButtonDisabled}
 									onClick={handleAddToTimeline}
 								/>
 							)}
@@ -162,6 +172,14 @@ export function DraggableItem({
 							{name}
 						</span>
 					</button>
+					{addButtonPlacement === "top-right" && !isDragging && (
+						<PlusButton
+							className="top-1 right-1 bottom-auto opacity-0 group-hover:opacity-100 focus:opacity-100"
+							label={`将${name}添加到时间线`}
+							disabled={addButtonDisabled}
+							onClick={handleAddToTimeline}
+						/>
+					)}
 				</div>
 			)}
 
@@ -187,7 +205,7 @@ export function DraggableItem({
 								{shouldShowPlusOnDrag && (
 									<PlusButton
 										onClick={handleAddToTimeline}
-										tooltipText="Add to timeline or drag to position"
+										tooltipText="添加到时间线，或拖到指定位置"
 									/>
 								)}
 							</AspectRatio>
@@ -203,14 +221,20 @@ function PlusButton({
 	className,
 	onClick,
 	tooltipText,
+	label,
+	disabled,
 }: {
 	className?: string;
 	onClick?: () => void;
 	tooltipText?: string;
+	label?: string;
+	disabled?: boolean;
 }) {
 	const button = (
 		<Button
 			size="icon"
+			aria-label={label}
+			disabled={disabled}
 			className={cn(
 				"bg-background hover:bg-background text-foreground absolute right-2 bottom-2 size-5",
 				className,

@@ -1,0 +1,104 @@
+const base = "/api/ad-library";
+const MEDIA_CHUNK_SIZE = 8 * 1024 * 1024;
+
+export class ApiError extends Error {
+	constructor(public body: { error?: string; code?: string; field?: string }) {
+		super(body.error ?? "读取素材库失败");
+	}
+}
+
+async function checked<T>(response: Response): Promise<T> {
+	const json = await response.json();
+	if (!response.ok) throw new ApiError(json);
+	return json as T;
+}
+
+export const api = {
+	async command<T>(projectId: string, name: string, input: object = {}) {
+		return checked<T>(
+			await fetch(
+				base +
+					"/command/" +
+					name +
+					"?projectId=" +
+					encodeURIComponent(projectId),
+				{
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify(input),
+				},
+			),
+		);
+	},
+	async addProductAttachment(_projectId: string, file: File) {
+		return checked<{ ref: string }>(
+			await fetch(base + "/attachment?name=" + encodeURIComponent(file.name), {
+				method: "POST",
+				body: file,
+			}),
+		);
+	},
+	productAttachmentUrl(_projectId: string, ref: string) {
+		return base + "/attachment/" + ref;
+	},
+	async upload<T>(file: File, options: { skuId?: string } = {}) {
+		const params = new URLSearchParams({ name: file.name });
+		if (options.skuId) params.set("skuId", options.skuId);
+		return checked<T>(
+			await fetch(base + "/upload?" + params, {
+				method: "POST",
+				body: file,
+			}),
+		);
+	},
+	thumbnailUrl(assetId: string) {
+		return base + "/thumbnail?assetId=" + encodeURIComponent(assetId);
+	},
+	mediaUrl(ref: string) {
+		return base + "/media?ref=" + encodeURIComponent(ref);
+	},
+	async downloadMedia({
+		ref,
+		name,
+		size,
+	}: {
+		ref: string;
+		name: string;
+		size: number;
+	}) {
+		const url = api.mediaUrl(ref);
+		try {
+			if (size <= MEDIA_CHUNK_SIZE) {
+				const response = await fetch(url);
+				if (!response.ok) throw new Error(`读取原片失败（${response.status}）`);
+				return new File([await response.blob()], name, {
+					type: response.headers.get("content-type") ?? undefined,
+				});
+			}
+			const parts: Blob[] = [];
+			for (let start = 0; start < size; start += MEDIA_CHUNK_SIZE) {
+				const end = Math.min(size, start + MEDIA_CHUNK_SIZE) - 1;
+				const response = await fetch(url, {
+					headers: { Range: `bytes=${start}-${end}` },
+				});
+				if (
+					response.status !== 206 ||
+					response.headers.get("content-range") !==
+						`bytes ${start}-${end}/${size}`
+				) {
+					void response.body?.cancel().catch(() => {});
+					throw new Error("原片读取范围已变化，请刷新素材后重试。");
+				}
+				const part = await response.blob();
+				if (part.size !== end - start + 1)
+					throw new Error("原片传输不完整，请重试。");
+				parts.push(part);
+			}
+			return new File(parts, name, { type: parts[0].type });
+		} catch (error) {
+			if (error instanceof TypeError)
+				throw new Error(`无法读取「${name}」，请重试。`, { cause: error });
+			throw error;
+		}
+	},
+};

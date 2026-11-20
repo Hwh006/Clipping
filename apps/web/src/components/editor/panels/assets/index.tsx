@@ -1,5 +1,7 @@
 "use client";
 
+import { ProductManagementPanel } from "@/components/editor/ad-library/Products";
+import { useEditor } from "@/editor/use-editor";
 import { Separator } from "@/components/ui/separator";
 import { type Tab, useAssetsPanelStore } from "@/components/editor/panels/assets/assets-panel-store";
 import { TabBar } from "./tabbar";
@@ -13,22 +15,24 @@ import { EffectsView } from "@/effects/components/assets-view";
 
 export function AssetsPanel() {
 	const { activeTab } = useAssetsPanelStore();
+	const projectId = useEditor(e => e.project.getActiveOrNull()?.metadata.id);
 
 	const viewMap: Record<Tab, React.ReactNode> = {
 		media: <MediaView />,
+		"ad-library": projectId ? <ProductManagementPanel key={projectId} projectId={projectId} /> : null,
 		sounds: <SoundsView />,
 		text: <TextView />,
 		stickers: <StickersView />,
 		effects: <EffectsView />,
 		transitions: (
 			<div className="text-muted-foreground p-4">
-				Transitions view coming soon...
+				转场面板即将上线
 			</div>
 		),
 		captions: <Captions />,
 		adjustment: (
 			<div className="text-muted-foreground p-4">
-				Adjustment view coming soon...
+				调节面板即将上线
 			</div>
 		),
 		settings: <SettingsView />,
@@ -38,7 +42,7 @@ export function AssetsPanel() {
 		<div className="panel bg-background flex h-full rounded-sm border overflow-hidden">
 			<TabBar />
 			<Separator orientation="vertical" />
-			<div className="flex-1 overflow-hidden">{viewMap[activeTab]}</div>
+			<div className="min-w-0 flex-1 overflow-hidden">{viewMap[activeTab]}</div>
 		</div>
 	);
 }

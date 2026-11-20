@@ -4,6 +4,8 @@ This is the original OpenCut codebase. It's archived and no longer maintained.
 
 The rewrite is happening at [opencut-app/opencut](https://github.com/opencut-app/opencut).
 
+本地广告剪辑扩展的启动、已有厨房剪刀素材和试剪步骤见[广告剪辑工作台](docs/广告剪辑工作台.md)。
+
 ## Sponsors
 
 Thanks to [Vercel](https://vercel.com?utm_source=github-opencut&utm_campaign=oss) and [fal.ai](https://fal.ai?utm_source=github-opencut&utm_campaign=oss) for their support of open-source software.

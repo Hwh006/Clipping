@@ -109,14 +109,21 @@ export function SpeedTab({
 	});
 
 	return (
-		<Section collapsible sectionKey={`${element.id}:speed`}>
-			<SectionHeader>
-				<SectionTitle>Speed</SectionTitle>
+		<Section
+			collapsible
+			sectionKey={`${element.id}:speed`}
+			showBottomBorder={false}
+		>
+			<SectionHeader className="h-9 px-3">
+				<SectionTitle className="text-xs">速度</SectionTitle>
 			</SectionHeader>
-			<SectionContent>
-				<SectionFields>
-					<SectionField label="Speed">
+			<SectionContent className="px-3 pb-3">
+				<SectionFields className="gap-2">
+					<SectionField label="速度" layout="inline">
 						<NumberField
+							aria-label="速度"
+							compact
+							className="max-w-36"
 							icon={<HugeiconsIcon icon={DashboardSpeed02Icon} />}
 							value={speedDraft.displayValue}
 							suffix="x"
@@ -139,16 +146,16 @@ export function SpeedTab({
 							isDefault={rate === DEFAULT_RETIME_RATE}
 						/>
 					</SectionField>
-					<div className="flex items-center justify-between">
-						<span className="text-sm">Change pitch</span>
+					<SectionField label="改变音高" layout="inline">
 						<Switch
+							aria-label="改变音高"
 							checked={!maintainPitch}
 							disabled={!isPitchPreserveAvailable}
 							onCheckedChange={(checked) =>
 								commitRetime({ rate, maintainPitch: !checked })
 							}
 						/>
-					</div>
+					</SectionField>
 				</SectionFields>
 			</SectionContent>
 		</Section>

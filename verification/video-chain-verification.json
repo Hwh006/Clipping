@@ -1,0 +1,52 @@
+{
+  "date_local": "2026-11-20",
+  "fixture": "先前由本项目PNG图片导出的5秒MP4，无音频静态图案样本",
+  "steps": [
+    "创建专用项目",
+    "导入MP4",
+    "加入主轨",
+    "2秒处分割",
+    "读取保存后的项目结构",
+    "撤销恢复一段",
+    "重做恢复两段",
+    "重新导出MP4",
+    "浏览器解码输出并抽查三个时间点"
+  ],
+  "ticks_per_second": 120000,
+  "saved_clips": [
+    {
+      "start_ticks": 0,
+      "duration_ticks": 240000,
+      "trim_start_ticks": 0,
+      "trim_end_ticks": 360000
+    },
+    {
+      "start_ticks": 240000,
+      "duration_ticks": 360000,
+      "trim_start_ticks": 240000,
+      "trim_end_ticks": 0
+    }
+  ],
+  "same_media_reference": true,
+  "output": {
+    "file": "video-split-export.mp4",
+    "bytes": 7295,
+    "duration_seconds": 5,
+    "width": 150,
+    "height": 150,
+    "sampled_seconds": [
+      1,
+      2.5,
+      4
+    ],
+    "sampled_frames_non_black": true
+  },
+  "screenshot": "video-split-editor.png",
+  "limits": [
+    "无音频",
+    "静态图案而非真实运动视频",
+    "未测变速和多图层并发",
+    "未测WebM和长视频"
+  ],
+  "observed_external_feature": "音效搜索本地请求HTTP500，完整服务未配置，未确认具体根因"
+}

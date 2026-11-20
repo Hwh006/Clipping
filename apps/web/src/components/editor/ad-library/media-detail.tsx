@@ -1,0 +1,251 @@
+import { useRef, useState, type ReactNode } from "react";
+import { X, Play } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { TagFields, Tags } from "./media-tags";
+import { ClipRows, SkuOptions } from "./Footage";
+import { statusText, type Asset, type ViewMedia } from "./types";
+import type { useMediaLibrary } from "./use-media-library";
+import type { MediaAsset } from "@/media/types";
+
+function Field({ title, children }: { title: string; children: ReactNode }) {
+	return (
+		<div className="min-w-0">
+			<dt className="mb-1 text-xs text-muted-foreground">{title}</dt>
+			<dd className="text-xs break-words">{children}</dd>
+		</div>
+	);
+}
+
+export function MediaDetail({
+	asset,
+	local,
+	library,
+	close,
+	view,
+	register,
+	onConfig,
+	addToProject,
+}: {
+	asset?: Asset;
+	local?: MediaAsset;
+	library: ReturnType<typeof useMediaLibrary>;
+	close: () => void;
+	view: ViewMedia;
+	register: (file: MediaAsset, sku: string) => Promise<void>;
+	addToProject: (asset: Asset) => Promise<void>;
+	onConfig: () => void;
+}) {
+	const { products, busy, command, run } = library;
+	const [sku, setSku] = useState(asset?.boundSkuId ?? "");
+	const owner = products.find((p) =>
+		p.skus.some((s) => s.skuId === asset?.boundSkuId),
+	);
+	const bound = owner?.skus.find((s) => s.skuId === asset?.boundSkuId);
+	const isPending = asset?.status === "running" || asset?.status === "queued";
+	const clipsRef = useRef<HTMLElement>(null);
+	const filename = local?.name ?? asset?.filename;
+	const segments =
+		asset?.segments.filter(
+			(s) => !local?.adSource?.clipId || s.segmentId === local.adSource.clipId,
+		) ?? [];
+	const canBind =
+		!!sku &&
+		sku !== asset?.boundSkuId &&
+		products.some(
+			(p) => p.status === "active" && p.skus.some((s) => s.skuId === sku),
+		);
+	const bind = () =>
+		run(async () => {
+			if (asset)
+				await command("bindAsset", {
+					assetId: asset.assetId,
+					skuId: sku,
+					expectedBindingRevision: asset.bindingRevision,
+					requestId: crypto.randomUUID(),
+				});
+			else if (local) await register(local, sku);
+		});
+	return (
+		<section
+			aria-label="素材详情"
+			className="@container h-full min-h-0 overflow-y-auto overscroll-contain bg-background px-3 pb-3 text-foreground"
+		>
+			<header className="sticky top-0 z-10 -mx-1 flex min-h-9 items-center gap-1 bg-background px-1">
+				<h3
+					className="min-w-0 flex-1 truncate text-xs font-medium"
+					title={filename}
+				>
+					{filename}
+				</h3>
+				{asset && (
+					<span className="shrink-0 text-[10px] text-muted-foreground">
+						{statusText(asset)}
+					</span>
+				)}
+				{segments.length > 0 && (
+					<Button
+						size="text"
+						variant="ghost"
+						className="px-1 text-[10px] text-muted-foreground"
+						onClick={() => clipsRef.current?.scrollIntoView({ block: "start" })}
+					>
+						片段 {segments.length}
+					</Button>
+				)}
+				{asset && (
+					<Button
+						size="icon"
+						variant="ghost"
+						className="size-6 shrink-0"
+						aria-label="预览原片"
+						onClick={() =>
+							view(asset.mediaRef, asset.mediaKind, asset.filename)
+						}
+					>
+						<Play className="size-3.5" />
+					</Button>
+				)}
+				<Button
+					size="icon"
+					variant="ghost"
+					className="size-6 shrink-0"
+					aria-label="关闭素材详情"
+					onClick={close}
+				>
+					<X className="size-3.5" />
+				</Button>
+			</header>
+			<dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-x-3 gap-y-3">
+				<Field title="所属商品">{owner?.name ?? "待关联"}</Field>
+				<Field title="商品规格">{bound?.name ?? "待选择"}</Field>
+				<Field title="画面类型">
+					<Tags tags={asset?.contentTypes ?? []} />
+				</Field>
+				<TagFields tags={asset?.tags ?? []} fallback="画面标签" />
+			</dl>
+			{asset?.description && (
+				<p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+					{asset.description}
+				</p>
+			)}
+			{asset?.error && (
+				<p role="alert" className="mt-2 text-xs text-destructive">
+					{asset.error}
+				</p>
+			)}
+			{asset && asset.mediaKind === "video" && (
+				<section ref={clipsRef} className="mt-3 scroll-mt-10 border-t pt-2">
+					<h4 className="text-xs font-medium">
+						可用片段{" "}
+						<span className="text-muted-foreground">{segments.length}</span>
+					</h4>
+					{segments.length ? (
+						<ClipRows
+							products={products}
+							assets={[asset]}
+							segments={segments}
+							view={view}
+							busy={busy}
+							editOpening={(s, openingTags) =>
+								run(async () => {
+									await command("setOpeningTags", {
+										segmentId: s.segmentId,
+										expectedRevision: s.openingRevision,
+										openingTags,
+									});
+								})
+							}
+						/>
+					) : (
+						<p className="mt-1 text-xs text-muted-foreground">
+							{isPending ? "解析完成后显示可用片段" : "暂无可用片段"}
+						</p>
+					)}
+				</section>
+			)}
+			<details
+				open={!asset?.boundSkuId || asset.status === "failed"}
+				className="mt-3 border-t pt-2 text-xs"
+			>
+				<summary className="cursor-pointer font-medium">商品归属与解析</summary>
+				<div className="mt-2 flex flex-wrap items-end gap-2">
+					<label className="grid min-w-0 flex-1 gap-1 text-muted-foreground">
+						绑定规格
+						<select
+							className="h-8 min-w-0 rounded-md border bg-background px-2 text-foreground"
+							value={sku}
+							onChange={(e) => setSku(e.target.value)}
+						>
+							<option value="">选择商品规格</option>
+							<SkuOptions products={products} />
+						</select>
+					</label>
+					<Button
+						size="sm"
+						variant="outline"
+						disabled={busy || !canBind}
+						onClick={bind}
+					>
+						绑定并解析
+					</Button>
+				</div>
+				<div className="mt-2 flex flex-wrap gap-1">
+					{asset?.boundSkuId && (
+						<Button
+							size="sm"
+							variant="ghost"
+							disabled={busy || isPending || owner?.status !== "active"}
+							onClick={() =>
+								run(async () => {
+									await command("process_footage", {
+										assetId: asset.assetId,
+										expectedBindingRevision: asset.bindingRevision,
+										requestId: crypto.randomUUID(),
+									});
+								})
+							}
+						>
+							重新解析
+						</Button>
+					)}
+					<Button size="sm" variant="ghost" onClick={onConfig}>
+						解析设置
+					</Button>
+					{asset && !local && (
+						<Button
+							size="sm"
+							variant="ghost"
+							disabled={busy}
+							onClick={() => run(() => addToProject(asset))}
+						>
+							加入当前项目
+						</Button>
+					)}
+				</div>
+				{asset?.publishedModelId && (
+					<p className="mt-1 text-muted-foreground">
+						解析模型 · {asset.publishedModelId}
+					</p>
+				)}
+				{asset?.issues.map((issue, i) => (
+					<button
+						key={i}
+						className="mt-1 block text-left underline"
+						onClick={() =>
+							view(
+								asset.mediaRef,
+								asset.mediaKind,
+								asset.filename,
+								issue.fromSec,
+								issue.toSec,
+							)
+						}
+					>
+						{issue.fromSec.toFixed(2)}–{issue.toSec.toFixed(2)} 秒 ·{" "}
+						{issue.reason}
+					</button>
+				))}
+			</details>
+		</section>
+	);
+}

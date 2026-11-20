@@ -6,6 +6,7 @@ import {
 	ResizablePanel,
 	ResizableHandle,
 } from "@/components/ui/resizable";
+import { AdWorkbench } from "@/components/editor/ad-workbench";
 import { AssetsPanel } from "@/components/editor/panels/assets";
 import { PropertiesPanel } from "@/components/editor/panels/properties";
 import { Timeline } from "@/timeline/components";
@@ -17,7 +18,8 @@ import { MigrationDialog } from "@/project/components/migration-dialog";
 import { usePanelStore } from "@/editor/panel-store";
 import { usePasteMedia } from "@/media/use-paste-media";
 import { MobileGate } from "@/components/editor/mobile-gate";
-import { useMemo, useState } from "react";
+import type { ImperativePanelHandle } from "react-resizable-panels";
+import { useMemo, useRef, useState } from "react";
 import { useEditor } from "@/editor/use-editor";
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -46,7 +48,7 @@ export default function Editor() {
 					<DegradedRendererBanner />
 					<EditorHeader />
 					<div className="min-h-0 min-w-0 flex-1">
-						<EditorLayout />
+						<EditorWorkspace key={projectId} projectId={projectId} />
 					</div>
 					<Onboarding />
 					<MigrationDialog />
@@ -64,17 +66,55 @@ function DegradedRendererBanner() {
 
 	return (
 		<div className="bg-accent border-b h-9 flex items-center justify-center gap-2 text-xs text-muted-foreground">
-			<span>For the best experience, open OpenCut in Chrome.</span>
+			<span>建议使用 Chrome 打开 OpenCut 以获得最佳体验。</span>
 			<Button
 				variant="text"
 				size="icon"
 				className="p-0 w-auto [&_svg]:size-3.5"
 				onClick={() => setDismissed(true)}
-				aria-label="Dismiss"
+				aria-label="关闭"
 			>
 				<HugeiconsIcon icon={Cancel01Icon} />
 			</Button>
 		</div>
+	);
+}
+
+function EditorWorkspace({ projectId }: { projectId: string }) {
+	const chatPanel = useRef<ImperativePanelHandle>(null);
+	const [collapsed, setCollapsed] = useState(false);
+	return (
+		<ResizablePanelGroup
+			direction="horizontal"
+			autoSaveId={`editor-chat-${projectId}`}
+			className="gap-[0.19rem] px-3 pb-3"
+		>
+			<ResizablePanel
+				id="chat"
+				order={1}
+				ref={chatPanel}
+				collapsible
+				collapsedSize={3.5}
+				defaultSize={22}
+				minSize={16}
+				maxSize={42}
+				onCollapse={() => setCollapsed(true)}
+				onExpand={() => setCollapsed(false)}
+			>
+				<AdWorkbench
+					projectId={projectId}
+					collapsed={collapsed}
+					onFold={(fold) => {
+						if (fold) chatPanel.current?.collapse();
+						else chatPanel.current?.expand();
+					}}
+				/>
+			</ResizablePanel>
+			<ResizableHandle aria-label="调整 AI 对话宽度" />
+			<ResizablePanel id="editor" order={2} minSize={58}>
+				<EditorLayout />
+			</ResizablePanel>
+		</ResizablePanelGroup>
 	);
 }
 
@@ -148,10 +188,13 @@ function EditorLayout() {
 			>
 				<ResizablePanelGroup
 					direction="horizontal"
-					className="size-full gap-[0.19rem] px-3"
+					className="size-full gap-[0.19rem]"
 					onLayout={(sizes) => {
 						setPanel({ panel: "tools", size: sizes[0] ?? panels.tools });
-						setPanel({ panel: "preview", size: sizes[1] ?? panels.preview });
+						setPanel({
+							panel: "preview",
+							size: sizes[1] ?? panels.preview,
+						});
 						setPanel({
 							panel: "properties",
 							size: sizes[2] ?? panels.properties,
@@ -161,7 +204,7 @@ function EditorLayout() {
 					<ResizablePanel
 						defaultSize={panels.tools}
 						minSize={15}
-						maxSize={40}
+						maxSize={55}
 						className="min-w-0"
 					>
 						<AssetsPanel />
@@ -171,8 +214,8 @@ function EditorLayout() {
 
 					<ResizablePanel
 						defaultSize={panels.preview}
-						minSize={30}
-						className="min-h-0 min-w-0 flex-1"
+						minSize={24}
+						className="min-h-0 min-w-0"
 					>
 						<PreviewPanel
 							overlayControls={overlayControls}
@@ -194,13 +237,13 @@ function EditorLayout() {
 				</ResizablePanelGroup>
 			</ResizablePanel>
 
-			<ResizableHandle withHandle />
+			<ResizableHandle withHandle aria-label="调整时间线高度" />
 
 			<ResizablePanel
 				defaultSize={panels.timeline}
 				minSize={15}
 				maxSize={70}
-				className="min-h-0 px-3 pb-3"
+				className="min-h-0"
 			>
 				<Timeline />
 			</ResizablePanel>

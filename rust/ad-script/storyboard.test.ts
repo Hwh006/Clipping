@@ -1,0 +1,384 @@
+import { expect, test } from "bun:test";
+import { amendLocal, draftLocal } from "./draft";
+import { planLocalChat, parsePlan } from "./chat";
+import { buildPrompt, materializeModel } from "./model";
+import {
+	applyShotEdit,
+	matchShotTags,
+	pickClip,
+	refreshShot,
+	resolveScope,
+	shotIssues,
+} from "./search";
+import type { AdCatalog, AdClip, DraftInput } from "./types";
+
+const item: AdClip = {
+	id: "cut",
+	productId: "shears",
+	skuId: "red",
+	sourceName: "raw.MOV",
+	sourceUrl: "/original",
+	previewUrl: "/preview/cut",
+	sourceIn: 10,
+	sourceOut: 15,
+	label: "侧面：手持剪刀剪开辣椒，辣椒段落入碗中。",
+	tags: [
+		"操作演示/剪辣椒",
+		"结果展示/辣椒段落碗",
+		"展示对象/红辣椒",
+		"景别/近景",
+		"拍摄方位/侧面",
+	],
+};
+const still = {
+	...item,
+	id: "still",
+	label: "剪刀放在辣椒旁；未见剪辣椒或辣椒段落碗。",
+	tags: ["展示对象/辣椒", "展示对象/厨房剪刀", "结果展示/未见辣椒段落碗"],
+};
+const task: DraftInput = {
+	query: "给厨房剪刀做一条 6 秒广告，突出剪辣椒",
+	productId: "shears",
+	skuId: "red",
+	catalog: {
+		products: [
+			{
+				id: "shears",
+				name: "磁吸厨房剪刀",
+				defaultSkuId: "black",
+				skus: [
+					{ id: "red", name: "红柄款" },
+					{ id: "black", name: "黑柄款" },
+				],
+			},
+		],
+		clips: [item, still, { ...item, id: "wrong", skuId: "black" }],
+	},
+};
+const shot = () =>
+	draftLocal({
+		...task,
+		existingScript:
+			"0–3s 画面：剪辣椒，字幕：一剪成段，标签：操作演示/剪辣椒、结果展示/辣椒段落碗",
+	}).shots[0];
+
+test("unknown product never falls back to sole available product; task SKU overrides default", () => {
+	expect(
+		resolveScope({ query: "给洗衣机做一条广告", catalog: task.catalog })
+			.product,
+	).toBeUndefined();
+	expect(
+		resolveScope({ query: "洗衣机30秒广告", catalog: task.catalog }).product,
+	).toBeUndefined();
+	expect(
+		resolveScope({ query: "厨房剪刀、红柄款", catalog: task.catalog }).sku?.id,
+	).toBe("red");
+	expect(
+		resolveScope({ query: "厨房剪刀", catalog: task.catalog }).sku?.id,
+	).toBe("black");
+	expect(
+		resolveScope({ query: "厨房剪刀，指定规格三色套装", catalog: task.catalog })
+			.sku,
+	).toBeUndefined();
+	expect(
+		resolveScope({ query: "厨房剪刀白柄款", catalog: task.catalog }).sku,
+	).toBeUndefined();
+	expect(task.catalog.products[0].defaultSkuId).toBe("black");
+});
+test("a single ready segment must contain the action and result, and still be allowed when picked", () => {
+	const row = shot();
+	expect(row.candidateIds).toEqual(["cut"]);
+	expect(pickClip(row, task.catalog)?.sourceIn).toBe(10);
+	expect(pickClip({ ...row, selectedIds: [] }, task.catalog)).toBeUndefined();
+	expect(
+		pickClip({ ...row, selectedIds: ["wrong"] }, task.catalog),
+	).toBeUndefined();
+	const missing = {
+		...task.catalog,
+		clips: [still, { ...item, skuId: "black" }],
+	};
+	expect(refreshShot(row, missing).candidateIds).toEqual([]);
+	expect(refreshShot(row, missing).gap).toContain("已查");
+});
+test("user-specified views are hard filters; stock suggestions remain preferences", () => {
+	const row = shot();
+	expect(
+		refreshShot({ ...row, shotSize: "全景" }, task.catalog).candidateIds,
+	).toEqual(["cut"]);
+	expect(
+		refreshShot(applyShotEdit(row, { ...row, shotSize: "全景" }), task.catalog)
+			.candidateIds,
+	).toEqual([]);
+	expect(
+		refreshShot({ ...row, requiredView: "侧拍" }, task.catalog).candidateIds,
+	).toEqual(["cut"]);
+});
+test("the placed interval preserves the full observed action", () => {
+	const row = shot();
+	const observed: AdCatalog = {
+		...task.catalog,
+		clips: [{ ...item, actionIn: 13, actionOut: 15 }],
+	};
+	expect(pickClip(row, observed)).toMatchObject({
+		sourceIn: 12,
+		previewSourceIn: 10,
+	});
+	expect(
+		pickClip(row, {
+			...task.catalog,
+			clips: [{ ...item, actionIn: 10, actionOut: 15 }],
+		}),
+	).toMatchObject({ sourceIn: 10, sourceOut: 15 });
+	expect(
+		pickClip({ ...row, visual: "完整保留从落刀到分离的动作" }, task.catalog),
+	).toMatchObject({ sourceIn: 10, sourceOut: 15 });
+});
+test("a checked short clip is placed inside the published interval, preferring exact durations when available", () => {
+	const short = {
+		...item,
+		id: "packaging",
+		sourceName: "IMG_5073.MP4",
+		sourceIn: 9.35,
+		sourceOut: 11.756,
+	};
+	const catalog = { ...task.catalog, clips: [short, item] };
+	const row = { ...shot(), candidateIds: [short.id, item.id] };
+	for (const selectedIds of [null, [short.id, item.id]]) {
+		expect(pickClip({ ...row, selectedIds }, catalog, [item.id])).toMatchObject(
+			{ id: item.id, sourceIn: 10, sourceOut: 13 },
+		);
+	}
+	const selected = { ...row, selectedIds: [short.id] };
+	expect(pickClip(selected, catalog)).toMatchObject({
+		id: short.id,
+		sourceIn: 9.35,
+		sourceOut: 11.756,
+		previewSourceIn: 9.35,
+	});
+	expect(refreshShot(selected, catalog).gap).toBe("");
+	expect(
+		pickClip(selected, {
+			...catalog,
+			clips: [{ ...short, actionOut: 12, actionIn: 10 }],
+		}),
+	).toBeUndefined();
+	expect(
+		pickClip(selected, { ...catalog, clips: [{ ...short, skuId: "black" }] }),
+	).toBeUndefined();
+	expect(pickClip({ ...row, selectedIds: [] }, catalog)).toBeUndefined();
+});
+test("supplied pacing, subtitles, order and missing shots are preserved", () => {
+	const rows = draftLocal({
+		...task,
+		existingScript:
+			"0–3s 画面：剪辣椒，字幕：一剪成段，口播：刀口对准辣椒，转场：0.5；3–9s 画面：剪钢板，字幕：看钢板变化",
+	}).shots;
+	expect(rows.map((r) => [r.duration, r.subtitle, r.visual])).toEqual([
+		[3, "一剪成段", "剪辣椒"],
+		[6, "看钢板变化", "剪钢板"],
+	]);
+	expect(rows[0].transition).toBe(0.5);
+	expect(shotIssues(rows[0])).toEqual([]);
+	expect(rows[1].gap).toContain("剪钢板");
+	expect(() =>
+		draftLocal({ ...task, existingScript: "0–3s 剪辣椒；4–9s 剪钢板" }),
+	).toThrow("连续");
+});
+test("narration excludes transitions, subtitles enforce two 12-character lines", () => {
+	const row = shot();
+	expect(
+		shotIssues({ ...row, transition: 0.5, voiceover: "字".repeat(12) }),
+	).toEqual([]);
+	expect(
+		shotIssues({ ...row, transition: 0.5, voiceover: "字".repeat(13) }).length,
+	).toBeGreaterThan(0);
+	expect(shotIssues({ ...row, subtitle: "字".repeat(13) })).not.toEqual([]);
+	expect(shotIssues({ ...row, subtitle: "甲\n乙\n丙" })).not.toEqual([]);
+	expect(
+		shotIssues({ ...row, voiceover: "售价59元", subtitle: "立即选购" }),
+	).not.toEqual([]);
+});
+test("no invented price; explicitly provided brand, effect and price reach silent channel", () => {
+	const result = draftLocal({
+		...task,
+		query: "厨房剪刀，突出剪辣椒，品牌为小蓝，售价59元，效果词为一剪成段",
+	});
+	const text = result.shots.map((s) => s.subtitle).join("\n");
+	expect(text).toContain("59元");
+	expect(text).toContain("小蓝");
+	expect(text).toContain("一剪成段");
+	expect(result.shots.flatMap(shotIssues)).toEqual([]);
+	expect(draftLocal(task).shots[0].duration).toBeLessThanOrEqual(3);
+	expect(
+		draftLocal(task)
+			.shots.map((s) => s.subtitle)
+			.join(""),
+	).not.toContain("元");
+});
+test("targeted editing preserves IDs, existing selection and other shots", () => {
+	const a = shot(),
+		b = { ...shot(), selectedIds: [] };
+	const update = amendLocal({
+		...task,
+		shots: [a, b],
+		query: "第 2 镜字幕改成 香辣入菜",
+	});
+	expect(update.shots[0]).toBe(a);
+	expect(update.shots[1].id).toBe(b.id);
+	expect(update.shots[1].selectedIds).toEqual([]);
+	expect(update.shots[1].subtitle).toBe("香辣入菜");
+	expect(
+		amendLocal({
+			...task,
+			shots: [a, b],
+			query: "4秒那镜移到第 1 镜",
+		}).shots.map((r) => r.id),
+	).toEqual([b.id, a.id]);
+});
+test("model receives only target-SKU observations and cannot set selection, citations, or timing", () => {
+	const prompt = buildPrompt(task, false);
+	expect(prompt).not.toContain("/original");
+	const a = shot();
+	const row = {
+		...a,
+		requiredView: "",
+		shotId: "hijacked",
+		selectedIds: ["wrong"],
+		candidateIds: ["wrong"],
+		duration: 6,
+	};
+	const d = materializeModel({ focus: "使用演示", rows: [row] }, task, false);
+	expect(d.shots[0].id).not.toBe("hijacked");
+	expect(d.shots[0].selectedIds).toBeNull();
+	expect(d.shots[0].candidateIds).toEqual(["cut"]);
+	expect(() =>
+		materializeModel(
+			{ focus: "使用演示", rows: [{ ...row, duration: 2 }] },
+			task,
+			false,
+		),
+	).toThrow("总时长");
+});
+test("questions never become cuts; history can resolve follow-up shot numbers", () => {
+	const state = {
+		context: { shotCount: 2 },
+		history: [{ role: "user" as const, text: "我在看第 2 镜" }],
+	};
+	expect(
+		planLocalChat({ ...state, message: "为什么字幕要和口播分开写？" }).action,
+	).toBe("answer");
+	expect(
+		planLocalChat({ ...state, message: "字幕换成辣椒落碗" }),
+	).toMatchObject({ action: "amend", shotNumber: 2 });
+	expect(() =>
+		parsePlan({
+			action: "execute_shell",
+			text: "unused",
+			query: "",
+			shotNumber: 0,
+		}),
+	).toThrow();
+});
+
+test("generated and edited labels use the current SKU and preserve evidenced gaps", () => {
+	const variant = {
+		...item,
+		id: "dry-cut",
+		label: "侧面剪辣椒，辣椒段留在砧板。",
+		tags: ["操作演示/剪辣椒", "结果展示/辣椒段留在砧板", "展示对象/辣椒"],
+	};
+	const otherSku = {
+		...item,
+		id: "other-sku",
+		skuId: "black",
+		tags: ["操作演示/剪辣椒", "结果展示/辣椒段落盒"],
+	};
+	const catalog: AdCatalog = {
+		...task.catalog,
+		clips: [item, variant, otherSku, still],
+	};
+	const rows = draftLocal({
+		...task,
+		catalog,
+		existingScript:
+			"0–3s 画面：剪辣椒，字幕：一剪成段；3–6s 画面：剪钢板，字幕：演示剪钢板",
+	}).shots;
+	expect(rows[0].tags).toEqual(["操作演示/剪辣椒"]);
+	expect(refreshShot(rows[0], catalog).candidateIds.sort()).toEqual([
+		"cut",
+		"dry-cut",
+	]);
+	expect(rows[1].tags).toEqual([]);
+	expect(refreshShot(rows[1], catalog).candidateIds).toEqual([]);
+	const bowlTags = matchShotTags(
+		{ ...rows[0], subtitle: "辣椒段落碗" },
+		catalog,
+	);
+	const boardTags = matchShotTags(
+		{ ...rows[0], subtitle: "辣椒段留在砧板" },
+		catalog,
+	);
+	expect(bowlTags).toContain("结果展示/辣椒段落碗");
+	expect(boardTags).toContain("结果展示/辣椒段留在砧板");
+	expect(
+		matchShotTags(
+			{ ...rows[0], skuId: "black", subtitle: "辣椒段落盒" },
+			catalog,
+		),
+	).toContain("结果展示/辣椒段落盒");
+	expect(
+		refreshShot(
+			{ ...rows[0], tagRequirements: undefined, tags: boardTags },
+			catalog,
+		).candidateIds,
+	).toEqual(["dry-cut"]);
+	expect(
+		refreshShot(
+			{ ...rows[0], tagRequirements: undefined, tags: ["结果展示/辣椒段落盒"] },
+			catalog,
+		).candidateIds,
+	).toEqual([]);
+	expect(
+		matchShotTags({ ...rows[0], visual: "剪辣椒后向空碗倒水" }, catalog),
+	).toEqual([]);
+});
+
+test("editable storyboard fields can be validated independently of hidden metadata", () => {
+	const edited = {
+		...shot(),
+		subject: "",
+		action: "",
+		shotSize: "",
+		voiceover: "口播内容".repeat(15),
+	};
+	expect(shotIssues(edited, { editableOnly: true })).toEqual([]);
+	expect(shotIssues(edited).length).toBeGreaterThan(0);
+	expect(
+		shotIssues({ ...edited, visual: "" }, { editableOnly: true }),
+	).toContain("请填写画面。");
+});
+
+test("model amendments preserve the per-shot SKU scope", () => {
+	const first = shot();
+	const second = { ...shot(), skuId: "black" };
+	const input = {
+		...task,
+		query: "第 2 镜字幕改成 一剪成段",
+		shots: [first, second],
+	};
+	const result = materializeModel(
+		{
+			focus: "使用演示",
+			rows: input.shots.map((row) => ({
+				...row,
+				requiredView: "",
+				shotId: row.id,
+			})),
+		},
+		input,
+		true,
+	);
+	expect(result.shots[0]).toBe(first);
+	expect(result.shots[1].skuId).toBe("black");
+	expect(result.shots[1].candidateIds).toEqual(["wrong"]);
+});

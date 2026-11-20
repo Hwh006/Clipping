@@ -1,6 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import {
+	captureAdExport,
+	releaseAdExport,
+	type CutExportSnapshot,
+} from "@/lib/ad-timeline/export";
+import {
+	beginAdExport,
+	confirmAdExport,
+	getAdExportJob,
+	finishAdExport,
+	type AdExportJob,
+} from "@/lib/ad-timeline/export-store";
+import { timelineRevision } from "@/lib/ad-timeline/receipt";
 import { TransitionTopIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
@@ -47,12 +60,19 @@ export function ExportButton() {
 	const [isExportPopoverOpen, setIsExportPopoverOpen] = useState(false);
 	const editor = useEditor();
 	const activeProject = useEditor((e) => e.project.getActiveOrNull());
+	const sceneId = useEditor((e) => e.scenes.getActiveSceneOrNull()?.id);
 	const hasProject = !!activeProject;
+	useEffect(() => {
+		const review = () => setIsExportPopoverOpen(true);
+		window.addEventListener("opencut-ad-review-export", review);
+		return () => window.removeEventListener("opencut-ad-review-export", review);
+	}, []);
 
 	const handlePopoverOpenChange = ({ open }: { open: boolean }) => {
 		if (!open) {
-			editor.project.cancelExport();
-			editor.project.clearExportState();
+			if (editor.project.getExportState().isExporting)
+				editor.project.cancelExport();
+			else editor.project.clearExportState();
 		}
 		setIsExportPopoverOpen(open);
 	};
@@ -80,14 +100,19 @@ export function ExportButton() {
 				>
 					<div className="relative flex items-center gap-1.5 rounded-[0.6rem] bg-linear-270 from-[#2567EC] to-[#37B6F7] px-4 py-1 shadow-[0_1px_3px_0px_rgba(0,0,0,0.65)]">
 						<HugeiconsIcon icon={TransitionTopIcon} className="z-50 size-3.5" />
-						<span className="z-50 text-[0.875rem]">Export</span>
+						<span className="z-50 text-[0.875rem]">导出</span>
 						<div className="absolute top-0 left-0 z-10 flex size-full items-center justify-center rounded-[0.6rem] bg-linear-to-t from-white/0 to-white/50">
 							<div className="absolute top-[0.08rem] z-50 h-[calc(100%-2px)] w-[calc(100%-2px)] rounded-[0.6rem] bg-linear-270 from-[#2567EC] to-[#37B6F7]"></div>
 						</div>
 					</div>
 				</button>
 			</PopoverTrigger>
-			{hasProject && <ExportPopover onOpenChange={setIsExportPopoverOpen} />}
+			{hasProject && isExportPopoverOpen && (
+				<ExportPopover
+					key={activeProject?.metadata.id + "|" + sceneId}
+					onOpenChange={setIsExportPopoverOpen}
+				/>
+			)}
 		</Popover>
 	);
 }
@@ -98,6 +123,20 @@ function ExportPopover({
 	onOpenChange: (open: boolean) => void;
 }) {
 	const editor = useEditor();
+	const scene = useEditor((e) => e.scenes.getActiveSceneOrNull());
+	const [job, setJob] = useState<AdExportJob>();
+	const [loaded, setLoaded] = useState(false);
+	const [choosingCurrent, setChoosingCurrent] = useState(false);
+	const [preparing, setPreparing] = useState(false);
+	const busy = useRef(false);
+	const [gateError, setGateError] = useState("");
+	const isOpen = useRef(true);
+	useEffect(() => {
+		isOpen.current = true;
+		return () => {
+			isOpen.current = false;
+		};
+	}, []);
 	const activeProject = useEditor((e) => e.project.getActive());
 	const exportState = useEditor((e) => e.project.getExportState());
 	const { isExporting, progress, result: exportResult } = exportState;
@@ -111,32 +150,137 @@ function ExportPopover({
 		DEFAULT_EXPORT_OPTIONS.includeAudio ?? true,
 	);
 
-	const handleExport = async () => {
-		if (!activeProject) return;
+	const adScene = Boolean(scene?.tracks.main.adSkuId);
+	const restoreSaved = Boolean(adScene && job && !choosingCurrent);
+	useEffect(() => {
+		let active = true;
+		if (!adScene || !scene) {
+			setLoaded(true);
+			return;
+		}
+		getAdExportJob([activeProject.metadata.id, scene.id])
+			.then((saved) => {
+				if (active) {
+					setJob(saved);
+					if (saved) {
+						setFormat(saved.options.format);
+						setQuality(saved.options.quality);
+						setShouldIncludeAudio(saved.options.includeAudio ?? true);
+					}
+					setLoaded(true);
+				}
+			})
+			.catch((error) => {
+				if (active) setGateError("读取导出确认记录失败：" + String(error));
+			});
+		return () => {
+			active = false;
+		};
+	}, [activeProject.metadata.id, adScene, scene?.id]);
 
-		const result = await editor.project.export({
-			options: {
+	const handleExport = async () => {
+		if (busy.current || isExporting || !loaded) return;
+		busy.current = true;
+		setPreparing(true);
+		setGateError("");
+		let snapshot: CutExportSnapshot | undefined,
+			attempt: AdExportJob | undefined;
+		try {
+			let options = {
 				format,
 				quality,
 				fps: activeProject.settings.fps,
 				includeAudio: shouldIncludeAudio,
-			},
-		});
-
-		if (result.cancelled) {
-			editor.project.clearExportState();
-			return;
-		}
-
-		if (result.success && result.buffer) {
+			};
+			if (adScene && scene) {
+				const scope: [string, string] = [activeProject.metadata.id, scene.id];
+				let confirmed = job;
+				if (!restoreSaved || !confirmed) {
+					const current = captureAdExport(editor);
+					if (!current) throw new Error("当前场景已改变，请重新打开导出面板。");
+					try {
+						confirmed = await confirmAdExport(
+							scope,
+							current,
+							{ ...options, fps: current.settings.fps },
+							job?.id ?? null,
+						);
+					} finally {
+						releaseAdExport(current);
+					}
+					if (isOpen.current) {
+						setJob(confirmed);
+						setChoosingCurrent(false);
+					}
+					if (!isOpen.current) return;
+				}
+				const run = await beginAdExport(scope, confirmed.id);
+				attempt = run.job;
+				snapshot = run.snapshot;
+				options = {
+					format: attempt.options.format,
+					quality: attempt.options.quality,
+					fps: attempt.options.fps ?? snapshot.settings.fps,
+					includeAudio: attempt.options.includeAudio ?? true,
+				};
+				if (isOpen.current) setJob(attempt);
+			}
+			if (!isOpen.current) {
+				if (attempt)
+					await finishAdExport(
+						attempt,
+						"cancelled",
+						"面板已关闭，请重新打开后导出。",
+					);
+				return;
+			}
+			const result = await editor.project.export({ snapshot, options });
+			const cancelled = result.cancelled || !isOpen.current;
+			if (cancelled || !result.success || !result.buffer) {
+				const detail = cancelled
+					? "导出已取消。"
+					: result.error || "渲染未返回视频。";
+				if (attempt) {
+					const updated = await finishAdExport(
+						attempt,
+						cancelled ? "cancelled" : "failed",
+						detail,
+					);
+					if (isOpen.current && updated) setJob(updated);
+				}
+				if (result.cancelled && isOpen.current)
+					editor.project.clearExportState();
+				return;
+			}
+			if (attempt) {
+				const updated = await finishAdExport(attempt, "rendered");
+				if (!updated)
+					throw new Error("其他窗口已开始新的导出，此次结果未下载。");
+				if (isOpen.current) setJob(updated);
+			}
+			if (!isOpen.current) return;
 			downloadBuffer({
 				buffer: result.buffer,
-				filename: `${activeProject.metadata.name}${getExportFileExtension({ format })}`,
-				mimeType: getExportMimeType({ format }),
+				filename:
+					(snapshot?.filename ?? activeProject.metadata.name) +
+					getExportFileExtension({ format: options.format }),
+				mimeType: getExportMimeType({ format: options.format }),
 			});
-
 			editor.project.clearExportState();
 			onOpenChange(false);
+		} catch (error) {
+			const detail = error instanceof Error ? error.message : String(error);
+			if (attempt) {
+				const updated = await finishAdExport(attempt, "failed", detail).catch(
+					() => undefined,
+				);
+				if (isOpen.current && updated) setJob(updated);
+			}
+			if (isOpen.current) setGateError(detail);
+		} finally {
+			releaseAdExport(snapshot);
+			busy.current = false;
+			if (isOpen.current) setPreparing(false);
 		}
 	};
 
@@ -146,116 +290,179 @@ function ExportPopover({
 
 	return (
 		<PopoverContent className="bg-background mr-4 flex w-80 flex-col p-0">
-			{exportResult && !exportResult.success ? (
+			{scene?.tracks.main.adSkuId && (
+				<p className="px-3 pt-3 text-xs text-muted-foreground">
+					{scene.name} · 剪辑版本 {timelineRevision(scene.tracks)}
+				</p>
+			)}
+			{adScene && job && (
+				<div
+					className="mx-3 my-2 rounded border p-2 text-xs space-y-1"
+					aria-live="polite"
+				>
+					<p>上次确认的导出版本 {job.revision}</p>
+					<p>
+						{job.options.format.toUpperCase()} · {job.options.quality} ·{" "}
+						{job.options.includeAudio ? "含音频" : "无音频"}
+					</p>
+					<p>
+						{job.state === "rendered"
+							? "该版本已渲染，可再次导出。"
+							: job.state === "rendering" && !isExporting
+								? "上次导出尚未记录完成，可用原输入重试。"
+								: job.detail ||
+									(job.state === "ready"
+										? "已保存输入，可开始导出。"
+										: "正在渲染已确认版本。")}
+					</p>
+					{!isExporting && !preparing && (
+						<button
+							type="button"
+							className="text-primary underline"
+							onClick={() => {
+								setChoosingCurrent(!choosingCurrent);
+								setGateError("");
+								editor.project.clearExportState();
+							}}
+						>
+							{choosingCurrent
+								? "返回上次确认的版本"
+								: "重新确认当前时间线与导出设置"}
+						</button>
+					)}
+				</div>
+			)}
+			{gateError && (
+				<p role="alert" className="px-3 py-2 text-xs text-destructive">
+					{gateError}
+				</p>
+			)}
+			{!adScene && exportResult && !exportResult.success ? (
 				<ExportError
-					error={exportResult.error || "Unknown error occurred"}
+					error={exportResult.error || "发生未知错误"}
 					onRetry={handleExport}
 				/>
 			) : (
 				<>
 					<div className="flex items-center justify-between p-3 border-b">
 						<h3 className="font-medium text-sm">
-							{isExporting ? "Exporting project" : "Export project"}
+							{isExporting ? "正在导出项目" : "导出项目"}
 						</h3>
 					</div>
 
 					<div className="flex flex-col gap-4">
 						{!isExporting && (
 							<>
-								<div className="flex flex-col">
-									<Section
-										collapsible
-										defaultOpen={false}
-										showTopBorder={false}
-									>
-										<SectionHeader>
-											<SectionTitle>Format</SectionTitle>
-										</SectionHeader>
-										<SectionContent>
-											<RadioGroup
-												value={format}
-												onValueChange={(value) => {
-													if (isExportFormat(value)) {
-														setFormat(value);
-													}
-												}}
-											>
-												<div className="flex items-center space-x-2">
-													<RadioGroupItem value="mp4" id="mp4" />
-													<Label htmlFor="mp4">
-														MP4 (H.264) - Better compatibility
-													</Label>
-												</div>
-												<div className="flex items-center space-x-2">
-													<RadioGroupItem value="webm" id="webm" />
-													<Label htmlFor="webm">
-														WebM (VP9) - Smaller file size
-													</Label>
-												</div>
-											</RadioGroup>
-										</SectionContent>
-									</Section>
+								{!restoreSaved && (
+									<div className="flex flex-col">
+										<Section
+											collapsible
+											defaultOpen={false}
+											showTopBorder={false}
+										>
+											<SectionHeader>
+												<SectionTitle>格式</SectionTitle>
+											</SectionHeader>
+											<SectionContent>
+												<RadioGroup
+													value={format}
+													onValueChange={(value) => {
+														if (isExportFormat(value)) {
+															setFormat(value);
+														}
+													}}
+												>
+													<div className="flex items-center space-x-2">
+														<RadioGroupItem value="mp4" id="mp4" />
+														<Label htmlFor="mp4">
+															MP4（H.264）· 兼容性更好
+														</Label>
+													</div>
+													<div className="flex items-center space-x-2">
+														<RadioGroupItem value="webm" id="webm" />
+														<Label htmlFor="webm">
+															WebM（VP9）· 文件更小
+														</Label>
+													</div>
+												</RadioGroup>
+											</SectionContent>
+										</Section>
 
-									<Section collapsible defaultOpen={false}>
-										<SectionHeader>
-											<SectionTitle>Quality</SectionTitle>
-										</SectionHeader>
-										<SectionContent>
-											<RadioGroup
-												value={quality}
-												onValueChange={(value) => {
-													if (isExportQuality(value)) {
-														setQuality(value);
-													}
-												}}
-											>
+										<Section collapsible defaultOpen={false}>
+											<SectionHeader>
+												<SectionTitle>画质</SectionTitle>
+											</SectionHeader>
+											<SectionContent>
+												<RadioGroup
+													value={quality}
+													onValueChange={(value) => {
+														if (isExportQuality(value)) {
+															setQuality(value);
+														}
+													}}
+												>
+													<div className="flex items-center space-x-2">
+														<RadioGroupItem value="low" id="low" />
+														<Label htmlFor="low">
+															低 · 文件最小
+														</Label>
+													</div>
+													<div className="flex items-center space-x-2">
+														<RadioGroupItem value="medium" id="medium" />
+														<Label htmlFor="medium">中 · 兼顾画质和大小</Label>
+													</div>
+													<div className="flex items-center space-x-2">
+														<RadioGroupItem value="high" id="high" />
+														<Label htmlFor="high">高 · 推荐</Label>
+													</div>
+													<div className="flex items-center space-x-2">
+														<RadioGroupItem value="very_high" id="very_high" />
+														<Label htmlFor="very_high">
+															极高 · 文件最大
+														</Label>
+													</div>
+												</RadioGroup>
+											</SectionContent>
+										</Section>
+
+										<Section collapsible defaultOpen={false}>
+											<SectionHeader>
+												<SectionTitle>音频</SectionTitle>
+											</SectionHeader>
+											<SectionContent>
 												<div className="flex items-center space-x-2">
-													<RadioGroupItem value="low" id="low" />
-													<Label htmlFor="low">Low - Smallest file size</Label>
-												</div>
-												<div className="flex items-center space-x-2">
-													<RadioGroupItem value="medium" id="medium" />
-													<Label htmlFor="medium">Medium - Balanced</Label>
-												</div>
-												<div className="flex items-center space-x-2">
-													<RadioGroupItem value="high" id="high" />
-													<Label htmlFor="high">High - Recommended</Label>
-												</div>
-												<div className="flex items-center space-x-2">
-													<RadioGroupItem value="very_high" id="very_high" />
-													<Label htmlFor="very_high">
-														Very high - Largest file size
+													<Checkbox
+														id="include-audio"
+														checked={shouldIncludeAudio}
+														onCheckedChange={(checked) =>
+															setShouldIncludeAudio(!!checked)
+														}
+													/>
+													<Label htmlFor="include-audio">
+														导出时包含音频
 													</Label>
 												</div>
-											</RadioGroup>
-										</SectionContent>
-									</Section>
-
-									<Section collapsible defaultOpen={false}>
-										<SectionHeader>
-											<SectionTitle>Audio</SectionTitle>
-										</SectionHeader>
-										<SectionContent>
-											<div className="flex items-center space-x-2">
-												<Checkbox
-													id="include-audio"
-													checked={shouldIncludeAudio}
-													onCheckedChange={(checked) =>
-														setShouldIncludeAudio(!!checked)
-													}
-												/>
-												<Label htmlFor="include-audio">
-													Include audio in export
-												</Label>
-											</div>
-										</SectionContent>
-									</Section>
-								</div>
+											</SectionContent>
+										</Section>
+									</div>
+								)}
 
 								<div className="p-3 pt-0">
-									<Button onClick={handleExport} className="w-full gap-2">
+									<Button
+										onClick={handleExport}
+										disabled={!loaded || preparing}
+										className="w-full gap-2"
+									>
 										<Download className="size-4" />
-										Export
+										{preparing
+											? "正在准备导出…"
+											: !loaded
+												? "读取确认记录…"
+												: restoreSaved
+													? "按已确认版本导出"
+													: adScene
+														? "确认版本并导出"
+														: "导出"}
 									</Button>
 								</div>
 							</>
@@ -278,7 +485,7 @@ function ExportPopover({
 									className="w-full rounded-md"
 									onClick={handleCancel}
 								>
-									Cancel
+									取消
 								</Button>
 							</div>
 						)}
@@ -307,7 +514,7 @@ function ExportError({
 	return (
 		<div className="space-y-4 p-3">
 			<div className="flex flex-col gap-1.5">
-				<p className="text-destructive text-sm font-medium">Export failed</p>
+				<p className="text-destructive text-sm font-medium">导出失败</p>
 				<p className="text-muted-foreground text-xs">{error}</p>
 			</div>
 
@@ -319,7 +526,7 @@ function ExportError({
 					onClick={handleCopy}
 				>
 					{copied ? <Check className="text-constructive" /> : <Copy />}
-					Copy
+					复制
 				</Button>
 				<Button
 					variant="outline"
@@ -328,7 +535,7 @@ function ExportError({
 					onClick={onRetry}
 				>
 					<RotateCcw />
-					Retry
+					重试
 				</Button>
 			</div>
 		</div>

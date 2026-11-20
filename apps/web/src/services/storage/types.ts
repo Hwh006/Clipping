@@ -15,6 +15,8 @@ export interface StorageAdapter<T> {
 }
 
 export interface MediaAssetData {
+	adLibraryAssetId?: string;
+	adSource?: import("@/lib/ad-timeline/types").AdSource;
 	id: string;
 	name: string;
 	type: MediaType;
@@ -43,6 +45,7 @@ export type SerializedProjectMetadata = Omit<
 };
 
 export type SerializedProject = Omit<TProject, "metadata" | "scenes"> & {
+	adCutRevision?: string;
 	metadata: SerializedProjectMetadata;
 	scenes: SerializedScene[];
 	timelineViewState?: TTimelineViewState;

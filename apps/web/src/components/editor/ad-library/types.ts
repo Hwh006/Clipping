@@ -1,0 +1,100 @@
+export type Sku = {
+	skuId: string;
+	productId: string;
+	name: string;
+	description: string;
+	revision: number;
+};
+export type Product = {
+	productId: string;
+	name: string;
+	functions: string;
+	uses: string;
+	problemsSolved: string;
+	sellingPoints: string;
+	basicInfo: string;
+	attachmentRefs: string[];
+	skus: Sku[];
+	revision: number;
+	status: "active" | "inactive" | "deleted";
+};
+export type Segment = {
+	sourceRef: string;
+	segmentId: string;
+	sourceAssetId: string;
+	sourceInSec: number;
+	sourceOutSec: number;
+	previewRef: string;
+	modelOpeningTags: string[];
+	openingTags: string[];
+	openingMode: "auto" | "manual";
+	openingRevision: number;
+	skuId: string;
+	tags: string[];
+	description: string;
+};
+export type Asset = {
+	assetId: string;
+	importedRef: string;
+	mediaRef: string;
+	filename: string;
+	mediaKind: "video" | "image";
+	boundSkuId: string | null;
+	bindingRevision: number;
+	status: "unbound" | "queued" | "running" | "completed" | "failed";
+	error: string | null;
+	description: string;
+	tags: string[];
+	contentTypes: string[];
+	segments: Segment[];
+	durationSec: number | null;
+	publishedModelId: string | null;
+	size: number;
+	format: string;
+	issues: { fromSec: number; toSec: number; reason: string }[];
+	width: number | null;
+	height: number | null;
+	fps: number | null;
+	latestRunId: string | null;
+	publishedRunId: string | null;
+};
+export const lunaModels = ["gpt-6-luna", "gpt-5.6-luna"] as const;
+export type Profile = {
+	providerRef: "openai";
+	modelId: (typeof lunaModels)[number];
+	acceptedMediaTypes: string[];
+	configured: boolean;
+	credentialAvailable: boolean;
+	transport: "api" | "codex";
+};
+export type QueryResult = {
+	queryStatus: "succeeded" | "failed";
+	matches: Segment[];
+	unprocessedAssetIds: string[];
+	coverage: { searchedAssetIds: string[] };
+	reason?: string;
+};
+export type Command = <T>(name: string, input?: object) => Promise<T>;
+export type Run = (action: () => Promise<void>) => void;
+export type ViewMedia = (
+	path: string,
+	mediaKind: "video" | "image",
+	title: string,
+	from?: number,
+	to?: number,
+) => void;
+
+export function statusText(asset: Asset) {
+	if (asset.status === "queued" || asset.status === "running")
+		return asset.publishedRunId
+			? "正在更新"
+			: asset.status === "queued"
+				? "等待解析"
+				: "解析中";
+	if (asset.status === "failed")
+		return asset.publishedRunId ? "此次更新失败" : "解析失败";
+	if (asset.status === "unbound") return "待绑定";
+	return asset.mediaKind === "video" && !asset.segments.length
+		? "已处理，无可用片段"
+		: "已处理";
+}

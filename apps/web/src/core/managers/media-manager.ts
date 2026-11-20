@@ -41,13 +41,39 @@ export class MediaManager {
 			this.notify();
 
 			if (storageService.isQuotaExceededError({ error })) {
-				toast.error("Not enough browser storage", {
+				toast.error("浏览器存储空间不足", {
 					description: error instanceof Error ? error.message : undefined,
 				});
 			}
 
 			return null;
 		}
+	}
+
+	async linkAdLibraryAsset({
+		projectId,
+		mediaId,
+		adLibraryAssetId,
+		adSource,
+	}: {
+		projectId: string;
+		mediaId: string;
+		adLibraryAssetId: string;
+		adSource?: MediaAsset["adSource"];
+	}): Promise<void> {
+		await storageService.linkAdLibraryAsset({
+			projectId,
+			mediaId,
+			adLibraryAssetId,
+			adSource,
+		});
+		if (this.editor.project.getActiveOrNull()?.metadata.id !== projectId) return;
+		this.assets = this.assets.map((asset) =>
+			asset.id === mediaId
+				? { ...asset, adLibraryAssetId, ...(adSource && { adSource }) }
+				: asset,
+		);
+		this.notify();
 	}
 
 	removeMediaAsset({ projectId, id }: { projectId: string; id: string }): void {

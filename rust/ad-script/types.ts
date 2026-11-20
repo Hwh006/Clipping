@@ -1,0 +1,79 @@
+export type AdFocus = "使用演示" | "外观展示";
+export type AdEngine = "local" | "codex";
+export type AdSku = { id: string; name: string };
+export interface AdProduct {
+	id: string;
+	name: string;
+	skus: AdSku[];
+	sellingPoints?: string;
+	defaultSkuId?: string | null;
+	status?: string;
+}
+export interface AdClip {
+	id: string;
+	productId: string;
+	skuId: string;
+	label: string;
+	tags: string[];
+	sourceName: string;
+	sourceUrl: string;
+	previewUrl: string;
+	sourceIn: number;
+	sourceOut: number;
+	sourceAssetId?: string;
+	actionIn?: number;
+	actionOut?: number;
+	previewSourceIn?: number;
+	duration?: number;
+}
+export interface AdCatalog {
+	products: AdProduct[];
+	clips: AdClip[];
+}
+export interface AdShot {
+	id: string;
+	productId: string;
+	skuId: string;
+	section: string;
+	duration: number;
+	transition: number;
+	visual: string;
+	subject: string;
+	action: string;
+	shotSize: string;
+	camera: string;
+	subtitle: string;
+	voiceover: string;
+	keywords: string[];
+	tags: string[];
+	/** Exact tags from the current SKU catalog. */
+	catalogTags?: boolean;
+	/** Semantic picture requirements retained for a generated draft. */
+	tagRequirements?: string[];
+	candidateIds: string[];
+	selectedIds: string[] | null;
+	gap: string;
+	requiredView?: string;
+	/** Used to recognize a changed picture requirement on subsequent searches. */
+	evidenceVisual?: string;
+}
+export interface DraftInput {
+	query: string;
+	productId: string;
+	skuId: string;
+	catalog: AdCatalog;
+	focus?: AdFocus;
+	existingScript?: string;
+	engine?: AdEngine;
+	signal?: AbortSignal;
+}
+export interface DraftResult {
+	shots: AdShot[];
+	focus: AdFocus;
+	focusSuggested: boolean;
+	coverage?: { goal: string; candidateCount: number }[];
+	method: string;
+}
+export interface AmendInput extends DraftInput {
+	shots: AdShot[];
+}

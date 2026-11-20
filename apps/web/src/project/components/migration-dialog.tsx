@@ -17,11 +17,11 @@ export function MigrationDialog() {
 	if (!migrationState.isMigrating) return null;
 
 	const title = migrationState.projectName
-		? "Updating project"
-		: "Updating projects";
+		? "正在更新项目"
+		: "正在更新多个项目";
 	const description = migrationState.projectName
-		? `Upgrading "${migrationState.projectName}" from v${migrationState.fromVersion} to v${migrationState.toVersion}`
-		: `Upgrading projects from v${migrationState.fromVersion} to v${migrationState.toVersion}`;
+		? `正在将「${migrationState.projectName}」从 v${migrationState.fromVersion} 升级至 v${migrationState.toVersion}`
+		: `正在将项目从 v${migrationState.fromVersion} 升级至 v${migrationState.toVersion}`;
 
 	return (
 		<Dialog open={true}>
