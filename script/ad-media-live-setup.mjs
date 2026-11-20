@@ -13,6 +13,7 @@ export async function setupLiveMediaProject({
 	home,
 	sourceDir,
 	resumeJobRef,
+	resumeProjectId,
 }) {
 	if (!page || !home || !sourceDir)
 		throw Error("page, origin, isolated home and sourceDir are required");
@@ -49,10 +50,17 @@ export async function setupLiveMediaProject({
 			localStorage.setItem("hasSeenOnboarding", "true");
 			localStorage.setItem("opencut-storage-persist-dismissed", "true");
 		});
-		await page.goto(origin + "/projects", { waitUntil: "domcontentloaded" });
-		await page.getByRole("button", { name: "创建第一个项目" }).click();
-		await page.waitForURL("**/editor/**");
+		if (resumeProjectId) {
+			if (!resumeJobRef) throw new Error("恢复工作台项目需要原作业标识。");
+			await page.goto(origin + "/editor/" + encodeURIComponent(resumeProjectId), {waitUntil:"domcontentloaded"});
+			await page.getByLabel("对话引擎").waitFor();
+		} else {
+			await page.goto(origin + "/projects", { waitUntil: "domcontentloaded" });
+			await page.getByRole("button", { name: "创建第一个项目" }).click();
+			await page.waitForURL("**/editor/**");
+		}
 		const projectId = new URL(page.url()).pathname.split("/").pop();
+		if (resumeProjectId) assert.equal(projectId,resumeProjectId);
 		const command = async (name, body = {}) => {
 			const url = new URL("/api/ad-library/command/" + name, origin);
 			url.searchParams.set("projectId", projectId);

@@ -1,0 +1,38 @@
+{
+  "projectA": "d8633210-944a-4ee6-aaee-70b083d0f727",
+  "steps": [
+    {
+      "name": "delayed-query",
+      "queryId": "c26412c9-99e1-41cf-9c98-d0c7ae77a660",
+      "projectId": "d8633210-944a-4ee6-aaee-70b083d0f727",
+      "skuId": "f04625c7-870f-4da8-9f95-4b0beb9bb0d0",
+      "count": 2,
+      "visibleProject": "e8598c33-e00e-4b1e-94df-b28cf46039e5",
+      "otherDraftWrites": 0
+    },
+    {
+      "name": "lost-receipt",
+      "runId": "9077b73f-ccc0-4558-b50c-f2026d4fd550",
+      "operationId": "timeline_generate/9077b73f-ccc0-4558-b50c-f2026d4fd550",
+      "storyboardId": "50c7585f-3eba-4883-8732-f9e6985fc8dd",
+      "originalScene": "7f84214e-d815-4ab8-8830-b990babe8ed0",
+      "newScene": "7bd32858-04d1-4e9a-8d08-da702edf5e3b",
+      "revisionBefore": 6,
+      "reservedRevision": 7,
+      "sceneCount": 3
+    },
+    {
+      "name": "recovered",
+      "projectB": "e8598c33-e00e-4b1e-94df-b28cf46039e5",
+      "operationId": "timeline_generate/9077b73f-ccc0-4558-b50c-f2026d4fd550",
+      "sceneId": "7bd32858-04d1-4e9a-8d08-da702edf5e3b",
+      "draftRevision": 8,
+      "sceneRevision": "c39df976",
+      "event": "已核对原初剪，场景修订 c39df976",
+      "originalSceneCount": 2,
+      "finalSceneCount": 3,
+      "otherProjectScenes": 1
+    }
+  ],
+  "status": "passed"
+}
