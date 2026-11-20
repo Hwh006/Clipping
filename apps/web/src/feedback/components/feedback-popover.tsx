@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { z } from "zod";
+import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { ClockIcon } from "lucide-react";
 import {
@@ -22,6 +23,11 @@ import {
 import type { FeedbackEntry } from "../types";
 
 const PERSIST_KEY = "feedback-draft";
+const entrySchema = z.object({
+	id: z.string(),
+	message: z.string(),
+	createdAt: z.string(),
+});
 const HISTORY_KEY = "feedback-history";
 const MAX_HISTORY = 20;
 
@@ -32,7 +38,7 @@ interface FeedbackFormValues {
 function readHistory(): FeedbackEntry[] {
 	try {
 		const stored = localStorage.getItem(HISTORY_KEY);
-		return stored ? (JSON.parse(stored) as FeedbackEntry[]) : [];
+		return stored ? z.array(entrySchema).parse(JSON.parse(stored)) : [];
 	} catch {
 		return [];
 	}
@@ -116,6 +122,7 @@ function FeedbackPopoverContent({ onClose }: { onClose: () => void }) {
 	const form = useForm<FeedbackFormValues>({
 		defaultValues: { message: "" },
 	});
+	const message = useWatch({ control: form.control, name: "message" });
 
 	async function handleSubmit(values: FeedbackFormValues) {
 		await submit({
@@ -157,7 +164,16 @@ function FeedbackPopoverContent({ onClose }: { onClose: () => void }) {
 
 	return (
 		<div className="flex flex-col">
-			<Form persistKey={PERSIST_KEY} {...form}>
+			<Form
+				persistKey={PERSIST_KEY}
+				parseDraft={(value) =>
+					typeof value === "object" && value !== null &&
+					"message" in value && typeof value.message === "string"
+						? { message: value.message }
+						: undefined
+				}
+				{...form}
+			>
 				<form onSubmit={form.handleSubmit(handleSubmit)} className="flex flex-col">
 					<FormField
 						control={form.control}
@@ -188,7 +204,7 @@ function FeedbackPopoverContent({ onClose }: { onClose: () => void }) {
 							<span />
 						)}
 						<div className="flex gap-2">
-							{!form.watch("message").trim() && (
+							{!message.trim() && (
 								<Button
 									type="button"
 									variant="outline"
@@ -201,7 +217,7 @@ function FeedbackPopoverContent({ onClose }: { onClose: () => void }) {
 							<Button
 								type="submit"
 								size="sm"
-								disabled={isSubmitting || !form.watch("message").trim()}
+								disabled={isSubmitting || !message.trim()}
 							>
 								{isSubmitting ? <Spinner /> : "发送"}
 							</Button>

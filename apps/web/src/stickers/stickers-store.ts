@@ -7,7 +7,7 @@ import {
 	searchStickers as searchStickersFromProviders,
 } from "@/stickers";
 import type { StickerBrowseResult, StickerSearchResult } from "@/stickers";
-import { STICKER_CATEGORIES } from "@/stickers/categories";
+import { isStickerCategory } from "@/stickers/categories";
 import type { StickerCategory } from "@/stickers/types";
 import { registerDefaultStickerProviders } from "@/stickers/providers";
 import { stickersRegistry } from "@/stickers/registry";
@@ -95,7 +95,7 @@ export const useStickersStore = create<StickersStore>()(
 
 		setSelectedCategory: ({ category }) => {
 			set({
-				selectedCategory: category in STICKER_CATEGORIES ? category : "all",
+				selectedCategory: isStickerCategory(category) ? category : "all",
 				browseContent: null,
 			});
 
@@ -118,7 +118,7 @@ export const useStickersStore = create<StickersStore>()(
 
 				const category = get().selectedCategory;
 				const selectedCategory =
-					category in STICKER_CATEGORIES ? category : "all";
+					isStickerCategory(category) ? category : "all";
 
 				set({ isSearching: true, viewMode: "search" });
 				try {
@@ -145,7 +145,7 @@ export const useStickersStore = create<StickersStore>()(
 			const version = ++browseRequestVersion;
 			const category = get().selectedCategory;
 			const selectedCategory =
-				category in STICKER_CATEGORIES ? category : "all";
+				isStickerCategory(category) ? category : "all";
 
 			set({ isBrowsing: true, viewMode: "browse" });
 			try {
@@ -211,19 +211,12 @@ export const useStickersStore = create<StickersStore>()(
 					persistedState !== null &&
 					"selectedCategory" in persistedState
 				) {
-					const typedState = persistedState as {
-						selectedCategory?: string;
-						recentStickers?: string[];
-					};
-					const category = typedState.selectedCategory ?? "all";
+					const category = persistedState.selectedCategory;
 					return {
-						...typedState,
-						selectedCategory:
-							category in STICKER_CATEGORIES
-								? (category as StickerCategory)
-								: "all",
+						...persistedState,
+						selectedCategory: isStickerCategory(category) ? category : "all",
 						recentStickers: sanitizeRecentStickers({
-							recentStickers: typedState.recentStickers ?? [],
+							recentStickers: "recentStickers" in persistedState ? persistedState.recentStickers : [],
 						}),
 					};
 				}

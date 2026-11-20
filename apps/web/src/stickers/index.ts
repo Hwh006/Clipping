@@ -1,8 +1,6 @@
-import {
-	STICKER_CATEGORIES,
-} from "@/stickers/categories";
+import { STICKER_CATEGORIES, isStickerCategory } from "@/stickers/categories";
 import { STICKER_INTRINSIC_SIZE_FALLBACK } from "@/stickers/intrinsic-size";
-import type { StickerCategory } from "@/stickers/types";
+import type { StickerBrowseSection, StickerCategory } from "@/stickers/types";
 import { stickersRegistry } from "./registry";
 import { resolveStickerId } from "./resolver";
 import { registerDefaultStickerProviders } from "./providers";
@@ -112,7 +110,7 @@ export async function searchStickers({
 }): Promise<StickerSearchResult> {
 	registerDefaultStickerProviders({});
 
-	const effectiveCategory = category in STICKER_CATEGORIES ? category : "all";
+	const effectiveCategory = isStickerCategory(category) ? category : "all";
 	if (effectiveCategory !== "all") {
 		const provider = getProviderByCategory({ category: effectiveCategory });
 		if (!provider) {
@@ -193,10 +191,10 @@ export async function searchAll({
 		if (result.items.length === 0) {
 			continue;
 		}
-		const category = provider.id as StickerCategory;
+		const category = provider.id;
 		sections.push({
 			id: category,
-			title: STICKER_CATEGORIES[category] ?? provider.id,
+			title: isStickerCategory(category) ? STICKER_CATEGORIES[category] : provider.id,
 			items: result.items,
 			hasMore: result.hasMore,
 			layout: "grid",
@@ -213,7 +211,7 @@ export async function browseCategory({
 }): Promise<StickerBrowseResult> {
 	registerDefaultStickerProviders({});
 
-	const effectiveCategory = category in STICKER_CATEGORIES ? category : "all";
+	const effectiveCategory = isStickerCategory(category) ? category : "all";
 	if (effectiveCategory === "all") {
 		return getEmptyBrowseResult();
 	}
@@ -261,18 +259,18 @@ export async function browseAll({
 				return null;
 			}
 
-			const category = provider.id as StickerCategory;
-		return {
-			...firstSection,
-			id: category,
-			title: STICKER_CATEGORIES[category] ?? firstSection.title,
-			layout: "row" as const,
-			action: {
-				type: "see-all" as const,
-				category,
-				sectionId: firstSection.id,
-			},
-		};
+			const category = provider.id;
+			return {
+				...firstSection,
+				id: category,
+				title: isStickerCategory(category) ? STICKER_CATEGORIES[category] : firstSection.title,
+				layout: "row",
+				action: {
+					type: "see-all",
+					category: isStickerCategory(category) ? category : "all",
+					sectionId: firstSection.id,
+				},
+			} satisfies StickerBrowseSection;
 		}),
 	);
 

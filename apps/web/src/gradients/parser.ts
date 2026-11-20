@@ -328,35 +328,21 @@ const matchImplicitEllipse = (): Shape | undefined => {
 };
 
 const matchCircle = (): Shape | undefined => {
-	const circle = match({
+	if (!scan({ regexp: /^circle/i })) return undefined;
+	return {
 		type: "shape",
-		pattern: /^(circle)/i,
-		captureIndex: 0,
-	}) as Shape | undefined;
-
-	if (!circle) {
-		return undefined;
-	}
-
-	circle.style = matchLength() || matchExtentKeyword();
-	circle.value = "circle";
-	return circle;
+		value: "circle",
+		style: matchLength() || matchExtentKeyword(),
+	};
 };
 
 const matchEllipse = (): Shape | undefined => {
-	const ellipse = match({
+	if (!scan({ regexp: /^ellipse/i })) return undefined;
+	return {
 		type: "shape",
-		pattern: /^(ellipse)/i,
-		captureIndex: 0,
-	}) as Shape | undefined;
-
-	if (!ellipse) {
-		return undefined;
-	}
-
-	ellipse.style = matchPositioning() || matchDistance() || matchExtentKeyword();
-	ellipse.value = "ellipse";
-	return ellipse;
+		value: "ellipse",
+		style: matchPositioning() || matchDistance() || matchExtentKeyword(),
+	};
 };
 
 const matchExtentKeyword = (): ExtentKeyword | undefined =>

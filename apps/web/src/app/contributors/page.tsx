@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { GitHubContributeSection } from "@/components/gitHub-contribute-section";
@@ -18,14 +19,15 @@ export const metadata: Metadata = {
 	},
 };
 
-interface Contributor {
-	id: number;
-	login: string;
-	avatar_url: string;
-	html_url: string;
-	contributions: number;
-	type: string;
-}
+const contributorSchema = z.object({
+	id: z.number(),
+	login: z.string(),
+	avatar_url: z.string(),
+	html_url: z.string(),
+	contributions: z.number(),
+	type: z.string(),
+});
+type Contributor = z.infer<typeof contributorSchema>;
 
 async function getContributors(): Promise<Contributor[]> {
 	try {
@@ -45,7 +47,7 @@ async function getContributors(): Promise<Contributor[]> {
 			return [];
 		}
 
-		const contributors = (await response.json()) as Contributor[];
+		const contributors = z.array(contributorSchema).parse(await response.json());
 
 		const filteredContributors = contributors.filter(
 			(contributor) => contributor.type === "User",

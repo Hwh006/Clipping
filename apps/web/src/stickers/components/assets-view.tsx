@@ -15,7 +15,7 @@ import {
 	buildGraphicElement,
 	buildStickerElement,
 } from "@/timeline/element-utils";
-import { STICKER_CATEGORIES } from "@/stickers/categories";
+import { STICKER_CATEGORIES, isStickerCategory } from "@/stickers/categories";
 import { getRegionLabel, resolveQueryToRegions } from "@/stickers";
 import { parseShapeStickerId } from "@/stickers/providers/shapes";
 import type { TimelineDragData } from "@/timeline/drag";
@@ -74,7 +74,7 @@ export function StickersView() {
 			<Tabs
 				value={selectedCategory}
 				onValueChange={(value) => {
-					setSelectedCategory({ category: value as StickerCategory });
+					if (isStickerCategory(value)) setSelectedCategory({ category: value });
 				}}
 				variant="underline"
 				className="mt-2 flex min-h-0 flex-1 flex-col"
@@ -298,7 +298,7 @@ function StickerSection({
 								size="sm"
 								className="h-auto gap-1 p-0 text-xs text-primary"
 								onClick={() => {
-									onSeeAll(section.action?.category as StickerCategory);
+									if (section.action?.category) onSeeAll(section.action.category);
 								}}
 							>
 								查看全部
@@ -333,13 +333,7 @@ function StickerItem({
 	const [isAdding, setIsAdding] = useState(false);
 	const [hasImageError, setHasImageError] = useState(false);
 
-	useEffect(() => {
-		if (!item.id) {
-			return;
-		}
-
-		setHasImageError(false);
-	}, [item.id]);
+	// Both grids key this component (or its parent row) by item.id.
 
 	const displayName = item.name;
 	const shapePreset =

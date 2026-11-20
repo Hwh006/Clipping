@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { PANEL_CONFIG } from "@/panels/layout";
@@ -17,6 +18,37 @@ interface PanelState {
 	setPanel: (args: { panel: PanelId; size: number }) => void;
 	setPanels: (sizes: Partial<PanelSizes>) => void;
 	resetPanels: () => void;
+}
+
+// Earlier layouts persisted sizes at the top level. Later versions nest them.
+const storedSizes = z.record(z.string(), z.unknown());
+function restorePanels(input: unknown): PanelSizes {
+	const outer = storedSizes.safeParse(input);
+	if (!outer.success) return { ...PANEL_CONFIG.panels };
+	const nested = storedSizes.safeParse(outer.data.panels);
+	const source = nested.success ? nested.data : outer.data;
+	const previousKeys: Record<PanelId, string> = {
+		tools: "toolsPanel",
+		preview: "previewPanel",
+		properties: "propertiesPanel",
+		mainContent: "mainContent",
+		timeline: "timeline",
+	};
+	function size(panel: PanelId) {
+		const value =
+			source[panel] ??
+			(nested.success ? undefined : source[previousKeys[panel]]);
+		return typeof value === "number" && Number.isFinite(value)
+			? value
+			: PANEL_CONFIG.panels[panel];
+	}
+	return {
+		tools: size("tools"),
+		preview: size("preview"),
+		properties: size("properties"),
+		mainContent: size("mainContent"),
+		timeline: size("timeline"),
+	};
 }
 
 export const usePanelStore = create<PanelState>()(
@@ -42,49 +74,7 @@ export const usePanelStore = create<PanelState>()(
 		{
 			name: "panel-sizes",
 			version: 2,
-			migrate: (persistedState) => {
-				const state = persistedState as
-					| {
-							panels?: Partial<PanelSizes> | null;
-							toolsPanel?: number;
-							previewPanel?: number;
-							propertiesPanel?: number;
-							mainContent?: number;
-							timeline?: number;
-							tools?: number;
-							preview?: number;
-							properties?: number;
-					  }
-					| undefined
-					| null;
-
-				if (!state) return { panels: { ...PANEL_CONFIG.panels } };
-
-				if (state.panels && typeof state.panels === "object") {
-					return {
-						panels: {
-							...PANEL_CONFIG.panels,
-							...state.panels,
-						},
-					};
-				}
-
-				return {
-					panels: {
-						tools: state.tools ?? state.toolsPanel ?? PANEL_CONFIG.panels.tools,
-						preview:
-							state.preview ??
-							state.previewPanel ??
-							PANEL_CONFIG.panels.preview,
-						properties:
-							state.properties ??
-							state.propertiesPanel ??
-							PANEL_CONFIG.panels.properties,
-						mainContent: state.mainContent ?? PANEL_CONFIG.panels.mainContent,
-						timeline: state.timeline ?? PANEL_CONFIG.panels.timeline,
-					},
-				};
-			},
+			migrate: (persistedState) => ({ panels: restorePanels(persistedState) }),
 			partialize: (state) => ({
 				panels: state.panels,
 			}),
