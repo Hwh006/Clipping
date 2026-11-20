@@ -1,4 +1,7 @@
+import { previewCaptionUrl } from "@/lib/ad-script/preview-caption";
 import { useState } from "react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import type { Preview } from "./types";
 import {
 	Dialog,
 	DialogContent,
@@ -15,19 +18,12 @@ import { Search } from "./Search";
 import type { useMediaLibrary } from "./use-media-library";
 import "./ad-library.css";
 
-export type Preview = {
-	path: string;
-	kind: "video" | "image";
-	title: string;
-	from?: number;
-	to?: number;
-};
 type Tool = "settings" | "search";
 export function MediaDialogs({
 	library,
 	projectId,
 	tool,
-	closeTool,
+	setTool,
 	preview,
 	setPreview,
 	files,
@@ -37,7 +33,7 @@ export function MediaDialogs({
 	library: ReturnType<typeof useMediaLibrary>;
 	projectId: string;
 	tool: Tool | null;
-	closeTool: () => void;
+	setTool: (tool: Tool | null) => void;
 	preview: Preview | null;
 	setPreview: (p: Preview | null) => void;
 	files: File[];
@@ -97,40 +93,55 @@ export function MediaDialogs({
 			<Dialog
 				open={!!tool}
 				onOpenChange={(open) => {
-					if (!open) closeTool();
+					if (!open) setTool(null);
 				}}
 			>
 				<DialogContent className="max-h-[85dvh] grid-rows-[auto_minmax(0,1fr)]">
 					<DialogHeader>
-						<DialogTitle>
-							{tool === "search" ? "查找片段" : "解析设置"}
-						</DialogTitle>
+						<DialogTitle>素材工具</DialogTitle>
 					</DialogHeader>
-					<div className="ad-library min-h-0 overflow-auto">
+					<Tabs
+						value={tool ?? "search"}
+						onValueChange={(value) => {
+							if (value === "search" || value === "settings") setTool(value);
+						}}
+						variant="underline"
+						className="flex min-h-0 flex-col"
+					>
+						<TabsList aria-label="素材工具分类">
+							<TabsTrigger value="search">查找片段</TabsTrigger>
+							<TabsTrigger value="settings">解析设置</TabsTrigger>
+						</TabsList>
 						{error && (
 							<p role="alert" className="ad-error">
 								{error}
 							</p>
 						)}
-						{tool === "settings" && profile && (
-							<ProfileForm
-								profile={profile}
-								command={command}
-								run={run}
-								busy={busy}
-								onSaved={setProfile}
-							/>
-						)}
-						{tool === "search" && (
-							<Search
-								{...library}
-								projectId={projectId}
-								view={(path, kind, title, from, to) =>
-									setPreview({ path, kind, title, from, to })
-								}
-							/>
-						)}
-					</div>
+						<div className="ad-library min-h-0 overflow-auto">
+							<TabsContent
+								forceMount
+								value="search"
+								className="px-0 data-[state=inactive]:hidden"
+							>
+								<Search {...library} projectId={projectId} view={setPreview} />
+							</TabsContent>
+							<TabsContent
+								forceMount
+								value="settings"
+								className="px-0 data-[state=inactive]:hidden"
+							>
+								{profile && (
+									<ProfileForm
+										profile={profile}
+										command={command}
+										run={run}
+										busy={busy}
+										onSaved={setProfile}
+									/>
+								)}
+							</TabsContent>
+						</div>
+					</Tabs>
 				</DialogContent>
 			</Dialog>
 			<Dialog
@@ -180,7 +191,18 @@ export function MediaDialogs({
 										)
 											e.currentTarget.pause();
 									}}
-								/>
+								>
+									<track
+										kind="captions"
+										srcLang="zh"
+										label="素材说明"
+										src={previewCaptionUrl({
+											text: preview.title,
+											start: preview.from,
+											end: preview.to,
+										})}
+									/>
+								</video>
 							)}
 						</DialogBody>
 					</DialogContent>

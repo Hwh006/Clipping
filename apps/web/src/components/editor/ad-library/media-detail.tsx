@@ -31,7 +31,7 @@ export function MediaDetail({
 	library: ReturnType<typeof useMediaLibrary>;
 	close: () => void;
 	view: ViewMedia;
-	register: (file: MediaAsset, sku: string) => Promise<void>;
+	register: (input: { local: MediaAsset; skuId: string }) => Promise<void>;
 	addToProject: (asset: Asset) => Promise<void>;
 	onConfig: () => void;
 }) {
@@ -74,7 +74,7 @@ export function MediaDetail({
 						requestId: crypto.randomUUID(),
 					});
 			} else if (local) {
-				await register(local, sku);
+				await register({ local, skuId: sku });
 			}
 		});
 	return (
@@ -123,7 +123,11 @@ export function MediaDetail({
 						className="size-6 shrink-0"
 						aria-label="预览原片"
 						onClick={() =>
-							view({ path: asset.mediaRef, kind: asset.mediaKind, title: asset.filename })
+							view({
+								path: asset.mediaRef,
+								kind: asset.mediaKind,
+								title: asset.filename,
+							})
 						}
 					>
 						<Play className="size-3.5" />

@@ -65,10 +65,8 @@ import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 
 import { Ellipsis, Film, Plus, Search as SearchIcon } from "lucide-react";
 import { api } from "@/components/editor/ad-library/client";
-import {
-	MediaDialogs,
-	type Preview,
-} from "@/components/editor/ad-library/media-dialogs";
+import type { Preview } from "@/components/editor/ad-library/types";
+import { MediaDialogs } from "@/components/editor/ad-library/media-dialogs";
 import { useMediaLibrary } from "@/components/editor/ad-library/use-media-library";
 import { MediaDetail } from "@/components/editor/ad-library/media-detail";
 import {
@@ -122,14 +120,21 @@ export function MediaView() {
 			throw new Error("项目已切换，请在原项目重试。");
 	};
 
-	async function register(
-		local: MediaAsset,
-		skuId?: string,
-		category?: UploadCategory,
-	) {
-		const result = await api.upload<Asset>(local.file, {
-			skuId,
-			uploadCategory: category,
+	async function register({
+		local,
+		skuId,
+		category,
+	}: {
+		local: MediaAsset;
+		skuId?: string;
+		category?: UploadCategory;
+	}) {
+		const result = await api.upload<Asset>({
+			file: local.file,
+			options: {
+				skuId,
+				uploadCategory: category,
+			},
 		});
 		await editor.media.linkAdLibraryAsset({
 			projectId,
@@ -237,11 +242,15 @@ export function MediaView() {
 	const [isProcessing, setIsProcessing] = useState(false);
 	const [progress, setProgress] = useState(0);
 
-	const processFiles = async (
-		files: File[],
-		skuId?: string,
-		category?: UploadCategory,
-	) => {
+	const processFiles = async ({
+		files,
+		skuId,
+		category,
+	}: {
+		files: File[];
+		skuId?: string;
+		category?: UploadCategory;
+	}) => {
 		if (!files || files.length === 0) return;
 
 		setIsProcessing(true);
@@ -268,7 +277,7 @@ export function MediaView() {
 						setFilter("");
 						select(local.id);
 						try {
-							await register(local, skuId, category);
+							await register({ local, skuId, category });
 						} catch (cause) {
 							toast.error(`「${local.name}」已保存，登记解析失败`, {
 								description:
@@ -300,7 +309,11 @@ export function MediaView() {
 				const visual = files.some((f) => !f.type.startsWith("audio/"));
 				if (visual && (skus.length > 1 || uploadCategory.current))
 					setPendingFiles(files);
-				else void processFiles(files, visual ? skus[0]?.skuId : undefined);
+				else
+					void processFiles({
+						files,
+						skuId: visual ? skus[0]?.skuId : undefined,
+					});
 			},
 		});
 
@@ -388,12 +401,20 @@ export function MediaView() {
 
 		void library.run(async () => {
 			checkProject();
-			await setCatalogExclusion(projectId, catalogIds, true);
+			await setCatalogExclusion({
+				projectId,
+				assetIds: catalogIds,
+				excluded: true,
+			});
 			if (
 				editor.project.getActiveOrNull()?.metadata.id !== projectId &&
 				localIds.length
 			) {
-				await setCatalogExclusion(projectId, catalogIds, false);
+				await setCatalogExclusion({
+					projectId,
+					assetIds: catalogIds,
+					excluded: false,
+				});
 				throw new Error("项目已切换，请在原项目重试。");
 			}
 			library.forgetAssets(catalogIds);
@@ -401,7 +422,7 @@ export function MediaView() {
 			select((current) => (current && ids.includes(current) ? null : current));
 			if (editor.project.getActiveOrNull()?.metadata.id !== projectId) return;
 			const commands = [
-				new ExcludeCatalogAssetsCommand(projectId, catalogIds),
+				new ExcludeCatalogAssetsCommand({ projectId, assetIds: catalogIds }),
 				...localIds
 					.filter((id) =>
 						editor.media.getAssets().some((asset) => asset.id === id),
@@ -452,16 +473,16 @@ export function MediaView() {
 					uploadCategory.current = undefined;
 				}}
 				confirmImport={(sku) => {
-					void processFiles(
-						pendingFiles,
-						sku || undefined,
-						uploadCategory.current,
-					);
+					void processFiles({
+						files: pendingFiles,
+						skuId: sku || undefined,
+						category: uploadCategory.current,
+					});
 					uploadCategory.current = undefined;
 					setPendingFiles([]);
 				}}
 				tool={tool}
-				closeTool={() => setTool(null)}
+				setTool={setTool}
 				preview={preview}
 				setPreview={setPreview}
 			/>
@@ -573,9 +594,7 @@ export function MediaView() {
 								asset={current.catalog}
 								library={{ ...library, busy: isProcessing || library.busy }}
 								close={() => select(null)}
-								view={(path, kind, title, from, to) =>
-									setPreview({ path, kind, title, from, to })
-								}
+								view={setPreview}
 								register={register}
 								addToProject={async (asset) => {
 									await addToProject(asset);

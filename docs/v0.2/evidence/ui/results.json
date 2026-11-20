@@ -1,0 +1,642 @@
+{
+  "origin": "http://127.0.0.1:3101",
+  "tests": {
+    "C22.1": {
+      "header": {
+        "x": 0,
+        "y": 0,
+        "width": 1440,
+        "height": 44
+      },
+      "headerLine": [
+        "1px",
+        "rgb(0, 0, 0)"
+      ],
+      "chat": {
+        "x": 1123.421875,
+        "y": 44,
+        "width": 316.578125,
+        "height": 896
+      },
+      "timeline": {
+        "x": 0,
+        "y": 653.59375,
+        "width": 1122.421875,
+        "height": 286.40625
+      },
+      "input": {
+        "x": 1137.421875,
+        "y": 783,
+        "width": 288.578125,
+        "height": 115
+      },
+      "dividers": [
+        {
+          "rect": {
+            "x": 380.953125,
+            "y": 44,
+            "width": 1,
+            "height": 608.59375
+          },
+          "direction": "vertical",
+          "color": "rgb(0, 0, 0)",
+          "hitTarget": "4px",
+          "gap": 1,
+          "before": {
+            "widths": [
+              "0px",
+              "0px",
+              "0px",
+              "0px"
+            ],
+            "radius": "0px"
+          },
+          "after": {
+            "widths": [
+              "0px",
+              "0px",
+              "0px",
+              "0px"
+            ],
+            "radius": "0px"
+          }
+        },
+        {
+          "rect": {
+            "x": 897.34375,
+            "y": 44,
+            "width": 1,
+            "height": 608.59375
+          },
+          "direction": "vertical",
+          "color": "rgb(0, 0, 0)",
+          "hitTarget": "4px",
+          "gap": 1,
+          "before": {
+            "widths": [
+              "0px",
+              "0px",
+              "0px",
+              "0px"
+            ],
+            "radius": "0px"
+          },
+          "after": {
+            "widths": [
+              "0px",
+              "0px",
+              "0px",
+              "0px"
+            ],
+            "radius": "0px"
+          }
+        },
+        {
+          "rect": {
+            "x": 0,
+            "y": 652.59375,
+            "width": 1122.421875,
+            "height": 1
+          },
+          "direction": "horizontal",
+          "color": "rgb(0, 0, 0)",
+          "hitTarget": "4px",
+          "gap": 1,
+          "before": {
+            "widths": [
+              "0px",
+              "0px",
+              "0px",
+              "0px"
+            ],
+            "radius": "0px"
+          },
+          "after": {
+            "widths": [
+              "0px",
+              "0px",
+              "0px",
+              "0px"
+            ],
+            "radius": "0px"
+          }
+        },
+        {
+          "rect": {
+            "x": 1122.421875,
+            "y": 44,
+            "width": 1,
+            "height": 896
+          },
+          "direction": "vertical",
+          "color": "rgb(0, 0, 0)",
+          "hitTarget": "4px",
+          "gap": 1,
+          "before": {
+            "widths": [
+              "0px",
+              "0px",
+              "0px",
+              "0px"
+            ],
+            "radius": "0px"
+          },
+          "after": {
+            "widths": [
+              "0px",
+              "0px",
+              "0px",
+              "0px"
+            ],
+            "radius": "0px"
+          }
+        }
+      ]
+    },
+    "C23.1": {
+      "name": {
+        "x": 12,
+        "y": 5.5,
+        "width": 66.5625,
+        "height": 32
+      },
+      "plus": {
+        "x": 82.5625,
+        "y": 7.5,
+        "width": 28,
+        "height": 28
+      },
+      "more": "退出项目",
+      "exportDialog": true,
+      "header": "<header aria-label=\"项目栏\" class=\"panel bg-background flex h-[44px] shrink-0 items-center justify-between gap-2 border-b border-black px-3\"><div class=\"flex min-w-0 items-center gap-1\"><button type=\"button\" title=\"修改项目名称\" aria-label=\"修改项目名称，当前为新建项目\" class=\"h-8 min-w-0 truncate rounded-sm px-2 text-sm font-medium hover:bg-accent\">新建项目</button><button class=\"inline-flex items-center cursor-pointer justify-center gap-2 whitespace-nowrap text-sm font-medium focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:size-4 [&amp;_svg]:shrink-0 bg-transparent hover:bg-accent rounded-sm size-7 shrink-0\" type=\"button\" aria-label=\"新建项目\" title=\"新建项目\"><svg/></button></div><nav class=\"flex items-center gap-2\"><button type=\"button\" class=\"flex items-center gap-1.5 rounded-md bg-[#38BDF8] px-[0.12rem] py-[0.12rem] text-white cursor-pointer\" aria-haspopup=\"dialog\" aria-expanded=\"false\" aria-controls=\"radix-_r_h_\" data-state=\"closed\"><div class=\"relative flex items-center gap-1.5 rounded-[0.6rem] bg-linear-270 from-[#2567EC] to-[#37B6F7] px-4 py-1 shadow-[0_1px_3px_0px_rgba(0,0,0,0.65)]\"><svg/><span class=\"z-50 text-[0.875rem]\">导出</span><div class=\"absolute top-0 left-0 z-10 flex size-full items-center justify-center rounded-[0.6rem] bg-linear-to-t from-white/0 to-white/50\"><div class=\"absolute top-[0.08rem] z-50 h-[calc(100%-2px)] w-[calc(100%-2px)] rounded-[0.6rem] bg-linear-270 from-[#2567EC] to-[#37B6F7]\"></div></div></div></button><button class=\"inline-flex items-center cursor-pointer justify-center gap-2 whitespace-nowrap text-sm font-medium focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:size-4 [&amp;_svg]:shrink-0 bg-transparent hover:bg-accent rounded-sm size-8\" type=\"button\"><svg/><span class=\"sr-only\">深色</span></button><button class=\"inline-flex items-center cursor-pointer justify-center gap-2 whitespace-nowrap text-sm font-medium focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:size-4 [&amp;_svg]:shrink-0 bg-transparent hover:bg-accent rounded-sm size-8\" type=\"button\" aria-label=\"更多操作\" title=\"更多操作\" id=\"radix-_r_j_\" aria-haspopup=\"menu\" aria-expanded=\"false\" data-state=\"closed\"><svg/></button></nav></header>"
+    },
+    "C23.2": {
+      "persisted": [
+        "UI Enter",
+        "UI 失焦"
+      ],
+      "afterEscAndBlank": "UI 失焦"
+    },
+    "C22.2": {
+      "before": {
+        "chat": {
+          "x": 1123.421875,
+          "y": 44,
+          "width": 316.578125,
+          "height": 896
+        },
+        "timeline": {
+          "x": 0,
+          "y": 653.59375,
+          "width": 1122.421875,
+          "height": 286.40625
+        }
+      },
+      "after": {
+        "chat": {
+          "x": 1123.421875,
+          "y": 44,
+          "width": 316.578125,
+          "height": 896
+        },
+        "timeline": {
+          "x": 0,
+          "y": 573.9375,
+          "width": 1122.421875,
+          "height": 366.0625
+        }
+      },
+      "scroll": {
+        "bottom": 969,
+        "top": 0,
+        "height": 684
+      },
+      "first": " 可以起草分镜、修改指定镜头或查素材。例如「做一条 15 秒广告」或「第 2 镜字幕改成……」。",
+      "next": " 请点击编辑器顶部的「导出」，选择并确认当前场景的版本和导出设置。"
+    },
+    "C25.1": {
+      "header": {
+        "x": 0,
+        "y": 0,
+        "width": 1440,
+        "height": 44
+      },
+      "headerLine": [
+        "1px",
+        "rgb(0, 0, 0)"
+      ],
+      "chat": {
+        "x": 1123.421875,
+        "y": 44,
+        "width": 316.578125,
+        "height": 896
+      },
+      "timeline": {
+        "x": 0,
+        "y": 573.9375,
+        "width": 1122.421875,
+        "height": 366.0625
+      },
+      "input": {
+        "x": 1137.421875,
+        "y": 783,
+        "width": 288.578125,
+        "height": 115
+      },
+      "dividers": [
+        {
+          "rect": {
+            "x": 380.953125,
+            "y": 44,
+            "width": 1,
+            "height": 528.9375
+          },
+          "direction": "vertical",
+          "color": "rgb(0, 0, 0)",
+          "hitTarget": "4px",
+          "gap": 1,
+          "before": {
+            "widths": [
+              "0px",
+              "0px",
+              "0px",
+              "0px"
+            ],
+            "radius": "0px"
+          },
+          "after": {
+            "widths": [
+              "0px",
+              "0px",
+              "0px",
+              "0px"
+            ],
+            "radius": "0px"
+          }
+        },
+        {
+          "rect": {
+            "x": 897.34375,
+            "y": 44,
+            "width": 1,
+            "height": 528.9375
+          },
+          "direction": "vertical",
+          "color": "rgb(0, 0, 0)",
+          "hitTarget": "4px",
+          "gap": 1,
+          "before": {
+            "widths": [
+              "0px",
+              "0px",
+              "0px",
+              "0px"
+            ],
+            "radius": "0px"
+          },
+          "after": {
+            "widths": [
+              "0px",
+              "0px",
+              "0px",
+              "0px"
+            ],
+            "radius": "0px"
+          }
+        },
+        {
+          "rect": {
+            "x": 0,
+            "y": 572.9375,
+            "width": 1122.421875,
+            "height": 1
+          },
+          "direction": "horizontal",
+          "color": "rgb(0, 0, 0)",
+          "hitTarget": "4px",
+          "gap": 1,
+          "before": {
+            "widths": [
+              "0px",
+              "0px",
+              "0px",
+              "0px"
+            ],
+            "radius": "0px"
+          },
+          "after": {
+            "widths": [
+              "0px",
+              "0px",
+              "0px",
+              "0px"
+            ],
+            "radius": "0px"
+          }
+        },
+        {
+          "rect": {
+            "x": 1122.421875,
+            "y": 44,
+            "width": 1,
+            "height": 896
+          },
+          "direction": "vertical",
+          "color": "rgb(0, 0, 0)",
+          "hitTarget": "4px",
+          "gap": 1,
+          "before": {
+            "widths": [
+              "0px",
+              "0px",
+              "0px",
+              "0px"
+            ],
+            "radius": "0px"
+          },
+          "after": {
+            "widths": [
+              "0px",
+              "0px",
+              "0px",
+              "0px"
+            ],
+            "radius": "0px"
+          }
+        }
+      ]
+    },
+    "C25.2": [
+      {
+        "index": 0,
+        "from": {
+          "x": 380.953125,
+          "y": 44,
+          "width": 1,
+          "height": 528.9375
+        },
+        "to": {
+          "x": 401.109375,
+          "y": 44,
+          "width": 1,
+          "height": 528.9375
+        },
+        "rect": {
+          "x": 401.109375,
+          "y": 44,
+          "width": 1,
+          "height": 528.9375
+        },
+        "direction": "vertical",
+        "color": "rgb(0, 0, 0)",
+        "hitTarget": "4px",
+        "gap": 1,
+        "before": {
+          "widths": [
+            "0px",
+            "0px",
+            "0px",
+            "0px"
+          ],
+          "radius": "0px"
+        },
+        "after": {
+          "widths": [
+            "0px",
+            "0px",
+            "0px",
+            "0px"
+          ],
+          "radius": "0px"
+        }
+      },
+      {
+        "index": 1,
+        "from": {
+          "x": 897.34375,
+          "y": 44,
+          "width": 1,
+          "height": 528.9375
+        },
+        "to": {
+          "x": 917.5,
+          "y": 44,
+          "width": 1,
+          "height": 528.9375
+        },
+        "rect": {
+          "x": 917.5,
+          "y": 44,
+          "width": 1,
+          "height": 528.9375
+        },
+        "direction": "vertical",
+        "color": "rgb(0, 0, 0)",
+        "hitTarget": "4px",
+        "gap": 1,
+        "before": {
+          "widths": [
+            "0px",
+            "0px",
+            "0px",
+            "0px"
+          ],
+          "radius": "0px"
+        },
+        "after": {
+          "widths": [
+            "0px",
+            "0px",
+            "0px",
+            "0px"
+          ],
+          "radius": "0px"
+        }
+      },
+      {
+        "index": 2,
+        "from": {
+          "x": 0,
+          "y": 572.9375,
+          "width": 1122.421875,
+          "height": 1
+        },
+        "to": {
+          "x": 0,
+          "y": 592.640625,
+          "width": 1122.421875,
+          "height": 1
+        },
+        "rect": {
+          "x": 0,
+          "y": 592.640625,
+          "width": 1122.421875,
+          "height": 1
+        },
+        "direction": "horizontal",
+        "color": "rgb(0, 0, 0)",
+        "hitTarget": "4px",
+        "gap": 1,
+        "before": {
+          "widths": [
+            "0px",
+            "0px",
+            "0px",
+            "0px"
+          ],
+          "radius": "0px"
+        },
+        "after": {
+          "widths": [
+            "0px",
+            "0px",
+            "0px",
+            "0px"
+          ],
+          "radius": "0px"
+        }
+      },
+      {
+        "index": 3,
+        "from": {
+          "x": 1122.421875,
+          "y": 44,
+          "width": 1,
+          "height": 896
+        },
+        "to": {
+          "x": 1142.5625,
+          "y": 44,
+          "width": 1,
+          "height": 896
+        },
+        "rect": {
+          "x": 1142.5625,
+          "y": 44,
+          "width": 1,
+          "height": 896
+        },
+        "direction": "vertical",
+        "color": "rgb(0, 0, 0)",
+        "hitTarget": "4px",
+        "gap": 1,
+        "before": {
+          "widths": [
+            "0px",
+            "0px",
+            "0px",
+            "0px"
+          ],
+          "radius": "0px"
+        },
+        "after": {
+          "widths": [
+            "0px",
+            "0px",
+            "0px",
+            "0px"
+          ],
+          "radius": "0px"
+        }
+      }
+    ],
+    "C24.1": {
+      "elementId": "8377f0c7-556b-461e-b042-00d660be1b6c",
+      "initialGroups": [
+        "transform",
+        "audio",
+        "speed",
+        "blending"
+      ],
+      "params": {
+        "transform.positionX": 24,
+        "transform.positionY": 0,
+        "transform.scaleX": 1,
+        "transform.scaleY": 1,
+        "transform.rotate": 0,
+        "opacity": 1,
+        "blendMode": "normal",
+        "volume": 0,
+        "muted": false
+      },
+      "effects": [
+        {
+          "id": "b4300c32-facc-4fe0-8956-477a000e8667",
+          "type": "blur",
+          "params": {
+            "intensity": 35
+          },
+          "enabled": true
+        }
+      ],
+      "masks": [
+        {
+          "type": "rectangle",
+          "params": {
+            "feather": 0,
+            "inverted": false,
+            "strokeColor": "#ffffff",
+            "strokeWidth": 0,
+            "strokeAlign": "center",
+            "centerX": 0,
+            "centerY": 0,
+            "width": 0.3375,
+            "height": 0.6,
+            "rotation": 0,
+            "scale": 1
+          },
+          "id": "a1d3e670-278c-4592-8e4c-41bfbf94724c"
+        }
+      ],
+      "previewMeanAbsolutePixelDifference": {
+        "edit": 91.20081018518519,
+        "reopen": 0
+      }
+    },
+    "C23.3": {
+      "ids": [
+        "12354296-ee4d-4a82-9705-d4703f8cf503",
+        "6768a50f-ac25-4d4b-bd85-fa26adfabce9",
+        "234c4e71-5b87-4c56-a44a-fe9488a0145b"
+      ],
+      "restoredName": "UI 故障后可编辑",
+      "elementId": "8377f0c7-556b-461e-b042-00d660be1b6c",
+      "failedCreation": "QuotaExceededError"
+    },
+    "C24.2": {
+      "silent": [
+        "transform",
+        "speed",
+        "blending"
+      ],
+      "text": [
+        "text",
+        "transform",
+        "blending"
+      ],
+      "multiple": "2 个元素已选中",
+      "empty": "尚未选择元素",
+      "unchangedVideo": "8377f0c7-556b-461e-b042-00d660be1b6c"
+    },
+    "C24.3": {
+      "sounds": "音效收藏、在已收藏取消",
+      "stickers": "旗帜 / 形状 / 全部，矩形已加入时间线",
+      "product": "界面证据商品",
+      "sku": "短柄",
+      "projectFps": {
+        "numerator": 24,
+        "denominator": 1
+      },
+      "background": {
+        "type": "color",
+        "color": "#ffe2e2"
+      }
+    }
+  },
+  "viewport": {
+    "width": 1440,
+    "height": 940
+  },
+  "browser": "157.0.8103.79",
+  "pageErrors": []
+}

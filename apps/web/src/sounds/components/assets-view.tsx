@@ -129,8 +129,7 @@ function SoundEffectsView() {
 			setError({ error: null });
 			try {
 				const data = await fetchSounds(
-					new URLSearchParams({ page_size: "50", sort: "downloads" }),
-					controller.signal,
+					{ params: new URLSearchParams({ page_size: "50",sort: "downloads" }),signal: controller.signal },
 				);
 				if (controller.signal.aborted) return;
 				setTopSoundEffects({ sounds: data.results });
@@ -174,12 +173,10 @@ function SoundEffectsView() {
 		return () => clearTimeout(timeoutId);
 	}, [scrollPosition, scrollAreaRef]);
 
-	const handleScrollWithPosition = ({
-		currentTarget,
-	}: React.UIEvent<HTMLDivElement>) => {
-		const { scrollTop } = currentTarget;
+	const handleScrollWithPosition = (event: React.UIEvent<HTMLDivElement>) => {
+		const { scrollTop } = event.currentTarget;
 		setScrollPosition({ position: scrollTop });
-		handleScroll({ currentTarget } as React.UIEvent<HTMLDivElement>);
+		handleScroll(event);
 	};
 
 	const displayedSounds = searchQuery ? searchResults : topSoundEffects;
@@ -452,10 +449,8 @@ function SavedSoundsView() {
 							</Button>
 							<Button
 								variant="destructive"
-								onClick={async ({
-									stopPropagation,
-								}: React.MouseEvent<HTMLButtonElement>) => {
-									stopPropagation();
+								onClick={async (event: React.MouseEvent<HTMLButtonElement>) => {
+									event.stopPropagation();
 									await clearSavedSounds();
 									setShowClearDialog(false);
 								}}
@@ -500,17 +495,13 @@ function AudioItem({ sound, isPlaying, onPlay }: AudioItemProps) {
 		onPlay({ sound });
 	};
 
-	const handleSaveClick = ({
-		stopPropagation,
-	}: React.MouseEvent<HTMLButtonElement>) => {
-		stopPropagation();
+	const handleSaveClick = (event: React.MouseEvent<HTMLButtonElement>) => {
+		event.stopPropagation();
 		toggleSavedSound({ soundEffect: sound });
 	};
 
-	const handleAddToTimeline = async ({
-		stopPropagation,
-	}: React.MouseEvent<HTMLButtonElement>) => {
-		stopPropagation();
+	const handleAddToTimeline = async (event: React.MouseEvent<HTMLButtonElement>) => {
+		event.stopPropagation();
 		await addSoundToTimeline({ sound });
 	};
 
