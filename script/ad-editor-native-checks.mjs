@@ -490,9 +490,7 @@ export async function verifyManualEdits({ page, projectId, draft, record }) {
 				this.name === "projects" &&
 				JSON.stringify(value.scenes).includes("保存故障字幕")
 			) {
-				const request = save.call(this, value, ...args);
-				this.transaction.abort();
-				return request;
+				throw new DOMException("注入工程保存失败", "QuotaExceededError");
 			}
 			return save.call(this, value, ...args);
 		};
