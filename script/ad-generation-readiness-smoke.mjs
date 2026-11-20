@@ -1,7 +1,7 @@
 // Run against a local Classic dev server. Only browser-local projects are created.
 // The catalog and media endpoints below always use isolated fixtures.
 import assert from "node:assert/strict";
-import { verifyNativeSubtitle, verifyNativeExport, verifyDraftCase, verifyExportOutcome, verifySplitReplacement, verifyManualEdits } from "./ad-editor-native-checks.mjs";
+import { verifyNativeSubtitle, verifyNativeExport, verifyDraftCase, verifyExportOutcome, verifySplitReplacement, verifyManualEdits, verifyCompoundAndStaleOrder, verifyGenerationRecovery, verifyTargetedDraft, verifyDeniedGeneration } from "./ad-editor-native-checks.mjs";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
@@ -218,10 +218,10 @@ async function checkReadOnlyChat(page, projectId, draftId) {
 	console.log("C01.2 four requests preserved", initialPlayback, "C01.4 read both actual export states, no jobs");
 }
 
-async function installFixtures(page, hasReadyClip, includeMeat = false) {
+async function installFixtures(page, hasReadyClip, includeMeat = false, includeAlternateSku = false) {
 	const meat={...clip,id:"meat-clip",label:"剪肉",tags:["动作/剪肉"],sourceIn:0.4,sourceOut:1.9};
 	const catalog = {
-		products: [product],
+		products: includeAlternateSku ? [{...product,skus:[sku,{id:"test-white",name:"白柄"}]}] : [product],
 		clips: hasReadyClip ? (includeMeat?[clip,meat]:[clip]) : [],
 		coverage: [
 			{
@@ -239,7 +239,7 @@ async function installFixtures(page, hasReadyClip, includeMeat = false) {
 				return route.fulfill({ json: catalog });
 			case "find_clips": {
 				const request = route.request().postDataJSON();
-				return route.fulfill({ json: { queryStatus: "succeeded", matches: /剪辣椒/.test(request.criteria.description) && hasReadyClip ? [{ segmentId: clip.id }] : (includeMeat && /剪肉/.test(request.criteria.description) ? [{ segmentId: meat.id }] : []), coverage: { searchedAssetIds: hasReadyClip ? [clip.sourceAssetId] : [] }, unprocessedAssetIds: ["queued-original"] } });
+				return route.fulfill({ json: { queryStatus: "succeeded", matches: /剪辣椒/.test(request.criteria.description) && hasReadyClip ? [{ segmentId: clip.id }] : (request.targetSkuId === sku.id && includeMeat && /剪肉/.test(request.criteria.description) ? [{ segmentId: meat.id }] : []), coverage: { searchedAssetIds: hasReadyClip ? [clip.sourceAssetId] : [] }, unprocessedAssetIds: ["queued-original"] } });
 			}
 			case "listAssets":
 				return route.fulfill({ json: { assets: [] } });
@@ -261,6 +261,7 @@ async function run(browser, scenario) {
 		viewport: { width: 1440, height: 940 },
 	});
 	try {
+		context.setDefaultTimeout(30000);
 		await context.addInitScript(() => {
 			localStorage.setItem("hasSeenOnboarding", "true");
 			localStorage.setItem("opencut-storage-persist-dismissed", "true");
@@ -269,7 +270,7 @@ async function run(browser, scenario) {
 		const pageErrors = [];
 		page.on("pageerror", (error) => pageErrors.push(error.message));
 		const hasReadyClip = scenario !== "all-empty";
-		await installFixtures(page, hasReadyClip, scenario==="split");
+		await installFixtures(page, hasReadyClip, ["split","targeted-draft"].includes(scenario),scenario==="targeted-draft");
 		await page.goto(origin + "/projects", { waitUntil: "domcontentloaded" });
 		await page.getByRole("button", { name: "创建第一个项目" }).click();
 		await page.getByText("请开始对话", { exact: true }).waitFor();
@@ -307,9 +308,37 @@ async function run(browser, scenario) {
 			draft.shots[0].subtitle = "剪完冲洗";
 			draft.shots[1].subtitle = "擦干收好";
 		}
-		if (scenario === "manual" || scenario === "split" || scenario === "subtitle" || scenario.startsWith("export")) {
+		if (scenario === "reorder" || scenario === "manual" || scenario === "split" || scenario === "subtitle" || scenario.startsWith("export")) {
 			draft.shots[0].subtitle = "XXXXXXXX";
 			draft.shots.reverse();
+		}
+		if (scenario === "reorder") {
+			const captioned = draft.shots[1];
+			draft.shots = [{...captioned,id:"opening",subtitle:""},captioned,{...captioned,id:"trailing",subtitle:""}];
+		}
+		if (scenario === "ambiguous-cut") {
+			const alternate = { ...draft, id: "different-draft", query: "备选稿，注意刀口", revision: 2 };
+			await record(page, tasksDb, "tasks", draft.id, draft);
+			await record(page, tasksDb, "tasks", alternate.id, alternate);
+			const before = await record(page, projectsDb, "projects", projectId);
+			await page.getByLabel("给剪辑 Agent 发消息").fill("按这版生成");
+			await page.getByRole("button", { name: "发送消息" }).click();
+			await page.getByText(/请选择要生成的分镜版本/).waitFor();
+			const first = page.getByRole("button", { name: /厨房剪刀演示.*第 1 版/ });
+			const second = page.getByRole("button", { name: /备选稿.*第 2 版/ });
+			assert.equal(await first.count(), 1);
+			assert.equal(await second.count(), 1);
+			assert.deepEqual((await record(page, projectsDb, "projects", projectId)).scenes, before.scenes);
+			assert.deepEqual(await record(page, tasksDb, "tasks", draft.id), draft);
+			assert.deepEqual(await record(page, tasksDb, "tasks", alternate.id), alternate);
+			await second.click();
+			const reply = page.locator('[data-role="assistant"][data-state="done"]').last();
+			await reply.getByText(/已选定分镜/).waitFor();
+			await reply.getByRole("button", { name: "查看分镜脚本", exact: true }).click();
+			await page.getByRole("dialog", { name: "分镜脚本" }).getByRole("button", { name: "生成", exact: true }).waitFor();
+			assert.deepEqual((await record(page, projectsDb, "projects", projectId)).scenes, before.scenes);
+			console.log("C11.3 two real drafts, selected the second without applying either");
+			return;
 		}
 		await record(page, tasksDb, "tasks", draft.id, draft);
 		await record(page, "opencut-ad-conversations", "chats", "fixture-chat", {
@@ -336,9 +365,44 @@ async function run(browser, scenario) {
 		await board.getByRole("table").waitFor();
 		const projectBefore = await record(page, projectsDb, "projects", projectId);
 		const generation = board.getByRole("button", { name: "生成", exact: true });
-		if (scenario === "manual" || scenario === "split" || scenario === "subtitle" || scenario.startsWith("export")) {
+		if (scenario.startsWith("recover-")) {
+			await verifyGenerationRecovery({page, projectId, draft, record, generation, projectBefore, scenario});
+		} else if (scenario === "denied-generation") {
+			await generation.click(); await board.waitFor({state:"hidden"});
+			await verifyDeniedGeneration({page,context,projectId,draft,record,installFixtures});
+		} else if (scenario === "targeted-draft") {
+			await verifyTargetedDraft({page,projectId,draft,record});
+		} else if (scenario === "reorder" || scenario === "manual" || scenario === "split" || scenario === "subtitle" || scenario.startsWith("export")) {
 			await generation.click(); await board.waitFor({ state: "hidden" });
-			const test = scenario === "manual" ? verifyManualEdits : scenario === "split" ? verifySplitReplacement : scenario === "subtitle" ? verifyNativeSubtitle : scenario === "export" ? verifyNativeExport : verifyExportOutcome;
+			if (scenario === "export-preflight") {
+				const task = await record(page,tasksDb,"tasks",draft.id);
+				const project = await record(page,projectsDb,"projects",projectId);
+				const scene = project.scenes.find(item => item.id === task.sceneId);
+				await page.getByRole("button",{ name:"导出",exact:true }).click();
+				await page.getByText(/第 1 镜待补/).waitFor();
+				await page.getByRole("button",{name:"确认版本并导出",exact:true}).waitFor();
+				await page.keyboard.press("Escape");
+				const gap = scene.tracks.overlay.flatMap(track => track.elements).find(element => element.ad?.rowId === "pending" && element.ad?.reason);
+				assert.ok(gap, "the saved gap element must identify the missing shot");
+				gap.ad = { ...gap.ad, queryFailed:true, reason:"验收故障：检索超时" };
+				await record(page,projectsDb,"projects",projectId,project);
+				await page.reload({waitUntil:"domcontentloaded"});
+				await page.getByRole("button",{name:"导出",exact:true}).click();
+				let downloads=0;
+				page.on("download",()=>downloads++);
+				await page.getByRole("button",{name:"确认版本并导出",exact:true}).click();
+				try {
+					await page.getByText(/第 [12] 镜查询失败[^。]*检索超时/).waitFor({timeout:10000});
+				} catch (error) {
+					console.error("Export preflight did not display query failure:", (await page.locator("body").innerText()).slice(-1600));
+					throw error;
+				}
+				assert.equal(downloads,0);
+				assert.equal(await record(page,"opencut-confirmed-ad-exports","jobs",[projectId,task.sceneId]),undefined);
+				console.log("C20.4 pending shot described, failed query blocks new export job and download");
+				return;
+			}
+			const test = scenario === "reorder" ? verifyCompoundAndStaleOrder : scenario === "manual" ? verifyManualEdits : scenario === "split" ? verifySplitReplacement : scenario === "subtitle" ? verifyNativeSubtitle : scenario === "export" ? verifyNativeExport : verifyExportOutcome;
 			await test({ page, projectId, draft, record, context, installFixtures, scenario });
 		} else if (scenario === "query-error") {
 			await generation.click();
@@ -407,6 +471,26 @@ async function run(browser, scenario) {
 				);
 				assert.equal(saved.receipt.revision, committedRevision);
 				assert.equal(stored.scenes.length, projectBefore.scenes.length + 1);
+				const performed = (await record(page, "opencut-ad-runtime", "operations"))
+					.filter(row => row.receipt.name === "timeline_generate");
+				assert.equal(performed.length, 1);
+				const [op] = performed;
+				assert.equal(op.receipt.entry,scenario);
+				assert.equal(op.receipt.status,"completed");
+				assert.equal(op.receipt.confirmationSource.kind,scenario==="button"?"button":"user-message");
+				assert.equal(op.operationId,"timeline_generate/"+op.receipt.confirmationSource.id);
+				assert.equal(op.input.projectId,projectId);
+				assert.equal(op.input.storyboardId,draft.id);
+				assert.equal(op.input.storyboardRevision,draft.revision);
+				assert.equal(op.input.sceneId,saved.sceneId);
+				assert.deepEqual(op.input.allowed,draft.shots.map(s=>({shotId:s.id,candidateIds:s.candidateIds})));
+				assert.equal(op.receipt.value.revision, committedRevision);
+				if (scenario==="chat") {
+					const conversation=await record(page,"opencut-ad-conversations","chats","fixture-chat");
+					const user=conversation.messages.find(m=>m.id===op.receipt.confirmationSource.id);
+					assert.equal(user.role,"user"); assert.equal(user.text,"按当前这版生成"); assert.equal(user.runId,op.receipt.runId);
+				}
+				console.log("C11.2",JSON.stringify({entry:scenario,source:op.receipt.confirmationSource,operationId:op.operationId,sceneId:saved.sceneId,sceneRevision:committedRevision}));
 				const [ready, pending] = saved.receipt.shots;
 				assert.equal(ready.id, "picture");
 				assert.equal(ready.gap, false);

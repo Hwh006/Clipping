@@ -109,8 +109,8 @@ try {
 			failures: {},
 			shots: [row("one"), row("two")],
 		};
-		const first = await saveTask(task, "initial");
-		const again = await saveTask(task, "initial");
+		const first = await saveTask({ task, operationId: "initial" });
+		const again = await saveTask({ task, operationId: "initial" });
 		check(
 			first.revision === 1 &&
 				first.updatedAt === again.updatedAt &&
@@ -118,7 +118,9 @@ try {
 			"首次写入的重放创建了多份稿件",
 		);
 		const attempts = await Promise.allSettled(
-			["A", "B"].map((query) => saveTask({ ...first, query }, query)),
+			["A", "B"].map((query) =>
+				saveTask({ task: { ...first, query }, operationId: query }),
+			),
 		);
 		check(
 			attempts.filter((x) => x.status === "fulfilled").length === 1 &&
@@ -158,12 +160,12 @@ try {
 				}),
 			);
 		};
-		const search = searchRows(
-			"A",
-			task.shots,
+		const search = searchRows({
+			projectId: "A",
+			rows: task.shots,
 			catalog,
-			new AbortController().signal,
-		);
+			signal: new AbortController().signal,
+		});
 		requests[1].reply([], [], true);
 		requests[0].reply(["c1", "c2"], ["queued"]);
 		const { shots, failures } = await search;
@@ -177,7 +179,7 @@ try {
 				failures.two.reason === "检索超时",
 			"并发结果条件或故障错配",
 		);
-		const retry = searchRow("A", shots[1], catalog);
+		const retry = searchRow({ projectId: "A", shot: shots[1], catalog });
 		requests[2].reply();
 		const retried = await retry;
 		check(
@@ -188,17 +190,21 @@ try {
 				requests.filter((x) => x.body.shotId === "one").length === 1,
 			"重试影响了其他镜头",
 		);
-		const pending = searchRow("A", retried, catalog);
+		const pending = searchRow({ projectId: "A", shot: retried, catalog });
 		requests[3].reply([], ["queued"]);
 		check(
 			(await pending).search.status === "pending",
 			"待解析与已查无结果混淆",
 		);
-		const old = searchRow("A", shots[0], catalog).then(
+		const old = searchRow({ projectId: "A", shot: shots[0], catalog }).then(
 			() => null,
 			(e) => e,
 		);
-		const newer = searchRow("A", { ...shots[0], duration: 3 }, catalog);
+		const newer = searchRow({
+			projectId: "A",
+			shot: { ...shots[0], duration: 3 },
+			catalog,
+		});
 		requests[5].reply(["c2"]);
 		const current = await newer;
 		requests[4].reply(["c1"]);
@@ -208,27 +214,34 @@ try {
 				String(await old).includes("过期"),
 			"迟到的旧结果覆盖了新条件",
 		);
-		const narrowed = await saveTask(
-			{ ...persisted, shots: [{ ...shots[0], selectedIds: ["c2"] }, retried] },
-			"narrow",
-		);
+		const narrowed = await saveTask({
+			task: {
+				...persisted,
+				shots: [{ ...shots[0], selectedIds: ["c2"] }, retried],
+			},
+			operationId: "narrow",
+		});
 		check(
-			timelineRows((await loadTasks("A"))[0].shots, catalog, {}).every(
-				(s) => !s.clip || s.clip.id === "c2",
-			),
+			timelineRows({
+				shots: (await loadTasks("A"))[0].shots,
+				catalog,
+				failures: {},
+			}).every((s) => !s.clip || s.clip.id === "c2"),
 			"采用了人工排除的片段",
 		);
-		const none = await saveTask(
-			{
+		const none = await saveTask({
+			task: {
 				...narrowed,
 				shots: narrowed.shots.map((s) => ({ ...s, selectedIds: [] })),
 			},
-			"clear",
-		);
+			operationId: "clear",
+		});
 		check(
-			timelineRows((await loadTasks("A"))[0].shots, catalog, {}).every(
-				(s) => !s.clip,
-			),
+			timelineRows({
+				shots: (await loadTasks("A"))[0].shots,
+				catalog,
+				failures: {},
+			}).every((s) => !s.clip),
 			"全部排除后仍采用候选",
 		);
 		observations.push(
@@ -310,10 +323,10 @@ try {
 		);
 		let unreadable = false;
 		try {
-			await verifyRenderedVideo(
-				new Uint8Array([0, 1, 2, 3]).buffer,
-				"video/mp4",
-			);
+			await verifyRenderedVideo({
+				buffer: new Uint8Array([0, 1, 2, 3]).buffer,
+				mime: "video/mp4",
+			});
 		} catch {
 			unreadable = true;
 		}
