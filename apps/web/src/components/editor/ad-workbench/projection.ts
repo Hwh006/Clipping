@@ -14,11 +14,15 @@ import { api } from "../ad-library/client";
 import type { QueryResult } from "../ad-library/types";
 import type { AdTask, QueryFailures } from "./task-store";
 
-export function catalogClips(
-	shots: AdShot[],
-	catalog: AdCatalog,
-	previous: Record<string, AdClip> = {},
-) {
+export function catalogClips({
+	shots,
+	catalog,
+	previous = {},
+}: {
+	shots: AdShot[];
+	catalog: AdCatalog;
+	previous?: Record<string, AdClip>;
+}) {
 	const ids = new Set(shots.flatMap((s) => s.candidateIds));
 	return Object.fromEntries(
 		[...Object.values(previous), ...catalog.clips]
@@ -26,7 +30,13 @@ export function catalogClips(
 			.map((c) => [c.id, c]),
 	);
 }
-export function actualTask(task: AdTask, receipt: AdTimelineReceipt): AdTask {
+export function actualTask({
+	task,
+	receipt,
+}: {
+	task: AdTask;
+	receipt: AdTimelineReceipt;
+}): AdTask {
 	const shots = receipt.shots.map((actual) => {
 		const known =
 			task.shots.find((s) => s.id === actual.id) ??
@@ -89,12 +99,17 @@ export function actualTask(task: AdTask, receipt: AdTimelineReceipt): AdTask {
 		: shots;
 	return { ...task, shots: arranged, receipt, failures, pendingOrder };
 }
-export function timelineRow(
-	shot: AdShot,
-	catalog: AdCatalog,
-	failures: QueryFailures,
-	used: string[] = [],
-): AdTimelineRow {
+export function timelineRow({
+	shot,
+	catalog,
+	failures,
+	used = [],
+}: {
+	shot: AdShot;
+	catalog: AdCatalog;
+	failures: QueryFailures;
+	used?: string[];
+}): AdTimelineRow {
 	const failure = failures[shot.id];
 	const clip = !failure ? pickClip(shot, catalog, used) : undefined;
 	const duration = clip ? clip.sourceOut - clip.sourceIn : shot.duration;
@@ -111,14 +126,18 @@ export function timelineRow(
 			failure?.reason || (!clip ? candidateGap(shot, catalog) : undefined),
 	};
 }
-export function timelineRows(
-	shots: AdShot[],
-	catalog: AdCatalog,
-	failures: QueryFailures,
-) {
+export function timelineRows({
+	shots,
+	catalog,
+	failures,
+}: {
+	shots: AdShot[];
+	catalog: AdCatalog;
+	failures: QueryFailures;
+}) {
 	const used: string[] = [];
 	return shots.map((shot) => {
-		const row = timelineRow(shot, catalog, failures, used);
+		const row = timelineRow({ shot, catalog, failures, used });
 		if (row.clip) used.push(row.clip.id);
 		return row;
 	});
@@ -149,13 +168,31 @@ export function searchCriteria(shot: AdShot) {
 }
 const inFlight = new Map<string, string>();
 class SupersededQuery extends Error {}
+export class ShotLookupError extends Error {
+	constructor({
+		message,
+		search,
+	}: {
+		message: string;
+		search: NonNullable<AdShot["search"]>;
+	}) {
+		super(message);
+		this.search = search;
+	}
+	readonly search: NonNullable<AdShot["search"]>;
+}
 
-export async function searchRow(
-	projectId: string,
-	shot: AdShot,
-	catalog: AdCatalog,
-	runId?: string,
-): Promise<AdShot> {
+export async function searchRow({
+	projectId,
+	shot,
+	catalog,
+	runId,
+}: {
+	projectId: string;
+	shot: AdShot;
+	catalog: AdCatalog;
+	runId?: string;
+}): Promise<AdShot> {
 	const key = JSON.stringify([projectId, shot.id]);
 	const criteria = searchCriteria(shot);
 	const criteriaRevision =
@@ -165,20 +202,24 @@ export async function searchRow(
 	inFlight.set(key, queryId);
 	try {
 		const perform = () =>
-			api.command<QueryResult>(projectId, "find_clips", {
-				targetSkuId: shot.skuId,
-				shotId: shot.id,
-				queryId,
-				criteriaRevision,
-				criteria: {
-					tags: shot.tags,
-					description: shot.visual,
-					plannedDuration: shot.duration,
+			api.command<QueryResult>({
+				projectId,
+				name: "find_clips",
+				input: {
+					targetSkuId: shot.skuId,
+					shotId: shot.id,
+					queryId,
+					criteriaRevision,
+					criteria: {
+						tags: shot.tags,
+						description: shot.visual,
+						plannedDuration: shot.duration,
+					},
 				},
 			});
 		const result = runId
-			? await storyboardStep(
-					{
+			? await storyboardStep({
+					config: {
 						name: "clip_search",
 						projectId,
 						runId,
@@ -191,7 +232,7 @@ export async function searchRow(
 						},
 					},
 					perform,
-				)
+				})
 			: await perform();
 		if (inFlight.get(key) !== queryId)
 			throw new SupersededQuery("旧查询的结果已过期。");
@@ -223,7 +264,8 @@ export async function searchRow(
 		if (inFlight.get(key) !== queryId)
 			throw new SupersededQuery("旧查询的结果已过期。");
 		const reason = error instanceof Error ? error.message : String(error);
-		throw Object.assign(new Error(reason), {
+		throw new ShotLookupError({
+			message: reason,
 			search: {
 				runId,
 				queryId,
@@ -239,13 +281,19 @@ export async function searchRow(
 	}
 }
 
-export async function searchRows(
-	projectId: string,
-	rows: AdShot[],
-	catalog: AdCatalog,
-	signal: AbortSignal,
-	runId?: string,
-) {
+export async function searchRows({
+	projectId,
+	rows,
+	catalog,
+	signal,
+	runId,
+}: {
+	projectId: string;
+	rows: AdShot[];
+	catalog: AdCatalog;
+	signal: AbortSignal;
+	runId?: string;
+}) {
 	let offset = 0;
 	const shots = [...rows];
 	const failures: QueryFailures = {};
@@ -255,12 +303,12 @@ export async function searchRows(
 			const i = offset++,
 				row = rows[i];
 			try {
-				shots[i] = await searchRow(projectId, row, catalog, runId);
+				shots[i] = await searchRow({ projectId, shot: row, catalog, runId });
 			} catch (e) {
 				if (e instanceof SupersededQuery) throw e;
 				shots[i] = {
 					...row,
-					search: (e as { search?: AdShot["search"] }).search,
+					search: e instanceof ShotLookupError ? e.search : undefined,
 					candidateIds: [],
 					gap: "",
 				};
@@ -275,7 +323,13 @@ export async function searchRows(
 	return { shots, failures };
 }
 
-export function coverageNotice(catalog: AdCatalog, skuId: string) {
+export function coverageNotice({
+	catalog,
+	skuId,
+}: {
+	catalog: AdCatalog;
+	skuId: string;
+}) {
 	const info = catalog.coverage?.find((c) => c.skuId === skuId);
 	if (!info?.unprocessedDetails.length) return "";
 	return (

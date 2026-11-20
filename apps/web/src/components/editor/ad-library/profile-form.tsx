@@ -37,9 +37,12 @@ export function ProfileForm({
 					素材解析模型
 					<select
 						value={model}
-						onChange={(e) =>
-							setModel(e.currentTarget.value as Profile["modelId"])
-						}
+						onChange={(e) => {
+							const selected = lunaModels.find(
+								(item) => item === e.currentTarget.value,
+							);
+							if (selected) setModel(selected);
+						}}
 					>
 						{lunaModels.map((m) => (
 							<option key={m}>{m}</option>

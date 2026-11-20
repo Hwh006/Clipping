@@ -95,6 +95,7 @@ export const chatActions = [
 	"export_check",
 ] as const;
 export interface ChatPlan {
+	waitingField?: string;
 	action: (typeof chatActions)[number];
 	text: string;
 	query?: string;

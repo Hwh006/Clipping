@@ -123,7 +123,7 @@ export function MediaDetail({
 						className="size-6 shrink-0"
 						aria-label="预览原片"
 						onClick={() =>
-							view(asset.mediaRef, asset.mediaKind, asset.filename)
+							view({ path: asset.mediaRef, kind: asset.mediaKind, title: asset.filename })
 						}
 					>
 						<Play className="size-3.5" />
@@ -268,13 +268,13 @@ export function MediaDetail({
 						key={i}
 						className="mt-1 block text-left underline"
 						onClick={() =>
-							view(
-								asset.mediaRef,
-								asset.mediaKind,
-								asset.filename,
-								issue.fromSec,
-								issue.toSec,
-							)
+							view({
+								path: asset.mediaRef,
+								kind: asset.mediaKind,
+								title: asset.filename,
+								from: issue.fromSec,
+								to: issue.toSec,
+							})
 						}
 					>
 						{issue.fromSec.toFixed(2)}–{issue.toSec.toFixed(2)} 秒 ·{" "}

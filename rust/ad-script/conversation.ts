@@ -14,6 +14,7 @@ export interface SlotChoice {
 }
 export interface WaitingSlot {
 	field:
+		| "detail"
 		| "multiProject"
 		| "storyboard"
 		| "projectName"
@@ -24,6 +25,7 @@ export interface WaitingSlot {
 		| "focus"
 		| "copy";
 	request: string;
+	modelField?: string;
 	choices?: SlotChoice[];
 }
 export function anotherAdvertisement(message: string) {
@@ -120,7 +122,12 @@ export function resumesSlot(
 	if (slot.field === "projectName" && nameForNewProject(text, true))
 		return true;
 	if (slot.field === "focus" && statedFocus(text)) return true;
-	if (slot.field === "copy" && text && !text.endsWith("？")) return true;
+	if (
+		(slot.field === "copy" || slot.field === "detail") &&
+		text &&
+		!text.endsWith("？")
+	)
+		return true;
 }
 export function quotedShotTargets(
 	message: string,

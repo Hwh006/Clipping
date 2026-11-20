@@ -1,5 +1,6 @@
 "use client";
 
+import { previewCaptionUrl } from "@/lib/ad-script/preview-caption";
 import { useState } from "react";
 import { Check, Film } from "lucide-react";
 import {
@@ -30,7 +31,10 @@ export function Candidates({
 	segments?: AdTimelineSegment[];
 	initialSegment?: string;
 	onClose: () => void;
-	onSave: (ids: string[] | null, segmentId?: string) => Promise<void>;
+	onSave: (choice: {
+		ids: string[] | null;
+		segmentId?: string;
+	}) => Promise<void>;
 }) {
 	const candidates = shot.candidateIds.flatMap((id) =>
 		clips[id] ? [clips[id]] : [],
@@ -78,7 +82,17 @@ export function Candidates({
 									preload="auto"
 									src={url}
 									onError={() => setErrorUrl(url)}
-								/>
+								>
+									<track
+										kind="captions"
+										srcLang="zh"
+										label="素材说明"
+										src={previewCaptionUrl({
+											text: clip.label || clip.sourceName,
+											end: clip.duration,
+										})}
+									/>
+								</video>
 								{errorUrl === url && (
 									<p role="alert" className="ad-note">
 										短片无法播放。
@@ -152,7 +166,10 @@ export function Candidates({
 							onClick={async () => {
 								setSaving(true);
 								try {
-									await onSave(selection, segmentId || undefined);
+									await onSave({
+										ids: selection,
+										segmentId: segmentId || undefined,
+									});
 								} finally {
 									setSaving(false);
 								}

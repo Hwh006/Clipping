@@ -11,26 +11,28 @@ export function useMediaLibrary(projectId: string) {
 	const running = useRef(false);
 	const serial = useRef(0);
 	const command: Command = useCallback(
-		(name, input) => api.command(projectId, name, input),
+		(name, input) => api.command({ projectId, name, input }),
 		[projectId],
 	);
-	const reload = useCallback(async () => {
+	const reload = useCallback(() => {
 		const current = ++serial.current;
-		try {
-			const [media, catalog, settings] = await Promise.all([
-				command<{ assets: Asset[] }>("listAssets"),
-				command<Product[]>("listProducts", { includeInactive: true }),
-				command<Profile>("getMediaProfile"),
-			]);
-			if (serial.current !== current) return;
-			setAssets(media.assets);
-			setProducts(catalog);
-			setProfile(settings);
-			setError("");
-		} catch (cause) {
-			if (serial.current === current)
-				setError(cause instanceof Error ? cause.message : String(cause));
-		}
+		return Promise.all([
+			command<{ assets: Asset[] }>("listAssets"),
+			command<Product[]>("listProducts", { includeInactive: true }),
+			command<Profile>("getMediaProfile"),
+		]).then(
+			([media, catalog, settings]) => {
+				if (serial.current !== current) return;
+				setAssets(media.assets);
+				setProducts(catalog);
+				setProfile(settings);
+				setError("");
+			},
+			(cause: unknown) => {
+				if (serial.current === current)
+					setError(cause instanceof Error ? cause.message : String(cause));
+			},
+		);
 	}, [command]);
 	useEffect(() => {
 		void reload();

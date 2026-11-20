@@ -28,10 +28,18 @@ export function ScriptTable({
 	onCandidates: (s: AdShot) => void;
 	onRetry: (s: AdShot) => void;
 }) {
-	let elapsed = 0;
 	const receipt: AdTimelineReceipt | undefined = historical
 		? undefined
 		: task.receipt;
+	const times: { start: number; end: number }[] = [];
+	for (const [index, shot] of shots.entries()) {
+		const actual = receipt?.shots.find((item) => item.id === shot.id);
+		const start = actual?.start ?? times.at(-1)?.end ?? 0;
+		times.push({
+			start,
+			end: start + (actual?.duration ?? rows[index].duration),
+		});
+	}
 	return (
 		<table className="ad-table">
 			<caption className="sr-only">分镜脚本</caption>
@@ -48,9 +56,7 @@ export function ScriptTable({
 				{shots.map((shot, index) => {
 					const row = rows[index];
 					const actual = receipt?.shots.find((s) => s.id === shot.id);
-					const duration = actual?.duration ?? row.duration;
-					const start = actual?.start ?? elapsed;
-					elapsed = start + duration;
+					const { start, end } = times[index];
 					const failed = !historical && task.failures[shot.id];
 					const manualSegments =
 						actual?.segments.filter((segment) => !segment.clipId) ?? [];
@@ -75,7 +81,7 @@ export function ScriptTable({
 									镜 {String(index + 1).padStart(2, "0")}
 								</div>
 								<code>
-									{seconds(start)}–{seconds(elapsed)}s
+									{seconds(start)}–{seconds(end)}s
 								</code>
 							</td>
 							<td>

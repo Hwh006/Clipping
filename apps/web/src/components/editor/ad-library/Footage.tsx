@@ -46,7 +46,7 @@ export function ClipRows({
 }) {
 	const editor = useEditor();
 	const [importing, setImporting] = useState(false);
-	async function addClip(s: Segment, a: Asset) {
+	async function addClip({ s, a }: { s: Segment; a: Asset }) {
 		const projectId = editor.project.getActiveOrNull()?.metadata.id;
 		const product = products.find(
 			(p) =>
@@ -55,16 +55,17 @@ export function ClipRows({
 		if (!projectId || !product || importing) return;
 		setImporting(true);
 		try {
-			const verified = await api.command<Segment>(projectId, "clip_inspect", {
-				skuId: s.skuId,
-				clipId: s.segmentId,
-				sourceIn: s.sourceInSec,
-				sourceOut: s.sourceOutSec,
-			});
-			const item = await importAdClip(
-				editor,
+			const verified = await api.command<Segment>({
 				projectId,
-				{
+				name: "clip_inspect",
+				input: {
+					skuId: s.skuId,
+					clipId: s.segmentId,
+					sourceIn: s.sourceInSec,
+					sourceOut: s.sourceOutSec,
+				},
+			});
+			const item = await importAdClip({ editor, projectId, clip: {
 					id: s.segmentId,
 					sourceAssetId: verified.sourceAssetId,
 					skuId: s.skuId,
@@ -77,8 +78,8 @@ export function ClipRows({
 					sourceIn: s.sourceInSec,
 					sourceOut: s.sourceOutSec,
 				},
-				{ segment: true },
-			);
+				segment: true,
+			});
 			toast.success("已加入剪辑素材", { description: item.name });
 		} catch (e) {
 			toast.error(e instanceof Error ? e.message : String(e));
@@ -111,7 +112,11 @@ export function ClipRows({
 								size="sm"
 								variant="outline"
 								onClick={() =>
-									view(s.previewRef, "video", s.description || "片段预览")
+									view({
+										path: s.previewRef,
+										kind: "video",
+										title: s.description || "片段预览",
+									})
 								}
 							>
 								播放短片
@@ -129,7 +134,7 @@ export function ClipRows({
 												p.skus.some((sku) => sku.skuId === s.skuId),
 										)
 									}
-									onClick={() => void addClip(s, original)}
+									onClick={() => void addClip({ s, a: original })}
 								>
 									加入剪辑素材
 								</Button>

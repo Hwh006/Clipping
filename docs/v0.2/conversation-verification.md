@@ -23,10 +23,11 @@
 | C04.4、Q06 | 只读回归在唯一挂载工程上请求修改两个不存在的项目，当前草稿和场景均无写入。missing 单测找不到 A 时 B 仍保存。cancel 单测明确取消同名 A，而 B 仍只有一次对应写入；分别读回 failed/applied 和 cancelled/applied。通过。 |
 | C05.1、C05.2 | 命名补答创建实际项目 b7bb9b6a-ad05-4b7b-b69d-a6db5d2e43cb，并保存新草稿；原工作稿整条记录一致，宿主仅有一条完成的 project_create 操作。另一组在项目存储注入失败，宿主回执 failed/error；对话目标、项目数量、全部分镜和查片调用数保持基线。通过。 |
 | C05.3 | 显式点名另一个真实项目，聊天回执、绑定及持久化以该项目为准；引用另一个项目的分镜 ID 或不属目标项目的场景 ID，被归属检查拦截。通过。 |
+| C19.1 模型追问 | 在真实聊天界面向受控模型发送「请分析这个方案」。模型请求 skuId 后，界面列出当前商品的黑柄款、白柄款。刷新页面并选择白柄款，原请求携带选择结果以同一 runId 再次提交。模型询问 theme 时，输入「轻松的居家氛围」，原请求携带补答以原 runId 提交。两次完成后均未新增工作稿；普通完成回执未产生新追问。通过。 |
 
 ## 复现入口
 
-- 会话与单项目选择用 [ad-conversation-acceptance.mjs](../../script/ad-conversation-acceptance.mjs)，参数为 scope、ambiguity、removed、waiting、late、create、model 或 clips。
+- 会话与单项目选择用 [ad-conversation-acceptance.mjs](../../script/ad-conversation-acceptance.mjs)，参数为 scope、ambiguity、removed、waiting、late、create、model、model-wait 或 clips。
 - 初剪只读、导出预检、旧数据库升级及保留已确认初剪的重起草用 [ad-generation-readiness-smoke.mjs](../../script/ad-generation-readiness-smoke.mjs)，参数为 button。
 - 多项目与自动恢复用 [ad-multiproject-acceptance.mjs](../../script/ad-multiproject-acceptance.mjs)，参数为 a-b、b-a、shared、ambiguous、resume、cancel 或 missing。
 - 三份脚本读取 OPENCUT_AD_ORIGIN。clips 另读取 OPENCUT_CONVERSATION_SOURCE_ORIGIN，本轮为 3101 本机已发布库；如果该库没有指定原片、黑柄对照或可解码引用，断言会失败。

@@ -1,7 +1,10 @@
 import { appendRunEvent } from "@/lib/ad-runtime/events";
 import { runEditorTool } from "@/lib/ad-runtime/host";
 
-export async function storyboardStep<T>(
+export async function storyboardStep<T>({
+	config,
+	perform,
+}: {
 	config: {
 		name: "clip_search" | "storyboard_draft" | "storyboard_save";
 		projectId: string;
@@ -10,9 +13,9 @@ export async function storyboardStep<T>(
 		input: Record<string, unknown>;
 		operationId?: string;
 		reconcile?: () => Promise<T | undefined>;
-	},
-	perform: () => Promise<T>,
-) {
+	};
+	perform: () => Promise<T>;
+}) {
 	const { name, projectId, runId, callId } = config;
 	await appendRunEvent({
 		projectId,

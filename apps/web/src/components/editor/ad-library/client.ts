@@ -8,13 +8,20 @@ export class ApiError extends Error {
 }
 
 async function checked<T>(response: Response): Promise<T> {
-	const json = await response.json();
-	if (!response.ok) throw new ApiError(json);
-	return json as T;
+	if (!response.ok) throw new ApiError(await response.json());
+	return response.json();
 }
 
 export const api = {
-	async command<T>(projectId: string, name: string, input: object = {}) {
+	async command<T>({
+		projectId,
+		name,
+		input = {},
+	}: {
+		projectId: string;
+		name: string;
+		input?: object;
+	}) {
 		return checked<T>(
 			await fetch(
 				base +
@@ -30,7 +37,13 @@ export const api = {
 			),
 		);
 	},
-	async addProductAttachment(_projectId: string, file: File) {
+	async addProductAttachment({
+		projectId: _projectId,
+		file,
+	}: {
+		projectId: string;
+		file: File;
+	}) {
 		return checked<{ ref: string }>(
 			await fetch(base + "/attachment?name=" + encodeURIComponent(file.name), {
 				method: "POST",
@@ -38,13 +51,22 @@ export const api = {
 			}),
 		);
 	},
-	productAttachmentUrl(_projectId: string, ref: string) {
+	productAttachmentUrl({
+		projectId: _projectId,
+		ref,
+	}: {
+		projectId: string;
+		ref: string;
+	}) {
 		return base + "/attachment/" + ref;
 	},
-	async upload<T>(
-		file: File,
-		options: { skuId?: string; uploadCategory?: string } = {},
-	) {
+	async upload<T>({
+		file,
+		options = {},
+	}: {
+		file: File;
+		options?: { skuId?: string; uploadCategory?: string };
+	}) {
 		const params = new URLSearchParams({ name: file.name });
 		if (options.uploadCategory)
 			params.set("uploadCategory", options.uploadCategory);

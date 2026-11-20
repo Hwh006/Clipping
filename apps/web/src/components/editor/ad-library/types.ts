@@ -87,13 +87,14 @@ export type QueryResult = {
 };
 export type Command = <T>(name: string, input?: object) => Promise<T>;
 export type Run = (action: () => Promise<void>) => void;
-export type ViewMedia = (
-	path: string,
-	mediaKind: "video" | "image",
-	title: string,
-	from?: number,
-	to?: number,
-) => void;
+export type Preview = {
+	path: string;
+	kind: "video" | "image";
+	title: string;
+	from?: number;
+	to?: number;
+};
+export type ViewMedia = (preview: Preview) => void;
 
 export function statusText(asset: Asset) {
 	if (asset.status === "queued" || asset.status === "running")

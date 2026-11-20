@@ -5,6 +5,7 @@ import {
 	useEffect,
 	useRef,
 	useState,
+	useId,
 	type FormEvent,
 } from "react";
 import { ChevronRight, Plus, RefreshCw } from "lucide-react";
@@ -36,6 +37,8 @@ type ProductDialog =
 	| { type: "product"; product?: Product }
 	| { type: "sku"; product?: Product; sku?: Sku };
 
+type Affected = { assetId: string; revision: number; ruleId: string };
+
 function attachmentName(ref: string) {
 	const name = ref.split("/").pop() ?? ref;
 	try {
@@ -49,10 +52,37 @@ function errorMessage(error: unknown) {
 	return error instanceof Error ? error.message : String(error);
 }
 
+async function readProductsWithAffectedAssets(projectId: string) {
+	const list = await api.command<Product[]>({
+		projectId,
+		name: "listProducts",
+		input: {
+			includeInactive: true,
+		},
+	});
+	const rows = await Promise.all(
+		list
+			.filter((p) => p.status === "active")
+			.flatMap((p) => p.skus)
+			.map(
+				async (s) =>
+					[
+						s.skuId,
+						(
+							await api.command<{ assets: Affected[] }>({
+								projectId,
+								name: "listAffectedAssets",
+								input: { skuId: s.skuId },
+							})
+						).assets,
+					] as const,
+			),
+	);
+	return { list, rows };
+}
 export function ProductManagementPanel({ projectId }: { projectId: string }) {
 	const [tab, setTab] = useState("products");
 	const [products, setProducts] = useState<Product[]>([]);
-	type Affected = { assetId: string; revision: number; ruleId: string };
 	const [affected, setAffected] = useState<Record<string, Affected[]>>({});
 	const [review, setReview] = useState<{ sku: Sku; assets: Affected[] } | null>(
 		null,
@@ -63,51 +93,38 @@ export function ProductManagementPanel({ projectId }: { projectId: string }) {
 	const [error, setError] = useState("");
 	const [editor, setEditor] = useState<ProductDialog | null>(null);
 	const serial = useRef(0);
-	const refresh = useCallback(async () => {
+	const refresh = useCallback(() => {
 		const request = ++serial.current;
-		setLoading(true);
-		setError("");
-		try {
-			const list = await api.command<Product[]>(projectId, "listProducts", {
-				includeInactive: true,
+		return readProductsWithAffectedAssets(projectId)
+			.then(
+				({ list, rows }) => {
+					if (serial.current !== request) return;
+					setAffected(Object.fromEntries(rows));
+					setProducts(list);
+					setError("");
+				},
+				(cause: unknown) => {
+					if (serial.current === request) setError(errorMessage(cause));
+				},
+			)
+			.finally(() => {
+				if (serial.current === request) setLoading(false);
 			});
-			const rows = await Promise.all(
-				list
-					.filter((p) => p.status === "active")
-					.flatMap((p) => p.skus)
-					.map(
-						async (s) =>
-							[
-								s.skuId,
-								(
-									await api.command<{ assets: Affected[] }>(
-										projectId,
-										"listAffectedAssets",
-										{ skuId: s.skuId },
-									)
-								).assets,
-							] as const,
-					),
-			);
-			if (serial.current === request) {
-				setAffected(Object.fromEntries(rows));
-				setProducts(list);
-			}
-		} catch (e) {
-			if (serial.current === request) setError(errorMessage(e));
-		} finally {
-			if (serial.current === request) setLoading(false);
-		}
 	}, [projectId]);
 
+	const requestRefresh = useCallback(() => {
+		setLoading(true);
+		setError("");
+		void refresh();
+	}, [refresh]);
 	useEffect(() => {
 		void refresh();
-		window.addEventListener("opencut-ad-library-change", refresh);
+		window.addEventListener("opencut-ad-library-change", requestRefresh);
 		return () => {
 			serial.current++;
-			window.removeEventListener("opencut-ad-library-change", refresh);
+			window.removeEventListener("opencut-ad-library-change", requestRefresh);
 		};
-	}, [refresh]);
+	}, [refresh, requestRefresh]);
 
 	const activeProducts = products.filter((p) => p.status === "active");
 	const visible = includeInactive ? products : activeProducts;
@@ -126,7 +143,7 @@ export function ProductManagementPanel({ projectId }: { projectId: string }) {
 					size="sm"
 					variant="ghost"
 					aria-label="刷新商品列表"
-					onClick={refresh}
+					onClick={requestRefresh}
 					disabled={loading}
 				>
 					<RefreshCw className={loading ? "animate-spin" : ""} />
@@ -265,10 +282,14 @@ export function ProductManagementPanel({ projectId }: { projectId: string }) {
 								if (!review) return;
 								setSubmitting(true);
 								try {
-									await api.command(projectId, "refreshAffectedAssets", {
-										skuId: review.sku.skuId,
-										assets: review.assets,
-										confirmed: true,
+									await api.command({
+										projectId,
+										name: "refreshAffectedAssets",
+										input: {
+											skuId: review.sku.skuId,
+											assets: review.assets,
+											confirmed: true,
+										},
 									});
 									setReview(null);
 									window.dispatchEvent(new Event("opencut-ad-library-change"));
@@ -317,6 +338,7 @@ function RecordEditor({
 	const sku = editor.type === "sku" ? editor.sku : undefined;
 	const isProduct = editor.type === "product";
 	const editable = !product || product.status === "active";
+	const formId = useId();
 	const [refs, setRefs] = useState(product?.attachmentRefs ?? []);
 	const [pendingStatus, setPendingStatus] = useState<
 		"inactive" | "deleted" | null
@@ -353,18 +375,26 @@ function RecordEditor({
 		const values = Object.fromEntries(new FormData(event.currentTarget));
 		void perform(async () => {
 			if (isProduct) {
-				await api.command(projectId, "saveProduct", {
-					...values,
-					attachmentRefs: refs,
-					productId: product?.productId,
-					expectedRevision: product?.revision,
+				await api.command({
+					projectId,
+					name: "saveProduct",
+					input: {
+						...values,
+						attachmentRefs: refs,
+						productId: product?.productId,
+						expectedRevision: product?.revision,
+					},
 				});
 			} else {
-				await api.command(projectId, "saveSku", {
-					...values,
-					productId: product?.productId ?? values.productId,
-					skuId: sku?.skuId,
-					expectedRevision: sku?.revision,
+				await api.command({
+					projectId,
+					name: "saveSku",
+					input: {
+						...values,
+						productId: product?.productId ?? values.productId,
+						skuId: sku?.skuId,
+						expectedRevision: sku?.revision,
+					},
 				});
 			}
 			onSaved();
@@ -429,25 +459,40 @@ function RecordEditor({
 											</select>
 										)}
 									</label>
-									<label className="grid gap-1.5 text-sm">
+									<label
+										htmlFor={formId + "-name"}
+										className="grid gap-1.5 text-sm"
+									>
 										规格名称
 										<Input
+											id={formId + "-name"}
 											name="name"
 											required
 											aria-invalid={invalidField === "name" || undefined}
 											defaultValue={sku?.name}
 										/>
 									</label>
-									<label className="grid gap-1.5 text-sm">
+									<label
+										htmlFor={formId + "-description"}
+										className="grid gap-1.5 text-sm"
+									>
 										规格描述（选填）
-										<Input name="description" defaultValue={sku?.description} />
+										<Input
+											id={formId + "-description"}
+											name="description"
+											defaultValue={sku?.description}
+										/>
 									</label>
 								</>
 							)}
 							{isProduct && editable && (
-								<label className="grid gap-1.5 text-sm">
+								<label
+									htmlFor={formId + "-attachments"}
+									className="grid gap-1.5 text-sm"
+								>
 									商品资料（选填）
 									<Input
+										id={formId + "-attachments"}
 										type="file"
 										multiple
 										onChange={(e) => {
@@ -456,10 +501,10 @@ function RecordEditor({
 											if (!files.length) return;
 											void perform(async () => {
 												for (const file of files) {
-													const { ref } = await api.addProductAttachment(
+													const { ref } = await api.addProductAttachment({
 														projectId,
 														file,
-													);
+													});
 													setRefs((previous) => [
 														...new Set([...previous, ref]),
 													]);
@@ -478,7 +523,10 @@ function RecordEditor({
 								>
 									<a
 										className="truncate underline"
-										href={api.productAttachmentUrl(projectId, ref)}
+										href={api.productAttachmentUrl({
+											projectId,
+											ref,
+										})}
 										download={attachmentName(ref)}
 									>
 										{attachmentName(ref)}
@@ -511,10 +559,14 @@ function RecordEditor({
 												disabled={busy}
 												onClick={() =>
 													void perform(async () => {
-														await api.command(projectId, "setProductStatus", {
-															productId: product.productId,
-															expectedRevision: product.revision,
-															status: pendingStatus,
+														await api.command({
+															projectId,
+															name: "setProductStatus",
+															input: {
+																productId: product.productId,
+																expectedRevision: product.revision,
+																status: pendingStatus,
+															},
 														});
 														onSaved();
 													})

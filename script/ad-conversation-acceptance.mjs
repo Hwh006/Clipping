@@ -314,6 +314,64 @@ try {
 		const completed = await send(null, "黑柄标准款");
 		assert.equal(completed.runId, sku.runId);
 		assert.equal((await getDraft(A)).skuId, "black-short");
+	} else if (scenario === "model-wait") {
+		await page.getByLabel("对话引擎").selectOption("codex");
+		const rounds = [];
+		const missing = ["skuId", "", "theme", ""];
+		await page.route("**/api/ad-runtime/turn", async (route) => {
+			if (route.request().method() === "GET") return route.continue();
+			const turn = route.request().postDataJSON(),
+				index = rounds.length;
+			rounds.push({ runId: turn.context.runId, message: turn.message });
+			const field = missing[index];
+			const plan = {
+				action: "answer",
+				text: field ? "请补充" + field : "已按补充信息核对。",
+				query: "",
+				shotNumber: 0,
+				previewOnly: false,
+			};
+			const value = {
+				kind: field ? "need_input" : "final",
+				intent: "fallback",
+				missing: field,
+				calls: [],
+				plan,
+			};
+			return route.fulfill({
+				contentType: "application/x-ndjson",
+				body:
+					JSON.stringify({
+						type: "decision",
+						responseId: crypto.randomUUID(),
+						value,
+					}) + "\n",
+			});
+		});
+		const pending = await send("请分析这个方案");
+		let stored = (await chats()).find(
+			(c) => c.bindings[A]?.pending?.runId === pending.runId,
+		);
+		assert.deepEqual(
+			stored.bindings[A].pending.slot.choices.map((s) => s.id),
+			["black", "white"],
+		);
+		await page.reload({ waitUntil: "domcontentloaded" });
+		await page.getByLabel("对话引擎").selectOption("codex");
+		const complete = await send(null, "白柄款");
+		assert.equal(complete.runId, pending.runId);
+		assert.match(rounds[1].message, /请分析这个方案.*白柄款/s);
+		const free = await send("请帮我评估创意方向");
+		stored = (await chats()).find(
+			(c) => c.bindings[A]?.pending?.runId === free.runId,
+		);
+		assert.equal(stored.bindings[A].pending.slot.field, "detail");
+		const done = await send("轻松的居家氛围");
+		assert.equal(done.runId, free.runId);
+		assert.match(rounds[3].message, /请帮我评估创意方向.*轻松的居家氛围/s);
+		assert.equal(rounds.length, 4);
+		assert.deepEqual(await drafts(), []);
+		console.log("Need-input", JSON.stringify(rounds));
 	} else if (scenario === "model") {
 		await page.getByLabel("对话引擎").selectOption("codex");
 		let calls = 0;

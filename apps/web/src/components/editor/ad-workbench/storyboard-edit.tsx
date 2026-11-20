@@ -147,7 +147,7 @@ export function StoryboardEdit({
 			items.map((item) => (item.id === shot.id ? shot : item)),
 		);
 
-	function applyTags(shot: AdShot, tags: string[]) {
+	function applyTags({ shot, tags }: { shot: AdShot; tags: string[] }) {
 		update({
 			...shot,
 			tags,
@@ -158,16 +158,22 @@ export function StoryboardEdit({
 	}
 
 	function match(shot: AdShot) {
-		applyTags(shot, matchShotTags(shot, catalog));
+		applyTags({ shot, tags: matchShotTags(shot, catalog) });
 	}
 
-	function updateTime(
-		index: number,
-		boundary: "start" | "end",
-		raw: string,
-		start: number,
-		end: number,
-	) {
+	function updateTime({
+		index,
+		boundary,
+		raw,
+		start,
+		end,
+	}: {
+		index: number;
+		boundary: "start" | "end";
+		raw: string;
+		start: number;
+		end: number;
+	}) {
 		const time = Number(raw);
 		const previousStart = start - (draft[index - 1]?.duration ?? 0);
 		const valid =
@@ -202,7 +208,9 @@ export function StoryboardEdit({
 		return true;
 	}
 
-	let elapsed = 0;
+	const boundaries = [0];
+	for (const shot of draft)
+		boundaries.push(boundaries[boundaries.length - 1] + shot.duration);
 	return (
 		<>
 			<div className="ad-script-scroll">
@@ -224,9 +232,8 @@ export function StoryboardEdit({
 					</thead>
 					<tbody>
 						{draft.map((shot, index) => {
-							const start = elapsed;
-							elapsed += shot.duration;
-							const end = elapsed;
+							const start = boundaries[index];
+							const end = boundaries[index + 1];
 							const product = catalog.products.find(
 								(item) => item.id === shot.productId,
 							);
@@ -261,13 +268,13 @@ export function StoryboardEdit({
 																}
 																onBlur={(event) => {
 																	if (
-																		!updateTime(
+																		!updateTime({
 																			index,
 																			boundary,
-																			event.target.value,
+																			raw: event.target.value,
 																			start,
 																			end,
-																		)
+																		})
 																	)
 																		event.target.value = String(
 																			Number(value.toFixed(3)),
@@ -351,12 +358,12 @@ export function StoryboardEdit({
 														disabled={locked}
 														onClick={() => {
 															const available = new Set(availableTags(shot));
-															applyTags(
+															applyTags({
 																shot,
-																shot.tags.filter(
+																tags: shot.tags.filter(
 																	(item) => item !== tag && available.has(item),
 																),
-															);
+															});
 														}}
 													>
 														<X size={12} />
@@ -411,10 +418,13 @@ export function StoryboardEdit({
 					close={() => setPicker(undefined)}
 					onAdd={(tags) => {
 						const available = new Set(availableTags(selected));
-						applyTags(selected, [
-							...selected.tags.filter((tag) => available.has(tag)),
-							...tags,
-						]);
+						applyTags({
+							shot: selected,
+							tags: [
+								...selected.tags.filter((tag) => available.has(tag)),
+								...tags,
+							],
+						});
 					}}
 				/>
 			)}

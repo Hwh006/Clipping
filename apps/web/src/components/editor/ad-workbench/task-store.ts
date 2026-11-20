@@ -44,6 +44,7 @@ export interface AdTask extends Storyboard {
 		pendingAssetIds: string[];
 	};
 	pendingOrder?: string[];
+	pendingCaption?: { rowId: string; elementId: string; text: string };
 	pendingShotIds?: string[];
 	replacementTargets?: Record<string, string>;
 }
@@ -96,10 +97,13 @@ export async function loadTasks(projectId: string): Promise<AdTask[]> {
 	});
 }
 
-export async function saveTask(
-	task: AdTask,
-	operationId?: string,
-): Promise<AdTask> {
+export async function saveTask({
+	task,
+	operationId,
+}: {
+	task: AdTask;
+	operationId?: string;
+}): Promise<AdTask> {
 	const db = await storyboardDatabase();
 	return new Promise((resolve, reject) => {
 		const tx = db.transaction(["tasks", "storyboardWrites"], "readwrite");
@@ -109,9 +113,9 @@ export async function saveTask(
 		let error: Error | undefined;
 		let saved: AdTask;
 		function write() {
-			const prior = store.get(task.id);
+			const prior: IDBRequest<AdTask | undefined> = store.get(task.id);
 			prior.onsuccess = () => {
-				const existing = prior.result as AdTask | undefined;
+				const existing: AdTask | undefined = prior.result;
 				if (
 					(existing && existing.projectId !== task.projectId) ||
 					(existing?.revision ?? 0) !== task.revision

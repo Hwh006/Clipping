@@ -146,10 +146,13 @@ export async function dispatchProjectChat({
 			: candidates.length === 1
 				? candidates[0]
 				: undefined;
-		const placeholder = (
-			status: "failed" | "waiting" | "cancelled",
-			reason: string,
-		) => {
+		const placeholder = ({
+			status,
+			reason,
+		}: {
+			status: "failed" | "waiting" | "cancelled";
+			reason: string;
+		}) => {
 			edits.push({
 				projectId: project?.id ?? "",
 				projectName: project?.name ?? item.projectName,
@@ -161,16 +164,22 @@ export async function dispatchProjectChat({
 			});
 		};
 		if (selectedId === "cancel") {
-			placeholder("cancelled", "已取消这个项目任务。");
+			placeholder({ status: "cancelled", reason: "已取消这个项目任务。" });
 			continue;
 		}
 		if (!candidates.length) {
-			placeholder("failed", "找不到可访问的项目「" + item.projectName + "」。");
+			placeholder({
+				status: "failed",
+				reason: "找不到可访问的项目「" + item.projectName + "」。",
+			});
 			continue;
 		}
 		if (!project) {
 			pendingProject ??= { source, choices, ordinal: index, candidates };
-			placeholder("waiting", "对应多个项目，请选择要修改的项目。");
+			placeholder({
+				status: "waiting",
+				reason: "对应多个项目，请选择要修改的项目。",
+			});
 			continue;
 		}
 		choices[index] = project.id;
@@ -183,21 +192,27 @@ export async function dispatchProjectChat({
 				: undefined;
 		const draft = linked ?? (drafts.length === 1 ? drafts[0] : undefined);
 		if (!draft) {
-			placeholder(
-				"failed",
-				drafts.length
+			placeholder({
+				status: "failed",
+				reason: drafts.length
 					? "有多个分镜稿，请明确目标。"
 					: "尚无分镜稿，请先创建分镜。",
-			);
+			});
 			continue;
 		}
 		if (draft.sceneId || draft.receipt) {
-			placeholder("failed", "已有初剪，请在该项目核对实际时间线后修改字幕。");
+			placeholder({
+				status: "failed",
+				reason: "已有初剪，请在该项目核对实际时间线后修改字幕。",
+			});
 			continue;
 		}
 		const shot = draft.shots[item.shotNumber - 1];
 		if (!shot) {
-			placeholder("failed", "没有第 " + item.shotNumber + " 镜，请核对镜号。");
+			placeholder({
+				status: "failed",
+				reason: "没有第 " + item.shotNumber + " 镜，请核对镜号。",
+			});
 			continue;
 		}
 		edits.push({

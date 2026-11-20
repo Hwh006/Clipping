@@ -1,3 +1,4 @@
+import { previewCaptionUrl } from "@/lib/ad-script/preview-caption";
 import { useState } from "react";
 import {
 	Dialog,
@@ -29,6 +30,13 @@ export function OrderPreview({
 			}}
 		>
 			<DialogContent className="ad-ui ad-inspector">
+				{task.pendingCaption && (
+					<p>
+						同时将第{" "}
+						{old.findIndex((row) => row.id === task.pendingCaption!.rowId) + 1}{" "}
+						镜字幕改为「{task.pendingCaption.text}」。
+					</p>
+				)}
 				<div className="ad-heading">
 					<DialogTitle>预览镜头顺序</DialogTitle>
 					<DialogDescription>
@@ -69,7 +77,20 @@ export function OrderPreview({
 											"," +
 											actual.segments[0].sourceOut
 										}
-									/>
+									>
+										<track
+											kind="captions"
+											srcLang="zh"
+											label="素材说明"
+											src={previewCaptionUrl({
+												text:
+													task.shots.find((shot) => shot.id === id)?.visual ||
+													actual.segments[0].sourceName,
+												start: actual.segments[0].sourceIn,
+												end: actual.segments[0].sourceOut,
+											})}
+										/>
+									</video>
 								)}
 							</div>
 						);

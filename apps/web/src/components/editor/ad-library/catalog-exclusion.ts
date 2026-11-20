@@ -4,18 +4,26 @@ import { api } from "./client";
 
 const pending = new Map<string, Promise<unknown>>();
 
-export async function setCatalogExclusion(
-	projectId: string,
-	assetIds: string[],
-	excluded: boolean,
-) {
+export async function setCatalogExclusion({
+	projectId,
+	assetIds,
+	excluded,
+}: {
+	projectId: string;
+	assetIds: string[];
+	excluded: boolean;
+}) {
 	const previous = pending.get(projectId);
 	const write = (previous ?? Promise.resolve())
 		.catch(() => {})
 		.then(() =>
-			api.command(projectId, "setProjectAssetsExcluded", {
-				assetIds,
-				excluded,
+			api.command({
+				projectId,
+				name: "setProjectAssetsExcluded",
+				input: {
+					assetIds,
+					excluded,
+				},
 			}),
 		);
 	pending.set(projectId, write);
@@ -28,11 +36,18 @@ export async function setCatalogExclusion(
 
 /** The initial exclusion is saved before the editor commits local deletion. */
 export class ExcludeCatalogAssetsCommand extends Command {
-	constructor(
-		private projectId: string,
-		private assetIds: string[],
-	) {
+	private readonly projectId: string;
+	private readonly assetIds: string[];
+	constructor({
+		projectId,
+		assetIds,
+	}: {
+		projectId: string;
+		assetIds: string[];
+	}) {
 		super();
+		this.projectId = projectId;
+		this.assetIds = assetIds;
 	}
 
 	execute() {
@@ -49,7 +64,11 @@ export class ExcludeCatalogAssetsCommand extends Command {
 	}
 
 	private update(excluded: boolean) {
-		void setCatalogExclusion(this.projectId, this.assetIds, excluded)
+		void setCatalogExclusion({
+			projectId: this.projectId,
+			assetIds: this.assetIds,
+			excluded,
+		})
 			.then(() => window.dispatchEvent(new Event("opencut-ad-library-change")))
 			.catch((error: unknown) => {
 				toast.error(excluded ? "未能重新删除素材" : "未能撤销素材删除", {
