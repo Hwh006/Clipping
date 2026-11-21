@@ -8,6 +8,8 @@ import type {
 } from "./types";
 import {
 	contentTags,
+	sharpnessDemo,
+	requestsSharpness,
 	leaf,
 	rankedByIntent,
 	groundShotTags,
@@ -126,6 +128,11 @@ export function goalDuration(query: string) {
 				)?.[1],
 		) || undefined
 	);
+}
+export function requestedGoal(query: string) {
+	const topic = query.match(/关于([^，,。；;\n]+?)(?:展示)?(?:的)?\s*\d+(?:\.\d+)?\s*(?:秒|s)(?:钟)?(?:的)?(?:短视频|广告|视频|成片)/i)?.[1];
+	const stated = query.match(/(?:主推(?:卖点)?|主旨|主题|卖点|主打|突出|展示|强调)(?:是|为|[：:])?\s*([^，,。；;\n]+)/)?.[1];
+	return topic?.trim() || stated?.trim();
 }
 export function goalsFrom(input: DraftInput) {
 	const product = input.catalog.products.find((p) => p.id === input.productId);
@@ -408,10 +415,12 @@ export function draftLocal(input: DraftInput): DraftResult {
 			),
 		) *
 			5;
+	const sharpness = scope.focus === "使用演示" && requestsSharpness(input.query);
 	const ordered = clips
 		.slice()
 		.sort(
 			(a, b) =>
+				Number(sharpness && sharpnessDemo(b)) - Number(sharpness && sharpnessDemo(a)) ||
 				rank(b) - rank(a) ||
 				b.sourceOut - b.sourceIn - (a.sourceOut - a.sourceIn) ||
 				a.id.localeCompare(b.id),
@@ -427,6 +436,7 @@ export function draftLocal(input: DraftInput): DraftResult {
 			(!total || shots.reduce((sum, s) => sum + s.duration, 0) >= total)
 		)
 			break;
+		if (sharpness && !sharpnessDemo(clip)) continue;
 		const row = fromEvidence(input, clip, "", shots.length);
 		const key = row.action;
 		if (used.has(key)) continue;

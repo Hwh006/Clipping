@@ -171,3 +171,13 @@ bun test --preload ../../script/opencut-wasm-test-preload.mjs src/actions/keybin
 | C26.6 异常端到端 | A 的实际查片回包延迟至切换 B 后，仍回到 A。随后丢弃已持久化场景的工作稿回执。重开自动核对原运行及场景，只补原工作稿回执。B 无写入，两项目基线及原生场景、工作稿和运行身份链均有记录。 [恢复运行记录](./evidence/editor-e2e/recovery.json) |
 
 [最终工程执行摘要](./evidence/release/smoke.json)。其余任务对应 [对话与项目](./conversation-verification.md)、[剪辑与导出](./editor-verification.md)、[素材](./media-verification.md)、[工具及模型](./runtime-verification.md) 和 [工作台界面](./ui-verification.md)。真实模型推理与合成故障分别留证，发布配置中的费用和质量阈值在规格文档另有适用条件。
+
+<a id="e13"></a>
+
+## E13 实拍查片、片段详情和项目栏回归
+
+- 用隔离 Chrome 在本地规则模式连接真实共享库，从聊天输入“帮我新建一个项目，然后制作一条关于剪刀锋利展示的15秒视频”，依次回复“新项目2”“使用演示”“没有文案”。新项目出现在原编辑器左上，草稿存入新项目。5 镜依次展示剪西兰花、辣椒、肉条、鱼身及鱼鳍，均有片段标签，最终候选数依次为 1、3、1、1、1。工作稿时长 12.8 秒，聊天报告与目标相差 2.2 秒。本次验证到草稿及候选。
+- 本机该商品在共享库有 27 条绑定原片、184 个发布片段，截图中的原项目可见 26 条、179 段。唯一登记规格为“导入测试批次（规格待核对）”。无片段标签或描述记录剪纸。以模拟模型输出检查自行编造剪纸时的定点修复，以及用户明确指定剪纸时保留缺口。[分镜回归](../../rust/ad-script/storyboard.test.ts)
+- 截图原片 IMG_5227.MP4 发布两段，界面显示 0.00–2.99 秒、2.99–5.97 秒。隔离浏览器用双片段测试库逐项对照源时码、本段标签与发布记录，并在详情和检索两个入口播放。[素材详情验证](../../script/ad-media-v02-browser.mjs)
+- 项目栏的 project-tabs 与 create 场景验证命名、创建后绑定、标签切换、刷新和保存失败。分镜的 refresh-empty 与 query-error 场景验证旧稿重新查片和查询故障重试。[项目栏验证](../../script/ad-conversation-acceptance.mjs) · [旧稿验证](../../script/ad-generation-readiness-smoke.mjs)
+- 完整工作台 Chrome 回归通过，包括改换商品规格后重新匹配标签与候选、人工选择留存、重新生成，以及同一对话更新原稿。浏览器未报告页面异常。[工作台回归](../../script/ad-workbench-smoke.mjs)

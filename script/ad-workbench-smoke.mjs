@@ -536,7 +536,7 @@ try {
 	await page.reload({ waitUntil: "domcontentloaded" });
 	await openBoard();
 	await board.getByRole("button", { name: "生成", exact: true }).waitFor();
-	await page.keyboard.press("Escape");
+	await board.getByRole("button", { name: "关闭", exact: true }).click();
 	await board.waitFor({ state: "hidden" });
 	await sidebar.getByRole("button", { name: "新建对话", exact: true }).click();
 	await page.getByText("请开始对话", { exact: true }).waitFor();

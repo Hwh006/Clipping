@@ -32,6 +32,8 @@ import {
 	asksCopyOptimization,
 	declinedCopy,
 	goalDuration,
+	requestedGoal,
+	words,
 	requestsCurrentCut,
 	requireReadyFootage,
 	candidateGap,
@@ -561,10 +563,7 @@ export function AdWorkbench({
 				},
 			};
 		}
-		const goal =
-			brief.query.match(
-				/(?:主推(?:卖点)?|主旨|主题|卖点|主打|突出|展示|强调)(?:是|为|[：:])?\s*([^，,。；;\n]+)/,
-			)?.[1] ?? product.sellingPoints;
+		const goal = requestedGoal(brief.query) ?? product.sellingPoints;
 		if (
 			!brief.existingScript &&
 			!original &&
@@ -584,33 +583,44 @@ export function AdWorkbench({
 		const queryId = crypto.randomUUID();
 		const criteria = {
 			description: goal ?? "",
+			terms: words([product.name, goal, original, brief.existingScript].filter(Boolean).join(" ")).filter((term) => term.length > 1),
 			category: brief.focus === "使用演示" ? "操作演示" : "产品展示",
 		};
 		const runId =
 			brief.operationId?.replace(/\/draft$/, "") ?? crypto.randomUUID();
 		const operationId = brief.operationId ?? runId + "/draft";
 		const storyboardId = current?.id ?? chatId;
-		const trialResult = await storyboardStep({
-			config: {
-				name: "clip_search",
-				projectId: scope,
-				runId,
-				callId: queryId,
-				input: { skuId: sku.id, criteria },
-			},
-			perform: () =>
-				api.command<QueryResult>({
+		const trialSearch = async ({ id, filter }: {
+			id: string;
+			filter: { category: string; description?: string; terms?: string[] };
+		}) => {
+			const result = await storyboardStep({
+				config: {
+					name: "clip_search",
 					projectId: scope,
-					name: "find_clips",
-					input: { queryId, targetSkuId: sku.id, criteria },
-				}),
-		});
-		if (trialResult.queryStatus !== "succeeded")
-			throw new Error(trialResult.reason || "规格素材试查失败。");
+					runId,
+					callId: id,
+					input: { skuId: sku.id, criteria: filter },
+				},
+				perform: () =>
+					api.command<QueryResult>({
+						projectId: scope,
+						name: "find_clips",
+						input: { queryId: id, targetSkuId: sku.id, criteria: filter },
+					}),
+			});
+			if (result.queryStatus !== "succeeded")
+				throw new Error(result.reason || "规格素材试查失败。");
+			return { id, filter, result };
+		};
+		let lookup = await trialSearch({ id: queryId, filter: criteria });
+		if (!lookup.result.matches.length && live.clips.some((clip) => clip.skuId === sku.id))
+			lookup = await trialSearch({ id: crypto.randomUUID(), filter: { category: criteria.category } });
+		const trialResult = lookup.result;
 		const trial = {
-			queryId,
+			queryId: lookup.id,
 			skuId: sku.id,
-			criteria: JSON.stringify(criteria),
+			criteria: JSON.stringify(lookup.filter),
 			clipIds: trialResult.matches.map((match) => match.segmentId),
 			searchedAssetIds: trialResult.coverage?.searchedAssetIds ?? [],
 			pendingAssetIds: trialResult.unprocessedAssetIds ?? [],
@@ -643,6 +653,7 @@ export function AdWorkbench({
 					engine,
 					productId: product.id,
 					skuId: sku.id,
+					trialClipIds: trial.clipIds,
 					signal,
 				},
 			});

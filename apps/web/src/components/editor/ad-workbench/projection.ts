@@ -1,6 +1,7 @@
 import {
 	candidateGap,
-	refreshShot,
+	groundShotTags,
+	words,
 	pickClip,
 } from "../../../../../../rust/ad-script/search";
 import type {
@@ -160,6 +161,8 @@ export function searchCriteria(shot: AdShot) {
 		shot.productId,
 		shot.skuId,
 		shot.visual,
+		shot.subtitle,
+		shot.voiceover,
 		shot.tags,
 		shot.tagRequirements ?? [],
 		shot.requiredView ?? "",
@@ -216,6 +219,7 @@ export async function searchRow({
 							...(shot.tagRequirements ?? []).filter((tag) => tag.includes("/")),
 						])],
 						description: shot.visual,
+						terms: words([shot.visual, shot.subtitle, shot.voiceover].join(" ")).filter((term) => term.length > 1),
 						plannedDuration: shot.duration,
 					},
 				},
@@ -242,7 +246,7 @@ export async function searchRow({
 		if (result.queryStatus !== "succeeded")
 			throw new Error(result.reason || "素材查询未完成。");
 		const ids = new Set(result.matches.map((match) => match.segmentId));
-		const next = refreshShot(shot, {
+		const next = groundShotTags(shot, {
 			...catalog,
 			clips: catalog.clips.filter((clip) => ids.has(clip.id)),
 		});

@@ -199,12 +199,15 @@ export function resolveScope({
 		: [];
 	if (!exact.length && shortVariant.length > 1)
 		return { product, skuCandidates: shortVariant, message: "多种规格符合所述款式，请选择本次制作的规格。" };
+	// Imported offline fixtures can contain a provisional SKU alongside the actual variants.
+	const verified = product.skus.filter((s) => s.name !== "导入测试批次（规格待核对）");
+	const automatic = verified.length ? verified : product.skus;
 	const sku =
 		exact[0] ||
 		shortVariant[0] ||
 		product.skus.find((s) => s.id === skuId) ||
-		product.skus.find((s) => s.id === (defaultSkuId || product.defaultSkuId)) ||
-		(product.skus.length === 1 ? product.skus[0] : undefined);
+		automatic.find((s) => s.id === (defaultSkuId || product.defaultSkuId)) ||
+		(automatic.length === 1 ? automatic[0] : undefined);
 	return sku
 		? { product, sku }
 		: {
@@ -330,8 +333,9 @@ export function matchShotTags(shot: AdShot, catalog: AdCatalog): string[] {
  * so normalizing a draft never removes an already valid alternative.
  */
 export function groundShotTags(shot: AdShot, catalog: AdCatalog): AdShot {
-	const checked = refreshShot(shot, catalog);
-	if (shot.catalogTags) return checked;
+	if (shot.catalogTags && !shot.tagRequirements) return refreshShot(shot, catalog);
+	const requirements = shot.tagRequirements ?? shot.tags;
+	const checked = refreshShot({ ...shot, tags: requirements, catalogTags: false }, catalog);
 	const ids = new Set(checked.candidateIds);
 	const eligible = skuClips(catalog, shot.productId, shot.skuId).filter(
 		(clip) => ids.has(clip.id),
@@ -347,7 +351,7 @@ export function groundShotTags(shot: AdShot, catalog: AdCatalog): AdShot {
 				.map(({ tag }) => tag),
 		),
 	];
-	return { ...checked, tags, tagRequirements: shot.tags, catalogTags: true };
+	return { ...checked, tags, tagRequirements: requirements, catalogTags: true };
 }
 
 /** Conjunctive requirements are tested on a single published segment. */
@@ -372,7 +376,11 @@ export function refreshShot(shot: AdShot, catalog: AdCatalog): AdShot {
 		.split(/[，,。；;]/)
 		.filter((clause) => !negative.test(clause))
 		.join(" ");
-	const visualWords = changed || !needed.length ? words(positiveVisual) : [];
+	// A product name alone cannot substantiate the particular object and action in a shot.
+	const product = catalog.products.find((p) => p.id === shot.productId);
+	const hasPictureRequirement = needed.some((term) => !product?.name.includes(term));
+	const visualWords = changed || !hasPictureRequirement ? words(positiveVisual) : [];
+	const copyWords = words(shot.subtitle + " " + shot.voiceover).filter((w) => w.length > 1);
 	const requiredMotions = movements.filter((pattern) =>
 		pattern.test(positiveVisual),
 	);
@@ -390,7 +398,11 @@ export function refreshShot(shot: AdShot, catalog: AdCatalog): AdShot {
 			if (shot.catalogTags) {
 				if (!shot.tags.every((tag) => clip.tags.includes(tag))) return [];
 			}
-			if (!needed.every((term) => equivalent(text, term))) return [];
+			if (!needed.every((term) => {
+				if (equivalent(text, term)) return true;
+				const parts = words(term);
+				return parts.length > 1 && parts.every((part) => equivalent(text, part));
+			})) return [];
 			if (
 				visualWords.length &&
 				!visualWords.every((word) => equivalent(text, word))
@@ -408,7 +420,7 @@ export function refreshShot(shot: AdShot, catalog: AdCatalog): AdShot {
 			return [
 				{
 					id: clip.id,
-					score: scopeScore + viewScore + Number(fits) * 10,
+					score: scopeScore + viewScore + copyWords.filter((word) => equivalent(text, word)).length + Number(fits) * 10,
 					distance: Math.abs(span - shot.duration),
 				},
 			];
@@ -596,14 +608,27 @@ export function shotAdvice(shot: AdShot) {
 
 	return notes;
 }
+// A selling point may be demonstrated without appearing verbatim in an observation.
+export function sharpnessDemo(clip: AdClip) {
+	const observed = evidence(clip);
+	return /剪切|剪开|剪断|剪碎|剪下|切开|切断|切成|切片操作|裁开|划开|削皮|削去/.test(observed)
+		|| clip.tags.some((tag) => /^(操作演示|动作)\/(?:修剪|剪(?!刀)|切割)/.test(tag) && !negative.test(tag));
+}
+export function requestsSharpness(intent: string) {
+	return /锋利|锐利/.test(intent) && !/(?:不要|不必|无需|避免|不展示)[^，。；]{0,6}(?:锋利|锐利)/.test(intent);
+}
 export function rankedByIntent(intent: string, clips: AdClip[]) {
 	const terms = words(intent);
+	const sharpness = requestsSharpness(intent);
 	return clips
 		.map((clip) => {
 			const text = evidence(clip);
 			const matches = equivalent(text, clean(intent))
 				? terms
-				: terms.filter((term) => term.length > 1 && equivalent(text, term));
+				: terms.filter((term) =>
+					term.length > 1 && (equivalent(text, term) ||
+						(sharpness && requestsSharpness(term) && sharpnessDemo(clip))),
+				);
 			return {
 				clip,
 				matches,

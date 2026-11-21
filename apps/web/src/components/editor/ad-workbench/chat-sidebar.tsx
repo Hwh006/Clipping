@@ -33,6 +33,7 @@ import { requestsCurrentCut, type AdCatalog, type PendingAdBrief } from "@/lib/a
 import type { PendingProjectChoice, ProjectReply } from "./project-chat";
 import { runEditorTool } from "@/lib/ad-runtime/host";
 import { useEditor } from "@/editor/use-editor";
+import { useProjectTabs } from "@/editor/project-tabs";
 import { storageService } from "@/services/storage/service";
 import { fetchCatalog } from "./projection";
 import { loadTasks } from "./task-store";
@@ -402,6 +403,13 @@ function ProjectChat({
 	const [text, setText] = useState("");
 	const [error, setError] = useState("");
 	const [live, setLive] = useState("");
+	useEffect(() => {
+		if (!live) return;
+		useProjectTabs.setState({ chatRunning: true });
+		return () => {
+			useProjectTabs.setState({ chatRunning: false });
+		};
+	}, [live]);
 	const [media, setMedia] = useState<ClipLink | null>(null);
 	const [files, setFiles] = useState<DraftFile[]>([]);
 	const [loadingFiles, setLoadingFiles] = useState(false);
@@ -910,8 +918,29 @@ function ProjectChat({
 					);
 				targetId = created.value.id;
 				targetName = name;
+				useProjectTabs.getState().open(targetId);
 				await refreshProjects();
-				if (!/广告|脚本|分镜|剪辑需求/.test(message))
+				// Bind the turn as soon as creation commits, even when drafting fails later.
+				await save({
+					chat,
+					edit: (c) => ({
+						...c,
+						selectedProjectId: c.selectedProjectId === selectedId ? targetId : c.selectedProjectId,
+						projectIds: [...new Set([...c.projectIds, targetId])],
+						bindings: {
+							...c.bindings,
+							...(candidate && c.bindings[selectedId]?.pending?.runId === runId
+								? { [selectedId]: { ...c.bindings[selectedId], pending: undefined } }
+								: {}),
+							[targetId]: c.bindings[targetId] ?? { projectId: targetId },
+						},
+						messages: c.messages.map((m) => m.id === messageId || m.id === pendingId
+							? { ...m, projectId: targetId, projectName: targetName }
+							: m),
+					}),
+				});
+				setPreference({ key: "opencut-ad-chat:" + targetId + ":active", value: chat.id });
+				if (!/广告|脚本|分镜|剪辑需求|(?:做|制作|剪|起草|生成).{0,40}视频/.test(message))
 					immediate = { text: "已创建项目「" + name + "」。" };
 			}
 			const binding = chat.bindings[targetId];

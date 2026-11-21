@@ -1,7 +1,8 @@
 "use client";
 
 import { Button } from "../ui/button";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useProjectTabs } from "@/editor/project-tabs";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -31,22 +32,30 @@ export function EditorHeader() {
 	const router = useRouter();
 	const project = useEditor((e) => e.project.getActive());
 	const pendingRename = useRef<Promise<void>>(Promise.resolve());
-	const [creating, setCreating] = useState(false);
+	const [navigating, setNavigating] = useState(false);
+	const chatRunning = useProjectTabs((s) => s.chatRunning);
+	const tabIds = useProjectTabs((s) => s.ids);
+	const savedProjects = useEditor((e) => e.project.getSavedProjects());
+	const currentId = project.metadata.id;
+	useEffect(() => {
+		useProjectTabs.getState().open(currentId);
+		if (!editor.project.getIsInitialized()) void editor.project.loadAllProjects();
+	}, [currentId, editor.project]);
 
-	async function createProject() {
-		if (creating) return;
-		setCreating(true);
+	async function openProject(existingId?: string) {
+		if (navigating) return;
+		setNavigating(true);
 		try {
 			await pendingRename.current;
 			await editor.project.prepareExit();
-			const id = await editor.project.createNewProject({
+			const id = existingId ?? await editor.project.createNewProject({
 				name: "新建项目",
 				activate: false,
 			});
 			router.push(`/editor/${id}`);
 		} catch (error) {
-			setCreating(false);
-			toast.error("新建项目失败", {
+			setNavigating(false);
+			toast.error(existingId ? "打开项目失败" : "新建项目失败", {
 				description: error instanceof Error ? error.message : "请重试",
 			});
 		}
@@ -70,18 +79,34 @@ export function EditorHeader() {
 			className="panel bg-background flex h-[44px] shrink-0 items-center justify-between gap-2 border-b border-black px-3"
 		>
 			<div className="flex min-w-0 items-center gap-1">
-				<EditableProjectName
-					key={project.metadata.id}
-					name={project.metadata.name}
-					onRename={rename}
-				/>
+				<div className="flex min-w-0 items-center gap-1 overflow-x-auto">
+					{(tabIds.includes(currentId) ? tabIds : [...tabIds, currentId]).map((id) => {
+						if (id === currentId) return (
+							<EditableProjectName key={id} name={project.metadata.name} onRename={rename} />
+						);
+						const item = savedProjects.find((p) => p.id === id);
+						return item && (
+							<button
+								key={id}
+								type="button"
+								aria-label={`打开项目，${item.name}`}
+								title={item.name}
+								disabled={navigating || chatRunning}
+								className="h-8 max-w-40 shrink-0 truncate rounded-sm px-2 text-sm text-muted-foreground hover:bg-accent"
+								onClick={() => void openProject(id)}
+							>
+								{item.name}
+							</button>
+						);
+					})}
+				</div>
 				<Button
 					variant="ghost"
 					size="icon"
 					className="size-7 shrink-0"
 					aria-label="新建项目"
 					title="新建项目"
-					disabled={creating}
+					disabled={navigating || chatRunning}
 					onMouseDown={(event) => {
 						// Commit a name edit on click, after the pointer has finished hitting the plus.
 						if (document.activeElement?.hasAttribute("data-project-name"))
@@ -89,7 +114,7 @@ export function EditorHeader() {
 					}}
 					onClick={(event) => {
 						event.currentTarget.focus();
-						void createProject();
+						void openProject();
 					}}
 				>
 					<HugeiconsIcon icon={PlusSignIcon} />
@@ -189,8 +214,9 @@ function EditableProjectName({
 			<button
 				type="button"
 				title="修改项目名称"
+				aria-current="page"
 				aria-label={`修改项目名称，当前为${name}`}
-				className="h-8 min-w-0 truncate rounded-sm px-2 text-sm font-medium hover:bg-accent"
+				className="h-8 max-w-48 shrink-0 truncate rounded-sm bg-accent px-2 text-sm font-medium"
 				onClick={() => setDraft(name)}
 			>
 				{name}

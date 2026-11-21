@@ -55,6 +55,7 @@ export function ScriptTable({
 			<tbody>
 				{shots.map((shot, index) => {
 					const row = rows[index];
+				const product = catalog.products.find((item) => item.id === shot.productId);
 					const actual = receipt?.shots.find((s) => s.id === shot.id);
 					const { start, end } = times[index];
 					const failed = !historical && task.failures[shot.id];
@@ -91,14 +92,14 @@ export function ScriptTable({
 								<p className="ad-subtitle">{shot.subtitle || "—"}</p>
 							</td>
 							<td>
-								{catalog.products
-									.find((item) => item.id === shot.productId)
-									?.skus.find((sku) => sku.id === shot.skuId)?.name ??
+							<div>{product?.name ?? (shot.productId === task.productId ? task.productName : "")}</div>
+							{product?.skus.find((sku) => sku.id === shot.skuId)?.name ??
 									(shot.skuId === task.skuId ? task.skuName : "规格已不可用")}
 							</td>
 
 							<td>
 								<div className="ad-tags">
+									{!tags.length && <small className="ad-muted">暂无匹配标签</small>}
 									{tags.map((tag) => (
 										<span key={tag}>{tag}</span>
 									))}
@@ -114,9 +115,9 @@ export function ScriptTable({
 									<ChevronRight size={13} />
 								</button>
 								{note && <p className="ad-note">{note}</p>}
-								{failed && (
+								{!historical && (failed || (!receipt && !shot.candidateIds.length)) && (
 									<button className="ad-link" onClick={() => onRetry(shot)}>
-										重试查询
+									{failed ? "重试查询" : "重新查片"}
 									</button>
 								)}
 								{actual?.gap && !actual.segments.length && row.clip && (

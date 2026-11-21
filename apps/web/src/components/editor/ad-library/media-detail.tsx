@@ -149,12 +149,16 @@ export function MediaDetail({
 				)}
 				<Field title="所属商品">{owner?.name ?? "待关联"}</Field>
 				<Field title="商品规格">{bound?.name ?? "待选择"}</Field>
-				<Field title="画面类型">
-					<Tags tags={asset?.contentTypes ?? []} />
-				</Field>
-				<TagFields tags={asset?.tags ?? []} fallback="画面标签" />
+				{asset?.mediaKind === "image" && (
+					<>
+						<Field title="画面类型">
+							<Tags tags={asset.contentTypes} />
+						</Field>
+						<TagFields tags={asset.tags} fallback="画面标签" />
+					</>
+				)}
 			</dl>
-			{asset?.description && (
+			{asset?.mediaKind === "image" && asset.description && (
 				<p className="mt-3 text-xs leading-relaxed text-muted-foreground">
 					{asset.description}
 				</p>

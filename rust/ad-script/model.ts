@@ -8,7 +8,7 @@ import {
 	statedClaims,
 	targetIndex,
 } from "./draft";
-import { groundShotTags, rankedByIntent, shotIssues, skuClips } from "./search";
+import { groundShotTags, rankedByIntent, requestsSharpness, sharpnessDemo, shotIssues, skuClips, words } from "./search";
 import type { AdShot, AmendInput, DraftInput } from "./types";
 
 const editableText = [
@@ -60,7 +60,7 @@ export function buildPrompt(input: DraftInput | AmendInput, amend: boolean) {
 	const clips = scopes.flatMap((scope) =>
 		skuClips(input.catalog, product.id, scope),
 	);
-	const ordered = rankedByIntent(input.query, clips);
+	const ordered = rankedByIntent([input.query, input.adoptedCopy?.text, input.existingScript].filter(Boolean).join(" "), clips);
 	// The model only sees text observations and tag labels, never local paths or media URLs.
 	const seen = new Set<string>();
 	const observations = ordered
@@ -110,6 +110,7 @@ export function buildPrompt(input: DraftInput | AmendInput, amend: boolean) {
 		"按需求主次卖点和已有素材安排段落。提出具体主体、单个动作及其可见结果、景别、镜头运动。优先动作/对比开场。每镜只用对应 SKU 的片段。运营提供的脚本保留顺序、明确镜头、时长、价格及其他约束。显式总时长必须等于各镜 duration 之和。",
 		"每镜给正秒数 duration，包含末尾的转场 transition，无转场为 0，有转场为 0.5 至 1 秒。转场不放台词。正常口播每秒 4 至 5 个中文字，超长先删字；不要凭空拟造价格、品牌或效果。避免无变化的长镜头。",
 		"visual 是给运营看的画面要求，只安排一件可观察的事。subtitle 是独立的静音文案，要放结论、已知品牌、明确价格和效果，最多两行、每行最多 12 个字符；换行用换行符。voiceover 解释理由，可以为空。keywords 只选字幕里要强调的词。",
+		"如果用户只提出卖点，例如锋利度，选择 observations 中实际拍到的操作对象和结果来证明。文案中的抽象卖点不能推导出素材中未出现的具体道具、场地或演示动作。每个自拟画面优先沿用同一条 seen 的正向可见描述和具体 tags。用户明确要求的画面没有素材时保留原要求并标明缺片。",
 		"结合画面和字幕，在本镜规格的 observations 中逐字复制少数最相关的 tags，例如 展示对象/红辣椒、操作演示/剪辣椒。要求同时展示动作与结果时分别给出对应条件。证据不足时保留画面与字幕的具体要求，把缺少的语义条件写入 tags，系统会校验能采用的片段和可展示的目录标签。景别和视角偏好写 shotSize / camera，仅运营明确指定的视角或景别才写 requiredView（多个值用顿号分开）。",
 		amend
 			? "按 request 定点改稿，返回完整有序 rows，保留所有原 ID，除用户明确要求的字段或顺序，保留其他字段值。这里只能修改或重排原有镜头。"
@@ -117,6 +118,30 @@ export function buildPrompt(input: DraftInput | AmendInput, amend: boolean) {
 		JSON.stringify(metadata),
 	].join("\n");
 }
+// Give the model a repair when it invents every demonstration despite available footage.
+function verifySharpnessDemo(input: DraftInput, shots: AdShot[]) {
+	const clips = skuClips(input.catalog, input.productId, input.skuId);
+	const demonstrations = new Set(clips.filter(sharpnessDemo).map((clip) => clip.id));
+	if (!demonstrations.size || shots.some((row) => row.candidateIds.some((id) => demonstrations.has(id)))) return;
+
+	const product = input.catalog.products.find((item) => item.id === input.productId)!;
+	const sku = product.skus.find((s) => s.id === input.skuId)!;
+	const productTerms = new Set(words(product.name + " " + sku.name));
+	const userCopy = input.adoptedCopy?.source === "compose" ? "" : input.adoptedCopy?.text ?? "";
+	const explicit = words(input.query + " " + userCopy).filter((word) =>
+		word.length > 1 && !productTerms.has(word) && !requestsSharpness(word)
+		&& !/^(一条|一下|一个|项目|新建|关于|然后|帮我|演示|操作|使用|要求|希望|制作|视频)$/.test(word),
+	);
+	// Explicitly requested pictures can legitimately be missing, e.g. “剪纸” vs “沿纸面裁剪”.
+	const requestedGap = shots.some((row) => {
+		const picture = [row.visual, row.action, row.subject, ...(row.tagRequirements ?? [])].join(" ");
+		return explicit.some((word) => picture.includes(word) ||
+			(/^[剪切裁].+/.test(word) && picture.includes(word.slice(1))));
+	});
+	if (!requestedGap)
+		throw new Error("当前规格有实际剪切片段。请从 observations 中选择可见的操作及对象，沿用原片段的正向描述及标签重写自拟演示。");
+}
+
 type UnknownRow = Record<string, unknown>;
 function strings(value: unknown, max: number) {
 	if (
@@ -274,6 +299,10 @@ export function materializeModel(
 		)
 			throw new Error("模型分镜总时长与指定时长不一致。");
 	}
+	if (!amend && !existingText(input) && getFocus(input).focus === "使用演示" && requestsSharpness(input.query)) {
+		verifySharpnessDemo(input, shots);
+	}
+
 	if (!amend) {
 		const missing = statedClaims(input.query).filter(
 			(claim) =>

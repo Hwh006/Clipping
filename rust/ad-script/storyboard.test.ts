@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { amendLocal, draftLocal } from "./draft";
+import { amendLocal, draftLocal, requestedGoal } from "./draft";
 import {
 	describeAmendment,
 	fixedChatPlan,
@@ -10,6 +10,8 @@ import {
 import { buildPrompt, materializeModel } from "./model";
 import {
 	applyShotEdit,
+	groundShotTags,
+	sharpnessDemo,
 	matchShotTags,
 	pickClip,
 	refreshShot,
@@ -451,4 +453,59 @@ test("model amendments preserve the per-shot SKU scope", () => {
 	expect(result.shots[0]).toBe(first);
 	expect(result.shots[1].skuId).toBe("black");
 	expect(result.shots[1].candidateIds).toEqual(["wrong"]);
+});
+
+test("a sharpness brief uses observed cutting and preserves explicitly requested supporting shots", () => {
+	const query = "帮我新建一个项目，然后制作一条关于剪刀锋利展示的15秒视频";
+	expect(requestedGoal(query)).toBe("剪刀锋利");
+	const lid = {
+		...item,
+		id: "lid",
+		label: "双手盖上装有切片辣椒的保鲜盒，剪刀在旁边但未被操作。",
+		tags: ["展示对象/厨房剪刀", "操作演示/盖合保鲜盒", "结果展示/盒盖闭合"],
+	};
+	const catalog = { ...task.catalog, clips: [lid, item, still] };
+	expect(sharpnessDemo(lid)).toBe(false);
+	const rows = draftLocal({ ...task, query, catalog }).shots;
+	expect(rows.flatMap((row) => row.candidateIds)).toEqual([item.id]);
+	const supplied = draftLocal({
+		...task, query, catalog, existingScript: "0–3s 画面：盖合保鲜盒，标签：操作演示/盖合保鲜盒；3–6s 画面：剪纸",
+	}).shots;
+	expect(supplied.map((row) => row.candidateIds)).toEqual([["lid"], []]);
+});
+
+test("resolve imported batch separately from verified variants without borrowing its material", () => {
+	const provisional = { id: "import", name: "导入测试批次（规格待核对）" };
+	const real = { id: "red", name: "红柄款" };
+	const scope = (variants: typeof real[], query = "厨房剪刀") => resolveScope({
+		query, catalog: { ...task.catalog, products: [{ ...task.catalog.products[0], defaultSkuId: "import", skus: variants }] },
+	});
+	expect(scope([provisional]).sku).toEqual(provisional);
+	expect(scope([provisional, real]).sku).toEqual(real);
+	expect(scope([provisional, real, { id: "green", name: "绿柄款" }]).sku).toBeUndefined();
+	expect(scope([provisional, real], "厨房剪刀白柄款").sku).toBeUndefined();
+});
+
+test("requery restores catalog tags for a saved empty shot and ranks matching copy among valid pictures", () => {
+	const dry = { ...item, id: "dry", label: "厨房剪刀剪辣椒。辣椒段留在砧板。", tags: ["操作演示/剪辣椒","结果展示/辣椒段留在砧板"] };
+	const catalog = { ...task.catalog, clips: [dry, item, still] };
+	const row = { ...shot(), tags: [], tagRequirements: ["操作演示/剪辣椒"], catalogTags: true, candidateIds: [], subtitle: "留在砧板", voiceover: "辣椒段留在砧板。" };
+	const refreshed = groundShotTags(row, catalog);
+	expect(refreshed.candidateIds).toEqual(["dry", item.id]);
+	expect(refreshed.tags).toContain("操作演示/剪辣椒");
+});
+
+test("model retries invented demonstrations for a generic sharpness brief but preserves requested missing paper cuts", () => {
+	const query = "帮我新建一个项目，然后制作一条关于剪刀锋利展示的15秒视频";
+	const row = {
+		...shot(), id: undefined, shotId: "", requiredView: "", duration: 3, transition: 0,
+		subject: "厨房剪刀和纸", visual: "剪刀沿纸面直线向前裁剪，留下利落切边。", action: "剪纸",
+		tags: ["剪纸"], subtitle: "利落剪开", voiceover: "",
+	};
+	const raw = { focus: "使用演示", rows: Array.from({ length: 5 }, () => row) };
+	expect(() => materializeModel(raw, { ...task, query }, false)).toThrow("实际剪切片段");
+	const genericTags = { ...raw, rows: raw.rows.map((r) => ({ ...r, tags: ["展示对象/厨房剪刀"] })) };
+	expect(() => materializeModel(genericTags, { ...task, query }, false)).toThrow("实际剪切片段");
+	const explicit = materializeModel(raw, { ...task, query: query + "，我指定要拍剪纸" }, false);
+	expect(explicit.shots.every((s) => s.gap && !s.candidateIds.length)).toBe(true);
 });

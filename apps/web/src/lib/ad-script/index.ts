@@ -6,6 +6,7 @@ export {
 } from "../../../../../rust/ad-script/generation";
 export {
 	resolveScope,
+	words,
 	candidateGap,
 	applyShotEdit,
 	matchShotTags,
@@ -40,7 +41,7 @@ export {
 	retainedLines,
 	declinedCopy,
 } from "../../../../../rust/ad-script/copy";
-export { goalDuration } from "../../../../../rust/ad-script/draft";
+export { goalDuration, requestedGoal } from "../../../../../rust/ad-script/draft";
 import {
 	draftLocal,
 	amendLocal,
@@ -123,6 +124,7 @@ export async function composeCopy({
 		projectId: string;
 		productId: string;
 		skuId: string;
+		trialClipIds: string[];
 	};
 }): Promise<AdoptedCopy> {
 	if (config.engine !== "codex") return copyLocal(input);
@@ -132,6 +134,7 @@ export async function composeCopy({
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({
 			action: "copy",
+			trialClipIds: config.trialClipIds,
 			query: input.goal,
 			projectId: config.projectId,
 			productId: config.productId,

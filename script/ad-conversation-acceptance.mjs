@@ -483,6 +483,25 @@ try {
 				run: inquiry.runId,
 			}),
 		);
+	} else if (scenario === "project-tabs") {
+		const bar = page.getByRole("banner", { name: "项目栏" });
+		const request = await send("帮我新建一个项目，然后制作一条关于剪刀锋利展示的15秒视频");
+		assert.match(request.text, /项目名称/);
+		const followup = await send("新项目2");
+		assert.equal(followup.runId, request.runId);
+		assert.notEqual(followup.project, request.project);
+		assert.ok(/规格|商品|文案|侧重|卖点|脚本/.test(followup.text), followup.text);
+		assert.equal(page.url(), projectUrl);
+		const tab = bar.getByRole("button", { name: "打开项目，新项目2", exact: true });
+		assert.equal(await tab.count(), 1);
+		await page.reload();
+		await tab.click();
+		await bar.getByRole("button", { name: "修改项目名称，当前为新项目2" }).waitFor();
+		assert.ok(page.url().endsWith("/" + followup.project));
+		await page.getByText("帮我新建一个项目，然后制作一条关于剪刀锋利展示的15秒视频", { exact: true }).waitFor();
+		await bar.getByRole("button", { name: "打开项目，松柏项目", exact: true }).click();
+		await bar.getByRole("button", { name: "修改项目名称，当前为松柏项目" }).waitFor();
+		assert.equal(await getDraft(A), undefined);
 	} else if (scenario === "create") {
 		const first = await send(named);
 		assert.ok(first.runId);
@@ -536,6 +555,8 @@ try {
 		);
 		assert.equal(failedCreate.receipt.status, "failed");
 		assert.equal(failedCreate.receipt.businessResult, "error");
+		const bar = page.getByRole("banner", { name: "项目栏" });
+		assert.equal(await bar.getByRole("button", { name: "打开项目，保存失败测试" }).count(), 0);
 		console.log("CREATED", result.project, "FAILURE", failed.text);
 	} else if (scenario === "waiting") {
 		const q = await send(board);

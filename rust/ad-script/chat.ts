@@ -36,7 +36,7 @@ const discussion =
 
 // Quoted copy, pasted script lines and examples describe content. Only the
 // surrounding request can authorize a change to the current editing session.
-function requestText(message: string) {
+export function requestText(message: string) {
 	return message
 		.split(/\n(?=\s*(?:\d+\s*[-–—]|第.{1,4}镜[：:]))/, 1)[0]
 		.replace(/「[^」]*」|“[^”]*”|‘[^’]*’|"[^"\n]*"/g, (literal) =>

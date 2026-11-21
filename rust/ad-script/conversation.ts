@@ -3,6 +3,7 @@ import {
 	fixedChatPlan,
 	mentionedShot,
 	requestsNewStoryboard,
+	requestText,
 	statedFocus,
 } from "./chat";
 import { parseProjectRequests, type ProjectChoice } from "./project-requests";
@@ -29,12 +30,10 @@ export interface WaitingSlot {
 	choices?: SlotChoice[];
 }
 export function anotherAdvertisement(message: string) {
-	return (
-		!asksForExplanation(message) &&
-		/(?:另(?:外)?(?:再)?(?:做|写|剪|起草|制作|新建)?(?:一条|一个|一支|一份)|再(?:做|写|剪|起草|制作)(?:一条|一个|一支)|新(?:的)?(?:一条)?广告项目|新建(?:广告)?项目).{0,24}(?:广告|项目|脚本|分镜)|新建(?:广告)?项目/.test(
-			message,
-		)
-	);
+	const request = requestText(message);
+	if (asksForExplanation(request) || /(?:不要|不用|别|无需|如何|怎么)(?:再)?(?:新建|创建)/.test(request))
+		return false;
+	return /(?:新建|创建)(?:一个|个)?(?:新的?)?(?:广告)?项目|(?:另(?:外)?(?:再)?(?:做|写|剪|起草|制作|新建)?(?:一条|一个|一支|一份)|再(?:做|写|剪|起草|制作)(?:一条|一个|一支)|新(?:的)?(?:一条)?广告项目).{0,24}(?:广告|项目|脚本|分镜)/.test(request);
 }
 export function nameForNewProject(text: string, bare = false) {
 	const given = text.match(

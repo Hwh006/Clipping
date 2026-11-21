@@ -97,16 +97,20 @@ export function ClipRows({
 						className="min-w-0 rounded-md border p-2 text-xs"
 					>
 						<div>
-							<p className="font-medium">{s.description || "可用片段"}</p>
-							<small className="text-muted-foreground">
+							<p className="font-medium">
 								{assets.length > 1 && original && original.filename + " · "}
-								{s.category && s.category + " · "}
 								{s.sourceInSec.toFixed(2)}–{s.sourceOutSec.toFixed(2)} 秒
-							</small>
+								{s.category && " · " + s.category}
+							</p>
+							{s.description && <p className="mt-1">{s.description}</p>}
 						</div>
-						<dl className="my-2 grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-2">
-							<TagFields tags={s.tags} fallback="片段标签" />
-						</dl>
+						{s.tags.length ? (
+							<dl className="my-2 grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-2">
+								<TagFields tags={s.tags} fallback="片段标签" />
+							</dl>
+						) : (
+							<p className="my-2 text-muted-foreground">暂无片段标签</p>
+						)}
 						<div className="my-1 flex flex-wrap gap-2">
 							<Button
 								size="sm"

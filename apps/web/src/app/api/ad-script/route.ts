@@ -14,6 +14,7 @@ import {
 } from "../../../../../../rust/ad-script/chat";
 import { z } from "zod";
 import { copySchema, copyPrompt, checkedCopy } from "../../../../../../rust/ad-script/copy";
+import { rankedByIntent } from "../../../../../../rust/ad-script/search";
 
 export const runtime = "nodejs";
 const text = z.string().max(1500);
@@ -126,13 +127,23 @@ export async function POST(request: Request) {
 			)
 		)
 			throw new Error("分镜所属规格与本次任务不符。");
-		if (body.action === "copy") {
-			if (!body.copy) throw new Error("请提供文案需求。");
-			return Response.json(checkedCopy(await runModel({ prompt: copyPrompt(body.copy),signal: request.signal,outputSchema: copySchema }), body.copy));
-		}
-		if (body.action === "draft" && body.trialClipIds) {
+		if (body.action !== "amend" && body.trialClipIds) {
 			const allowed = new Set(body.trialClipIds);
 			catalog.clips = catalog.clips.filter((clip) => clip.productId === body.productId && clip.skuId === body.skuId && allowed.has(clip.id));
+		}
+		if (body.action === "copy") {
+			if (!body.copy) throw new Error("请提供文案需求。");
+			const ranked = rankedByIntent(
+				body.copy.goal,
+				body.trialClipIds ? catalog.clips : [],
+			);
+			const observations = [...new Set(ranked.map(({ clip }) => clip.label))].slice(0, 16);
+			const value = await runModel({
+				prompt: copyPrompt(body.copy, observations),
+				signal: request.signal,
+				outputSchema: copySchema,
+			});
+			return Response.json(checkedCopy(value, body.copy));
 		}
 		const input: AmendInput = {
 			...body,

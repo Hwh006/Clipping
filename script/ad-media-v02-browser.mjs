@@ -241,6 +241,24 @@ try {
 		assert.equal(a.boundSkuId, null);
 		assert.equal(a.latestRunId, null);
 	}
+	const display = seeds.display;
+	assert.ok(display.segments.length >= 2);
+	await list.getByRole("option", { name: "display.mp4", exact: true }).click();
+	await detail.getByText(display.segments[0].description, { exact: true }).waitFor();
+	assert.equal(await detail.getByText(display.description, { exact: true }).count(), 0);
+	assert.deepEqual(await detail.locator(":scope > dl dt").allTextContents(),
+		["上传类别", "所属商品", "商品规格"]);
+	for (const segment of display.segments) {
+		const card = detail.getByRole("listitem").filter({ hasText: segment.description });
+		assert.ok((await card.textContent()).includes(
+			segment.sourceInSec.toFixed(2) + "–" + segment.sourceOutSec.toFixed(2) + " 秒",
+		));
+		const tags = await card.locator("dl > div").evaluateAll((fields) =>
+			fields.flatMap((field) => Array.from(field.querySelectorAll("dd > div > div"),
+				(badge) => field.querySelector("dt").textContent + "/" + badge.textContent)),
+		);
+		assert.deepEqual(tags.sort(), [...segment.tags].sort());
+	}
 	await list.getByRole("option", { name: "crossing.mp4", exact: true }).click();
 	await detail.getByText(source.description, { exact: true }).waitFor();
 	assert.equal(await detail.getByText("定位原片", { exact: true }).count(), 0);
@@ -266,7 +284,7 @@ try {
 	await page.getByText("已加入剪辑素材", { exact: true }).waitFor();
 	await more.click();
 	await page.getByRole("menuitem", { name: "查找片段" }).click();
-	const search = page.getByRole("dialog", { name: "查找片段" });
+	const search = page.getByRole("tabpanel", { name: "查找片段" });
 	await search.getByLabel("商品规格").selectOption(sku.skuId);
 	await search.getByLabel("画面要求").fill("西兰花");
 	await search.getByRole("button", { name: "查找片段" }).click();
@@ -330,7 +348,6 @@ try {
 		);
 		return { status: response.status, body: await response.json() };
 	};
-	const display = seeds.display;
 	const criteria = {
 		targetSkuId: sku.skuId,
 		criteria: { category: "产品展示" },

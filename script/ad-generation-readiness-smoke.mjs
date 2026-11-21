@@ -302,6 +302,7 @@ async function run(browser, scenario) {
 			],
 		};
 		if (scenario === "all-excluded") draft.shots[0].selectedIds = [];
+		if (scenario === "refresh-empty") draft.shots[0].candidateIds = [];
 		if (scenario === "query-error") draft.failures.pending = { attempts:1, reason:"检索超时" };
 		if (scenario === "button") {
 			draft.query = "验收剪刀使用演示，主推卖点：方便清洗，文案：剪完冲洗、擦干收好。";
@@ -404,6 +405,14 @@ async function run(browser, scenario) {
 			}
 			const test = scenario === "reorder" ? verifyCompoundAndStaleOrder : scenario === "manual" ? verifyManualEdits : scenario === "split" ? verifySplitReplacement : scenario === "subtitle" ? verifyNativeSubtitle : scenario === "export" ? verifyNativeExport : verifyExportOutcome;
 			await test({ page, projectId, draft, record, context, installFixtures, scenario });
+		} else if (scenario === "refresh-empty") {
+			const row = board.locator("tbody tr").first();
+			await row.getByRole("button", { name: "重新查片" }).click();
+			await row.getByRole("button", { name: "1 段候选" }).waitFor();
+			const saved = await record(page, tasksDb, "tasks", draft.id);
+			assert.deepEqual(saved.shots[0].candidateIds, [clip.id]);
+			assert.deepEqual(saved.shots[1], draft.shots[1]);
+			assert.deepEqual((await record(page, projectsDb, "projects", projectId)).scenes, projectBefore.scenes);
 		} else if (scenario === "query-error") {
 			await generation.click();
 			await board.getByText(/第 2 镜的候选查询失败/).waitFor();
