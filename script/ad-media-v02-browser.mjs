@@ -183,6 +183,13 @@ try {
 	const more = page.getByRole("button", { name: "更多媒体操作" });
 	const list = page.getByRole("listbox", { name: "素材", exact: true });
 	const detail = page.getByRole("region", { name: "素材详情" });
+	const categories = page.getByRole("tablist", { name: "素材分类" });
+	const categoryTab = (name) => categories.getByRole("tab", { name, exact: true });
+	const mediaCard = (name) => list.getByRole("option", { name, exact: true });
+	assert.deepEqual(await categories.getByRole("tab").allTextContents(), [
+		"全部", "操作演示", "产品展示",
+	]);
+	assert.equal(await categoryTab("全部").getAttribute("aria-selected"), "true");
 	const source = seeds.crossing.segments.find(
 		(s) => s.sourceInSec < 4 && s.sourceOutSec > 4,
 	);
@@ -243,7 +250,23 @@ try {
 	}
 	const display = seeds.display;
 	assert.ok(display.segments.length >= 2);
-	await list.getByRole("option", { name: "display.mp4", exact: true }).click();
+	for (const category of ["操作演示", "产品展示"]) {
+		await categoryTab(category).click();
+		await mediaCard(category + ".mp4").waitFor();
+		const other = category === "操作演示" ? "产品展示" : "操作演示";
+		assert.equal(await mediaCard(other + ".mp4").count(), 0);
+		assert.equal(await mediaCard("crossing.mp4").count(), category === "操作演示" ? 1 : 0);
+		await mediaCard("display.mp4").click();
+		const matching = display.segments.filter((segment) => segment.category === category);
+		assert.ok(matching.length);
+		await detail.getByText(matching[0].description, { exact: true }).waitFor();
+		assert.equal(await detail.getByRole("listitem").count(), matching.length);
+	}
+	await categoryTab("全部").click();
+	for (const filename of ["crossing.mp4", "display.mp4", "操作演示.mp4", "产品展示.mp4"]) {
+		await mediaCard(filename).waitFor();
+	}
+	await mediaCard("display.mp4").click();
 	await detail.getByText(display.segments[0].description, { exact: true }).waitFor();
 	assert.equal(await detail.getByText(display.description, { exact: true }).count(), 0);
 	assert.deepEqual(await detail.locator(":scope > dl dt").allTextContents(),
@@ -279,9 +302,11 @@ try {
 	await detail
 		.getByRole("listitem")
 		.filter({ hasText: source.description })
-		.getByRole("button", { name: "加入剪辑素材" })
+		.getByRole("button", { name: "添加片段到时间线" })
 		.click();
-	await page.getByText("已加入剪辑素材", { exact: true }).waitFor();
+	await page.getByText("片段已添加到时间线", { exact: true }).waitFor();
+	assert.equal(await mediaCard(source.description + ".mp4").count(), 0);
+	assert.equal(await mediaCard("crossing.mp4").count(), 1);
 	await more.click();
 	await page.getByRole("menuitem", { name: "查找片段" }).click();
 	const search = page.getByRole("tabpanel", { name: "查找片段" });
@@ -297,9 +322,10 @@ try {
 		.click();
 	results.search = await play("search");
 	await page.reload();
-	await list
-		.getByRole("option", { name: source.description + ".mp4", exact: true })
-		.waitFor();
+	await mediaCard("crossing.mp4").waitFor();
+	assert.equal(await mediaCard(source.description + ".mp4").count(), 0);
+	await mediaCard("crossing.mp4").click();
+	await detail.getByText(source.description, { exact: true }).waitFor();
 	const persisted = await page.evaluate(async (id) => {
 		const db = await new Promise((ok, fail) => {
 			const r = indexedDB.open("video-editor-media-" + id);
@@ -312,14 +338,15 @@ try {
 				.objectStore("media-metadata")
 				.getAll();
 			r.onsuccess = () => {
-				ok(r.result.map((a) => a.adSource));
+				ok(r.result.map(({ id, adSource }) => ({ id, adSource })));
 				db.close();
 			};
 			r.onerror = () => fail(r.error);
 		});
 	}, editorProject);
-	const imported = persisted.find((s) => s?.clipId === source.segmentId);
-	assert.ok(imported);
+	const mediaAsset = persisted.find((a) => a.adSource?.clipId === source.segmentId);
+	assert.ok(mediaAsset);
+	const { adSource: imported } = mediaAsset;
 	assert.deepEqual(
 		[
 			imported.sourceAssetId,
@@ -335,6 +362,24 @@ try {
 		],
 	);
 	assert.ok(imported.key.includes(encodeURIComponent(source.previewRef)));
+	const timelineVideoIds = await page.evaluate((id) => new Promise((ok, fail) => {
+		const request = indexedDB.open("video-editor-projects");
+		request.onerror = () => fail(request.error);
+		request.onsuccess = () => {
+			const db = request.result;
+			const project = db.transaction("projects").objectStore("projects").get(id);
+			project.onerror = () => fail(project.error);
+			project.onsuccess = () => {
+				ok(project.result.scenes.flatMap(({ tracks }) =>
+					[tracks.main, ...tracks.overlay].flatMap(({ elements }) =>
+						elements.filter(({ type }) => type === "video").map(({ mediaId }) => mediaId),
+					),
+				));
+				db.close();
+			};
+		};
+	}), editorProject);
+	assert.ok(timelineVideoIds.includes(mediaAsset.id));
 	const command = async (id, name, body) => {
 		const q = new URL("/api/ad-library/command/" + name, origin);
 		q.searchParams.set("projectId", id);

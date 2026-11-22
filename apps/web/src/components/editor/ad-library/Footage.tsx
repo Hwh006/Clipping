@@ -2,7 +2,9 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { TagFields } from "./media-tags";
 import { useEditor } from "@/editor/use-editor";
-import { importAdClip } from "@/lib/ad-timeline/media";
+import { checkProject, importAdClip } from "@/lib/ad-timeline/media";
+import { buildElementFromMedia } from "@/timeline/element-utils";
+import { mediaTimeFromSeconds, roundMediaTime } from "@/wasm";
 import { api } from "./client";
 import { toast } from "sonner";
 
@@ -48,11 +50,13 @@ export function ClipRows({
 	const [importing, setImporting] = useState(false);
 	async function addClip({ s, a }: { s: Segment; a: Asset }) {
 		const projectId = editor.project.getActiveOrNull()?.metadata.id;
+		const sceneId = editor.scenes.getActiveSceneOrNull()?.id;
+		const startTime = editor.playback.getCurrentTime();
 		const product = products.find(
 			(p) =>
 				p.status === "active" && p.skus.some((sku) => sku.skuId === s.skuId),
 		);
-		if (!projectId || !product || importing) return;
+		if (!projectId || !sceneId || !product || importing) return;
 		setImporting(true);
 		try {
 			const verified = await api.command<Segment>({
@@ -65,22 +69,53 @@ export function ClipRows({
 					sourceOut: s.sourceOutSec,
 				},
 			});
-			const item = await importAdClip({ editor, projectId, clip: {
-					id: s.segmentId,
+			const item = await importAdClip({
+				editor,
+				projectId,
+				clip: {
+					id: verified.segmentId,
 					sourceAssetId: verified.sourceAssetId,
-					skuId: s.skuId,
+					skuId: verified.skuId,
 					productId: product.productId,
-					label: s.description,
-					tags: s.tags,
-					sourceUrl: api.mediaUrl(s.sourceRef),
-					previewUrl: api.mediaUrl(s.previewRef),
+					label: verified.description,
+					tags: verified.tags,
+					sourceUrl: api.mediaUrl(verified.sourceRef),
+					previewUrl: api.mediaUrl(verified.previewRef),
 					sourceName: a.filename,
-					sourceIn: s.sourceInSec,
-					sourceOut: s.sourceOutSec,
+					sourceIn: verified.sourceInSec,
+					sourceOut: verified.sourceOutSec,
 				},
 				segment: true,
 			});
-			toast.success("已加入剪辑素材", { description: item.name });
+			checkProject({ editor, projectId });
+			if (editor.scenes.getActiveSceneOrNull()?.id !== sceneId)
+				throw new Error("时间线已切换，请在原场景重新添加。");
+			const sourceSeconds = item.duration ?? 0;
+			const duration = Math.min(
+				sourceSeconds,
+				verified.sourceOutSec - verified.sourceInSec,
+			);
+			if (duration <= 0) throw new Error("无法读取片段时长。");
+			const sourceDuration = mediaTimeFromSeconds({ seconds: sourceSeconds });
+			const element = buildElementFromMedia({
+				mediaId: item.id,
+				mediaType: "video",
+				name: item.name,
+				duration: sourceDuration,
+				startTime,
+			});
+			if (element.type !== "video") throw new Error("无法创建视频片段。");
+			const clipDuration = mediaTimeFromSeconds({ seconds: duration });
+			const inserted = editor.timeline.insertElement({
+				element: {
+					...element,
+					duration: clipDuration,
+					trimEnd: roundMediaTime({ time: sourceDuration - clipDuration }),
+				},
+				placement: { mode: "auto" },
+			});
+			if (inserted)
+				toast.success("片段已添加到时间线", { description: item.name });
 		} catch (e) {
 			toast.error(e instanceof Error ? e.message : String(e));
 		} finally {
@@ -140,7 +175,7 @@ export function ClipRows({
 									}
 									onClick={() => void addClip({ s, a: original })}
 								>
-									加入剪辑素材
+									添加片段到时间线
 								</Button>
 							)}
 						</div>

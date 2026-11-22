@@ -2,6 +2,7 @@ import type { ElementType } from "react";
 import { Package } from "lucide-react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import type { UploadCategory } from "@/components/editor/ad-library/types";
 import {
 	ArrowRightDoubleIcon,
 	ClosedCaptionIcon,
@@ -81,6 +82,7 @@ export const tabs = {
 >;
 
 export type MediaViewMode = "grid" | "list";
+export type MediaCategory = "全部" | UploadCategory;
 export type MediaSortKey = "name" | "type" | "duration" | "size";
 export type MediaSortOrder = "asc" | "desc";
 
@@ -92,6 +94,8 @@ interface AssetsPanelStore {
 	clearHighlight: () => void;
 
 	/* Media */
+	mediaCategory: MediaCategory;
+	setMediaCategory: (category: MediaCategory) => void;
 	mediaViewMode: MediaViewMode;
 	setMediaViewMode: (mode: MediaViewMode) => void;
 	mediaSortBy: MediaSortKey;
@@ -106,8 +110,14 @@ export const useAssetsPanelStore = create<AssetsPanelStore>()(
 			setActiveTab: (tab) => set({ activeTab: tab }),
 			highlightMediaId: null,
 			requestRevealMedia: (mediaId) =>
-				set({ activeTab: "media", highlightMediaId: mediaId }),
+				set({
+					activeTab: "media",
+					mediaCategory: "全部",
+					highlightMediaId: mediaId,
+				}),
 			clearHighlight: () => set({ highlightMediaId: null }),
+			mediaCategory: "全部",
+			setMediaCategory: (mediaCategory) => set({ mediaCategory }),
 			mediaViewMode: "grid",
 			setMediaViewMode: (mode) => set({ mediaViewMode: mode }),
 			mediaSortBy: "name",

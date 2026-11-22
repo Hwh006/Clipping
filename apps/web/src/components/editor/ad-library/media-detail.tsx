@@ -3,7 +3,13 @@ import { X, Play, CircleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TagFields, Tags } from "./media-tags";
 import { ClipRows, SkuOptions } from "./Footage";
-import { statusText, type Asset, type ViewMedia } from "./types";
+import {
+	segmentsForCategory,
+	statusText,
+	type Asset,
+	type UploadCategory,
+	type ViewMedia,
+} from "./types";
 import type { useMediaLibrary } from "./use-media-library";
 import type { MediaAsset } from "@/media/types";
 
@@ -18,6 +24,7 @@ function Field({ title, children }: { title: string; children: ReactNode }) {
 
 export function MediaDetail({
 	asset,
+	category,
 	local,
 	library,
 	close,
@@ -27,6 +34,7 @@ export function MediaDetail({
 	addToProject,
 }: {
 	asset?: Asset;
+	category?: UploadCategory;
 	local?: MediaAsset;
 	library: ReturnType<typeof useMediaLibrary>;
 	close: () => void;
@@ -45,10 +53,11 @@ export function MediaDetail({
 	const failureRef = useRef<HTMLParagraphElement>(null);
 	const clipsRef = useRef<HTMLElement>(null);
 	const filename = local?.name ?? asset?.filename;
-	const segments =
-		asset?.segments.filter(
-			(s) => !local?.adSource?.clipId || s.segmentId === local.adSource.clipId,
-		) ?? [];
+	const segments = asset
+		? category
+			? segmentsForCategory({ asset, category })
+			: asset.segments
+		: [];
 	const canBind =
 		!!sku &&
 		sku !== asset?.boundSkuId &&

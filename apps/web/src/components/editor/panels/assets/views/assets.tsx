@@ -70,6 +70,7 @@ import { MediaDialogs } from "@/components/editor/ad-library/media-dialogs";
 import { useMediaLibrary } from "@/components/editor/ad-library/use-media-library";
 import { MediaDetail } from "@/components/editor/ad-library/media-detail";
 import {
+	segmentsForCategory,
 	statusText,
 	type Asset,
 	type UploadCategory,
@@ -79,6 +80,9 @@ import {
 	ResizablePanel,
 	ResizableHandle,
 } from "@/components/ui/resizable";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+
+const mediaCategories = ["全部", "操作演示", "产品展示"] as const;
 
 type MediaEntry = {
 	id: string;
@@ -94,6 +98,7 @@ function catalogSource(asset: Asset): MediaAsset["adSource"] {
 	if (!asset.boundSkuId) return;
 	const sourceUrl = api.mediaUrl(asset.mediaRef);
 	return {
+		sourceAssetId: asset.assetId,
 		skuId: asset.boundSkuId,
 		sourceName: asset.filename,
 		sourceUrl,
@@ -230,6 +235,8 @@ export function MediaView() {
 	}
 
 	const {
+		mediaCategory,
+		setMediaCategory,
 		mediaViewMode,
 		setMediaViewMode,
 		highlightMediaId,
@@ -335,11 +342,13 @@ export function MediaView() {
 		);
 		const represented = new Set<string>();
 		const result: MediaEntry[] = [];
-		for (const local of mediaFiles.filter((f) => !f.ephemeral)) {
+		for (const local of mediaFiles) {
+			// The timeline may keep a local copy of a published clip for playback.
+			if (local.ephemeral || local.adSource?.clipId) continue;
 			const catalog =
 				byId.get(local.adLibraryAssetId ?? "") ??
 				byUrl.get(local.adSource?.sourceUrl ?? "");
-			if (catalog && !local.adSource?.clipId) represented.add(catalog.assetId);
+			if (catalog) represented.add(catalog.assetId);
 			result.push({
 				id: local.id,
 				local,
@@ -386,10 +395,7 @@ export function MediaView() {
 		const catalogIds = [
 			...new Set(
 				selectedEntries.flatMap(({ local, catalog }) => {
-					// A trimmed segment is a separate local entry, even when its original is in the library.
-					const id =
-						!local?.adSource?.clipId &&
-						(catalog?.assetId ?? local?.adLibraryAssetId);
+					const id = catalog?.assetId ?? local?.adLibraryAssetId;
 					return id ? [id] : [];
 				}),
 			),
@@ -435,28 +441,56 @@ export function MediaView() {
 		});
 	};
 
+	const highlighted = highlightMediaId
+		? mediaFiles.find((file) => file.id === highlightMediaId)?.adSource
+		: undefined;
+	const revealId = highlighted?.clipId
+		? entries.find(
+				({ catalog, local }) =>
+					(catalog && catalog.assetId === highlighted.sourceAssetId) ||
+					local?.adSource?.sourceUrl === highlighted.sourceUrl,
+			)?.id
+		: highlightMediaId;
+	const category = mediaCategory === "全部" ? undefined : mediaCategory;
 	const visibleEntries = useMemo(() => {
 		const query = filter.trim().toLocaleLowerCase();
-		if (!query) return entries;
 		const owners = new Map(
 			library.products.flatMap((p) =>
 				p.skus.map((s) => [s.skuId, p.name + " " + s.name] as const),
 			),
 		);
-		return entries.filter(({ name, catalog }) =>
-			[
+		return entries.filter(({ id, name, catalog }) => {
+			const segments =
+				catalog && category
+					? segmentsForCategory({ asset: catalog, category })
+					: (catalog?.segments ?? []);
+			if (
+				category &&
+				!segments.length &&
+				(catalog?.segments.length || catalog?.uploadCategory !== category)
+			)
+				return false;
+			if (!query || id === revealId) return true;
+			const tags =
+				category && catalog?.segments.length
+					? []
+					: [...(catalog?.tags ?? []), ...(catalog?.contentTypes ?? [])];
+			return [
 				name,
 				owners.get(catalog?.boundSkuId ?? ""),
-				...(catalog?.tags ?? []),
-				...(catalog?.contentTypes ?? []),
-			].some((value) => value?.toLocaleLowerCase().includes(query)),
-		);
-	}, [filter, entries, library.products]);
+				...tags,
+				...segments.flatMap((segment) => [
+					segment.description,
+					...segment.tags,
+				]),
+			].some((value) => value?.toLocaleLowerCase().includes(query));
+		});
+	}, [category, filter, entries, library.products, revealId]);
 	const orderedMediaIds = useMemo(
 		() => visibleEntries.map((item) => item.id),
 		[visibleEntries],
 	);
-	const current = entries.find(
+	const current = visibleEntries.find(
 		(item) => item.id === selected && item.type !== "audio",
 	);
 
@@ -509,70 +543,89 @@ export function MediaView() {
 						contentClassName="h-full"
 						{...dragProps}
 					>
-						{entries.length > 0 && (
-							<label className="mb-2 flex h-7 items-center gap-1.5 rounded border bg-background px-2 text-muted-foreground">
-								<SearchIcon className="size-3.5 shrink-0" />
-								<input
-									aria-label="筛选素材"
-									placeholder="搜索素材、商品或标签"
-									className="min-w-0 flex-1 text-xs text-foreground outline-none"
-									value={filter}
-									onChange={(e) => {
-										setFilter(e.target.value);
-										select(null);
-									}}
-								/>
-							</label>
-						)}
-						{library.error && (
-							<div
-								role="alert"
-								className="mb-2 flex items-center gap-2 text-xs text-destructive"
-							>
-								<span className="min-w-0 break-all">{library.error}</span>
-								<Button
-									variant="ghost"
-									size="sm"
-									onClick={retryAddition ?? library.reload}
-								>
-									重试
-								</Button>
-							</div>
-						)}
-						{isDragOver || entries.length === 0 ? (
-							<MediaDragOverlay
-								isVisible={true}
-								isProcessing={isProcessing}
-								progress={progress}
-								onClick={openFilePicker}
-							/>
-						) : !visibleEntries.length ? (
-							<p className="py-3 text-center text-xs text-muted-foreground">
-								没有匹配的素材
-							</p>
-						) : (
-							<SelectableSurface
-								ariaLabel="素材"
-								orderedIds={orderedMediaIds}
-								revealId={highlightMediaId}
-								onRevealComplete={clearHighlight}
-							>
-								<MediaScopeRegistrar />
-								<MediaItemList
-									items={visibleEntries}
-									onAdd={(entry) =>
-										addToTimeline({
-											entry,
-											startTime: editor.playback.getCurrentTime(),
-										})
-									}
-									busy={library.busy}
-									onSelect={select}
-									mode={mediaViewMode}
-									onRemove={handleRemove}
-								/>
-							</SelectableSurface>
-						)}
+						<Tabs
+							value={mediaCategory}
+							onValueChange={(value) => {
+								const chosen = mediaCategories.find(
+									(category) => category === value,
+								);
+								if (chosen) setMediaCategory(chosen);
+							}}
+						>
+							<TabsList aria-label="素材分类" className="mb-2">
+								{mediaCategories.map((value) => (
+									<TabsTrigger key={value} value={value} className="text-xs">
+										{value}
+									</TabsTrigger>
+								))}
+							</TabsList>
+							<TabsContent key={mediaCategory} value={mediaCategory}>
+								{entries.length > 0 && (
+									<label className="mb-2 flex h-7 items-center gap-1.5 rounded border bg-background px-2 text-muted-foreground">
+										<SearchIcon className="size-3.5 shrink-0" />
+										<input
+											aria-label="筛选素材"
+											placeholder="搜索素材、商品或标签"
+											className="min-w-0 flex-1 text-xs text-foreground outline-none"
+											value={filter}
+											onChange={(e) => {
+												setFilter(e.target.value);
+												select(null);
+											}}
+										/>
+									</label>
+								)}
+								{library.error && (
+									<div
+										role="alert"
+										className="mb-2 flex items-center gap-2 text-xs text-destructive"
+									>
+										<span className="min-w-0 break-all">{library.error}</span>
+										<Button
+											variant="ghost"
+											size="sm"
+											onClick={retryAddition ?? library.reload}
+										>
+											重试
+										</Button>
+									</div>
+								)}
+								{isDragOver || entries.length === 0 ? (
+									<MediaDragOverlay
+										isVisible={true}
+										isProcessing={isProcessing}
+										progress={progress}
+										onClick={openFilePicker}
+									/>
+								) : !visibleEntries.length ? (
+									<p className="py-3 text-center text-xs text-muted-foreground">
+										没有匹配的素材
+									</p>
+								) : (
+									<SelectableSurface
+										ariaLabel="素材"
+										orderedIds={orderedMediaIds}
+										revealId={revealId}
+										onRevealComplete={clearHighlight}
+									>
+										<MediaScopeRegistrar />
+										<MediaItemList
+											items={visibleEntries}
+											onAdd={(entry) =>
+												addToTimeline({
+													entry,
+													startTime: editor.playback.getCurrentTime(),
+												})
+											}
+											busy={library.busy}
+											onSelect={select}
+											mode={mediaViewMode}
+											onRemove={handleRemove}
+										/>
+									</SelectableSurface>
+								)}
+							</TabsContent>
+						</Tabs>
 					</PanelView>
 				</ResizablePanel>
 				{current && (
@@ -592,6 +645,7 @@ export function MediaView() {
 								key={current.id + ":" + (current.catalog?.bindingRevision ?? 0)}
 								local={current.local}
 								asset={current.catalog}
+								category={category}
 								library={{ ...library, busy: isProcessing || library.busy }}
 								close={() => select(null)}
 								view={setPreview}

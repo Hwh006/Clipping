@@ -72,7 +72,7 @@ export class InsertElementCommand extends Command {
 		if (isPicture && this.savedState.main.adSkuId) {
 			const source = editor.media.getAssets().find(asset => asset.id === newElement.mediaId)?.adSource;
 			if (source?.skuId !== this.savedState.main.adSkuId) {
-				toast.error("请先在广告素材库中绑定当前规格，并将可用片段加入剪辑素材。");
+				toast.error("素材规格与当前广告分镜不一致，请选择同规格的素材。");
 				return;
 			}
 			newElement.ad ??= { role: "picture", rowId: `manual-${newElement.id}`, clipId: source.clipId, tags: source.tags };
