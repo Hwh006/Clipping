@@ -8,6 +8,7 @@ export type Sku = {
 export type Product = {
 	productId: string;
 	name: string;
+	category?: string;
 	functions: string;
 	uses: string;
 	problemsSolved: string;

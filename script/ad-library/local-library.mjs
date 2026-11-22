@@ -539,13 +539,16 @@ export async function handle(request, parts) {
 			/^[a-f\d]{64}$/.test(sub || "") &&
 			filename
 		) {
+			const type = mediaTypes[extname(filename).toLowerCase()];
+			const preview = param("preview") === "1" && type?.startsWith("image/");
 			return await streamFile(
 				request,
 				join(home, "ad-attachments", sub),
-				"application/octet-stream",
+				preview ? type : "application/octet-stream",
 				{
 					"content-disposition":
-						"attachment; filename*=UTF-8''" + encodeURIComponent(filename),
+						(preview ? "inline" : "attachment") +
+						"; filename*=UTF-8''" + encodeURIComponent(filename),
 				},
 			);
 		}

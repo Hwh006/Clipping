@@ -19,6 +19,7 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PanelView } from "@/components/editor/panels/assets/views/base-panel";
 import { api, ApiError } from "./client";
@@ -26,11 +27,12 @@ import type { Product, Sku } from "./types";
 
 const fields = [
 	["name", "商品名称"],
+	["category", "商品类型"],
+	["problemsSolved", "解决的问题"],
+	["sellingPoints", "核心卖点"],
 	["functions", "功能"],
 	["uses", "用途"],
-	["problemsSolved", "解决的问题"],
-	["sellingPoints", "卖点"],
-	["basicInfo", "基本信息（选填）"],
+	["basicInfo", "商品描述"],
 ] as const;
 
 type ProductDialog =
@@ -46,6 +48,10 @@ function attachmentName(ref: string) {
 	} catch {
 		return name;
 	}
+}
+
+function isProductImage(ref: string) {
+	return /\.(?:jpe?g|png|webp)$/i.test(attachmentName(ref));
 }
 
 function errorMessage(error: unknown) {
@@ -191,17 +197,22 @@ export function ProductManagementPanel({ projectId }: { projectId: string }) {
 										<span className="block truncate text-sm font-medium">
 											{product.name}
 										</span>
-										<span className="block truncate text-xs text-muted-foreground">
-											{product.sellingPoints}
+										{product.category && (
+											<span className="block truncate text-xs text-muted-foreground">
+												{product.category}
+											</span>
+										)}
+										{product.sellingPoints && (
+											<span className="line-clamp-2 whitespace-pre-line text-xs text-muted-foreground">
+												{product.sellingPoints}
+											</span>
+										)}
+									</span>
+									{product.status !== "active" && (
+										<span className="shrink-0 text-xs text-muted-foreground">
+											{product.status === "inactive" ? "已停用" : "已删除"}
 										</span>
-									</span>
-									<span className="shrink-0 text-xs text-muted-foreground">
-										{product.status === "active"
-											? `${product.skus.length} 个规格`
-											: product.status === "inactive"
-												? "已停用"
-												: "已删除"}
-									</span>
+									)}
 									<ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
 								</button>
 							</li>
@@ -349,7 +360,7 @@ function RecordEditor({
 	const running = useRef(false);
 	const title = isProduct
 		? product
-			? "商品档案"
+			? product.name
 			: "新增商品"
 		: sku
 			? "商品规格"
@@ -419,17 +430,35 @@ function RecordEditor({
 						<fieldset disabled={busy || !editable} className="grid gap-4">
 							{isProduct ? (
 								<div className="grid gap-4 sm:grid-cols-2">
-									{fields.map(([name, label]) => (
-										<label className="grid gap-1.5 text-sm" key={name}>
-											{label}
-											<Input
-												name={name}
-												aria-invalid={name === invalidField || undefined}
-												defaultValue={product?.[name] ?? ""}
-												required={name !== "basicInfo"}
-											/>
-										</label>
-									))}
+									{fields.map(([name, label]) => {
+										const singleLine = name === "name" || name === "category";
+										const Field = singleLine ? Input : Textarea;
+										const fieldId = formId + "-product-" + name;
+										return (
+											<div
+												className={
+													singleLine
+														? "grid gap-1.5 text-sm"
+														: "grid gap-1.5 text-sm sm:col-span-2"
+												}
+												key={name}
+											>
+												<label htmlFor={fieldId}>{label}</label>
+												<Field
+													id={fieldId}
+													name={name}
+													aria-invalid={name === invalidField || undefined}
+													defaultValue={product?.[name] ?? ""}
+													required={name !== "basicInfo" && name !== "category"}
+													placeholder={
+														name === "sellingPoints"
+															? "可分行填写多个卖点"
+															: undefined
+													}
+												/>
+											</div>
+										);
+									})}
 								</div>
 							) : (
 								<>
@@ -490,7 +519,7 @@ function RecordEditor({
 									htmlFor={formId + "-attachments"}
 									className="grid gap-1.5 text-sm"
 								>
-									商品资料（选填）
+									上传商品图片或资料
 									<Input
 										id={formId + "-attachments"}
 										type="file"
@@ -515,6 +544,30 @@ function RecordEditor({
 								</label>
 							)}
 						</fieldset>
+						{isProduct && refs.some(isProductImage) && (
+							<section
+								aria-label="商品图片"
+								className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3"
+							>
+								{refs.filter(isProductImage).map((ref) => (
+									<figure key={ref} className="min-w-0">
+										{/* Local attachments are served by the workbench endpoint. */}
+										{/* eslint-disable-next-line @next/next/no-img-element */}
+										<img
+											src={
+												api.productAttachmentUrl({ projectId, ref }) +
+												"?preview=1"
+											}
+											alt={attachmentName(ref)}
+											className="aspect-square w-full rounded-md border bg-muted object-contain"
+										/>
+										<figcaption className="truncate text-xs text-muted-foreground">
+											{attachmentName(ref)}
+										</figcaption>
+									</figure>
+								))}
+							</section>
+						)}
 						{isProduct &&
 							refs.map((ref) => (
 								<div

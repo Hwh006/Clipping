@@ -621,17 +621,30 @@ try {
 		await button("新增商品").click();
 		for (const [label, value] of [
 			["商品名称", "界面证据商品"],
+			["商品类型", "厨房工具"],
 			["功能", "剪切"],
 			["用途", "烹饪"],
 			["解决的问题", "处理食材"],
-			["卖点", "易握"],
+			["核心卖点", "易握\n便于清洁"],
+			["商品描述", "用来处理食材的厨房剪刀。"],
 		])
 			await page.getByLabel(label, { exact: true }).fill(value);
+		await page.getByLabel("上传商品图片或资料").setInputFiles({
+			name: "商品图.png",
+			mimeType: "image/png",
+			buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aUl0AAAAASUVORK5CYII=", "base64"),
+		});
+		await page.getByRole("img", { name: "商品图.png" }).waitFor();
 		await button("保存商品").click();
-		await page
-			.getByRole("list", { name: "商品档案列表" })
-			.getByText("界面证据商品")
-			.waitFor();
+		const item = page.getByRole("list", { name: "商品档案列表" }).getByRole("button", { name: /界面证据商品/ });
+		await item.getByText("厨房工具").waitFor();
+		await item.click();
+		assert.equal(await page.getByLabel("核心卖点", { exact: true }).inputValue(), "易握\n便于清洁");
+		assert.equal(await page.getByLabel("商品描述", { exact: true }).inputValue(), "用来处理食材的厨房剪刀。");
+		const photo = page.getByRole("img", { name: "商品图.png" });
+		await photo.waitFor();
+		await photo.evaluate((element) => element.decode());
+		await page.getByRole("dialog").getByRole("button", { name: "关闭", exact: true }).click();
 		await tab("商品规格").click();
 		await button("新增规格").click();
 		await page.getByLabel("规格名称").fill("短柄");
