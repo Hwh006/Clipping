@@ -28,11 +28,7 @@ import type { Product, Sku } from "./types";
 const fields = [
 	["name", "商品名称"],
 	["category", "商品类型"],
-	["problemsSolved", "解决的问题"],
 	["sellingPoints", "核心卖点"],
-	["functions", "功能"],
-	["uses", "用途"],
-	["basicInfo", "商品描述"],
 ] as const;
 
 type ProductDialog =
@@ -351,6 +347,17 @@ function RecordEditor({
 	const editable = !product || product.status === "active";
 	const formId = useId();
 	const [refs, setRefs] = useState(product?.attachmentRefs ?? []);
+	const imageRefs = refs.filter(isProductImage);
+	const imageKey = JSON.stringify(imageRefs);
+	const [generated, setGenerated] = useState<{
+		imageKey: string;
+		text: string;
+	}>();
+	const [describing, setDescribing] = useState(false);
+	const description =
+		generated?.imageKey === imageKey
+			? generated.text
+			: (product?.basicInfo ?? "");
 	const [pendingStatus, setPendingStatus] = useState<
 		"inactive" | "deleted" | null
 	>(null);
@@ -449,7 +456,7 @@ function RecordEditor({
 													name={name}
 													aria-invalid={name === invalidField || undefined}
 													defaultValue={product?.[name] ?? ""}
-													required={name !== "basicInfo" && name !== "category"}
+													required={name !== "category"}
 													placeholder={
 														name === "sellingPoints"
 															? "可分行填写多个卖点"
@@ -544,12 +551,12 @@ function RecordEditor({
 								</label>
 							)}
 						</fieldset>
-						{isProduct && refs.some(isProductImage) && (
+						{isProduct && imageRefs.length > 0 && (
 							<section
 								aria-label="商品图片"
 								className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3"
 							>
-								{refs.filter(isProductImage).map((ref) => (
+								{imageRefs.map((ref) => (
 									<figure key={ref} className="min-w-0">
 										{/* Local attachments are served by the workbench endpoint. */}
 										{/* eslint-disable-next-line @next/next/no-img-element */}
@@ -567,6 +574,49 @@ function RecordEditor({
 									</figure>
 								))}
 							</section>
+						)}
+						{isProduct && (
+							<div className="mt-4 grid gap-2">
+								<div className="flex flex-wrap items-center justify-between gap-2">
+									<label className="text-sm" htmlFor={formId + "-basic-info"}>
+										商品描述
+									</label>
+									{editable && (
+										<Button
+											type="button"
+											size="sm"
+											variant="outline"
+											disabled={busy || !imageRefs.length}
+											onClick={() =>
+												void perform(async () => {
+													setDescribing(true);
+													try {
+														const result = await api.describeProductImages({
+															projectId,
+															refs: imageRefs,
+														});
+														setGenerated({
+															imageKey,
+															text: result.description,
+														});
+													} finally {
+														setDescribing(false);
+													}
+												})
+											}
+										>
+											{describing ? "正在生成描述…" : "用 AI 根据图片生成描述"}
+										</Button>
+									)}
+								</div>
+								<Textarea
+									id={formId + "-basic-info"}
+									name="basicInfo"
+									value={description}
+									readOnly
+									placeholder="上传商品图片后可生成描述"
+								/>
+							</div>
 						)}
 						{isProduct &&
 							refs.map((ref) => (

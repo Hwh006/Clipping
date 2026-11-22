@@ -48,6 +48,7 @@ import {
 	type WaitingSlot,
 } from "@/lib/ad-script/conversation";
 import { RuntimeEvents } from "./runtime-events";
+import { imageDataUrl } from "@/media/image-data-url";
 import { loadProjectQueue } from "./project-queue";
 import "./chat-sidebar.css";
 
@@ -291,21 +292,7 @@ function setPreference({ key, value }: { key: string; value: string }) {
 async function thumbnail(blob: Blob): Promise<string> {
 	if (blob.type !== "image/jpeg" && blob.type !== "image/png")
 		throw new Error("参考图支持 JPEG 和 PNG。");
-	const bitmap = await createImageBitmap(blob);
-	try {
-		const scale = Math.min(1, 960 / Math.max(bitmap.width, bitmap.height));
-		const canvas = document.createElement("canvas");
-		canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-		canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-		const ctx = canvas.getContext("2d");
-		if (!ctx) throw new Error("浏览器无法处理这张参考图。");
-		ctx.fillStyle = "#fff";
-		ctx.fillRect(0, 0, canvas.width, canvas.height);
-		ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-		return canvas.toDataURL("image/jpeg", 0.85);
-	} finally {
-		bitmap.close();
-	}
+	return imageDataUrl(blob);
 }
 
 export function ChatSidebar(props: ChatSidebarProps) {

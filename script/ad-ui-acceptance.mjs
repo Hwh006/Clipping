@@ -616,31 +616,44 @@ try {
 		};
 	});
 	await step("C24.3", async () => {
+		let descriptionRequests = 0;
+		await ctx.route("**/api/ad-script", async (route) => {
+			const payload = route.request().postDataJSON();
+			if (payload?.action !== "describe_product_images") return route.continue();
+			assert.deepEqual(Object.keys(payload).sort(), ["action", "images"]);
+			assert.equal(payload.images.length, 1);
+			assert.match(payload.images[0].dataUrl, /^data:image\/jpeg;base64,/);
+			descriptionRequests++;
+			return route.fulfill({ json: { description: "画面可见金属刀头和带颜色的握柄。" } });
+		});
 		await button("商品管理").click();
 		await tab("商品档案").click();
 		await button("新增商品").click();
 		for (const [label, value] of [
 			["商品名称", "界面证据商品"],
 			["商品类型", "厨房工具"],
-			["功能", "剪切"],
-			["用途", "烹饪"],
-			["解决的问题", "处理食材"],
 			["核心卖点", "易握\n便于清洁"],
-			["商品描述", "用来处理食材的厨房剪刀。"],
 		])
 			await page.getByLabel(label, { exact: true }).fill(value);
+		for (const label of ["解决的问题", "功能", "用途"])
+			assert.equal(await page.getByLabel(label, { exact: true }).count(), 0);
+		assert.equal(await button("用 AI 根据图片生成描述").isDisabled(), true);
 		await page.getByLabel("上传商品图片或资料").setInputFiles({
 			name: "商品图.png",
 			mimeType: "image/png",
-			buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aUl0AAAAASUVORK5CYII=", "base64"),
+			buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGMsXhPEgA0wYRUdtBIAJJ4BgaDQZPkAAAAASUVORK5CYII=", "base64"),
 		});
 		await page.getByRole("img", { name: "商品图.png" }).waitFor();
+		assert.equal(descriptionRequests, 0);
+		await button("用 AI 根据图片生成描述").click();
+		await page.waitForFunction(() => document.querySelector('textarea[name="basicInfo"]')?.value.includes("金属刀头"));
+		assert.equal(descriptionRequests, 1);
 		await button("保存商品").click();
 		const item = page.getByRole("list", { name: "商品档案列表" }).getByRole("button", { name: /界面证据商品/ });
 		await item.getByText("厨房工具").waitFor();
 		await item.click();
 		assert.equal(await page.getByLabel("核心卖点", { exact: true }).inputValue(), "易握\n便于清洁");
-		assert.equal(await page.getByLabel("商品描述", { exact: true }).inputValue(), "用来处理食材的厨房剪刀。");
+		assert.equal(await page.getByLabel("商品描述", { exact: true }).inputValue(), "画面可见金属刀头和带颜色的握柄。");
 		const photo = page.getByRole("img", { name: "商品图.png" });
 		await photo.waitFor();
 		await photo.evaluate((element) => element.decode());

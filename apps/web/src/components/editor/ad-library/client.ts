@@ -1,3 +1,5 @@
+import { imageDataUrl } from "@/media/image-data-url";
+
 const base = "/api/ad-library";
 const MEDIA_CHUNK_SIZE = 8 * 1024 * 1024;
 
@@ -59,6 +61,34 @@ export const api = {
 		ref: string;
 	}) {
 		return base + "/attachment/" + ref;
+	},
+	async describeProductImages({
+		projectId,
+		refs,
+	}: {
+		projectId: string;
+		refs: string[];
+	}) {
+		const images: { dataUrl: string }[] = [];
+		for (const ref of refs) {
+			const response = await fetch(
+				api.productAttachmentUrl({ projectId, ref }) + "?preview=1",
+			);
+			if (!response.ok)
+				throw new Error("有商品图片无法读取，请重新上传后重试。");
+			try {
+				images.push({ dataUrl: await imageDataUrl(await response.blob()) });
+			} catch (cause) {
+				throw new Error("有商品图片无法解码，请检查图片格式后重试。", { cause });
+			}
+		}
+		return checked<{ description: string }>(
+			await fetch("/api/ad-script", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ action: "describe_product_images", images }),
+			}),
+		);
 	},
 	async upload<T>({
 		file,

@@ -44,6 +44,13 @@ fs.writeFileSync(output, fs.readFileSync(${JSON.stringify(response)}));
 	);
 	assert.match(planned.prompt, /宿主按业务流程启用以下 Skill/);
 	assert.doesNotMatch(planned.prompt, /## 起草|## 交付|本次启用的 Skill/);
+	const imageDescription = await call(script, "ad-script", {
+		action: "describe_product_images",
+		images: [{ dataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGMsXhPEgA0wYRUdtBIAJJ4BgaDQZPkAAAAASUVORK5CYII=" }],
+	}, { description: "可见金属刀头和握柄。" });
+	assert.equal(imageDescription.value.description, "可见金属刀头和握柄。");
+	assert.match(imageDescription.prompt, /仅记录画面中能辨认/);
+	assert.match(imageDescription.prompt, /静态图片无法证明/);
 
 	const clip = {
 		id: "s1", productId: "shears", skuId: "red", sourceIn: 0, sourceOut: 5,
