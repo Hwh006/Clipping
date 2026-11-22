@@ -15,6 +15,7 @@ import { pipeline } from "node:stream/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { firstFrame } from "./thumbnail.mjs";
 import { initializeHome } from "./seed.mjs";
+import { preprocessingSkill } from "../../skills/registry.mjs";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
 const toolkit = resolve(
@@ -118,10 +119,15 @@ async function openLibrary() {
 		Boolean(process.env.OPENCUT_AD_FIXTURE),
 	);
 	const catalog = openCatalog(home);
-	const media = createMediaService(catalog);
+	const media = createMediaService(catalog, { preprocessingSkill });
 	const library = { id, path: join(home, "media") };
 	const { db } = catalog;
 	media.recover(library);
+
+	function requirePreprocessingSkill() {
+		if (!media.supportsPreprocessingSkill)
+			throw error("当前 OpenFilm-Ads 素材引擎版本不支持视频预处理 Skill，请更新本地素材引擎。", 503);
+	}
 
 	db.exec(`
 		CREATE TABLE IF NOT EXISTS opencut_project_asset_exclusion (
@@ -197,6 +203,8 @@ async function openLibrary() {
 		const excluded = excludedAssets(editorProject);
 		if (body.assetId && excluded.has(body.assetId))
 			throw error("原片不在本项目可用范围内", 404);
+		if (["bindAsset", "process_footage", "listAffectedAssets", "refreshAffectedAssets"].includes(name))
+			requirePreprocessingSkill();
 		if (name === "job_status" || name === "job_cancel" || name === "job_get") {
 			const job = await media.execute(library, "job_status", body);
 			if (excluded.has(job.assetId))
@@ -388,6 +396,7 @@ async function openLibrary() {
 				throw error("所选商品规格已不可用，请重新选择。", 422);
 			if (!skuId && !uploadCategory && skus.length === 1) skuId = skus[0].skuId;
 		}
+		if (skuId && !attachment) requirePreprocessingSkill();
 		const folder = attachment
 			? join(home, "ad-attachments")
 			: join(library.path, "assets", "uploads", randomUUID());

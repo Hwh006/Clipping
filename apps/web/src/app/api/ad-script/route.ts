@@ -15,6 +15,7 @@ import {
 import { z } from "zod";
 import { copySchema, copyPrompt, checkedCopy } from "../../../../../../rust/ad-script/copy";
 import { rankedByIntent } from "../../../../../../rust/ad-script/search";
+import { skillRegistry } from "@/lib/ad-runtime/skills-server";
 
 export const runtime = "nodejs";
 const text = z.string().max(1500);
@@ -88,7 +89,7 @@ export async function POST(request: Request) {
 			if (fixed) return Response.json(fixed);
 			const plan = parsePlan(
 				await runModel(
-					{ prompt: buildChatPrompt(chat),signal: request.signal,outputSchema: planSchema,images: chat.images },
+					{ prompt: buildChatPrompt({ ...chat, skills: skillRegistry().listSkills() }),signal: request.signal,outputSchema: planSchema,images: chat.images },
 				),
 			);
 			return Response.json(guardChatPlan(chat.message, plan));
@@ -133,13 +134,17 @@ export async function POST(request: Request) {
 		}
 		if (body.action === "copy") {
 			if (!body.copy) throw new Error("请提供文案需求。");
+			if (body.copy.mode === "optimize" && !body.copy.original.trim())
+				throw new Error("请提供要优化的原文。");
+			const registry = skillRegistry();
+			const skill = registry.activateSkill("ad-copy");
 			const ranked = rankedByIntent(
 				body.copy.goal,
 				body.trialClipIds ? catalog.clips : [],
 			);
 			const observations = [...new Set(ranked.map(({ clip }) => clip.label))].slice(0, 16);
 			const value = await runModel({
-				prompt: copyPrompt(body.copy, observations),
+				prompt: registry.modelSkillPrompt(skill) + "\n" + copyPrompt(body.copy, observations),
 				signal: request.signal,
 				outputSchema: copySchema,
 			});
@@ -151,7 +156,9 @@ export async function POST(request: Request) {
 			shots: (body.shots || []) as AdShot[],
 		};
 		const amend = body.action === "amend";
-		const prompt = buildPrompt(input, amend);
+		const registry = skillRegistry();
+		const skill = registry.activateSkill("storyboard");
+		const prompt = registry.modelSkillPrompt(skill) + "\n" + buildPrompt(input, amend);
 		const raw = await runModel({ prompt,signal: request.signal,outputSchema: storyboardSchema });
 		try {
 			return Response.json(materializeModel(raw, input, amend));

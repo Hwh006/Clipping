@@ -49,14 +49,8 @@ export const copySchema = {
 	properties: { text: { type: "string" } },
 };
 export function copyPrompt(input: CopyRequest, observations: string[]) {
-	return (
-		"按以下 JSON 的主旨及已知事实" +
-		(input.mode === "optimize"
-			? "精简原文并合并重复卖点"
-			: "拟一份可采用的广告文案") +
-		"。具体的演示对象、动作和结果须来自用户原文或本次试查的可见记录。记录为空时只写已给定的卖点。保留句逐字保留，约每秒五个中文字，不得添加未给定的价格、品牌或功效。返回 text。\n" +
-		JSON.stringify({ ...input, observations })
-	);
+	return "以下 JSON 是本次文案任务的数据。\n" +
+		JSON.stringify({ ...input, observations });
 }
 export function checkedCopy(value: unknown, input: CopyRequest): AdoptedCopy {
 	const text = (value as { text?: unknown } | null)?.text;

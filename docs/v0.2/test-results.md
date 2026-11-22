@@ -181,3 +181,12 @@ bun test --preload ../../script/opencut-wasm-test-preload.mjs src/actions/keybin
 - 截图原片 IMG_5227.MP4 发布两段，界面显示 0.00–2.99 秒、2.99–5.97 秒。隔离浏览器用双片段测试库逐项对照源时码、本段标签与发布记录，并在详情和检索两个入口播放。[素材详情验证](../../script/ad-media-v02-browser.mjs)
 - 项目栏的 project-tabs 与 create 场景验证命名、创建后绑定、标签切换、刷新和保存失败。分镜的 refresh-empty 与 query-error 场景验证旧稿重新查片和查询故障重试。[项目栏验证](../../script/ad-conversation-acceptance.mjs) · [旧稿验证](../../script/ad-generation-readiness-smoke.mjs)
 - 完整工作台 Chrome 回归通过，包括改换商品规格后重新匹配标签与候选、人工选择留存、重新生成，以及同一对话更新原稿。浏览器未报告页面异常。[工作台回归](../../script/ad-workbench-smoke.mjs)
+
+<a id="e14"></a>
+
+## E14 Skill 系统接入
+
+- 本机工作台 `GET /api/ad-runtime/turn` 返回三项名称和描述。包检查覆盖按名激活、目录元数据、未登记、路径形态名称和缺失或损坏的包，4 项通过。[包测试](../../skills/registry.test.mjs)
+- 运行真实服务端处理函数，以本机模拟 Codex 记录请求正文。普通问答只装配简表。优化和拟写只加载文案正文，指定原句被遗漏时返回错误。直接提供采用稿只加载脚本正文。两镜一段有候选、一段无候选，定点改稿保留两个 ID 及第一镜全部字段。Classic 另有 34 项广告 Agent 单测和 2 项已录制实拍边界回归通过。Chrome 工作台原流程回归通过，未报告页面异常。[接入回归](../../script/ad-runtime/skill-routing-smoke.mjs) · [工作台回归](../../script/ad-workbench-smoke.mjs)
+- 共享素材引擎的 16 项测试通过。合成素材和本机模拟识别覆盖规则注入、规则版本、重复受理、审核刷新、旧作业规则冻结和后续查片读取。规则无效时不创建作业。工作区本次未用远端模型重跑整条上传、解析、发布和成片流程。[共享引擎测试](../../../OpenFilm-Ads/packages/openfilm/studio/server/ad-media.test.mjs)
+- 变更涉及的 API 与依赖通过 TypeScript 检查，Web lint 为 0 错误、28 个历史警告。全量类型检查仍报告未修改文件缺少 `bun:test` 和 CSS 声明。C27.3–C27.6 的完整工作台场景仍待验，现有证据覆盖其中的服务端及浏览器局部。

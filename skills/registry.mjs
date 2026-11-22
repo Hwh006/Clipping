@@ -1,0 +1,68 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+
+const definitions = {
+	"ad-copy": new URL("./ad-copy/SKILL.md", import.meta.url),
+	storyboard: new URL("./storyboard/SKILL.md", import.meta.url),
+	"video-preprocessing": new URL("./video-preprocessing/SKILL.md", import.meta.url),
+};
+
+function readPackageFile(url, label) {
+	try {
+		return readFileSync(url, "utf8");
+	} catch (cause) {
+		throw new Error(`无法读取 Skill「${label}」。`, { cause });
+	}
+}
+
+function definition(name) {
+	if (!Object.hasOwn(definitions, name))
+		throw new Error(`未登记的 Skill「${name}」。`);
+	const source = readPackageFile(definitions[name], name);
+	const match = source.match(
+		/^---\r?\nname: ([a-z0-9-]+)\r?\ndescription: ([^\r\n]+)\r?\nversion: ([1-9]\d*)\r?\n---\r?\n([\s\S]+)$/,
+	);
+	if (!match || match[1] !== name || !match[2].trim() || !match[4].trim())
+		throw new Error(`Skill「${name}」的元数据或正文无效。`);
+	return { name, description: match[2].trim(), version: match[3], body: match[4].trim() };
+}
+
+export function listSkills() {
+	return Object.keys(definitions).flatMap((id) => {
+		try {
+			const { name, description } = definition(id);
+			return [{ name, description }];
+		} catch (error) {
+			console.warn(error.message);
+			return [];
+		}
+	});
+}
+
+export function activateSkill(name) {
+	return definition(name);
+}
+
+export function modelSkillPrompt(skill) {
+	return `本次启用的 Skill：${skill.name}（版本 ${skill.version}）\n${skill.body}`;
+}
+
+export function preprocessingSkill() {
+	const skill = activateSkill("video-preprocessing");
+	const rulesUrl = new URL("./video-preprocessing/rules.json", import.meta.url);
+	const source = readPackageFile(rulesUrl, "video-preprocessing/rules.json");
+	let rules;
+	try {
+		rules = JSON.parse(source);
+	} catch (cause) {
+		throw new Error("视频预处理 Skill 的规则资源格式无效。", { cause });
+	}
+	const fields = ["操作演示", "产品展示"];
+	if (![rules?.tagging, ...fields.flatMap((field) => [
+		rules?.segmentation?.[field], rules?.selection?.[field],
+	])].every((value) => typeof value === "string" && value.trim())) {
+		throw new Error("视频预处理 Skill 的分段、打标或选取规则不完整。");
+	}
+	const fingerprint = createHash("sha256").update(source).digest("hex");
+	return { revision: `${skill.version}:${fingerprint}`, rules };
+}

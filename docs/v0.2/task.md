@@ -4,7 +4,7 @@
 
 [需求与原文出处](./spec.md) · [实施 Plan](./plan.md) · [逐项验收 Checklist](./checklist.md) · [实际测试记录](./test-results.md)
 
-本轮已通过 109/109 条检查，已完成 26/26 个任务。每组未勾选项在原位置登记。 [逐条状态](./checklist.md) · [工程及正式端到端](./test-results.md#e12)
+V0.2 原有 109 条检查、26 个任务已完成。Skill 系统增补按 T27 单独登记。 [逐条状态](./checklist.md) · [工程及正式端到端](./test-results.md#e12)
 
 ## 开发者如何复验一个任务
 
@@ -426,3 +426,16 @@
 | 任务完成判据 | 实拍素材进入工作台直至可解码的下载文件，注入跨项目切换和旧版确认，各环节对照版本/区间/作用域。工程命令分别记录退出码；输出缺失、只跑本地规则或任一必需检查未通过均不得整版签收。 |
 | 验证入口 | U、G、W、Q、TS、L、B，以及本组真实媒体和模型的全流程。 |
 | 当前证据 | 6/6 项已通过。 [本轮验收](./test-results.md#e12) · [分项检查](./checklist.md#t26) |
+
+<a id="t27"></a>
+
+### T27 Skill 登记、业务接入与回归
+
+依据为 [F07](./spec.md#f07)、AC28–AC30 及 F03–F05 的原验收；[P11 实施设计](./plan.md#p11) · [T27 独立检查项](./checklist.md#t27)。
+
+| 步骤 | 文件、改动与完成判据 |
+| --- | --- |
+| T27.1 包和目录 | 在仓库 `skills/` 交付三个 `SKILL.md`。用 [registry.mjs](../../skills/registry.mjs) 登记并读取目录，按允许名称激活并返回版本和正文；预处理资源使用声明版本加内容指纹定位。用 [registry.test.mjs](../../skills/registry.test.mjs) 检查缺失、坏包及越界名称。 |
+| T27.2 文案和脚本 | 在 [分镜 API](../../apps/web/src/app/api/ad-script/route.ts) 接入：[服务端加载入口](../../apps/web/src/lib/ad-runtime/skills-server.ts) 提供目录和激活，既有工作台编排负责文案分流。按原文时仅走脚本 Skill，优化及确认无文案各走文案再脚本。起草和改稿请求可检查仅有匹配的 SOP，已有输出校验和项目、SKU、目标修订合同继续生效。 |
+| T27.3 视频预处理 | 从 [Classic 素材适配层](../../script/ad-library/local-library.mjs) 向共享素材引擎的 [media.mjs](../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media.mjs) 和 [media-rules.mjs](../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media-rules.mjs) 注入预处理 Skill。已绑 SKU 的实际解析入口取得预处理 Skill，规则含分段、打标与后续剪辑。规则复用、资料与配置变化、大视频的逐原片分析及原发布合同按 P05 验证。 |
+| T27.4 回归与留证 | 从 Classic 根目录运行 `node --test skills/registry.test.mjs`、`bun test rust/ad-script` 和 [Skill 接入回归](../../script/ad-runtime/skill-routing-smoke.mjs)。从共享引擎按 M 运行素材测试。按 C27.1–C27.6 检查运行入口的模型请求和素材作业，并执行 Web 类型检查。详见 [E14 验收记录](./test-results.md#e14)。 |
