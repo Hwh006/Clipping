@@ -181,7 +181,9 @@ try {
 				};
 			}
 		}
-		if (held && end === "find_clips" && body.shotId) {
+		if (
+			held && end === "find_clips" && (body?.shotId || scenario === "turn-log")
+		) {
 			const gate = held;
 			held = null;
 			entered();
@@ -203,7 +205,64 @@ try {
 	console.log("Projects", A, B);
 	const getDraft = async (id) =>
 		(await drafts()).find((d) => d.projectId === id);
-	if (scenario === "clips") {
+	if (scenario === "turn-log") {
+		const logs = page.locator(".ad-chat-runtime");
+		const summary = logs.locator("summary");
+		const first = replies.last();
+		const senders = page.locator(".ad-chat-message .ad-chat-sender");
+		assert.deepEqual(await senders.allTextContents(), ["剪辑 Agent"]);
+		await first.locator(".ad-chat-runtime summary").click();
+		await first.getByText("创建剪辑项目 · 已完成", { exact: true }).waitFor();
+		let release;
+		held = new Promise((resume) => {
+			release = resume;
+		});
+		const enteredSearch = new Promise((signal) => {
+			entered = signal;
+		});
+		const lookup = send("黑柄款找剪辣椒素材");
+		try {
+			await Promise.race([
+				enteredSearch,
+				lookup.then(() => {
+					throw new Error("剪辑 Agent 在素材查询开始前已回复。");
+				}),
+			]);
+			await summary.filter({ hasText: "运行素材查询" }).waitFor();
+			assert.equal(await logs.count(), 1);
+			assert.equal(await first.locator(".ad-chat-runtime").count(), 0);
+			await summary.click();
+			assert.deepEqual(await logs.locator("li").allTextContents(), [
+				"运行素材查询 · 执行中",
+			]);
+		} finally {
+			release();
+		}
+		const result = await lookup;
+		assert.equal(result.state, "done");
+		assert.match(result.text, /查到 0 段/);
+		await logs.getByText("运行素材查询 · 无匹配", { exact: true }).waitFor();
+		assert.deepEqual(await logs.locator("li").allTextContents(), [
+			"运行素材查询 · 无匹配",
+		]);
+		assert.deepEqual(await senders.allTextContents(), [
+			"剪辑 Agent", "剪辑 Agent",
+		]);
+		await page.reload({ waitUntil: "domcontentloaded" });
+		await summary.waitFor();
+		assert.equal(await logs.count(), 1);
+		await summary.click();
+		assert.deepEqual(await logs.locator("li").allTextContents(), [
+			"运行素材查询 · 无匹配",
+		]);
+		const draftStart = await send("帮我新建一个项目，项目名为河湾项目，然后起草一份验收剪刀黑柄款广告脚本");
+		assert.match(draftStart.text, /使用演示，还是外观展示/);
+		await summary.waitFor();
+		const continuedDraft = await send("使用演示");
+		assert.equal(continuedDraft.runId, draftStart.runId);
+		assert.match(continuedDraft.text, /有现成的广告文案吗/);
+		assert.equal(await logs.count(), 0);
+	} else if (scenario === "clips") {
 		const before = await drafts();
 		const n = trace.length;
 		assert.match((await send("黑柄款找剪辣椒素材")).text, /黑柄款 查到 0 段/);

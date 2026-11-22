@@ -71,7 +71,6 @@ type DraftFile =
 	| { kind: "image"; name: string; dataUrl: string }
 	| { kind: "script"; name: string; content: string };
 interface ChatMessage extends Reply {
-	creationSource?: string;
 	projectId: string;
 	projectName?: string;
 	runId: string;
@@ -463,6 +462,7 @@ function ProjectChat({
 		};
 	}, [pref, projectId, refresh]);
 	const current = chats.find((c) => c.id === activeId) ?? blank;
+	const latestTurnId = current?.messages.findLast((item) => item.role === "user")?.id;
 	const selectedId = current?.selectedProjectId ?? projectId;
 	const [foreignCatalog, setForeignCatalog] = useState<{
 		projectId: string;
@@ -876,6 +876,7 @@ function ProjectChat({
 				};
 				const created = await runEditorTool<{ id?: string; error?: string }>({
 					name: "project_create",
+					traceId: messageId,
 					entry: "chat",
 					runId,
 					callId: messageId + "/create",
@@ -1039,7 +1040,6 @@ function ProjectChat({
 										...m,
 										...result,
 										waitingSlot: finishSlot,
-										creationSource: isNewProject ? selectedId : undefined,
 										state: "done",
 										projectId: targetId,
 										projectName: targetName,
@@ -1304,14 +1304,6 @@ function ProjectChat({
 										key={m.id}
 										data-state={m.state}
 									>
-										{(m.projectName ||
-											projects.some((item) => item.id === m.projectId)) && (
-											<small className="ad-chat-sender">
-												{m.projectName ??
-													projects.find((item) => item.id === m.projectId)
-														?.name}
-											</small>
-										)}
 										{m.role === "assistant" && (
 											<small className="ad-chat-sender">
 												<MessageSquare size={12} />
@@ -1348,14 +1340,13 @@ function ProjectChat({
 													}
 												/>
 											)}
-										{m.creationSource && m.creationSource !== m.projectId && (
+										{m.role === "assistant" && m.id === current.messages.at(-1)?.id && (
 											<RuntimeEvents
-												projectId={m.creationSource}
-												runId={m.runId}
+												key={latestTurnId}
+												turnId={latestTurnId}
+												active={m.id === live}
+												outcome={m.state}
 											/>
-										)}
-										{m.role === "assistant" && (
-											<RuntimeEvents projectId={m.projectId} runId={m.runId} />
 										)}
 										{m.role === "assistant" &&
 											m.projectId === selectedId &&

@@ -7,6 +7,19 @@ export interface RunEvent extends LoopEvent {
 	timestamp: number;
 }
 export const runtimeEventName = "opencut-runtime-event";
+
+export async function readTurnEvents(turnId: string): Promise<RunEvent[]> {
+	const db = await runtimeDatabase();
+	return new Promise((resolve, reject) => {
+		const request = db
+			.transaction("events")
+			.objectStore("events")
+			.index("run")
+			.getAll(turnId);
+		request.onsuccess = () => resolve(request.result);
+		request.onerror = () => reject(request.error);
+	});
+}
 export async function appendRunEvent({
 	projectId,
 	runId,

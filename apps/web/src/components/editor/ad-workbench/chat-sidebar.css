@@ -97,6 +97,19 @@
 	margin-bottom: 4px;
 	font-size: 11px;
 }
+.ad-chat-runtime {
+	margin-top: 5px;
+	color: var(--muted-foreground);
+	font-size: 12px;
+}
+.ad-chat-runtime summary {
+	cursor: pointer;
+}
+.ad-chat-runtime ol {
+	margin: 4px 0 0;
+	padding-left: 1.5em;
+	list-style: decimal;
+}
 .ad-chat-text {
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;

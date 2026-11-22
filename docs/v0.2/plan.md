@@ -131,7 +131,7 @@ Classic 素材库的输入路由对接[本地服务](../../script/ad-library/loc
 | 幂等记录 | 保存 runId、responseId、callId、工具版本、完整参数和校验结论。写入使用稳定 operationId，同键同参复用既有回执，同键改参返回冲突。新操作另取身份。宿主回执未知以同 operationId 或 jobRef 核对；不能以再次执行探测第一次是否成功。 |
 | 回执 | 执行状态 `not_started / waiting_confirmation / running / completed / failed / cancelled / unknown`。有业务结果时附 `success / empty / partial / conflict / error`、已发生效果、覆盖、引用、作业和实际版本。等待时业务结果为空；作业已受理不代表业务已经交付。 |
 | 循环、停止与恢复 | resolving → running。按待补、确认、作业或宿主分别进入 `waiting_input`、`waiting_confirmation`、`waiting_job` 或 `waiting_host`。效果未知进入 needs_reconcile。收到对应回复、确认或回执时重验基线。达到目标、取消、不可恢复故障或额度结束时停止新依赖，已执行记录保留。模型/工具调用数、并发、活跃时长、费用均按生效配置检查；协议修复和重试计入额度。 |
-| 流事件 | 事件保存 runId、projectId、seq、时间和类型：model_task_started/finished、tool_started/finished、wait_changed、run_finished。工具事件附 callId、名称、业务摘要。重连按最后 seq 补发并去重。UI 只展示模型/工具进度、等待入口、产物卡和最终答复。 |
+| 流事件 | 聊天事件以本次用户消息 ID 查询，另保留项目 ID、序号、时间和事件类型。工具回执继续使用业务运行 ID。界面将本轮不同项目的事件合并，按项目及序号去重，重开时只查询本轮。开始后显示具体操作，结束后在同一行更新简短状态。模型正文、工具参数与完整结果留在原有运行或回执中。 |
 | 上下文和恢复资料 | 原始文件、附件和大结果保留权限范围内的回读引用。恢复由持久化的运行/项目/已知效果重建，不能从模型自然语言推断已完成写入。对预算、未知结果和错误区分结束与继续条件。 |
 
 工作台导出使用 `export_prepare` 冻结当前场景、修订、设置和媒体引用，再按用户确认 `export_start`；后台 job_get/job_cancel 核对真实状态，读取到对应快照的文件才交付。[导出预检](../../apps/web/src/lib/ad-timeline/export.ts)与[快照存储](../../apps/web/src/lib/ad-timeline/export-store.ts)可复用。聊天索要导出只给工作台入口；具体场景咨询可读预检但不启动作业。

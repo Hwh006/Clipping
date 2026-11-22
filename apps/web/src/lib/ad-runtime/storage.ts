@@ -2,15 +2,19 @@ const DB_NAME = "opencut-ad-runtime";
 let database: Promise<IDBDatabase> | undefined;
 export function runtimeDatabase() {
 	return (database ??= new Promise<IDBDatabase>((resolve, reject) => {
-		const request = indexedDB.open(DB_NAME, 1);
-		request.onupgradeneeded = () => {
-			request.result.createObjectStore("operations", {
-				keyPath: ["projectId", "operationId"],
-			});
-			const events = request.result.createObjectStore("events", {
-				keyPath: ["projectId", "runId", "seq"],
-			});
-			events.createIndex("project", "projectId");
+		const request = indexedDB.open(DB_NAME, 2);
+		request.onupgradeneeded = ({ oldVersion }) => {
+			if (oldVersion === 0) {
+				request.result.createObjectStore("operations", {
+					keyPath: ["projectId", "operationId"],
+				});
+				request.result
+					.createObjectStore("events", {
+						keyPath: ["projectId", "runId", "seq"],
+					})
+					.createIndex("project", "projectId");
+			}
+			request.transaction!.objectStore("events").createIndex("run", "runId");
 		};
 		request.onsuccess = () => {
 			request.result.onversionchange = () => {

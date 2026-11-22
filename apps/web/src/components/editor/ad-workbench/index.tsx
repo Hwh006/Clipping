@@ -491,6 +491,7 @@ export function AdWorkbench({
 	}
 	async function draftInChat({
 		brief,
+		traceId,
 		live,
 		signal,
 		chatId,
@@ -499,6 +500,7 @@ export function AdWorkbench({
 		scope = projectId,
 	}: {
 		brief: PendingAdBrief;
+		traceId: string;
 		live: AdCatalog;
 		signal: AbortSignal;
 		chatId: string;
@@ -599,6 +601,7 @@ export function AdWorkbench({
 					name: "clip_search",
 					projectId: scope,
 					runId,
+					traceId,
 					callId: id,
 					input: { skuId: sku.id, criteria: filter },
 				},
@@ -633,7 +636,7 @@ export function AdWorkbench({
 			const callId = runId + "/copy";
 			await appendRunEvent({
 				projectId: scope,
-				runId,
+				runId: traceId,
 				event: {
 					type: "model_task_started",
 					callId,
@@ -659,7 +662,7 @@ export function AdWorkbench({
 			});
 			await appendRunEvent({
 				projectId: scope,
-				runId,
+				runId: traceId,
 				event: {
 					type: "model_task_finished",
 					callId,
@@ -678,6 +681,7 @@ export function AdWorkbench({
 				name: "storyboard_draft",
 				projectId: scope,
 				runId,
+				traceId,
 				callId: runId + "/draft-skill",
 				input: {
 					skuId: sku.id,
@@ -706,7 +710,7 @@ export function AdWorkbench({
 			rows: result.shots,
 			catalog: live,
 			signal,
-			runId,
+			runId: traceId,
 		});
 		signal.throwIfAborted();
 		const saved = await storyboardStep({
@@ -714,6 +718,7 @@ export function AdWorkbench({
 				name: "storyboard_save",
 				projectId: scope,
 				runId,
+				traceId,
 				callId: runId + "/save",
 				operationId,
 				input: { storyboardId, storyboardRevision: current?.revision ?? 0 },
@@ -772,6 +777,32 @@ export function AdWorkbench({
 					: ""),
 		};
 	}
+	function prepareAmendment({
+		input,
+		task,
+		traceId,
+	}: {
+		input: Parameters<typeof amendStoryboard>[0];
+		task: AdTask;
+		traceId?: string;
+	}) {
+		const perform = () => amendStoryboard(input);
+		if (!traceId) return perform();
+		return storyboardStep({
+			config: {
+				name: "storyboard_amend",
+				projectId: task.projectId,
+				runId: traceId,
+				callId: crypto.randomUUID(),
+				input: {
+					storyboardId: task.id,
+					storyboardRevision: task.revision,
+					query: input.query,
+				},
+			},
+			perform,
+		});
+	}
 	async function amendTask({
 		t,
 		text,
@@ -786,16 +817,20 @@ export function AdWorkbench({
 		runId?: string;
 	}) {
 		const live = await latestCatalog(t.projectId);
-		const result = await amendStoryboard({
-			query: text,
-			projectId: t.projectId,
-			shots: t.shots,
-			productId: t.productId,
-			skuId: t.skuId,
-			focus: chosenFocus ?? t.focus,
-			catalog: live,
-			engine,
-			signal,
+		const result = await prepareAmendment({
+			task: t,
+			traceId: runId,
+			input: {
+				query: text,
+				projectId: t.projectId,
+				shots: t.shots,
+				productId: t.productId,
+				skuId: t.skuId,
+				focus: chosenFocus ?? t.focus,
+				catalog: live,
+				engine,
+				signal,
+			},
 		});
 		signal.throwIfAborted();
 		const order = result.shots.map((s) => s.id);
@@ -1292,6 +1327,7 @@ export function AdWorkbench({
 				: issueEditorConfirmation({ ...identity, source });
 		const receipt = await runEditorTool<AdTimelineReceipt | string>({
 			...identity,
+			traceId: source.kind === "user-message" ? source.id : undefined,
 			callId: crypto.randomUUID(),
 			operationId: name + "/" + source.id,
 			confirmation,
@@ -1663,7 +1699,7 @@ export function AdWorkbench({
 						rows: [changed],
 						catalog: live,
 						signal: activeSignal,
-						runId,
+						runId: messageId,
 					});
 					activeSignal.throwIfAborted();
 					const shots = current.shots.map((shot) =>
@@ -1873,6 +1909,7 @@ export function AdWorkbench({
 							? message
 							: undefined;
 					return draftInChat({
+						traceId: messageId,
 						brief: {
 							operationId: runId + "/draft",
 							copy: redraw
@@ -1921,6 +1958,7 @@ export function AdWorkbench({
 					if (libraryError) throw new Error(libraryError);
 					if (pendingBrief.awaitingGoal)
 						return draftInChat({
+							traceId: messageId,
 							brief: {
 								...pendingBrief,
 								query: pendingBrief.query + "，主推卖点：" + trimmed,
@@ -1936,6 +1974,7 @@ export function AdWorkbench({
 						});
 					if (pendingBrief.awaitingCopy)
 						return draftInChat({
+							traceId: messageId,
 							brief: {
 								...pendingBrief,
 								copy: declinedCopy(trimmed)
@@ -1956,6 +1995,7 @@ export function AdWorkbench({
 					);
 					if (focus || isScopeReply)
 						return draftInChat({
+							traceId: messageId,
 							brief: { ...pendingBrief, focus: focus ?? pendingBrief.focus },
 							live,
 							signal: activeSignal,
@@ -1990,6 +2030,7 @@ export function AdWorkbench({
 					fixed ??
 					(await planChat({
 						message,
+						traceId: messageId,
 						history: turns,
 						engine,
 						images,
@@ -2192,6 +2233,7 @@ export function AdWorkbench({
 					const queryId = crypto.randomUUID();
 					const receipt = await runEditorTool({
 						name: "clip_search",
+						traceId: messageId,
 						entry: "chat",
 						projectId: scope,
 						runId,
@@ -2312,16 +2354,20 @@ export function AdWorkbench({
 						const segment = actual?.segments.find(
 							(s) => s.elementId === targetId,
 						);
-						const proposal = await amendStoryboard({
-							projectId: scope,
-							query: "第 " + (target + 1) + " 镜 " + query,
-							productId: scoped.productId,
-							skuId: scoped.skuId,
-							focus: focus ?? scoped.focus,
-							shots: scoped.shots,
-							catalog: live,
-							engine,
-							signal: activeSignal,
+						const proposal = await prepareAmendment({
+							task: scoped,
+							traceId: messageId,
+							input: {
+								projectId: scope,
+								query: "第 " + (target + 1) + " 镜 " + query,
+								productId: scoped.productId,
+								skuId: scoped.skuId,
+								focus: focus ?? scoped.focus,
+								shots: scoped.shots,
+								catalog: live,
+								engine,
+								signal: activeSignal,
+							},
 						});
 						activeSignal.throwIfAborted();
 						const changes = describeAmendment(scoped.shots, proposal.shots);
@@ -2337,6 +2383,7 @@ export function AdWorkbench({
 						) {
 							const checked = await searchRow({
 								projectId: scope,
+								runId: messageId,
 								shot: {
 									...row,
 									duration: segment?.duration ?? row.duration,
@@ -2433,7 +2480,7 @@ export function AdWorkbench({
 						text: query,
 						signal: activeSignal,
 						chosenFocus: focus,
-						runId,
+						runId: messageId,
 					});
 					const changed = next.shots.flatMap((s, i) =>
 						JSON.stringify(s) !== JSON.stringify(current.shots[i])

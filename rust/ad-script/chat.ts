@@ -78,6 +78,7 @@ export function requestsNewStoryboard(message: string): boolean {
 
 export interface PlanChatInput {
 	message: string;
+	traceId?: string;
 	history: { role: "user" | "assistant"; text: string }[];
 	context: Record<string, unknown>;
 	images?: { dataUrl: string }[];

@@ -1,4 +1,5 @@
 import { type AdTask, storyboardDatabase } from "./task-store";
+import { appendRunEvent } from "@/lib/ad-runtime/events";
 
 export interface ProjectQueueSource {
 	messageId: string;
@@ -235,10 +236,12 @@ export async function runProjectQueue({
 	source,
 	signal,
 	authorize,
+	traceId,
 }: {
 	source: ProjectQueueSource;
 	signal: AbortSignal;
 	authorize: (projectId: string) => Promise<boolean>;
+	traceId?: string;
 }): Promise<ProjectQueue> {
 	let queue = await loadProjectQueue(source.messageId);
 	checkSource(queue, source);
@@ -248,6 +251,19 @@ export async function runProjectQueue({
 		const next = queue.runs.find((run) => run.status === "queued");
 		if (!next) return queue;
 		const allowed = await authorize(next.projectId);
+		signal.throwIfAborted();
+		const trace = ({ type, summary }: {
+			type: "tool_started" | "tool_finished";
+			summary: string;
+		}) =>
+			traceId && allowed
+				? appendRunEvent({
+						projectId: next.projectId,
+						runId: traceId,
+						event: { type, name: "timeline_update_subtitle", callId: next.runId, summary },
+					}).catch(() => {})
+				: undefined;
+		await trace({ type: "tool_started", summary: "开始执行" });
 		// The host checks actual project access asynchronously. Another tab may
 		// have committed since then. Only apply the exact run we authorized.
 		queue = await writeTransaction({
@@ -300,5 +316,8 @@ export async function runProjectQueue({
 			},
 			signal,
 		});
+		const result = queue.runs.find((run) => run.runId === next.runId);
+		if (result?.status === "applied" || result?.status === "failed")
+			await trace({ type: "tool_finished", summary: result.status === "applied" ? "success" : "failed" });
 	}
 }

@@ -9,6 +9,7 @@ import {
 	type ToolStatus,
 } from "../../../../../rust/ad-script/tool-registry";
 import { readOperation, storeOperation, projectOperations } from "./storage";
+import { appendRunEvent } from "./events";
 
 interface Identity {
 	name: ToolName;
@@ -45,6 +46,7 @@ export interface ToolOutcome<T> {
 }
 interface Invocation<T> extends Identity {
 	callId: string;
+	traceId?: string;
 	operationId?: string;
 	confirmation?: string;
 	execute: () => Promise<ToolOutcome<T>>;
@@ -139,18 +141,37 @@ export async function runEditorTool<T>(
 	if (invalid || !call.runId || !call.callId)
 		return failed({ call, message: invalid ?? "缺少调用身份。" });
 	const tool = toolRegistry[call.name];
+	const trace = ({ type, summary }: {
+		type: "tool_started" | "tool_finished";
+		summary: string;
+	}) =>
+		call.traceId
+			? appendRunEvent({
+					projectId: call.projectId,
+					runId: call.traceId,
+					event: { type, name: call.name, callId: call.callId, summary },
+				}).catch(() => {})
+			: undefined;
+	const track = async (perform: () => Promise<Receipt<T>>) => {
+		await trace({ type: "tool_started", summary: "开始执行" });
+		const result = await perform();
+		await trace({ type: "tool_finished", summary: result.businessResult ?? result.status });
+		return result;
+	};
 	if (tool.effect === "read") {
-		try {
-			return completed({
-				call,
-				outcome: (await call.validateTarget?.()) ?? (await call.execute()),
-			});
-		} catch (error) {
-			return failed({
-				call,
-				message: error instanceof Error ? error.message : "读取失败。",
-			});
-		}
+		return track(async () => {
+			try {
+				return completed({
+					call,
+					outcome: (await call.validateTarget?.()) ?? (await call.execute()),
+				});
+			} catch (error) {
+				return failed({
+					call,
+					message: error instanceof Error ? error.message : "读取失败。",
+				});
+			}
+		});
 	}
 	const { operationId } = call;
 	if (!operationId) return failed({ call, message: "写入需要稳定操作 ID。" });
@@ -215,21 +236,23 @@ export async function runEditorTool<T>(
 		const invalidTarget = await call.validateTarget?.();
 		if (invalidTarget) return completed({ call, outcome: invalidTarget });
 		await remember(receipt({ call, status: "running" }));
-		try {
-			return await remember(completed({ call, outcome: await call.execute() }));
-		} catch (error) {
-			return remember(
-				receipt({
-					call,
-					status: "unknown",
-					outcome: undefined,
-					message:
-						error instanceof Error ? error.message : "工作台回执未送达。",
-				}),
-			);
-		} finally {
-			if (call.confirmation) confirmations.delete(call.confirmation);
-		}
+		return track(async () => {
+			try {
+				return await remember(completed({ call, outcome: await call.execute() }));
+			} catch (error) {
+				return await remember(
+					receipt({
+						call,
+						status: "unknown",
+						outcome: undefined,
+						message:
+							error instanceof Error ? error.message : "工作台回执未送达。",
+					}),
+				);
+			} finally {
+				if (call.confirmation) confirmations.delete(call.confirmation);
+			}
+		});
 	};
 	if (!navigator.locks)
 		return failed({ call, message: "浏览器未提供写入所需的互斥锁。" });

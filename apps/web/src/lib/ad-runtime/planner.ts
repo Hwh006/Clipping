@@ -116,6 +116,7 @@ export async function planWithTools(input: PlanChatInput) {
 	const runId = input.context.runId;
 	if (typeof projectId !== "string" || typeof runId !== "string")
 		throw new Error("缺少项目或对话运行身份。");
+	const traceId = input.traceId ?? runId;
 	const endpoint = "/api/ad-runtime/turn";
 	const config = await fetch(endpoint, {
 		signal: input.signal,
@@ -175,7 +176,7 @@ export async function planWithTools(input: PlanChatInput) {
 		event: (event) =>
 			appendRunEvent({
 				projectId,
-				runId,
+				runId: traceId,
 				event: event.name
 					? {
 							...event,

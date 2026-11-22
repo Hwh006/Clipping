@@ -1,45 +1,78 @@
 "use client";
 import { useEffect, useState } from "react";
 import {
-	readRunEvents,
+	readTurnEvents,
 	runtimeEventName,
 	type RunEvent,
 } from "@/lib/ad-runtime/events";
+import {
+	operationLabel,
+	toolEventStatus,
+} from "../../../../../../rust/ad-script/runtime-labels";
+
+function summarize(rows: RunEvent[]) {
+	const steps = new Map<string, { label: string; status?: string }>();
+	const modelByProject = new Map<string, string>();
+	for (const row of rows) {
+		const key = JSON.stringify(
+			row.callId
+				? [row.projectId, row.type.startsWith("model_"), row.callId]
+				: [row.projectId, row.seq],
+		);
+		if (row.type === "model_task_finished") {
+			const modelKey = row.callId ? key : modelByProject.get(row.projectId);
+			const step = modelKey ? steps.get(modelKey) : undefined;
+			if (step)
+				step.status = row.summary === "决策需要修正" ? "需重新判断" : "已完成";
+			continue;
+		}
+		const label = operationLabel(row);
+		if (!label) continue;
+		const isModel = row.type === "model_task_started";
+		if (isModel && !row.callId) modelByProject.set(row.projectId, key);
+		steps.set(key, {
+			label,
+			status: isModel ? "执行中" : toolEventStatus(row),
+		});
+	}
+	return [...steps.entries()];
+}
 
 export function RuntimeEvents({
-	projectId,
-	runId,
+	turnId,
+	active,
+	outcome,
 }: {
-	projectId: string;
-	runId: string;
+	turnId?: string;
+	active: boolean;
+	outcome: "running" | "done" | "error" | "stopped";
 }) {
 	const [rows, setRows] = useState<RunEvent[]>([]);
 	useEffect(() => {
+		if (!turnId) return;
 		let live = true;
-		const bySeq = new Map<number, RunEvent>();
-		let lastContiguous = 0;
+		const seen = new Map<string, RunEvent>();
 		const accept = (items: RunEvent[]) => {
 			if (!live) return;
 			let changed = false;
 			for (const row of items) {
-				if (
-					row.projectId !== projectId ||
-					row.runId !== runId ||
-					bySeq.has(row.seq)
-				)
-					continue;
-				bySeq.set(row.seq, row);
+				const key = row.projectId + ":" + row.seq;
+				if (row.runId !== turnId || seen.has(key)) continue;
+				seen.set(key, row);
 				changed = true;
 			}
-			if (!changed) return;
-			while (bySeq.has(lastContiguous + 1)) lastContiguous++;
-			setRows([...bySeq.values()].sort((a, b) => a.seq - b.seq));
+			if (changed)
+				setRows(
+					[...seen.values()].sort(
+						(a, b) => a.timestamp - b.timestamp || a.seq - b.seq,
+					),
+				);
 		};
 		const receive = (event: Event) => {
 			if (event instanceof CustomEvent) accept([event.detail]);
 		};
 		const reload = () => {
-			void readRunEvents({ projectId, runId, after: lastContiguous })
+			void readTurnEvents(turnId)
 				.then(accept)
 				.catch(() => {});
 		};
@@ -47,29 +80,46 @@ export function RuntimeEvents({
 			typeof BroadcastChannel === "undefined"
 				? undefined
 				: new BroadcastChannel(runtimeEventName);
-		if (channel) channel.onmessage = reload;
+		if (channel)
+			channel.onmessage = (event) => {
+				if (event.data?.runId === turnId) reload();
+			};
+		window.addEventListener("focus", reload);
 		window.addEventListener("online", reload);
 		window.addEventListener(runtimeEventName, receive);
-		window.addEventListener("focus", reload);
 		reload();
 		return () => {
 			live = false;
 			channel?.close();
+			window.removeEventListener("focus", reload);
 			window.removeEventListener("online", reload);
 			window.removeEventListener(runtimeEventName, receive);
-			window.removeEventListener("focus", reload);
 		};
-	}, [projectId, runId]);
-	const visible = rows.filter(
-		(row) => row.runId === runId && row.projectId === projectId,
-	);
-	if (!visible.length) return null;
+	}, [turnId]);
+
+	const steps = summarize(rows);
+	if (!steps.length) return null;
+	const running = active
+		? steps.findLast(([, step]) => step.status === "执行中")?.[1]
+		: undefined;
+	const ending =
+		outcome === "stopped"
+			? "已停止"
+			: outcome === "running"
+				? "结果待核对"
+				: "未完成";
 	return (
 		<details className="ad-chat-runtime">
-			<summary>运行记录（{visible.length}）</summary>
+			<summary>
+				运行记录（{steps.length}）{running && " · " + running.label}
+			</summary>
 			<ol>
-				{visible.map((row) => (
-					<li key={row.seq}>{row.summary}</li>
+				{steps.map(([key, { label, status }]) => (
+					<li key={key}>
+						{label}
+						{status &&
+							" · " + (status === "执行中" && !active ? ending : status)}
+					</li>
 				))}
 			</ol>
 		</details>

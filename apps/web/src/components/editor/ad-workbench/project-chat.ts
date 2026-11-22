@@ -29,13 +29,16 @@ export interface ProjectReply {
 async function completeQueue({
 	source,
 	signal,
+	traceId = source.messageId,
 }: {
 	source: ProjectQueueSource;
 	signal: AbortSignal;
+	traceId?: string;
 }): Promise<ProjectReply> {
 	const queue = await runProjectQueue({
 		source,
 		signal,
+		traceId,
 		authorize: async (projectId) =>
 			(await storageService.loadProject({ id: projectId }))?.project.metadata
 				.id === projectId,
@@ -226,5 +229,5 @@ export async function dispatchProjectChat({
 	}
 	signal.throwIfAborted();
 	await prepareProjectQueue({ source, edits });
-	return { ...(await completeQueue({ source, signal })), pendingProject };
+	return { ...(await completeQueue({ source, signal, traceId: turn.messageId })), pendingProject };
 }
