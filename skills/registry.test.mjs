@@ -45,6 +45,9 @@ test("video preprocessing exposes stable versioned instructions for both categor
 	assert.match(first.revision, /^\d+:[a-f0-9]{64}$/);
 	assert.match(first.rules.segmentation.操作演示, /可见结果/);
 	assert.match(first.rules.segmentation.产品展示, /商品全貌/);
+	assert.equal(first.rules.selection.editingWindows, true);
+	assert.match(first.rules.segmentation.操作演示, /各有独立可见结果时分开/);
+	assert.match(first.rules.segmentation.产品展示, /重复展示选构图最稳/);
 	assert.match(first.rules.tagging, /同义表达/);
 	assert.match(first.rules.selection.操作演示, /动作与可见结果/);
 	assert.match(first.rules.selection.产品展示, /商品或部件/);
