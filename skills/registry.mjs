@@ -49,8 +49,10 @@ export function modelSkillPrompt(skill) {
 
 export function preprocessingSkill() {
 	const skill = activateSkill("video-preprocessing");
-	const rulesUrl = new URL("./video-preprocessing/rules.json", import.meta.url);
-	const source = readPackageFile(rulesUrl, "video-preprocessing/rules.json");
+	const packageRoot = new URL("./video-preprocessing/", import.meta.url);
+	const readResource = (relative) =>
+		readPackageFile(new URL(relative, packageRoot), "video-preprocessing/" + relative);
+	const source = readResource("rules.json");
 	let rules;
 	try {
 		rules = JSON.parse(source);
@@ -63,6 +65,13 @@ export function preprocessingSkill() {
 	])].every((value) => typeof value === "string" && value.trim())) {
 		throw new Error("视频预处理 Skill 的分段、打标或选取规则不完整。");
 	}
-	const fingerprint = createHash("sha256").update(source).digest("hex");
-	return { revision: `${skill.version}:${fingerprint}`, rules };
+	const derivation = readResource("references/derivation.md");
+	const cases = readResource("references/cases.md");
+	if (!derivation.trim() || !cases.trim()) {
+		throw new Error("视频预处理 Skill 的派生模板或案例库为空。");
+	}
+	const fingerprint = createHash("sha256")
+		.update(source + derivation + cases)
+		.digest("hex");
+	return { revision: `${skill.version}:${fingerprint}`, rules, derivation, cases };
 }

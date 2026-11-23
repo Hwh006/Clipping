@@ -594,7 +594,7 @@ export function AdWorkbench({
 		const storyboardId = current?.id ?? chatId;
 		const trialSearch = async ({ id, filter }: {
 			id: string;
-			filter: { category: string; description?: string; terms?: string[] };
+			filter: { category?: string; description?: string; terms?: string[] };
 		}) => {
 			const result = await storyboardStep({
 				config: {
@@ -619,6 +619,11 @@ export function AdWorkbench({
 		let lookup = await trialSearch({ id: queryId, filter: criteria });
 		if (!lookup.result.matches.length && live.clips.some((clip) => clip.skuId === sku.id))
 			lookup = await trialSearch({ id: crypto.randomUUID(), filter: { category: criteria.category } });
+		if (!lookup.result.matches.length && live.clips.some((clip) => clip.skuId === sku.id && !clip.category))
+			lookup = await trialSearch({
+				id: crypto.randomUUID(),
+				filter: { description: criteria.description, terms: criteria.terms },
+			});
 		const trialResult = lookup.result;
 		const trial = {
 			queryId: lookup.id,

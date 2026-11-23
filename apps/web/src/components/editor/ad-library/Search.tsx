@@ -98,7 +98,7 @@ export function Search({
 						</select>
 					</label>
 					<label>
-						片段类别
+						原视频上传类型
 						<select
 							value={category}
 							onChange={(e) => {

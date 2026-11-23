@@ -97,18 +97,6 @@ export type Preview = {
 };
 export type ViewMedia = (preview: Preview) => void;
 
-export function segmentsForCategory({
-	asset,
-	category,
-}: {
-	asset: Asset;
-	category: UploadCategory;
-}) {
-	return asset.segments.filter(
-		(segment) => (segment.category ?? asset.uploadCategory) === category,
-	);
-}
-
 export function statusText(asset: Asset) {
 	if (asset.status === "queued" || asset.status === "running")
 		return asset.publishedRunId

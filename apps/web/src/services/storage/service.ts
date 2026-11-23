@@ -136,7 +136,10 @@ class StorageService {
 		};
 	}
 
-	async saveProject({ project }: { project: TProject }): Promise<void> {
+	async saveProject({ project, expectedUpdatedAt }: {
+		project: TProject;
+		expectedUpdatedAt?: string;
+	}): Promise<void> {
 		const duration =
 			project.metadata.duration ??
 			getProjectDurationFromScenes({ scenes: project.scenes });
@@ -175,6 +178,8 @@ class StorageService {
 			key: project.metadata.id,
 			value: serializedProject,
 			validate: current => {
+				if (expectedUpdatedAt && current?.metadata.updatedAt !== expectedUpdatedAt)
+					throw new Error("项目已在其他窗口改变，请重新打开项目再删除素材。");
 				const expected = this.adBaselines.get(document);
 				if (current?.adCutRevision !== expected && current?.adCutRevision !== revision)
 					throw new Error("广告项目已在其他窗口更新，请重新打开项目，查看最新时间线后再应用。");
@@ -470,6 +475,13 @@ class StorageService {
 			mediaAssetsAdapter.remove(id),
 			mediaMetadataAdapter.remove(id),
 		]);
+	}
+
+	async listMediaMetadata(projectId: string): Promise<MediaAssetData[]> {
+		const { mediaMetadataAdapter } = this.getProjectMediaAdapters({ projectId });
+		const ids = await mediaMetadataAdapter.list();
+		const items = await Promise.all(ids.map((id) => mediaMetadataAdapter.get(id)));
+		return items.filter((item): item is MediaAssetData => item !== null);
 	}
 
 	async deleteProjectMedia({

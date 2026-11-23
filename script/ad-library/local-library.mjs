@@ -133,8 +133,66 @@ async function openLibrary() {
 		CREATE TABLE IF NOT EXISTS opencut_project_asset_exclusion (
 			projectId TEXT NOT NULL, assetId TEXT NOT NULL REFERENCES ad_asset(assetId),
 			PRIMARY KEY (projectId, assetId)
-		)
+		);
+		CREATE TABLE IF NOT EXISTS opencut_asset_cleanup (
+			assetId TEXT PRIMARY KEY, paths TEXT NOT NULL
+		);
 	`);
+	async function purgeCopies(assetIds) {
+		const pending = db.prepare("SELECT paths FROM opencut_asset_cleanup WHERE assetId=?");
+		const forget = db.prepare("DELETE FROM opencut_asset_cleanup WHERE assetId=?");
+		for (const assetId of assetIds) {
+			const item = pending.get(assetId);
+			if (!item) continue;
+			for (const path of JSON.parse(item.paths)) {
+				await rm(inside(library.path, path), { force: true, recursive: true });
+			}
+			forget.run(assetId);
+		}
+	}
+	await purgeCopies(db.prepare("SELECT assetId FROM opencut_asset_cleanup").all().map((row) => row.assetId))
+		.catch((cause) => console.error("素材副本清理待重试", cause.message));
+
+	async function deleteLibraryAssets(editorProject, body) {
+		if (!editorProject.trim() || body.confirmed !== true ||
+			!Array.isArray(body.assetIds) || !body.assetIds.length ||
+			body.assetIds.some((id) => typeof id !== "string" || !/^[\w-]+$/.test(id)))
+			throw error("请确认要永久删除的素材。", 422);
+		const assetIds = [...new Set(body.assetIds)];
+		const runs = db.prepare("SELECT runId, status FROM ad_run WHERE assetId=?");
+		const assets = db.prepare("SELECT mediaRef FROM ad_asset WHERE projectId=? AND assetId=?");
+		db.exec("BEGIN IMMEDIATE");
+		try {
+			for (const assetId of assetIds) {
+				const asset = assets.get(id, assetId);
+				if (!asset) continue;
+				const jobs = runs.all(assetId);
+				if (jobs.some(({ status }) => ["queued", "running", "cancel_requested"].includes(status)))
+					throw error("素材正在解析，请等作业结束后再删除。", 409);
+				const originals = "assets/ad-library/originals/" + assetId;
+				const paths = [
+					...(asset.mediaRef.startsWith(originals + "/") ? [originals] : []),
+					...jobs.filter(({ runId }) => /^[\w-]+$/.test(runId))
+						.map(({ runId }) => "assets/ad-library/segments/" + runId),
+				];
+				paths.forEach((path) => inside(library.path, path));
+				db.prepare("INSERT INTO opencut_asset_cleanup VALUES (?, ?)").run(assetId, JSON.stringify(paths));
+				db.prepare("DELETE FROM opencut_project_asset_exclusion WHERE assetId=?").run(assetId);
+				db.prepare(`DELETE FROM ad_opening_override WHERE segmentId IN (
+					SELECT s.segmentId FROM ad_segment s JOIN ad_run r USING(runId) WHERE r.assetId=?)`).run(assetId);
+				for (const table of ["ad_segment", "ad_attempt"])
+					db.prepare(`DELETE FROM ${table} WHERE runId IN (SELECT runId FROM ad_run WHERE assetId=?)`).run(assetId);
+				db.prepare("DELETE FROM ad_run WHERE assetId=?").run(assetId);
+				db.prepare("DELETE FROM ad_asset WHERE projectId=? AND assetId=?").run(id, assetId);
+			}
+			db.exec("COMMIT");
+		} catch (cause) {
+			db.exec("ROLLBACK");
+			throw cause;
+		}
+		await purgeCopies(assetIds);
+		return { assetIds };
+	}
 	const exclusions = db.prepare(
 		"SELECT assetId FROM opencut_project_asset_exclusion WHERE projectId=?",
 	);
@@ -227,6 +285,8 @@ async function openLibrary() {
 			return media.execute(library, name, body);
 		}
 		switch (name) {
+			case "deleteLibraryAssets":
+				return deleteLibraryAssets(editorProject, body);
 			case "listProducts":
 				return catalog.listProducts(body);
 			case "saveProduct":

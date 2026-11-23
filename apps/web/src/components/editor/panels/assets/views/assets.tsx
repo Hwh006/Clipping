@@ -29,11 +29,7 @@ import { DEFAULT_NEW_ELEMENT_DURATION } from "@/timeline/creation";
 import { mediaTimeFromSeconds, type MediaTime } from "@/wasm";
 import { useEditor } from "@/editor/use-editor";
 import { useFileUpload } from "@/media/use-file-upload";
-import { BatchCommand, RemoveMediaAssetCommand } from "@/commands";
-import {
-	ExcludeCatalogAssetsCommand,
-	setCatalogExclusion,
-} from "@/components/editor/ad-library/catalog-exclusion";
+import { deleteMediaCopies } from "@/components/editor/ad-library/delete-copies";
 import { processMediaAssets } from "@/media/processing";
 import { showMediaUploadToast } from "@/media/upload-toast";
 import {
@@ -70,7 +66,6 @@ import { MediaDialogs } from "@/components/editor/ad-library/media-dialogs";
 import { useMediaLibrary } from "@/components/editor/ad-library/use-media-library";
 import { MediaDetail } from "@/components/editor/ad-library/media-detail";
 import {
-	segmentsForCategory,
 	statusText,
 	type Asset,
 	type UploadCategory,
@@ -400,44 +395,15 @@ export function MediaView() {
 				}),
 			),
 		];
-		if (!catalogIds.length) {
-			editor.media.removeMediaAssets({ projectId, ids: localIds });
-			return;
-		}
-
 		void library.run(async () => {
-			checkProject();
-			await setCatalogExclusion({
-				projectId,
-				assetIds: catalogIds,
-				excluded: true,
-			});
-			if (
-				editor.project.getActiveOrNull()?.metadata.id !== projectId &&
-				localIds.length
-			) {
-				await setCatalogExclusion({
-					projectId,
-					assetIds: catalogIds,
-					excluded: false,
-				});
-				throw new Error("项目已切换，请在原项目重试。");
-			}
+			const sourceUrls = selectedEntries.flatMap(({ catalog }) =>
+				catalog ? [api.mediaUrl(catalog.mediaRef)] : [],
+			);
+			if (!(await deleteMediaCopies({ editor, projectId, localIds, catalogIds, sourceUrls }))) return;
 			library.forgetAssets(catalogIds);
 			setPreview(null);
 			select((current) => (current && ids.includes(current) ? null : current));
-			if (editor.project.getActiveOrNull()?.metadata.id !== projectId) return;
-			const commands = [
-				new ExcludeCatalogAssetsCommand({ projectId, assetIds: catalogIds }),
-				...localIds
-					.filter((id) =>
-						editor.media.getAssets().some((asset) => asset.id === id),
-					)
-					.map(
-						(assetId) => new RemoveMediaAssetCommand({ projectId, assetId }),
-					),
-			];
-			editor.command.execute({ command: new BatchCommand(commands) });
+			toast.success("已删除素材副本");
 		});
 	};
 
@@ -460,16 +426,8 @@ export function MediaView() {
 			),
 		);
 		return entries.filter(({ id, name, catalog }) => {
-			const segments =
-				catalog && category
-					? segmentsForCategory({ asset: catalog, category })
-					: (catalog?.segments ?? []);
-			if (
-				category &&
-				!segments.length &&
-				(catalog?.segments.length || catalog?.uploadCategory !== category)
-			)
-				return false;
+			if (category && catalog?.uploadCategory !== category) return false;
+			const segments = catalog?.segments ?? [];
 			if (!query || id === revealId) return true;
 			const tags =
 				category && catalog?.segments.length
@@ -645,7 +603,6 @@ export function MediaView() {
 								key={current.id + ":" + (current.catalog?.bindingRevision ?? 0)}
 								local={current.local}
 								asset={current.catalog}
-								category={category}
 								library={{ ...library, busy: isProcessing || library.busy }}
 								close={() => select(null)}
 								view={setPreview}

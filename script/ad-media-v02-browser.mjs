@@ -123,7 +123,7 @@ try {
 		else await copyFile(join(sourceDir, "展示/IMG_5707.MP4"), file);
 		const a = await media.execute(project, "registerAsset", {
 			mediaRef: "assets/" + name + ".mp4",
-			uploadCategory: "操作演示",
+			uploadCategory: name === "display" ? "产品展示" : "操作演示",
 		});
 		const job = await media.execute(project, "bindAsset", {
 			assetId: a.assetId,
@@ -256,11 +256,13 @@ try {
 		const other = category === "操作演示" ? "产品展示" : "操作演示";
 		assert.equal(await mediaCard(other + ".mp4").count(), 0);
 		assert.equal(await mediaCard("crossing.mp4").count(), category === "操作演示" ? 1 : 0);
-		await mediaCard("display.mp4").click();
-		const matching = display.segments.filter((segment) => segment.category === category);
-		assert.ok(matching.length);
-		await detail.getByText(matching[0].description, { exact: true }).waitFor();
-		assert.equal(await detail.getByRole("listitem").count(), matching.length);
+		assert.equal(await mediaCard("display.mp4").count(), category === "产品展示" ? 1 : 0);
+		if (category === "产品展示") {
+			await mediaCard("display.mp4").click();
+			assert.ok(display.segments.every((segment) => segment.category === category));
+			await detail.getByText(display.segments[0].description, { exact: true }).waitFor();
+			assert.equal(await detail.getByRole("listitem").count(), display.segments.length);
+		}
 	}
 	await categoryTab("全部").click();
 	for (const filename of ["crossing.mp4", "display.mp4", "操作演示.mp4", "产品展示.mp4"]) {
@@ -555,6 +557,96 @@ try {
 			2,
 		),
 	);
+	await page.unroute("**/command/listAssets?**");
+	await page.reload();
+	const crossing = mediaCard("crossing.mp4");
+	const otherProject = await page.evaluate(async ({ projectId, mediaId }) => {
+		const open = (name, store) => new Promise((resolve, reject) => {
+			const request = indexedDB.open(name, 1);
+			request.onupgradeneeded = () => request.result.createObjectStore(store, { keyPath: "id" });
+			request.onsuccess = () => resolve(request.result);
+			request.onerror = () => reject(request.error);
+		});
+		const another = crypto.randomUUID();
+		const projects = await open("video-editor-projects", "projects");
+		const media = await open("video-editor-media-" + projectId, "media-metadata");
+		const get = (db, store, id) => new Promise((resolve, reject) => {
+			const request = db.transaction(store).objectStore(store).get(id);
+			request.onsuccess = () => resolve(request.result);
+			request.onerror = () => reject(request.error);
+		});
+		const put = (db, store, value) => new Promise((resolve, reject) => {
+			const tx = db.transaction(store, "readwrite");
+			tx.objectStore(store).put(value);
+			tx.oncomplete = resolve;
+			tx.onabort = () => reject(tx.error);
+		});
+		const saved = await get(projects, "projects", projectId);
+		const details = await get(media, "media-metadata", mediaId);
+		const copied = await open("video-editor-media-" + another, "media-metadata");
+		await put(copied, "media-metadata", details);
+		const root = await navigator.storage.getDirectory();
+		const from = await root.getDirectoryHandle("media-files-" + projectId);
+		const to = await root.getDirectoryHandle("media-files-" + another, { create: true });
+		const original = await (await from.getFileHandle(mediaId)).getFile();
+		const writer = await (await to.getFileHandle(mediaId, { create: true })).createWritable();
+		await writer.write(original);
+		await writer.close();
+		await put(projects, "projects", { ...saved, id: another, metadata: {
+			...saved.metadata, id: another, name: "共享素材回归第二项目",
+		} });
+		for (const db of [projects, media, copied]) db.close();
+		return another;
+	}, { projectId: editorProject, mediaId: mediaAsset.id });
+	await crossing.click({ button: "right" });
+	let confirmation = page.waitForEvent("dialog").then(async (dialog) => {
+		assert.match(dialog.message(), /1 个时间轴片段/);
+		assert.match(dialog.message(), /共享素材回归第二项目/);
+		await dialog.dismiss();
+	});
+	await page.getByRole("menuitem", { name: "删除", exact: true }).click();
+	await confirmation;
+	assert.equal(await crossing.count(), 1);
+	assert.ok(existsSync(join(project.path, seeds.crossing.mediaRef)));
+	assert.ok(existsSync(join(project.path, source.previewRef)));
+	await crossing.click({ button: "right" });
+	confirmation = page.waitForEvent("dialog").then((dialog) => dialog.accept());
+	await page.getByRole("menuitem", { name: "删除", exact: true }).click();
+	await confirmation;
+	await page.getByText("已删除素材副本", { exact: true }).waitFor();
+	await crossing.waitFor({ state: "hidden" });
+	assert.ok(!existsSync(join(project.path, seeds.crossing.mediaRef)));
+	assert.ok(!existsSync(join(project.path, source.previewRef)));
+	assert.ok(existsSync(join(sourceDir, "使用/IMG_1880.MOV")));
+	assert.ok(!(await command(otherProject, "listAssets", {})).body.assets.some((asset) => asset.assetId === seeds.crossing.assetId));
+	const browserCopies = await page.evaluate(async ({ projects, mediaId }) => {
+		const root = await navigator.storage.getDirectory();
+		const db = await new Promise((resolve, reject) => {
+			const request = indexedDB.open("video-editor-projects");
+			request.onsuccess = () => resolve(request.result);
+			request.onerror = () => reject(request.error);
+		});
+		return await Promise.all(projects.map(async (projectId) => {
+			const saved = await new Promise((resolve, reject) => {
+				const request = db.transaction("projects").objectStore("projects").get(projectId);
+				request.onsuccess = () => resolve(request.result);
+				request.onerror = () => reject(request.error);
+			});
+			const onTimeline = saved.scenes.some(({ tracks }) =>
+				[tracks.main, ...tracks.overlay, ...tracks.audio].some(({ elements }) =>
+					elements.some((element) => element.mediaId === mediaId)));
+			const directory = await root.getDirectoryHandle("media-files-" + projectId);
+			try { await directory.getFileHandle(mediaId); return { onTimeline, hasFile: true }; }
+			catch (error) { if (error.name === "NotFoundError") return { onTimeline, hasFile: false }; throw error; }
+		})).finally(() => db.close());
+	}, { projects: [editorProject, otherProject], mediaId: mediaAsset.id });
+	assert.deepEqual(browserCopies, [
+		{ onTimeline: false, hasFile: false },
+		{ onTimeline: false, hasFile: false },
+	]);
+	await page.reload();
+	await mediaCard("display.mp4").waitFor();
+	assert.equal(await crossing.count(), 0);
 	console.log(
 		JSON.stringify({
 			uploadCategories: 2,

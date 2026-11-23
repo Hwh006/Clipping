@@ -12,6 +12,7 @@ export interface AdProduct {
 	status?: string;
 }
 export interface AdClip {
+	category?: "操作演示" | "产品展示" | null;
 	id: string;
 	productId: string;
 	skuId: string;
