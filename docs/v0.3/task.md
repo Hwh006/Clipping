@@ -30,7 +30,7 @@ T31–T38 → T39 集成验收
 ## T31 升级解析协议与视频预处理 Skill
 
 - 依赖 T30。接入点为 OpenFilm-Ads 的 [luna-schema.mjs](../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/luna-schema.mjs)、[media-analysis.mjs](../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media-analysis.mjs)、[media-rules.mjs](../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media-rules.mjs)，以及 Classic 的 [skills/registry.mjs](../../skills/registry.mjs)、[SKILL.md](../../skills/video-preprocessing/SKILL.md)、[rules.json](../../skills/video-preprocessing/rules.json)、[derivation.md](../../skills/video-preprocessing/references/derivation.md) 和 [cases.md](../../skills/video-preprocessing/references/cases.md)。
-- 产物。新增 V0.3 `segments[]` 模型 Schema 和校验，覆盖区间顺序、全片、证据、类别、状态与原因。确认旧作业冻结的输出版本的读取方式。更新默认规则、派生模板、案例和版本指纹，将动作证据、重复判断与主体清晰度转给描述与标签。处理图片输入的既有全图合同。
+- 产物。新增 V0.3 `segments[]` 模型 Schema 和校验，覆盖区间顺序、全片、证据、状态与原因；**段级不产出 `category`/`tags`**（分类取上传入口单值，标签只在资产级出一份），标签按 10 维白名单过滤、词表外整条丢弃并记 `TAG_DRIFT`。确认旧作业冻结的输出版本的读取方式。更新默认规则、派生模板、案例和版本指纹，将动作证据、重复判断与主体清晰度转给描述与标签。处理图片输入的既有全图合同。
 - 完成判据。受控 Codex 与 API 两条模式同一 Schema。长动作、反复展示、遮挡、商品离场和无可用内容有可检查产物。V0.3 运行的规则不再输出最终选段决策。
 - 验证。扩充 [共享素材测试](../../../OpenFilm-Ads/packages/openfilm/studio/server/ad-media.test.mjs) 和 [Skill 注册回归](../../skills/registry.test.mjs)，覆盖 C31.1、C31.2、C32.1、C32.2、C33.1、C41.2。
 
@@ -39,7 +39,7 @@ T31–T38 → T39 集成验收
 ## T32 发布逻辑索引与受管帧
 
 - 依赖 T31。位置为 OpenFilm-Ads 的 [media.mjs](../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media.mjs) 和 [media-analysis.mjs](../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media-analysis.mjs)，Classic 的 [素材适配器](../../script/ad-library/local-library.mjs)、[媒体类型](../../apps/web/src/components/editor/ad-library/types.ts) 与 [素材详情](../../apps/web/src/components/editor/ad-library/media-detail.tsx)。
-- 产物。幂等 schema 升级、`ad_clip_index` 映射、按发布版本分目录的帧清单、原片详情的可用性状态与原因。状态发布复用已有作业、lease、绑定版本及发布指针。保存失败、取消、换绑和异常退出后清理未发布的工作目录。重建入口继续使用受影响数量与人工确认，并保留已发布的旧索引。
+- 产物。幂等 schema 升级、`ad_asset_index`（资产级总描述与总标签，一条原片一行）、`ad_clip_index` 映射（段级只写时码、描述、`usability`/`reason`；`category`/`tags` 兼容列写 `''` 与 `'[]'`）、`ad_asset_opening_override`（开场覆盖改以「资产 + 区间」为键，旧表只读回落）、按发布版本分目录的帧清单、原片详情的可用性状态与原因。状态发布复用已有作业、lease、绑定版本及发布指针。保存失败、取消、换绑和异常退出后清理未发布的工作目录。重建入口继续使用受影响数量与人工确认，并保留已发布的旧索引。
 - 完成判据。使用临时库查 SQLite 行、帧清单、受管文件和已有原片指纹。内存故障注入分别覆盖抽帧失败、移入目录后事务失败、确认前/后索引变化和并发重试。新作业中 clip cutter 调用数与 `ad_segment` 写入数都为零。
 - 验证。扩充共享素材测试和 [媒体浏览器测试](../../script/ad-media-v02-browser.mjs) 的新索引场景。按 C31.1–C31.4、C32.1、C32.2、C33.1–C33.3 执行。
 
@@ -48,7 +48,7 @@ T31–T38 → T39 集成验收
 ## T33 资产分组检索、建议区间及逐镜接线
 
 - 依赖 T32。位置为 [共享引擎检索](../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media.mjs)、[media-rules.mjs](../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media-rules.mjs)、[Classic 适配器](../../script/ad-library/local-library.mjs)、[search.ts](../../rust/ad-script/search.ts)、[model.ts](../../rust/ad-script/model.ts)、[projection.ts](../../apps/web/src/components/editor/ad-workbench/projection.ts)、[AdWorkbench](../../apps/web/src/components/editor/ad-workbench/index.tsx) 与 [素材独立检索](../../apps/web/src/components/editor/ad-library/Search.tsx)。
-- 产物。确定性词和标签打分，保留排序解释供评测。生成按资产聚合的建议区间，记录区间依据、代表帧时间、查询身份和 coverage。模型起草提供逻辑段可见证据，逐镜选择校验连续可用区。既有 trial、候选、素材独立搜索或局部换片通过统一读接口接入。
+- 产物。**两段式模型选段**：第一段按资产卡（总描述、总标签、上传类别、时长）选原片，返回不超过 5 条 `assetId` 及理由，模型不可用时按标签维度重合度公式兜底；第二段按选中资产的全部 `usable` 片段选区间并给理由。确定性词与标签打分降级为兜底排序与解释，**不再参与候选有无判定**——原「确定性词和标签打分」作主判定的实现已废弃，见 [开发计划 §0.2](./开发计划-四批次.md)。生成按资产聚合的建议区间，记录区间依据、代表帧时间、查询身份和 coverage。模型起草提供逻辑段可见证据，逐镜选择校验连续可用区。既有 trial、候选、素材独立搜索或局部换片通过统一读接口接入。
 - 完成判据。多段同一资产、标签归一、纯描述命中、错 SKU、项目排除、受控逆序、查询期间换版本以及模型越界均有断言。无命中与查询失败各自保留回执。
 - 验证。扩充 [storyboard.test.ts](../../rust/ad-script/storyboard.test.ts)、[工作台浏览器检查](../../script/ad-workbench-smoke.mjs) 与 N05 对照夹具。C34.1–C34.3、C35.1–C35.2、C38.2。
 
