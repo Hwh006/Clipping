@@ -187,6 +187,39 @@ test(
 		assert.equal(found.matches.length, 1);
 		assert.equal(found.candidates[0].ranges[0].sourceIn, 0.75);
 		assert.equal(found.selected[0].toSec, 1.5);
+		const writeback = {
+			projectId: found.projectId,
+			shotId: found.shotId,
+			queryId: found.queryId,
+			criteriaRevision: found.criteriaRevision,
+			publishRevision: found.publishRevision,
+			selected: found.selected,
+			assetMatches: found.assetMatches,
+			fallback: found.fallback,
+		};
+		const invalidSelection = await command("applyShotSelection", {
+			...writeback,
+			selected: [{ ...found.selected[0], toSec: asset.durationSec + 1 }],
+		});
+		assert.equal(invalidSelection.accepted, false);
+		assert.match(invalidSelection.rejectedReasons[0].reason, /超出索引时码/);
+		const staleSelection = await send(
+			"/api/ad-library/command/applyShotSelection?projectId=editor-a",
+			{
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ ...writeback, criteriaRevision: 0 }),
+			},
+		);
+		assert.equal(staleSelection.status, 409);
+		assert.equal((await staleSelection.json()).code, "STALE_SELECTION");
+		const receipt = await command("applyShotSelection", writeback);
+		assert.equal(receipt.accepted, true);
+		assert.deepEqual(receipt.selected, found.selected);
+		assert.deepEqual(receipt.selectedIds, [found.selected[0].rangeId]);
+		assert.equal(receipt.selection.source, "skill");
+		assert.equal(receipt.selection.queryId, found.queryId);
+		assert.deepEqual(await command("applyShotSelection", writeback), receipt);
 		const snapshot = await (
 			await send("/api/ad-library/catalog?projectId=editor-a")
 		).json();

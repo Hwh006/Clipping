@@ -14,9 +14,10 @@ import type {
 } from "../../../../../../rust/ad-script/types";
 import type { AdTimelineReceipt, AdTimelineRow } from "@/lib/ad-timeline";
 import { storyboardStep } from "./storyboard-run";
-import { api } from "../ad-library/client";
+import { ApiError, api } from "../ad-library/client";
 import type { QueryResult } from "../ad-library/types";
 import type { AdTask, QueryFailures } from "./task-store";
+import { applyShotSelection } from "./selection-writeback";
 
 export function catalogClips({
 	shots,
@@ -186,7 +187,7 @@ export function searchCriteria(shot: AdShot) {
 	]);
 }
 const inFlight = new Map<string, string>();
-class SupersededQuery extends Error {}
+export class SupersededQuery extends Error {}
 export class ShotLookupError extends Error {
 	constructor({
 		message,
@@ -325,10 +326,27 @@ export async function searchRow({
 					)
 					.map((clip) => [clip.id, clip]),
 			);
-			const suggestions =
-				result.outcome === "unavailable"
-					? []
-					: (result.selected ?? result.decision?.selected ?? []);
+			if (result.selected?.some(({ rangeId }) => !available.has(rangeId)))
+				throw new Error("素材索引已更新，请重新查片。");
+			const written =
+				result.outcome !== "unavailable" &&
+				result.selected &&
+				result.publishRevision
+					? await applyShotSelection({
+							projectId,
+							shotId: shot.id,
+							queryId,
+							criteriaRevision,
+							publishRevision: result.publishRevision,
+							selected: result.selected,
+							assetMatches: result.assetMatches ?? [],
+							fallback: result.fallback === true,
+							signal,
+						})
+					: undefined;
+			if (inFlight.get(key) !== queryId)
+				throw new SupersededQuery("旧查询的结果已过期。");
+			const suggestions = written?.selected ?? [];
 			const matching = new Map(
 				result.matches.map((entry) => [entry.segmentId, entry]),
 			);
@@ -365,7 +383,8 @@ export async function searchRow({
 					...shot,
 					candidateIds,
 					candidateRanges,
-					selectedIds: selectionOutcome === "selected" ? candidateIds : [],
+					selectedIds: written?.selectedIds ?? [],
+					selection: written?.selection,
 					search: {
 						...search,
 						status:
@@ -391,6 +410,7 @@ export async function searchRow({
 						search: undefined,
 						candidateRanges: undefined,
 						selectedIds: null,
+						selection: undefined,
 					}
 				: shot;
 		const next = groundShotTags(lexicalShot, {
@@ -411,6 +431,8 @@ export async function searchRow({
 	} catch (error) {
 		if (inFlight.get(key) !== queryId)
 			throw new SupersededQuery("旧查询的结果已过期。");
+		if (error instanceof ApiError && error.body.code === "STALE_SELECTION")
+			throw new SupersededQuery(error.message);
 		const reason = error instanceof Error ? error.message : String(error);
 		throw new ShotLookupError({
 			message: reason,

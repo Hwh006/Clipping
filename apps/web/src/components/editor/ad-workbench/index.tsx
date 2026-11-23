@@ -83,6 +83,7 @@ import {
 import {
 	actualTask,
 	ShotLookupError,
+	SupersededQuery,
 	catalogClips,
 	fetchCatalog,
 	timelineRows,
@@ -887,9 +888,11 @@ export function AdWorkbench({
 				};
 			return shot;
 		});
-		const needsSearch = revised.filter((row) => {
+		const needsSearch = revised.flatMap((row) => {
 			const prior = t.shots.find((old) => old.id === row.id);
-			return !prior || searchCriteria(prior) !== searchCriteria(row);
+			return !prior || searchCriteria(prior) !== searchCriteria(row)
+				? [{ ...row, search: prior?.search ?? row.search }]
+				: [];
 		});
 		const checked = await searchRows({
 			projectId: t.projectId,
@@ -1117,6 +1120,7 @@ export function AdWorkbench({
 			});
 			delete failures[s.id];
 		} catch (e) {
+			if (e instanceof SupersededQuery) return t;
 			live = catalog;
 			failures[s.id] = {
 				attempts: Math.min(4, (failures[s.id]?.attempts ?? 0) + 1),
@@ -2439,6 +2443,7 @@ export function AdWorkbench({
 								total: scoped.shots.length,
 								shot: {
 									...row,
+									search: scoped.shots[target].search ?? row.search,
 									duration: segment?.duration ?? row.duration,
 									selectedIds: null,
 								},

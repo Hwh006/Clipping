@@ -77,6 +77,13 @@ export interface AssetMatch {
 	score?: number;
 }
 export type SelectionOutcome = "selected" | "index_missing" | "not_selected" | "no_content";
+export interface AppliedShotSelection {
+	source: "skill";
+	queryId: string;
+	criteriaRevision: number;
+	publishRevision: string;
+	decidedAt: number;
+}
 export interface AdShot {
 	id: string;
 	productId: string;
@@ -100,6 +107,7 @@ export interface AdShot {
 	candidateIds: string[];
 	candidateRanges?: CandidateRange[];
 	selectedIds: string[] | null;
+	selection?: AppliedShotSelection;
 	chosenRange?: ChosenRange;
 	gap: string;
 	requiredView?: string;

@@ -15,6 +15,7 @@ import { pipeline } from "node:stream/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { firstFrame } from "./thumbnail.mjs";
 import { initializeHome } from "./seed.mjs";
+import { shotSelections } from "./shot-selections.mjs";
 import { preprocessingSkill, storyboardSelectionSkill } from "../../skills/registry.mjs";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
@@ -109,11 +110,12 @@ async function openLibrary() {
 	if (existsSync(bin) && !process.env.PATH?.split(delimiter).includes(bin))
 		process.env.PATH = bin + delimiter + process.env.PATH;
 	process.env.OPENFILM_AD_LUNA_TRANSPORT ||= "codex";
-	const [{ openCatalog }, { createMediaService }, { inside, kindOf }] =
+	const [{ openCatalog }, { createMediaService }, { inside, kindOf }, { validateSelection }] =
 		await Promise.all([
 			oldModule("ad/catalog"),
 			oldModule("ad/media"),
 			oldModule("files"),
+			oldModule("ad/selection-rules"),
 		]);
 	const { projectId: id } = await initializeHome(
 		home,
@@ -142,6 +144,20 @@ async function openLibrary() {
 			assetId TEXT PRIMARY KEY, paths TEXT NOT NULL
 		);
 	`);
+	const currentSelectionRange = db.prepare(`
+		SELECT 1 FROM ad_asset a WHERE a.projectId=? AND a.assetId=? AND a.publishedRunId=?
+		AND NOT EXISTS (
+			SELECT 1 FROM opencut_project_asset_exclusion e WHERE e.assetId=a.assetId AND e.projectId=?
+		)
+	`);
+	const selectionWrites = shotSelections({
+		db,
+		validateSelection,
+		browse: ({ projectId, targetSkuId, signal }) =>
+			command("browseClips", { targetSkuId }, projectId, signal),
+		isCurrent: (projectId, range) =>
+			!!currentSelectionRange.get(id, range.assetId, range.publishRevision, projectId),
+	});
 	async function purgeCopies(assetIds) {
 		const pending = db.prepare("SELECT paths FROM opencut_asset_cleanup WHERE assetId=?");
 		const forget = db.prepare("DELETE FROM opencut_asset_cleanup WHERE assetId=?");
@@ -353,10 +369,13 @@ async function openLibrary() {
 					)
 						throw error("制作任务和素材查询的规格不一致", 409);
 				}
-				const result = await media.execute(library, name, {
-					...body,
-					taskId: undefined,
-				}, {
+				const input = {
+					...body, taskId: undefined,
+					...(name === "find_clips" && body.shotId && body.selection && !body.queryId
+						? { queryId: randomUUID() } : {}),
+				};
+				const query = name === "find_clips" ? selectionWrites.begin(editorProject, input) : null;
+				const result = await media.execute(library, name, input, {
 					excludedAssetIds: [...excluded], signal,
 				});
 				const after = excludedAssets(editorProject);
@@ -364,7 +383,7 @@ async function openLibrary() {
 					throw Object.assign(error("查找期间项目可见范围已更新，请重新查片。", 409), {
 						extra: { code: "QUERY_CHANGED" },
 					});
-				return filterSearchResult(
+				const response = filterSearchResult(
 					{
 						...result,
 						projectId: editorProject,
@@ -376,7 +395,11 @@ async function openLibrary() {
 					},
 					after,
 				);
+				selectionWrites.complete(query, response);
+				return response;
 			}
+			case "applyShotSelection":
+				return selectionWrites.apply(editorProject, body, signal);
 			default:
 				if (!sessionCommands.has(name)) throw error("未知素材操作", 404);
 				return media.execute(library, name, body);

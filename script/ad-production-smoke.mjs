@@ -194,18 +194,6 @@ async function acceptIndex({ origin, context, page, editorPath }) {
 		.last()
 		.click({ timeout: 12000 });
 	const board = page.getByRole("dialog", { name: "分镜脚本" });
-	await board
-		.getByRole("button", { name: /段候选/ })
-		.first()
-		.click();
-	const candidates = page.getByRole("dialog", { name: /视频候选/ });
-	await candidates.getByRole("button", { name: /代表帧/ }).waitFor();
-	const out = candidates.getByRole("slider", { name: "出点" });
-	await out.focus();
-	await out.press("ArrowLeft");
-	assert.equal(Number(await out.inputValue()), 2);
-	await candidates.getByRole("button", { name: "保存选段" }).click();
-	await candidates.waitFor({ state: "hidden" });
 	const read = (db, table) =>
 		page.evaluate(
 			({ db, table }) =>
@@ -226,6 +214,40 @@ async function acceptIndex({ origin, context, page, editorPath }) {
 				}),
 			{ db, table },
 		);
+
+	const [savedDraft] = await read("opencut-ad-storyboards", "tasks");
+	const [selectedShot] = savedDraft.shots;
+	assert.equal(selectedShot.selection.source, "skill");
+	assert.equal(selectedShot.selection.queryId, selectedShot.search.queryId);
+	assert.equal(
+		selectedShot.selection.publishRevision,
+		selectedShot.search.publishRevision,
+	);
+	assert.deepEqual(selectedShot.selectedIds, selectedShot.candidateIds);
+	assert.equal(selectedShot.selectedIds.length, 1);
+	assert.equal(selectedShot.chosenRange, undefined);
+	await page.goto(
+		origin + editorPath + "?storyboard=" + encodeURIComponent(savedDraft.id),
+	);
+	await board.waitFor();
+	const [reopenedDraft] = await read("opencut-ad-storyboards", "tasks");
+	assert.deepEqual(reopenedDraft.shots[0].selection, selectedShot.selection);
+	assert.deepEqual(
+		reopenedDraft.shots[0].selectedIds,
+		selectedShot.selectedIds,
+	);
+	await board
+		.getByRole("button", { name: /段候选/ })
+		.first()
+		.click();
+	const candidates = page.getByRole("dialog", { name: /视频候选/ });
+	await candidates.getByRole("button", { name: /代表帧/ }).waitFor();
+	const out = candidates.getByRole("slider", { name: "出点" });
+	await out.focus();
+	await out.press("ArrowLeft");
+	assert.equal(Number(await out.inputValue()), 2);
+	await candidates.getByRole("button", { name: "保存选段" }).click();
+	await candidates.waitFor({ state: "hidden" });
 	let task = (await read("opencut-ad-storyboards", "tasks"))[0];
 	assert.equal(task.shots[0].chosenRange.sourceIn, 0.5);
 	assert.equal(task.shots[0].chosenRange.sourceOut, 2);
@@ -287,6 +309,7 @@ async function acceptIndex({ origin, context, page, editorPath }) {
 			intermediateVideos: 0,
 			providerCalls,
 			selectionCalls,
+			selectionPersistedAcrossReload: true,
 		}),
 	);
 }
@@ -299,23 +322,37 @@ try {
 			const parts = [];
 			for await (const chunk of req) parts.push(chunk);
 			const data = JSON.parse(Buffer.concat(parts));
-			const reply = (value) => res.end(JSON.stringify({
-				status: "completed",
-				output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(value) }] }],
-			}));
+			const reply = (value) =>
+				res.end(
+					JSON.stringify({
+						status: "completed",
+						output: [
+							{
+								type: "message",
+								content: [{ type: "output_text", text: JSON.stringify(value) }],
+							},
+						],
+					}),
+				);
 			const payload = JSON.parse(data.input[0].content[0].text);
 			const shape = data.text.format.schema.properties;
 			if (shape.assetMatches || shape.selected) {
 				selectionCalls++;
 				assert.equal(data.input[0].content.length, 1);
-				if (shape.assetMatches) return reply({
-					assetMatches: payload.assets.map(({ assetId }) => ({ assetId, reason: "原片有铰链特写" })),
-				});
+				if (shape.assetMatches)
+					return reply({
+						assetMatches: payload.assets.map(({ assetId }) => ({
+							assetId,
+							reason: "原片有铰链特写",
+						})),
+					});
 				assert.match(payload.copy, /部件特写/);
 				assert.equal(payload.shot, 1);
 				const [{ rangeId }] = payload.assets[0].segments;
 				return reply({
-					selected: [{ rangeId, fromSec: 0.5, toSec: 2.5, reason: "铰链在这段清楚可见" }],
+					selected: [
+						{ rangeId, fromSec: 0.5, toSec: 2.5, reason: "铰链在这段清楚可见" },
+					],
 					missing: null,
 				});
 			}
