@@ -29,6 +29,7 @@ export type Segment = {
 	sourceInSec: number;
 	sourceOutSec: number;
 	previewRef: string;
+	outputKind?: "clip_index";
 	modelOpeningTags: string[];
 	openingTags: string[];
 	openingMode: "auto" | "manual";
@@ -36,6 +37,20 @@ export type Segment = {
 	skuId: string;
 	tags: string[];
 	description: string;
+};
+export type IndexSegment = {
+	segmentId: string;
+	fromSec: number;
+	toSec: number;
+	category: UploadCategory;
+	description: string;
+	tags: string[];
+	usability: "usable" | "degraded" | "unusable";
+	reason: string | null;
+};
+export type FrameResult = {
+	publishedRunId: string;
+	frames: { requestedAtSec: number; frameAtSec: number; frameRef: string | null }[];
 };
 export type Asset = {
 	uploadCategory?: UploadCategory | null;
@@ -59,6 +74,8 @@ export type Asset = {
 	tags: string[];
 	contentTypes: string[];
 	segments: Segment[];
+	outputKind?: "legacy" | "clip_index" | null;
+	indexSegments?: IndexSegment[];
 	durationSec: number | null;
 	publishedModelId: string | null;
 	size: number;
@@ -80,6 +97,19 @@ export type Profile = {
 	transport: "api" | "codex";
 };
 export type QueryResult = {
+	projectId?: string;
+	queryId?: string;
+	shotId?: string;
+	targetSkuId?: string;
+	criteriaRevision?: number;
+	candidates?: {
+		assetId: string;
+		sourceName: string;
+		sourceUrl: string;
+		durationSec: number;
+		publishedRunId: string;
+		ranges: { rangeId: string; sourceIn: number; sourceOut: number; representativeAtSec?: number }[];
+	}[];
 	queryStatus: "succeeded" | "failed";
 	matches: Segment[];
 	unprocessedAssetIds: string[];
@@ -109,6 +139,11 @@ export function statusText(asset: Asset) {
 	if (asset.status === "cancelled") return "已取消";
 	if (asset.status === "cancel_requested") return "正在取消";
 	if (asset.status === "unbound") return "待绑定";
+	if (asset.outputKind === "clip_index") {
+		return asset.indexSegments?.some((segment) => segment.usability === "usable")
+			? "已索引"
+			: "已处理，无可用内容";
+	}
 	return asset.mediaKind === "video" && !asset.segments.length
 		? "已处理，无可用片段"
 		: "已处理";

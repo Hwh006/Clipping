@@ -155,8 +155,11 @@ async function generateScene({
 		!project.settings.originalCanvasSize &&
 		first?.width &&
 		first.height
-	)
-		canvas = { width: first.width, height: first.height };
+	) {
+		canvas = rows.some((row) => row.clip?.outputKind === "clip_index")
+			? { width: 1080, height: 1920 }
+			: { width: first.width, height: first.height };
+	}
 	let startTicks = 0;
 	for (const row of rows) {
 		const built = composeRow({

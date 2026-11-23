@@ -38,17 +38,18 @@ export async function importAdClip({
 	segment?: boolean;
 }): Promise<MediaAsset> {
 	checkProject({ editor, projectId });
+	const useProxy = segment && clip.outputKind !== "clip_index";
 	const existing = editor.media
 		.getAssets()
 		.find(
 			(asset) =>
 				asset.adSource?.skuId === clip.skuId &&
-				((!segment && asset.adSource.key === clip.sourceUrl) ||
-					asset.adSource.key === clip.previewUrl),
+				((!useProxy && asset.adSource.key === clip.sourceUrl) ||
+					(clip.outputKind !== "clip_index" && asset.adSource.key === clip.previewUrl)),
 		);
 	if (existing) {
 		if (
-			segment &&
+			useProxy &&
 			clip.sourceAssetId &&
 			existing.adSource &&
 			(existing.adSource.sourceAssetId !== clip.sourceAssetId ||
@@ -71,16 +72,16 @@ export async function importAdClip({
 		}
 		return existing;
 	}
-	let key = segment ? clip.previewUrl : clip.sourceUrl;
-	let offset = segment ? (clip.previewSourceIn ?? clip.sourceIn) : 0;
+	let key = useProxy ? clip.previewUrl : clip.sourceUrl;
+	let offset = useProxy ? (clip.previewSourceIn ?? clip.sourceIn) : 0;
 	let video: Awaited<ReturnType<typeof probe>>;
 	try {
 		video = await probe({
 			url: key,
-			name: segment ? `${clip.label}.mp4` : clip.sourceName,
+			name: useProxy ? `${clip.label}.mp4` : clip.sourceName,
 		});
 	} catch (originalError) {
-		if (!clip.previewUrl || clip.previewUrl === key) throw originalError;
+		if (clip.outputKind === "clip_index" || !clip.previewUrl || clip.previewUrl === key) throw originalError;
 		key = clip.previewUrl;
 		offset = clip.previewSourceIn ?? clip.sourceIn;
 		video = await probe({ url: key, name: `${clip.label}.mp4` });

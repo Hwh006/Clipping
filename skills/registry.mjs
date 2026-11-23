@@ -60,10 +60,11 @@ export function preprocessingSkill() {
 		throw new Error("视频预处理 Skill 的规则资源格式无效。", { cause });
 	}
 	const fields = ["操作演示", "产品展示"];
-	if (![rules?.tagging, ...fields.flatMap((field) => [
-		rules?.segmentation?.[field], rules?.selection?.[field],
-	])].every((value) => typeof value === "string" && value.trim())) {
-		throw new Error("视频预处理 Skill 的分段、打标或选取规则不完整。");
+	const evidence = ["outcomeEvidence", "repetitionCall", "subjectClarity"];
+	if (![rules?.tagging, ...fields.map((field) => rules?.segmentation?.[field]),
+		...evidence.map((field) => rules?.descriptionEvidence?.[field]),
+	].every((value) => typeof value === "string" && value.trim())) {
+		throw new Error("视频预处理 Skill 的分段、打标或描述证据规则不完整。");
 	}
 	const derivation = readResource("references/derivation.md");
 	const cases = readResource("references/cases.md");

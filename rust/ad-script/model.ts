@@ -197,6 +197,10 @@ export function materializeModel(
 			keywords: strings(row.keywords, 30),
 			candidateIds: [],
 			selectedIds: prior?.selectedIds ?? null,
+			chosenRange: prior && prior.visual === text.visual && prior.subject === text.subject &&
+				prior.action === text.action && prior.camera === text.camera && prior.shotSize === text.shotSize &&
+				(prior.requiredView ?? "") === text.requiredView && JSON.stringify(tags) === JSON.stringify(prior.tags)
+				? prior.chosenRange : undefined,
 			gap: "",
 			evidenceVisual: text.visual,
 			catalogTags:

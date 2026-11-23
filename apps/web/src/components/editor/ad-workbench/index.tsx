@@ -121,8 +121,14 @@ const messageOf = (error: unknown) =>
 function allowedClips(draft: AdTask) {
 	return draft.shots.map((shot) => ({
 		shotId: shot.id,
-		candidateIds: shot.selectedIds ?? shot.candidateIds,
+		candidateIds: shot.chosenRange ? [] : shot.selectedIds ?? shot.candidateIds,
+		...(shot.chosenRange ? { chosenRange: shot.chosenRange } : {}),
 	}));
+}
+function legacyIds(draft: AdTask) {
+	return [...new Set(draft.shots.flatMap((shot) =>
+		shot.candidateIds.filter((id) => draft.clips[id] && !draft.clips[id].outputKind),
+	))];
 }
 
 function clipSource(clip: AdCatalog["clips"][number] | undefined) {
@@ -138,6 +144,7 @@ function clipSource(clip: AdCatalog["clips"][number] | undefined) {
 		clip.previewSourceIn,
 		clip.actionIn,
 		clip.actionOut,
+		clip.sourceFingerprint,
 	]);
 }
 
@@ -219,7 +226,7 @@ export function AdWorkbench({
 	);
 	const latestCatalog = useCallback(
 		async (scope = projectId) => {
-			const latest = await fetchCatalog(scope);
+			const latest = await fetchCatalog({ projectId: scope });
 			if (mounted.current && scope === projectId) setCatalog(latest);
 			return latest;
 		},
@@ -353,7 +360,7 @@ export function AdWorkbench({
 						draft.revision +
 						"。请重新核对。",
 				);
-			const catalog = await latestCatalog();
+			const catalog = await fetchCatalog({ projectId, legacyIds: legacyIds(draft) });
 			const byId = new Map(catalog.clips.map((clip) => [clip.id, clip]));
 			if (
 				allowedClips(draft).some((shot) =>
@@ -1118,15 +1125,29 @@ export function AdWorkbench({
 		shot,
 		ids,
 		targetElementId,
+		chosenRange,
 	}: {
 		t: AdTask;
 		shot: AdShot;
 		ids: string[] | null;
 		targetElementId?: string;
+		chosenRange?: AdShot["chosenRange"];
 	}) {
 		const selectedIds =
 			ids === null ? null : shot.candidateIds.filter((id) => ids.includes(id));
-		const edited = { ...shot, selectedIds };
+		if (chosenRange && JSON.stringify(chosenRange) !== JSON.stringify(shot.chosenRange)) {
+			if (!shot.candidateIds.includes(chosenRange.clipId) ||
+				t.clips[chosenRange.clipId]?.sourceFingerprint !== chosenRange.sourceFingerprint)
+				throw new Error("所选原片已经变化，请重新打开候选。");
+			await api.command({
+				name: "clip_inspect", projectId,
+				input: {
+					clipId: chosenRange.clipId, skuId: shot.skuId,
+					sourceIn: chosenRange.sourceIn, sourceOut: chosenRange.sourceOut,
+				},
+			});
+		}
+		const edited = { ...shot, selectedIds, chosenRange };
 		const sceneId = t.sceneId;
 		const original = t.receipt?.shots.find((row) => row.id === shot.id);
 		const gap = candidateGap(edited, {
@@ -1159,6 +1180,7 @@ export function AdWorkbench({
 		if (
 			existing.length &&
 			!t.pendingShotIds?.includes(shot.id) &&
+			JSON.stringify(chosenRange) === JSON.stringify(shot.chosenRange) &&
 			existing.every((segment) => segment.clipId && allowed.has(segment.clipId))
 		) {
 			return put(updated);
@@ -1166,7 +1188,7 @@ export function AdWorkbench({
 		if (!allowed.size && !existing.length) return put(updated);
 		if (!allowed.size) throw new Error("请至少勾选一段视频，再保存到初剪。");
 
-		const live = await latestCatalog();
+		const live = await fetchCatalog({ projectId, legacyIds: legacyIds(t) });
 		const row = timelineRow({
 			shot: target
 				? { ...edited, duration: target.duration, transition: 0 }
@@ -1268,6 +1290,7 @@ export function AdWorkbench({
 			);
 		const shots = t.shots.map((s) => {
 			if (t.failures[s.id]) return s;
+			if (s.chosenRange) return s;
 			const allowed = new Set(s.candidateIds);
 			return refreshShot(s, {
 				...latest,
@@ -1427,7 +1450,7 @@ export function AdWorkbench({
 			editor.project.getActiveOrNull()?.metadata.id === projectId;
 		if (!inProject() || script.projectId !== projectId)
 			throw new Error("项目已切换，请回到分镜所属项目后再生成。");
-		const live = await latestCatalog();
+		const live = await fetchCatalog({ projectId, legacyIds: legacyIds(script) });
 		const t =
 			script.initial && script.sceneId && !script.receipt
 				? script
@@ -2800,6 +2823,7 @@ export function AdWorkbench({
 			)}
 			{inspector && (
 				<Candidates
+					projectId={projectId}
 					shot={inspector.shot}
 					number={
 						(inspector.historical
@@ -2824,7 +2848,7 @@ export function AdWorkbench({
 					initialSegment={
 						inspector.task.replacementTargets?.[inspector.shot.id]
 					}
-					onSave={({ ids, segmentId }) =>
+					onSave={({ ids, segmentId, chosenRange }) =>
 						action({
 							label: "正在保存视频选择…",
 							fn: async () => {
@@ -2832,6 +2856,7 @@ export function AdWorkbench({
 									t: inspector.task,
 									shot: inspector.shot,
 									ids,
+									chosenRange,
 									targetElementId: segmentId,
 								});
 								setInspector(undefined);

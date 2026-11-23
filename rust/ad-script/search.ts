@@ -49,7 +49,7 @@ export function skuClips(catalog: AdCatalog, productId: string, skuId: string) {
 			clip.productId === productId &&
 			clip.skuId === skuId &&
 			clip.sourceUrl &&
-			clip.previewUrl &&
+			(clip.outputKind === "clip_index" || clip.previewUrl) &&
 			Number.isFinite(clip.sourceIn) &&
 			Number.isFinite(clip.sourceOut) &&
 			clip.sourceIn >= 0 &&
@@ -436,6 +436,8 @@ export function refreshShot(shot: AdShot, catalog: AdCatalog): AdShot {
 	return { ...refreshed, gap: candidateGap(refreshed, catalog) };
 }
 export function candidateGap(shot: AdShot, catalog: AdCatalog): string {
+	if (shot.chosenRange)
+		return chosenClip(shot, catalog) ? "" : "已保存区间的原片已不可用，请重新选段。";
 	if (!shot.candidateIds.length) {
 		const pending = catalog.coverage?.find((item) => item.skuId === shot.skuId)
 			?.unprocessedDetails.some((asset) => asset.status === "queued" || asset.status === "running");
@@ -453,12 +455,41 @@ export function candidateGap(shot: AdShot, catalog: AdCatalog): string {
 				? "所选候选没有可用的源区间，请核对原片或选择其他片段。"
 				: "";
 }
+
+export function chosenClip(shot: AdShot, catalog: AdCatalog): AdClip | undefined {
+	const range = shot.chosenRange;
+	if (!range || range.skuId !== shot.skuId ||
+		!Number.isFinite(range.sourceIn) || !Number.isFinite(range.sourceOut) ||
+		range.sourceIn < 0 || range.sourceOut <= range.sourceIn) return;
+	const product = catalog.products.find((item) => item.id === shot.productId);
+	if (!product || (product.status && product.status !== "active") ||
+		!product.skus.some((sku) => sku.id === range.skuId)) return;
+	const evidence = catalog.clips.find((clip) => clip.id === range.clipId && clip.skuId === range.skuId &&
+		clip.sourceAssetId === range.assetId && clip.sourceFingerprint === range.sourceFingerprint);
+	const source = (catalog.sources ?? (evidence ? [{
+		assetId: evidence.sourceAssetId, skuId: evidence.skuId, fingerprint: evidence.sourceFingerprint,
+		sourceUrl: evidence.sourceUrl, sourceName: evidence.sourceName, durationSec: evidence.sourceDuration,
+	}] : [])).find(
+		(item) => item.assetId === range.assetId && item.skuId === range.skuId &&
+			item.fingerprint === range.sourceFingerprint && range.sourceOut <= (item.durationSec ?? 0),
+	);
+	if (!source) return;
+	return {
+		id: range.clipId, productId: shot.productId, skuId: shot.skuId,
+		label: evidence?.label ?? shot.visual, tags: evidence?.tags ?? shot.tags,
+		sourceName: source.sourceName, sourceUrl: source.sourceUrl, previewUrl: "",
+		outputKind: "clip_index", sourceAssetId: range.assetId, sourceFingerprint: range.sourceFingerprint,
+		publishRevision: range.publishedRunId, sourceIn: range.sourceIn, sourceOut: range.sourceOut,
+		sourceDuration: source.durationSec,
+	};
+}
 /** Return the original-media interval to place, keeping the original time of the preview’s first frame for fallback playback. */
 export function pickClip(
 	shot: AdShot,
 	catalog: AdCatalog,
 	usedIds: string[] = [],
 ): AdClip | undefined {
+	if (shot.chosenRange) return chosenClip(shot, catalog);
 	if (!Number.isFinite(shot.duration) || shot.duration <= 0) return undefined;
 	const byId = new Map(
 		skuClips(catalog, shot.productId, shot.skuId).map((clip) => [
@@ -554,6 +585,9 @@ export function applyShotEdit(previous: AdShot, next: AdShot): AdShot {
 		if (next[k].trim()) views.push(next[k].trim());
 	}
 	edited.requiredView = [...new Set(views)].join("、") || undefined;
+	if (next.skuId !== previous.skuId || next.visual !== previous.visual ||
+		changedSubject || changedAction || next.camera !== previous.camera || next.shotSize !== previous.shotSize)
+		edited.chosenRange = undefined;
 	return edited;
 }
 export function shotIssues(

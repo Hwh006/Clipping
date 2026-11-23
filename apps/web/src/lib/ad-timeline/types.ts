@@ -7,6 +7,7 @@ export interface AdTimelineClip {
 	sourceName: string;
 	sourceUrl: string;
 	previewUrl: string;
+	outputKind?: "clip_index";
 	previewSourceIn?: number;
 	sourceIn: number;
 	sourceOut: number;

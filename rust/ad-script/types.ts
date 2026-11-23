@@ -21,6 +21,11 @@ export interface AdClip {
 	sourceName: string;
 	sourceUrl: string;
 	previewUrl: string;
+	outputKind?: "clip_index";
+	publishRevision?: string;
+	sourceFingerprint?: string;
+	sourceDuration?: number;
+	representativeAtSec?: number;
 	sourceIn: number;
 	sourceOut: number;
 	sourceAssetId?: string;
@@ -32,11 +37,28 @@ export interface AdClip {
 export interface AdCatalog {
 	products: AdProduct[];
 	clips: AdClip[];
+	sources?: {
+		assetId: string;
+		skuId: string;
+		sourceName: string;
+		sourceUrl: string;
+		durationSec: number;
+		fingerprint: string;
+	}[];
 	coverage?: {
 		skuId: string;
 		searchedAssetIds: string[];
 		unprocessedDetails: { assetId: string; status: string; reason?: string }[];
 	}[];
+}
+export interface ChosenRange {
+	clipId: string;
+	assetId: string;
+	skuId: string;
+	sourceFingerprint: string;
+	publishedRunId: string;
+	sourceIn: number;
+	sourceOut: number;
 }
 export interface AdShot {
 	id: string;
@@ -60,6 +82,7 @@ export interface AdShot {
 	tagRequirements?: string[];
 	candidateIds: string[];
 	selectedIds: string[] | null;
+	chosenRange?: ChosenRange;
 	gap: string;
 	requiredView?: string;
 	/** Used to recognize a changed picture requirement on subsequent searches. */

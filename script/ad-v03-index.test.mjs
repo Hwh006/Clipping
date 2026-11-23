@@ -1,0 +1,209 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync, execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { setTimeout as wait } from "node:timers/promises";
+import { initializeHome } from "./ad-library/seed.mjs";
+
+const root = dirname(fileURLToPath(import.meta.url));
+const engine = resolve(root, "../../OpenFilm-Ads");
+const bin = join(engine, "packages/openfilm/.dev/tools/bin");
+const ffmpeg = join(bin, "ffmpeg");
+const available = spawnSync(ffmpeg, ["-version"]).status === 0;
+
+test(
+	"Classic publishes a new index and serves authorized original ranges and frames",
+	{ skip: !available },
+	async (t) => {
+		const scratch = await mkdtemp(join(tmpdir(), "opencut-v03-"));
+		t.after(() => rm(scratch, { recursive: true, force: true }));
+		const fixture = join(scratch, "empty");
+		await mkdir(fixture);
+		await initializeHome(join(scratch, "library"), fixture, false);
+		for (const [key, value] of Object.entries({
+			OPENCUT_AD_HOME: join(scratch, "library"),
+			OPENCUT_AD_FIXTURE: fixture,
+			OPENCUT_AD_TOOLKIT: engine,
+			OPENFILM_HOME: scratch,
+			OPENFILM_AD_LUNA_TRANSPORT: "api",
+			OPENAI_API_KEY: "fixture",
+			OPENFILM_OPENAI_URL: "http://127.0.0.1:1",
+		})) {
+			const previous = process.env[key];
+			process.env[key] = value;
+			t.after(() => {
+				if (previous === undefined) delete process.env[key];
+				else process.env[key] = previous;
+			});
+		}
+		const requests = [];
+		t.mock.method(globalThis, "fetch", async (url, options) => {
+			assert.equal(url, "http://127.0.0.1:1/v1/responses");
+			const request = JSON.parse(options.body);
+			requests.push(request);
+			const content = request.input[0].content;
+			const { durationSec, frameTimesSec } = JSON.parse(content[0].text);
+			assert.equal(frameTimesSec.length, content.length - 1);
+			assert.ok(request.text.format.schema.properties.segments);
+			assert.ok(!request.text.format.schema.properties.usableRanges);
+			const analysis = {
+				timeBase: "source_seconds",
+				description: "器具细节",
+				contentTypes: ["卖点展示"],
+				tags: [],
+				segments: [
+					{
+						fromSec: 0,
+						toSec: 0.5,
+						category: "产品展示",
+						description: "主体失焦",
+						tags: [],
+						usability: "unusable",
+						reason: "无法看清边缘",
+					},
+					{
+						fromSec: 0.5,
+						toSec: durationSec,
+						category: "产品展示",
+						description: "铰链和握柄清楚可见",
+						tags: ["展示对象/铰链"],
+						usability: "usable",
+						reason: null,
+					},
+				],
+			};
+			return Response.json({
+				status: "completed",
+				output: [
+					{
+						type: "message",
+						content: [{ type: "output_text", text: JSON.stringify(analysis) }],
+					},
+				],
+			});
+		});
+		const source = join(scratch, "sample.mp4");
+		execFileSync(ffmpeg, [
+			"-v",
+			"error",
+			"-f",
+			"lavfi",
+			"-i",
+			"testsrc2=size=96x160:rate=10",
+			"-t",
+			"2",
+			"-c:v",
+			"libx264",
+			"-pix_fmt",
+			"yuv420p",
+			source,
+		]);
+		const { handle } = await import("./ad-library/local-library.mjs");
+		function send(path, { method = "GET", body, headers = {} } = {}) {
+			const url = new URL(path, "http://localhost");
+			return handle(
+				new Request(url, {
+					method,
+					body,
+					headers: { host: "localhost", ...headers },
+				}),
+				url.pathname.replace("/api/ad-library/", "").split("/"),
+			);
+		}
+		async function command(name, input, projectId = "editor-a") {
+			const response = await send(
+				"/api/ad-library/command/" + name + "?projectId=" + projectId,
+				{
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify(input),
+				},
+			);
+			const value = await response.json();
+			assert.equal(response.status, 200, JSON.stringify(value));
+			return value;
+		}
+		const product = await command("saveProduct", {
+			name: "素材夹具",
+			sellingPoints: "部件清楚",
+		});
+		const sku = await command("saveSku", {
+			productId: product.productId,
+			name: "样品",
+		});
+		await command("saveMediaProfile", {
+			providerRef: "openai",
+			modelId: "gpt-6-luna",
+			acceptedMediaTypes: ["video"],
+		});
+		const upload = await send(
+			"/api/ad-library/upload?name=sample.mp4&uploadCategory=" +
+				encodeURIComponent("产品展示") +
+				"&skuId=" +
+				sku.skuId,
+			{ method: "POST", body: await readFile(source) },
+		);
+		assert.equal(upload.status, 200, await upload.clone().text());
+		const { assetId } = await upload.json();
+		let asset;
+		for (let i = 0; i < 100; i++) {
+			asset = await command("getAsset", { assetId });
+			if (asset.status === "completed" || asset.status === "failed") break;
+			await wait(40);
+		}
+		assert.equal(asset.status, "completed", JSON.stringify(asset));
+		assert.equal(asset.outputKind, "clip_index");
+		assert.equal(asset.indexSegments[0].reason, "无法看清边缘");
+		assert.deepEqual(asset.segments, []);
+		const criteria = { description: "握柄清楚", category: "产品展示" };
+		const found = await command("find_clips", {
+			targetSkuId: sku.skuId,
+			criteria,
+			shotId: "s1",
+			criteriaRevision: 1,
+		});
+		assert.equal(found.projectId, "editor-a");
+		assert.equal(found.matches.length, 1);
+		assert.equal(found.candidates[0].ranges[0].sourceIn, 0.5);
+		const snapshot = await (
+			await send("/api/ad-library/catalog?projectId=editor-a")
+		).json();
+		assert.equal(snapshot.clips[0].previewUrl, "");
+		assert.equal(snapshot.clips[0].sourceUrl, found.candidates[0].sourceUrl);
+		assert.equal(
+			snapshot.clips[0].sourceFingerprint,
+			snapshot.sources[0].fingerprint,
+		);
+		const frames = await command("get_frames", {
+			assetId,
+			publishedRunId: asset.publishedRunId,
+			times: [0.51],
+		});
+		assert.equal(frames.frames[0].frameAtSec, 1);
+		const frameUrl = frames.frames[0].frameRef;
+		const frame = await send(frameUrl);
+		assert.equal(frame.status, 200);
+		assert.equal((await frame.arrayBuffer()).byteLength > 0, true);
+		await command(
+			"setProjectAssetsExcluded",
+			{ assetIds: [assetId], excluded: true },
+			"editor-b",
+		);
+		const other = frameUrl.replace("editor-a", "editor-b");
+		assert.equal((await send(other)).status, 404);
+		assert.equal(
+			(
+				await command(
+					"find_clips",
+					{ targetSkuId: sku.skuId, criteria },
+					"editor-b",
+				)
+			).outcome,
+			"empty",
+		);
+		assert.equal(requests.length, 1);
+	},
+);

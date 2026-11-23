@@ -80,19 +80,20 @@ export function ClipRows({
 					label: verified.description,
 					tags: verified.tags,
 					sourceUrl: api.mediaUrl(verified.sourceRef),
-					previewUrl: api.mediaUrl(verified.previewRef),
+					previewUrl: verified.previewRef ? api.mediaUrl(verified.previewRef) : "",
+					outputKind: verified.outputKind,
 					sourceName: a.filename,
 					sourceIn: verified.sourceInSec,
 					sourceOut: verified.sourceOutSec,
 				},
-				segment: true,
+				segment: verified.outputKind !== "clip_index",
 			});
 			checkProject({ editor, projectId });
 			if (editor.scenes.getActiveSceneOrNull()?.id !== sceneId)
 				throw new Error("时间线已切换，请在原场景重新添加。");
 			const sourceSeconds = item.duration ?? 0;
 			const duration = Math.min(
-				sourceSeconds,
+				sourceSeconds - (verified.outputKind === "clip_index" ? verified.sourceInSec : 0),
 				verified.sourceOutSec - verified.sourceInSec,
 			);
 			if (duration <= 0) throw new Error("无法读取片段时长。");
@@ -106,11 +107,15 @@ export function ClipRows({
 			});
 			if (element.type !== "video") throw new Error("无法创建视频片段。");
 			const clipDuration = mediaTimeFromSeconds({ seconds: duration });
+			const trimStart = mediaTimeFromSeconds({
+				seconds: verified.outputKind === "clip_index" ? verified.sourceInSec : 0,
+			});
 			const inserted = editor.timeline.insertElement({
 				element: {
 					...element,
 					duration: clipDuration,
-					trimEnd: roundMediaTime({ time: sourceDuration - clipDuration }),
+					trimStart,
+					trimEnd: roundMediaTime({ time: sourceDuration - trimStart - clipDuration }),
 				},
 				placement: { mode: "auto" },
 			});
@@ -152,13 +157,14 @@ export function ClipRows({
 								variant="outline"
 								onClick={() =>
 									view({
-										path: s.previewRef,
+										path: s.previewRef || s.sourceRef,
 										kind: "video",
 										title: s.description || "片段预览",
+										...(s.outputKind === "clip_index" ? { from: s.sourceInSec, to: s.sourceOutSec } : {}),
 									})
 								}
 							>
-								播放短片
+								{s.outputKind === "clip_index" ? "预览原片区间" : "播放短片"}
 							</Button>
 							{original && (
 								<Button

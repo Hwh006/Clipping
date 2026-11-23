@@ -34,8 +34,9 @@ const oldModule = (name) =>
 	import(pathToFileURL(join(toolkit, "studio/server", name + ".mjs")).href);
 const error = (message, status) =>
 	Object.assign(new Error(message), { status });
-const mediaUrl = (ref) =>
-	"/api/ad-library/media?ref=" + encodeURIComponent(ref);
+const mediaUrl = (ref, projectId) =>
+	"/api/ad-library/media?ref=" + encodeURIComponent(ref) +
+	(projectId ? "&projectId=" + encodeURIComponent(projectId) : "");
 const mediaTypes = {
 	".mp4": "video/mp4",
 	".m4v": "video/mp4",
@@ -85,6 +86,7 @@ function filterSearchResult(result, excluded) {
 	return {
 		...result,
 		matches,
+		candidates: result.candidates?.filter((candidate) => !excluded.has(candidate.assetId)),
 		outcome: matches.length
 			? "matched"
 			: unprocessedAssetIds.length
@@ -119,7 +121,7 @@ async function openLibrary() {
 		Boolean(process.env.OPENCUT_AD_FIXTURE),
 	);
 	const catalog = openCatalog(home);
-	const media = createMediaService(catalog, { preprocessingSkill });
+	const media = createMediaService(catalog, { preprocessingSkill, outputKind: "clip_index" });
 	const library = { id, path: join(home, "media") };
 	const { db } = catalog;
 	media.recover(library);
@@ -172,6 +174,7 @@ async function openLibrary() {
 				const originals = "assets/ad-library/originals/" + assetId;
 				const paths = [
 					...(asset.mediaRef.startsWith(originals + "/") ? [originals] : []),
+					"assets/ad-library/frames/" + assetId,
 					...jobs.filter(({ runId }) => /^[\w-]+$/.test(runId))
 						.map(({ runId }) => "assets/ad-library/segments/" + runId),
 				];
@@ -180,7 +183,7 @@ async function openLibrary() {
 				db.prepare("DELETE FROM opencut_project_asset_exclusion WHERE assetId=?").run(assetId);
 				db.prepare(`DELETE FROM ad_opening_override WHERE segmentId IN (
 					SELECT s.segmentId FROM ad_segment s JOIN ad_run r USING(runId) WHERE r.assetId=?)`).run(assetId);
-				for (const table of ["ad_segment", "ad_attempt"])
+				for (const table of ["ad_segment", "ad_attempt", "ad_frame", "ad_clip_index"])
 					db.prepare(`DELETE FROM ${table} WHERE runId IN (SELECT runId FROM ad_run WHERE assetId=?)`).run(assetId);
 				db.prepare("DELETE FROM ad_run WHERE assetId=?").run(assetId);
 				db.prepare("DELETE FROM ad_asset WHERE projectId=? AND assetId=?").run(id, assetId);
@@ -302,6 +305,19 @@ async function openLibrary() {
 					? catalog.lookupProduct(editorProject, body)
 					: catalog.setDefaultSku(editorProject, body);
 			}
+			case "get_frames": {
+				if (!editorProject.trim()) throw error("需要当前 OpenCut 项目编号", 422);
+				const response = await media.execute(library, name, body);
+				if (excludedAssets(editorProject).has(response.assetId))
+					throw error("原片不在本项目可用范围内", 404);
+				return {
+					...response,
+					frames: response.frames.map((frame) => ({
+						...frame,
+						frameRef: frame.frameRef ? mediaUrl(frame.frameRef, editorProject) : null,
+					})),
+				};
+			}
 			case "setProjectAssetsExcluded":
 				return setProjectAssetsExcluded(editorProject, body);
 			case "listAssets": {
@@ -329,7 +345,15 @@ async function openLibrary() {
 					taskId: undefined,
 				});
 				return filterSearchResult(
-					{ ...result, taskId: body.taskId },
+					{
+						...result,
+						projectId: editorProject,
+						taskId: body.taskId,
+						candidates: result.candidates?.map((candidate) => ({
+							...candidate,
+							sourceUrl: mediaUrl(candidate.sourceRef, editorProject),
+						})),
+					},
 					excludedAssets(editorProject),
 				);
 			}
@@ -338,13 +362,43 @@ async function openLibrary() {
 				return media.execute(library, name, body);
 		}
 	}
-	async function snapshot(editorProject) {
+	async function snapshot(editorProject, legacyIds = []) {
 		const all = catalog.listProducts();
 		const { assets } = await media.execute(library, "listAssets");
 		const byId = new Map(assets.map((a) => [a.assetId, a]));
 		const products = [],
 			clips = [],
 			coverage = [];
+		function catalogClip(c, a, productId) {
+			return {
+				id: c.segmentId,
+				category: c.category,
+				publishRevision: c.publishRevision,
+				ruleId: c.ruleId,
+				selection: c.selection,
+				productId,
+				skuId: c.skuId,
+				label: c.description,
+				tags: c.tags,
+				sourceName: a.filename,
+				sourceAssetId: a.assetId,
+				sourceUrl: mediaUrl(c.sourceRef, c.outputKind === "clip_index" ? editorProject : undefined),
+				previewUrl: c.previewRef ? mediaUrl(c.previewRef) : "",
+				outputKind: c.outputKind,
+				sourceFingerprint: c.sourceFingerprint,
+				representativeAtSec: c.representativeAtSec,
+				...(c.outputKind === "clip_index" && c.category === "操作演示" ? {
+					actionIn: c.sourceInSec, actionOut: c.sourceOutSec,
+				} : {}),
+				sourceIn: c.sourceInSec,
+				sourceOut: c.sourceOutSec,
+				duration: c.sourceOutSec - c.sourceInSec,
+				sourceDuration: a.durationSec,
+				width: a.width,
+				height: a.height,
+				fps: a.fps,
+		};
+		}
 		for (const p of all) {
 			const preferred =
 				editorProject &&
@@ -369,50 +423,52 @@ async function openLibrary() {
 					const a = byId.get(c.sourceAssetId);
 					if (!a || a.boundSkuId !== sku.skuId)
 						throw error("查询期间素材归属已变化，请重试", 409);
-					clips.push({
-						id: c.segmentId,
-						category: c.category,
-						publishRevision: c.publishRevision,
-						ruleId: c.ruleId,
-						selection: c.selection,
-						productId: p.productId,
-						skuId: sku.skuId,
-						label: c.description,
-						tags: c.tags,
-						sourceName: a.filename,
-						sourceAssetId: a.assetId,
-						sourceUrl: mediaUrl(c.sourceRef),
-						previewUrl: mediaUrl(c.previewRef),
-						sourceIn: c.sourceInSec,
-						sourceOut: c.sourceOutSec,
-						duration: c.sourceOutSec - c.sourceInSec,
-						sourceDuration: a.durationSec,
-						width: a.width,
-						height: a.height,
-						fps: a.fps,
-					});
+					clips.push(catalogClip(c, a, p.productId));
 				}
 			}
 		}
 		const excluded = excludedAssets(editorProject);
+		for (const clipId of new Set(legacyIds)) {
+			if (!/^[a-f0-9-]{36}$/.test(clipId)) continue;
+			const clip = await media.execute(library, "clip_inspect", { clipId }).catch((cause) => {
+				if (cause.status === 404 || cause.extra?.code === "PRODUCT_UNAVAILABLE") return null;
+				throw cause;
+			});
+			if (!clip || excluded.has(clip.assetId)) continue;
+			const asset = byId.get(clip.sourceAssetId);
+			const owner = all.find((product) => product.skus.some((sku) => sku.skuId === clip.skuId));
+			if (asset && owner) clips.push(catalogClip(clip, asset, owner.productId));
+		}
+		const searchable = new Set(coverage.flatMap((entry) => entry.searchedAssetIds));
 		return {
 			products,
 			clips: clips.filter((clip) => !excluded.has(clip.sourceAssetId)),
+			sources: db.prepare(`SELECT assetId, boundSkuId, mediaRef, filename, contentHash,
+        json_extract(metadata, '$.durationSec') AS durationSec FROM ad_asset WHERE projectId=? AND mediaKind='video'`)
+				.all(id)
+				.filter((row) => row.boundSkuId && searchable.has(row.assetId) && !excluded.has(row.assetId))
+				.map((row) => ({
+					assetId: row.assetId, skuId: row.boundSkuId, sourceName: row.filename,
+					sourceUrl: mediaUrl(row.mediaRef, editorProject), durationSec: row.durationSec, fingerprint: row.contentHash,
+				})),
 			coverage: coverage.map((item) => filterCoverage(item, excluded)),
 		};
 	}
 
 	// A relative reference must identify a registered file, including historical
 	// selections saved into an existing edit. A caller cannot pass a filesystem path.
-	async function mediaFile(request, ref) {
-		const exists = db
+	async function mediaFile(request, ref, editorProject) {
+		const row = db
 			.prepare(
-				`SELECT 1 FROM ad_asset WHERE projectId=? AND mediaRef=?
-      UNION ALL SELECT 1 FROM ad_segment s JOIN ad_run r ON r.runId=s.runId JOIN ad_asset a ON a.assetId=r.assetId
-      WHERE a.projectId=? AND s.previewRef=? LIMIT 1`,
+				`SELECT assetId, 0 AS frame FROM ad_asset WHERE projectId=? AND mediaRef=?
+      UNION ALL SELECT a.assetId, 0 FROM ad_segment s JOIN ad_run r ON r.runId=s.runId JOIN ad_asset a ON a.assetId=r.assetId
+      WHERE a.projectId=? AND s.previewRef=?
+      UNION ALL SELECT a.assetId, 1 FROM ad_frame f JOIN ad_asset a ON a.publishedRunId=f.runId
+      WHERE a.projectId=? AND f.ref=? LIMIT 1`,
 			)
-			.get(id, ref, id, ref);
-		if (!exists) throw error("未登记的媒体引用", 404);
+			.get(id, ref, id, ref, id, ref);
+		if (!row || (row.frame && !editorProject) || excludedAssets(editorProject).has(row.assetId))
+			throw error("未登记的媒体引用或当前项目不可访问", 404);
 		return streamFile(
 			request,
 			inside(library.path, ref),
@@ -587,13 +643,13 @@ export async function handle(request, parts) {
 				return Response.json(await lib.command(sub, body, param("projectId")));
 			}
 		} else if (action === "catalog") {
-			return Response.json(await lib.snapshot(param("projectId")), {
+			return Response.json(await lib.snapshot(param("projectId"), url.searchParams.getAll("legacyId").slice(0, 180)), {
 				headers: { "cache-control": "no-store" },
 			});
 		} else if (action === "thumbnail") {
 			return await lib.thumbnail(request, param("assetId"));
 		} else if (action === "media") {
-			return await lib.mediaFile(request, param("ref"));
+			return await lib.mediaFile(request, param("ref"), param("projectId"));
 		} else if (
 			action === "attachment" &&
 			/^[a-f\d]{64}$/.test(sub || "") &&

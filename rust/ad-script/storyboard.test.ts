@@ -509,3 +509,34 @@ test("model retries invented demonstrations for a generic sharpness brief but pr
 	const explicit = materializeModel(raw, { ...task, query: query + "，我指定要拍剪纸" }, false);
 	expect(explicit.shots.every((s) => s.gap && !s.candidateIds.length)).toBe(true);
 });
+
+test("a saved source interval survives rebuilding the index and never falls back to another asset", () => {
+	const range = {
+		clipId: "replaced-run:0",
+		assetId: "raw",
+		skuId: "red",
+		sourceFingerprint: "original-file",
+		publishedRunId: "replaced-run",
+		sourceIn: 1.5,
+		sourceOut: 3.5,
+	};
+	const selected = { ...shot(), chosenRange: range };
+	const source = {
+		assetId: "raw",
+		skuId: "red",
+		sourceName: "raw.MOV",
+		sourceUrl: "/original",
+		durationSec: 6,
+		fingerprint: "original-file",
+	};
+	const rebuilt = { ...task.catalog, sources: [source], clips: [{ ...item, id: "new-run:2" }] };
+	expect(pickClip(selected, rebuilt)).toMatchObject({
+		id: "replaced-run:0", outputKind: "clip_index", sourceIn: 1.5, sourceOut: 3.5, previewUrl: "",
+	});
+	expect(pickClip(selected, { ...rebuilt, sources: [] })).toBeUndefined();
+	expect(pickClip(selected, {
+		...rebuilt, sources: [{ ...source, fingerprint: "different-original" }],
+	})).toBeUndefined();
+	expect(applyShotEdit(selected, { ...selected, subtitle: "新字幕" }).chosenRange).toEqual(range);
+	expect(applyShotEdit(selected, { ...selected, visual: "更换展示内容" }).chosenRange).toBeUndefined();
+});

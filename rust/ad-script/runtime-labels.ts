@@ -7,6 +7,7 @@ const operations: Record<ToolName, string> = {
 	product_list: "查看商品和规格",
 	product_lookup: "查看商品档案",
 	clip_search: "运行素材查询",
+	get_frames: "读取原片帧",
 	clip_inspect: "核对素材片段",
 	storyboard_get: "查看分镜脚本",
 	storyboard_draft: "起草分镜脚本",

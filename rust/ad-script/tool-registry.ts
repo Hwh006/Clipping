@@ -110,6 +110,12 @@ export const toolRegistry = {
 	clip_search: define("library", "按项目及规格查已发布片段", {
 		skuId: "string",
 	}),
+	get_frames: define(
+		"library",
+		"按源时码读取素材索引帧",
+		{ assetId: "string", times: "array", publishedRunId: "string" },
+		{ entries: library, resource: "assetId" },
+	),
 	clip_inspect: define("library", "核对指定片段和源区间", {
 		clipId: "string",
 		start: "number",

@@ -458,7 +458,7 @@ function ProjectChat({
 	useEffect(() => {
 		if (selectedId === projectId) return;
 		let live = true;
-		void fetchCatalog(selectedId)
+		void fetchCatalog({ projectId: selectedId })
 			.then((value) => {
 				if (live) setForeignCatalog({ projectId: selectedId, value });
 			})
@@ -731,7 +731,7 @@ function ProjectChat({
 								: "focus";
 				let choices = base.choices;
 				if (!choices && (field === "product" || field === "sku")) {
-					const library = await fetchCatalog(selectedId);
+					const library = await fetchCatalog({ projectId: selectedId });
 					const items =
 						field === "sku"
 							? library.products.find((p) => p.id === brief.productId)?.skus

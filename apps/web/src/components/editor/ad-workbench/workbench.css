@@ -364,6 +364,54 @@
 	max-height: 44vh;
 	overflow: auto;
 }
+.ad-source-range {
+	display: grid;
+	gap: 7px;
+	padding: 8px 0;
+}
+.ad-source-filmstrip {
+	position: relative;
+	display: flex;
+	overflow: hidden;
+	min-height: 42px;
+	border: 1px solid var(--border);
+	border-radius: 4px;
+	background: var(--muted);
+}
+.ad-source-filmstrip button {
+	flex: 1;
+	min-width: 0;
+	background-size: cover;
+	background-position: center;
+}
+.ad-source-selection, .ad-source-marker, .ad-source-neighbor {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	pointer-events: none;
+}
+.ad-source-selection {
+	border: 2px solid #39bdf8;
+	background: rgb(57 189 248 / 18%);
+}
+.ad-source-marker {
+	width: 2px;
+	background: #fde047;
+}
+.ad-source-neighbor {
+	border-block-end: 2px solid rgb(57 189 248 / 55%);
+}
+.ad-source-limits, .ad-source-handle, .ad-source-assets {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	font-size: 11px;
+}
+.ad-source-handle input {
+	flex: 1;
+	accent-color: #39bdf8;
+}
 .ad-candidate-list > div {
 	display: flex;
 	align-items: flex-start;

@@ -1,7 +1,7 @@
 "use client";
 
 import { previewCaptionUrl } from "@/lib/ad-script/preview-caption";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Film } from "lucide-react";
 import {
 	Dialog,
@@ -11,10 +11,226 @@ import {
 } from "@/components/ui/dialog";
 import type { AdTimelineSegment } from "@/lib/ad-timeline";
 import type { AdClip, AdShot } from "@/lib/ad-script";
+import type { ChosenRange } from "../../../../../../rust/ad-script/types";
+import { runEditorTool } from "@/lib/ad-runtime/host";
+import { api } from "../ad-library/client";
+import type { FrameResult } from "../ad-library/types";
 
 export const seconds = (value: number) => Number(value.toFixed(2)).toString();
 
+function SourceTimeline({
+	clip,
+	projectId,
+	runId,
+	otherRanges,
+	bounds,
+	readOnly,
+	onChange,
+}: {
+	clip: AdClip;
+	projectId: string;
+	runId?: string;
+	otherRanges: AdClip[];
+	bounds: { sourceIn: number; sourceOut: number };
+	readOnly: boolean;
+	onChange: (bounds: { sourceIn: number; sourceOut: number }) => void;
+}) {
+	const player = useRef<HTMLVideoElement>(null);
+	const [frames, setFrames] = useState<FrameResult["frames"]>([]);
+	const [notice, setNotice] = useState("");
+	const duration = clip.sourceDuration ?? clip.sourceOut;
+	const { sourceAssetId, publishRevision, representativeAtSec } = clip;
+	useEffect(() => {
+		if (!sourceAssetId || !publishRevision || !(duration > 0)) return;
+		let active = true;
+		const times = Array.from({ length: 12 }, (_, i) => (duration * i) / 12);
+		if (representativeAtSec !== undefined) times.push(representativeAtSec);
+		const input = {
+			assetId: sourceAssetId,
+			publishedRunId: publishRevision,
+			times,
+		};
+		void runEditorTool({
+			name: "get_frames",
+			entry: "button",
+			projectId,
+			input: { ...input, projectId },
+			runId: runId ?? crypto.randomUUID(),
+			callId: crypto.randomUUID(),
+			execute: async () => {
+				const value = await api.command<FrameResult>({
+					projectId,
+					name: "get_frames",
+					input,
+				});
+				const count = value.frames.filter((frame) => frame.frameRef).length;
+				return {
+					value,
+					result:
+						count === 0
+							? "empty"
+							: count === times.length
+								? "success"
+								: "partial",
+				};
+			},
+		}).then((receipt) => {
+			if (!active) return;
+			setFrames(receipt.value?.frames ?? []);
+			if (receipt.status === "failed" || receipt.businessResult !== "success")
+				setNotice(receipt.message || "部分原片帧不可用，仍可通过播放器查看。");
+		});
+		return () => {
+			active = false;
+		};
+	}, [
+		duration,
+		projectId,
+		publishRevision,
+		representativeAtSec,
+		runId,
+		sourceAssetId,
+	]);
+	const pct = (time: number) => (100 * time) / duration + "%";
+	const seek = (time: number) => {
+		if (!player.current?.readyState) return;
+		player.current.pause();
+		player.current.currentTime = time;
+	};
+	const update = ({
+		edge,
+		value,
+	}: {
+		edge: "sourceIn" | "sourceOut";
+		value: number;
+	}) => {
+		const next = { ...bounds, [edge]: value };
+		if (
+			next.sourceIn >= next.sourceOut ||
+			next.sourceIn < clip.sourceIn ||
+			next.sourceOut > clip.sourceOut
+		)
+			return;
+		onChange(next);
+		seek(value);
+	};
+	const still = frames.at(12);
+	return (
+		<>
+			<video
+				ref={player}
+				src={clip.sourceUrl}
+				aria-label={`原片预览：${clip.sourceName}`}
+				controls
+				playsInline
+				preload="metadata"
+				onLoadedMetadata={() => seek(bounds.sourceIn)}
+				onPlay={(event) => {
+					if (
+						event.currentTarget.currentTime < bounds.sourceIn ||
+						event.currentTarget.currentTime >= bounds.sourceOut
+					)
+						event.currentTarget.currentTime = bounds.sourceIn;
+				}}
+				onTimeUpdate={(event) => {
+					if (
+						!event.currentTarget.paused &&
+						event.currentTarget.currentTime >= bounds.sourceOut
+					)
+						seek(bounds.sourceOut);
+				}}
+				onError={() => setNotice("原片无法播放。")}
+			>
+				<track
+					kind="captions"
+					srcLang="zh"
+					label="素材说明"
+					src={previewCaptionUrl({
+						text: clip.label,
+						end: duration,
+					})}
+				/>
+			</video>
+			<div className="ad-source-range">
+				<div className="ad-source-filmstrip" aria-label="原片时间轴">
+					{frames.slice(0, 12).map((frame) => (
+						<button
+							type="button"
+							key={frame.requestedAtSec}
+							aria-label={`定位到 ${seconds(frame.frameAtSec)} 秒`}
+							onClick={() => seek(frame.frameAtSec)}
+							style={
+								frame.frameRef
+									? { backgroundImage: `url("${frame.frameRef}")` }
+									: undefined
+							}
+						/>
+					))}
+					{otherRanges.map((range) => (
+						<span
+							key={range.id}
+							className="ad-source-neighbor"
+							style={{
+								left: pct(range.sourceIn),
+								width: pct(range.sourceOut - range.sourceIn),
+							}}
+						/>
+					))}
+					<div
+						className="ad-source-selection"
+						style={{
+							left: pct(bounds.sourceIn),
+							width: pct(bounds.sourceOut - bounds.sourceIn),
+						}}
+					/>
+					{representativeAtSec !== undefined && (
+						<span
+							title={`代表帧 ${seconds(representativeAtSec)} 秒`}
+							className="ad-source-marker"
+							style={{ left: pct(representativeAtSec) }}
+						/>
+					)}
+				</div>
+				<div className="ad-source-limits">
+					<span>0 秒</span>
+					{still?.frameRef && (
+						<button type="button" onClick={() => seek(still.frameAtSec)}>
+							代表帧 {seconds(still.frameAtSec)} 秒
+						</button>
+					)}
+					<span>{seconds(duration)} 秒</span>
+				</div>
+				{(["sourceIn", "sourceOut"] as const).map((edge) => (
+					<label className="ad-source-handle" key={edge}>
+						<span>
+							{edge === "sourceIn" ? "入点" : "出点"} {seconds(bounds[edge])} 秒
+						</span>
+						<input
+							type="range"
+							step={0.5}
+							min={clip.sourceIn}
+							max={clip.sourceOut}
+							value={bounds[edge]}
+							aria-label={edge === "sourceIn" ? "入点" : "出点"}
+							disabled={readOnly}
+							onChange={(event) =>
+								update({ edge, value: event.currentTarget.valueAsNumber })
+							}
+						/>
+					</label>
+				))}
+				{notice && (
+					<p role="status" className="ad-note">
+						{notice}
+					</p>
+				)}
+			</div>
+		</>
+	);
+}
+
 export function Candidates({
+	projectId,
 	shot,
 	number,
 	clips,
@@ -24,6 +240,7 @@ export function Candidates({
 	onClose,
 	onSave,
 }: {
+	projectId: string;
 	shot: AdShot;
 	number: number;
 	clips: Record<string, AdClip>;
@@ -34,6 +251,7 @@ export function Candidates({
 	onSave: (choice: {
 		ids: string[] | null;
 		segmentId?: string;
+		chosenRange?: ChosenRange;
 	}) => Promise<void>;
 }) {
 	const candidates = shot.candidateIds.flatMap((id) =>
@@ -42,7 +260,14 @@ export function Candidates({
 	const [selection, setSelection] = useState(shot.selectedIds);
 	const allIds = candidates.map((candidate) => candidate.id);
 	const selected = new Set(selection ?? allIds);
-	const [view, setView] = useState(candidates[0]?.id ?? "");
+	const [view, setView] = useState(
+		shot.chosenRange?.clipId ?? candidates[0]?.id ?? "",
+	);
+	const [edited, setEdited] = useState(
+		shot.chosenRange
+			? { id: shot.chosenRange.clipId, bounds: shot.chosenRange }
+			: undefined,
+	);
 	const [playOnSelect, setPlayOnSelect] = useState(false);
 	const [errorUrl, setErrorUrl] = useState("");
 	const [saving, setSaving] = useState(false);
@@ -53,6 +278,44 @@ export function Candidates({
 	);
 	const clip = clips[view];
 	const url = clip?.previewUrl;
+	const indexed = clip?.outputKind === "clip_index";
+	const bounds =
+		edited?.id === view
+			? edited.bounds
+			: clip && {
+					sourceIn: clip.sourceIn,
+					sourceOut:
+						clip.category === "产品展示"
+							? Math.min(clip.sourceOut, clip.sourceIn + shot.duration)
+							: clip.sourceOut,
+				};
+	const isAllowed =
+		selected.has(view) ||
+		(shot.chosenRange?.clipId === view && !allIds.includes(view));
+	const chosenRange =
+		bounds &&
+		indexed &&
+		clip.sourceAssetId &&
+		clip.sourceFingerprint &&
+		clip.publishRevision &&
+		isAllowed
+			? {
+					...bounds,
+					assetId: clip.sourceAssetId,
+					skuId: clip.skuId,
+					clipId: clip.id,
+					sourceFingerprint: clip.sourceFingerprint,
+					publishedRunId: clip.publishRevision,
+				}
+			: undefined;
+	const assets = [
+		...new Set(candidates.map((candidate) => candidate.sourceAssetId)),
+	];
+	const visibleCandidates = indexed
+		? candidates.filter(
+				(candidate) => candidate.sourceAssetId === clip.sourceAssetId,
+			)
+		: candidates;
 	function preview(id: string) {
 		setPlayOnSelect(true);
 		setView(id);
@@ -72,7 +335,40 @@ export function Candidates({
 				</div>
 				<div className="ad-candidate-body">
 					<div className="ad-player">
-						{clip ? (
+						{clip && indexed && bounds ? (
+							<SourceTimeline
+								key={clip.id}
+								clip={clip}
+								bounds={bounds}
+								projectId={projectId}
+								runId={shot.search?.runId}
+								otherRanges={visibleCandidates.filter(
+									(candidate) => candidate.id !== clip.id,
+								)}
+								readOnly={Boolean(
+									readOnly || saving || !allIds.includes(clip.id),
+								)}
+								onChange={(range) => {
+									if (
+										!clip.sourceAssetId ||
+										!clip.sourceFingerprint ||
+										!clip.publishRevision
+									)
+										return;
+									setEdited({
+										id: clip.id,
+										bounds: {
+											...range,
+											assetId: clip.sourceAssetId,
+											skuId: clip.skuId,
+											clipId: clip.id,
+											sourceFingerprint: clip.sourceFingerprint,
+											publishedRunId: clip.publishRevision,
+										},
+									});
+								}}
+							/>
+						) : clip ? (
 							<>
 								<video
 									aria-label={`候选预览：${clip.sourceName}`}
@@ -109,7 +405,35 @@ export function Candidates({
 						)}
 					</div>
 					<div className="ad-candidate-list">
-						{candidates.map((c) => (
+						{assets.length > 1 &&
+							candidates.some(
+								(candidate) => candidate.outputKind === "clip_index",
+							) && (
+								<label className="ad-source-assets">
+									原片
+									<select
+										value={clip?.sourceAssetId ?? ""}
+										onChange={(event) => {
+											const next = candidates.find(
+												(candidate) =>
+													candidate.sourceAssetId === event.target.value,
+											);
+											if (next) preview(next.id);
+										}}
+									>
+										{assets.map((assetId) => (
+											<option key={assetId} value={assetId}>
+												{
+													candidates.find(
+														(candidate) => candidate.sourceAssetId === assetId,
+													)?.sourceName
+												}
+											</option>
+										))}
+									</select>
+								</label>
+							)}
+						{visibleCandidates.map((c) => (
 							<div key={c.id} data-active={c.id === view}>
 								<input
 									aria-label={"选用 " + c.label}
@@ -133,6 +457,11 @@ export function Candidates({
 									<Film size={14} />
 									<span>
 										{c.label}
+										{c.outputKind === "clip_index" && (
+											<small>
+												{seconds(c.sourceIn)}–{seconds(c.sourceOut)} 秒
+											</small>
+										)}
 										<small>{c.tags.join(" · ")}</small>
 									</span>
 								</button>
@@ -169,6 +498,7 @@ export function Candidates({
 									await onSave({
 										ids: selection,
 										segmentId: segmentId || undefined,
+										chosenRange,
 									});
 								} finally {
 									setSaving(false);
@@ -176,7 +506,7 @@ export function Candidates({
 							}}
 						>
 							<Check size={14} />
-							保存选择
+							{indexed ? "保存选段" : "保存选择"}
 						</button>
 					</div>
 				)}

@@ -50,6 +50,9 @@ export function MediaDetail({
 	const clipsRef = useRef<HTMLElement>(null);
 	const filename = local?.name ?? asset?.filename;
 	const segments = asset?.segments ?? [];
+	const indexSegments = asset?.indexSegments ?? [];
+	const indexed = asset?.outputKind === "clip_index";
+	const segmentCount = indexed ? indexSegments.length : segments.length;
 	const canBind =
 		!!sku &&
 		sku !== asset?.boundSkuId &&
@@ -107,14 +110,14 @@ export function MediaDetail({
 						<CircleAlert className="size-4 text-destructive" />
 					</Button>
 				)}
-				{segments.length > 0 && (
+				{segmentCount > 0 && (
 					<Button
 						size="text"
 						variant="ghost"
 						className="px-1 text-[10px] text-muted-foreground"
 						onClick={() => clipsRef.current?.scrollIntoView({ block: "start" })}
 					>
-						片段 {segments.length}
+						{indexed ? "段落" : "片段"} {segmentCount}
 					</Button>
 				)}
 				{asset && (
@@ -173,7 +176,34 @@ export function MediaDetail({
 					{asset.error}
 				</p>
 			)}
-			{asset && asset.mediaKind === "video" && (
+			{asset && indexed && (
+				<section ref={clipsRef} className="mt-3 scroll-mt-10 space-y-2 border-t pt-2">
+					<h4 className="text-xs font-medium">原片段落 {segmentCount}</h4>
+					<p className="text-xs text-muted-foreground">{asset.description}</p>
+					{indexSegments.map((segment) => (
+						<div key={segment.segmentId} className="space-y-1 rounded border p-2 text-xs">
+							<button type="button" className="text-left hover:underline"
+								onClick={() => view({
+									path: asset.mediaRef,
+									kind: "video",
+									title: asset.filename,
+									from: segment.fromSec,
+									to: segment.toSec,
+								})}
+							>
+								{segment.fromSec.toFixed(2)}–{segment.toSec.toFixed(2)} 秒 · {segment.category}
+							</button>
+							<p>{segment.description}</p>
+							<p className="text-muted-foreground">
+								{{ usable: "可用", degraded: "证据不完整", unusable: "不可用" }[segment.usability]}
+								{segment.reason && " · " + segment.reason}
+							</p>
+							<Tags tags={segment.tags} />
+						</div>
+					))}
+				</section>
+			)}
+			{asset && asset.mediaKind === "video" && !indexed && (
 				<section ref={clipsRef} className="mt-3 scroll-mt-10 border-t pt-2">
 					<h4 className="text-xs font-medium">
 						可用片段{" "}

@@ -24,7 +24,9 @@ export function catalogClips({
 	catalog: AdCatalog;
 	previous?: Record<string, AdClip>;
 }) {
-	const ids = new Set(shots.flatMap((s) => s.candidateIds));
+	const ids = new Set(shots.flatMap((s) =>
+		s.chosenRange ? [...s.candidateIds, s.chosenRange.clipId] : s.candidateIds,
+	));
 	return Object.fromEntries(
 		[...Object.values(previous), ...catalog.clips]
 			.filter((c) => ids.has(c.id))
@@ -143,9 +145,14 @@ export function timelineRows({
 		return row;
 	});
 }
-export async function fetchCatalog(projectId: string): Promise<AdCatalog> {
+export async function fetchCatalog({
+	projectId,
+	legacyIds = [],
+}: { projectId: string; legacyIds?: string[] }): Promise<AdCatalog> {
+	const params = new URLSearchParams({ projectId });
+	for (const id of legacyIds) params.append("legacyId", id);
 	const response = await fetch(
-		"/api/ad-library/catalog?projectId=" + encodeURIComponent(projectId),
+		"/api/ad-library/catalog?" + params,
 		{ cache: "no-store" },
 	);
 	if (!response.ok)
@@ -245,6 +252,11 @@ export async function searchRow({
 			throw new SupersededQuery("旧查询的结果已过期。");
 		if (result.queryStatus !== "succeeded")
 			throw new Error(result.reason || "素材查询未完成。");
+		if (result.candidates && (
+			result.projectId !== projectId || result.queryId !== queryId ||
+			result.shotId !== shot.id || result.targetSkuId !== shot.skuId ||
+			result.criteriaRevision !== criteriaRevision
+		)) throw new Error("素材查询回执的项目、镜头或版本不一致，请重新查询。");
 		const ids = new Set(result.matches.map((match) => match.segmentId));
 		const next = groundShotTags(shot, {
 			...catalog,

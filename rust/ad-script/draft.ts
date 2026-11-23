@@ -567,7 +567,7 @@ export function amendLocal(input: AmendInput): {
 		const namesSku = matchingSkus.length > 0;
 		if (namesSku && /改用|换成|换为|改成|改为|用.{0,10}规格/.test(query)) {
 			if (matchingSkus.length !== 1) throw new Error("请明确该镜要采用的唯一规格。");
-			row = { ...row, skuId: matchingSkus[0].id, selectedIds: null, candidateIds: [], search: undefined, tagRequirements: undefined, catalogTags: false };
+			row = { ...row, skuId: matchingSkus[0].id, chosenRange: undefined, selectedIds: null, candidateIds: [], search: undefined, tagRequirements: undefined, catalogTags: false };
 			shots[i] = groundShotTags(row, catalog);
 			return { shots, method: "更新指定镜头的规格" };
 		}
@@ -639,6 +639,7 @@ export function amendLocal(input: AmendInput): {
 				"本地改稿支持指定镜头的字幕、口播、画面、标签、时长和顺序。复杂改稿可选 Codex Agent。",
 			);
 		if (row.tags !== shots[i].tags) {
+			row.chosenRange = undefined;
 			row.catalogTags = undefined;
 			row.tagRequirements = undefined;
 		}
