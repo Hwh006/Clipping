@@ -15,7 +15,7 @@ import { pipeline } from "node:stream/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { firstFrame } from "./thumbnail.mjs";
 import { initializeHome } from "./seed.mjs";
-import { preprocessingSkill } from "../../skills/registry.mjs";
+import { preprocessingSkill, storyboardSelectionSkill } from "../../skills/registry.mjs";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
 const toolkit = resolve(
@@ -121,7 +121,9 @@ async function openLibrary() {
 		Boolean(process.env.OPENCUT_AD_FIXTURE),
 	);
 	const catalog = openCatalog(home);
-	const media = createMediaService(catalog, { preprocessingSkill, outputKind: "clip_index" });
+	const media = createMediaService(catalog, {
+		preprocessingSkill, selectionSkill: storyboardSelectionSkill, outputKind: "clip_index",
+	});
 	const library = { id, path: join(home, "media") };
 	const { db } = catalog;
 	media.recover(library);
@@ -243,12 +245,12 @@ async function openLibrary() {
 		return { assetIds, excluded: body.excluded };
 	}
 
-	async function command(name, body, editorProject) {
+	async function command(name, body, editorProject, signal) {
 		if (name === "clip_search")
 			return command(
 				"find_clips",
 				{ ...body, targetSkuId: body.skuId ?? body.targetSkuId },
-				editorProject,
+				editorProject, signal,
 			);
 		if (name === "asset_get") return command("getAsset", body, editorProject);
 		if (name === "asset_list")
@@ -337,7 +339,8 @@ async function openLibrary() {
 					assets: assets.filter((asset) => !excluded.has(asset.assetId)),
 				};
 			}
-			case "find_clips": {
+			case "find_clips":
+			case "browseClips": {
 				if (body.taskId) {
 					const task = db
 						.prepare(
@@ -353,7 +356,14 @@ async function openLibrary() {
 				const result = await media.execute(library, name, {
 					...body,
 					taskId: undefined,
+				}, {
+					excludedAssetIds: [...excluded], signal,
 				});
+				const after = excludedAssets(editorProject);
+				if (after.size !== excluded.size || [...after].some((id) => !excluded.has(id)))
+					throw Object.assign(error("查找期间项目可见范围已更新，请重新查片。", 409), {
+						extra: { code: "QUERY_CHANGED" },
+					});
 				return filterSearchResult(
 					{
 						...result,
@@ -364,7 +374,7 @@ async function openLibrary() {
 							sourceUrl: mediaUrl(candidate.sourceRef, editorProject),
 						})),
 					},
-					excludedAssets(editorProject),
+					after,
 				);
 			}
 			default:
@@ -390,6 +400,7 @@ async function openLibrary() {
 				skuId: c.skuId,
 				label: c.description,
 				tags: c.tags,
+				assetTags: c.assetTags,
 				sourceName: a.filename,
 				sourceAssetId: a.assetId,
 				sourceUrl: mediaUrl(c.sourceRef, c.outputKind === "clip_index" ? editorProject : undefined),
@@ -424,7 +435,7 @@ async function openLibrary() {
 				skus: p.skus.map((s) => ({ ...s, id: s.skuId })),
 			});
 			for (const sku of p.skus) {
-				const result = await media.execute(library, "find_clips", {
+				const result = await media.execute(library, "browseClips", {
 					targetSkuId: sku.skuId,
 					criteria: {},
 				});
@@ -452,6 +463,7 @@ async function openLibrary() {
 		const searchable = new Set(coverage.flatMap((entry) => entry.searchedAssetIds));
 		return {
 			products,
+			...(process.env.OPENCUT_AD_LEGACY_INDEX_MATCHING === "1" ? { legacyIndexMatching: true } : {}),
 			clips: clips.filter((clip) => !excluded.has(clip.sourceAssetId)),
 			sources: db.prepare(`SELECT assetId, boundSkuId, mediaRef, filename, contentHash,
         json_extract(metadata, '$.durationSec') AS durationSec FROM ad_asset WHERE projectId=? AND mediaKind='video'`)
@@ -650,7 +662,7 @@ export async function handle(request, parts) {
 				const body = await request.json();
 				if (!body || typeof body !== "object" || Array.isArray(body))
 					throw error("无效的操作参数", 422);
-				return Response.json(await lib.command(sub, body, param("projectId")));
+				return Response.json(await lib.command(sub, body, param("projectId"), request.signal));
 			}
 		} else if (action === "catalog") {
 			return Response.json(await lib.snapshot(param("projectId"), url.searchParams.getAll("legacyId").slice(0, 180)), {

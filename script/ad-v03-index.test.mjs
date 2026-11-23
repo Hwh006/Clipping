@@ -46,6 +46,26 @@ test(
 			const request = JSON.parse(options.body);
 			requests.push(request);
 			const content = request.input[0].content;
+			const reply = (value) => Response.json({
+				status: "completed",
+				output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(value) }] }],
+			});
+			const requestShape = request.text.format.schema.properties;
+			if (requestShape.assetMatches || requestShape.selected) {
+				assert.equal(content.length, 1);
+				const payload = JSON.parse(content[0].text);
+				assert.match(request.instructions, /分镜素材选段/);
+				if (requestShape.assetMatches) return reply({
+					assetMatches: payload.assets.map(({ assetId }) => ({ assetId, reason: "原片展示铰链" })),
+				});
+				assert.equal(payload.assets[0].segments.length, 1);
+				assert.equal(payload.copy, "全文第一行\n换个说法找转轴");
+				const [segment] = payload.assets[0].segments;
+				return reply({
+					selected: [{ rangeId: segment.rangeId, fromSec: 0.75, toSec: 1.5, reason: "部件特征清楚" }],
+					missing: null,
+				});
+			}
 			const { durationSec, frameTimesSec } = JSON.parse(content[0].text);
 			assert.equal(frameTimesSec.length, content.length - 1);
 			assert.ok(request.text.format.schema.properties.segments);
@@ -78,15 +98,7 @@ test(
 					},
 				],
 			};
-			return Response.json({
-				status: "completed",
-				output: [
-					{
-						type: "message",
-						content: [{ type: "output_text", text: JSON.stringify(analysis) }],
-					},
-				],
-			});
+			return reply(analysis);
 		});
 		const source = join(scratch, "sample.mp4");
 		execFileSync(ffmpeg, [
@@ -169,10 +181,12 @@ test(
 			criteria,
 			shotId: "s1",
 			criteriaRevision: 1,
+			selection: { shot: 2, total: 2, copy: "全文第一行\n换个说法找转轴", visual: "找转轴", durationSec: 1 },
 		});
 		assert.equal(found.projectId, "editor-a");
 		assert.equal(found.matches.length, 1);
-		assert.equal(found.candidates[0].ranges[0].sourceIn, 0.5);
+		assert.equal(found.candidates[0].ranges[0].sourceIn, 0.75);
+		assert.equal(found.selected[0].toSec, 1.5);
 		const snapshot = await (
 			await send("/api/ad-library/catalog?projectId=editor-a")
 		).json();
@@ -209,7 +223,7 @@ test(
 			).outcome,
 			"empty",
 		);
-		assert.equal(requests.length, 1);
+		assert.equal(requests.length, 3);
 		const range = {
 			assetId,
 			runId: asset.publishedRunId,

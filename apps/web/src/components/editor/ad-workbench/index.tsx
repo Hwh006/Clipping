@@ -118,6 +118,14 @@ type Inspector = {
 const messageOf = (error: unknown) =>
 	error instanceof Error ? error.message : String(error);
 
+function selectionCopy({ adoptedCopy, existingScript, shots }: {
+	adoptedCopy?: AdTask["adoptedCopy"];
+	existingScript?: string;
+	shots: AdShot[];
+}) {
+	return adoptedCopy?.text || existingScript || shots.map((shot) => shot.voiceover || shot.subtitle).join("\n");
+}
+
 function allowedClips(draft: AdTask) {
 	return draft.shots.map((shot) => ({
 		shotId: shot.id,
@@ -615,7 +623,7 @@ export function AdWorkbench({
 				perform: () =>
 					api.command<QueryResult>({
 						projectId: scope,
-						name: "find_clips",
+						name: "browseClips",
 						input: { queryId: id, targetSkuId: sku.id, criteria: filter },
 					}),
 			});
@@ -720,6 +728,7 @@ export function AdWorkbench({
 		const checked = await searchRows({
 			projectId: scope,
 			rows: result.shots,
+			copy: selectionCopy({ adoptedCopy: result.adoptedCopy ?? adoptedCopy, existingScript: brief.existingScript, shots: result.shots }),
 			catalog: live,
 			signal,
 			runId: traceId,
@@ -885,6 +894,8 @@ export function AdWorkbench({
 		const checked = await searchRows({
 			projectId: t.projectId,
 			rows: needsSearch,
+			rowsForContext: result.shots,
+			copy: selectionCopy({ ...t, shots: result.shots }),
 			catalog: live,
 			signal,
 			runId,
@@ -961,6 +972,7 @@ export function AdWorkbench({
 		const checked = await searchRows({
 			projectId: t.projectId,
 			rows: revised,
+			copy: selectionCopy({ ...t, shots: revised }),
 			catalog: live,
 			signal,
 		});
@@ -1059,6 +1071,8 @@ export function AdWorkbench({
 		const checked = await searchRows({
 			projectId,
 			rows: needsSearch,
+			rowsForContext: draft,
+			copy: selectionCopy({ ...t, shots: draft }),
 			catalog: live,
 			signal,
 		});
@@ -1096,7 +1110,11 @@ export function AdWorkbench({
 		const failures = { ...t.failures };
 		try {
 			live = await latestCatalog();
-			changed = await searchRow({ projectId, shot: s, catalog: live });
+			changed = await searchRow({
+				projectId, shot: s, catalog: live, copy: selectionCopy(t),
+				shotNumber: t.shots.findIndex((shot) => shot.id === s.id) + 1,
+				total: t.shots.length,
+			});
 			delete failures[s.id];
 		} catch (e) {
 			live = catalog;
@@ -1725,6 +1743,8 @@ export function AdWorkbench({
 					const checked = await searchRows({
 						projectId: scope,
 						rows: [changed],
+						rowsForContext: current.shots,
+						copy: selectionCopy(current),
 						catalog: live,
 						signal: activeSignal,
 						runId: messageId,
@@ -2277,6 +2297,7 @@ export function AdWorkbench({
 							const value = await api.command<QueryResult>({
 								projectId: scope,
 								name: "find_clips",
+								signal: activeSignal,
 								input: {
 									targetSkuId: sku.id,
 									criteria: { description: lookup, tags },
@@ -2306,15 +2327,14 @@ export function AdWorkbench({
 								byId.get(s.segmentId)?.skuId === sku.id &&
 								(!originals.length ||
 									originals.includes(byId.get(s.segmentId)?.sourceName ?? "")),
-						)
-						.filter((s) => tags.every((tag) => s.tags.includes(tag)));
+						);
 					const matches = applicable.slice(0, 8);
 					return {
 						text:
 							product.name +
 							" · " +
 							sku.name +
-							" 查到 " +
+							(result.outcome === "unavailable" ? " 暂未完成语义选段，可手动查看 " : " 查到 ") +
 							applicable.length +
 							" 段。" +
 							((result.unprocessedAssetIds ?? []).length
@@ -2330,7 +2350,9 @@ export function AdWorkbench({
 								"–" +
 								seconds(c.sourceOutSec) +
 								"s",
-							url: api.mediaUrl(c.previewRef),
+							url: c.previewRef ? api.mediaUrl(c.previewRef) :
+								api.mediaUrl(c.sourceRef) + "&projectId=" + encodeURIComponent(scope) +
+								"#t=" + c.sourceInSec + "," + c.sourceOutSec,
 						})),
 					};
 				}
@@ -2412,6 +2434,9 @@ export function AdWorkbench({
 							const checked = await searchRow({
 								projectId: scope,
 								runId: messageId,
+								copy: selectionCopy(scoped),
+								shotNumber: target + 1,
+								total: scoped.shots.length,
 								shot: {
 									...row,
 									duration: segment?.duration ?? row.duration,

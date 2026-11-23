@@ -3,11 +3,14 @@ import {
 	groundShotTags,
 	words,
 	pickClip,
+	skuClips,
 } from "../../../../../../rust/ad-script/search";
 import type {
 	AdCatalog,
 	AdClip,
 	AdShot,
+	CandidateRange,
+	SelectionOutcome,
 } from "../../../../../../rust/ad-script/types";
 import type { AdTimelineReceipt, AdTimelineRow } from "@/lib/ad-timeline";
 import { storyboardStep } from "./storyboard-run";
@@ -24,9 +27,13 @@ export function catalogClips({
 	catalog: AdCatalog;
 	previous?: Record<string, AdClip>;
 }) {
-	const ids = new Set(shots.flatMap((s) =>
-		s.chosenRange ? [...s.candidateIds, s.chosenRange.clipId] : s.candidateIds,
-	));
+	const ids = new Set(
+		shots.flatMap((s) =>
+			s.chosenRange
+				? [...s.candidateIds, s.chosenRange.clipId]
+				: s.candidateIds,
+		),
+	);
 	return Object.fromEntries(
 		[...Object.values(previous), ...catalog.clips]
 			.filter((c) => ids.has(c.id))
@@ -148,13 +155,15 @@ export function timelineRows({
 export async function fetchCatalog({
 	projectId,
 	legacyIds = [],
-}: { projectId: string; legacyIds?: string[] }): Promise<AdCatalog> {
+}: {
+	projectId: string;
+	legacyIds?: string[];
+}): Promise<AdCatalog> {
 	const params = new URLSearchParams({ projectId });
 	for (const id of legacyIds) params.append("legacyId", id);
-	const response = await fetch(
-		"/api/ad-library/catalog?" + params,
-		{ cache: "no-store" },
-	);
+	const response = await fetch("/api/ad-library/catalog?" + params, {
+		cache: "no-store",
+	});
 	if (!response.ok)
 		throw new Error("读取素材库失败（" + response.status + "）。请重试查询。");
 	const result = await response.json();
@@ -197,14 +206,39 @@ export async function searchRow({
 	shot,
 	catalog,
 	runId,
+	copy,
+	shotNumber = 1,
+	total = 1,
+	signal,
 }: {
 	projectId: string;
 	shot: AdShot;
 	catalog: AdCatalog;
 	runId?: string;
+	copy?: string;
+	shotNumber?: number;
+	total?: number;
+	signal?: AbortSignal;
 }): Promise<AdShot> {
 	const key = JSON.stringify([projectId, shot.id]);
-	const criteria = searchCriteria(shot);
+	const selection = {
+		copy: copy ?? (shot.voiceover || shot.subtitle || shot.visual),
+		shot: shotNumber,
+		total,
+		voiceover: shot.voiceover,
+		subtitle: shot.subtitle,
+		visual: shot.requiredView
+			? shot.visual + " · " + shot.requiredView
+			: shot.visual,
+		durationSec: shot.duration,
+		tagRequirements: shot.tagRequirements ?? shot.tags,
+	};
+	const criteria = JSON.stringify([
+		searchCriteria(shot),
+		selection.copy,
+		shotNumber,
+		total,
+	]);
 	const criteriaRevision =
 		(shot.search?.criteriaRevision ?? 0) +
 		Number(shot.search?.criteria !== criteria);
@@ -214,19 +248,27 @@ export async function searchRow({
 		const perform = () =>
 			api.command<QueryResult>({
 				projectId,
-				name: "find_clips",
+				name: catalog.legacyIndexMatching ? "browseClips" : "find_clips",
+				signal,
 				input: {
 					targetSkuId: shot.skuId,
 					shotId: shot.id,
 					queryId,
 					criteriaRevision,
+					selection: catalog.legacyIndexMatching ? undefined : selection,
 					criteria: {
-						tags: [...new Set([
-							...shot.tags,
-							...(shot.tagRequirements ?? []).filter((tag) => tag.includes("/")),
-						])],
+						tags: [
+							...new Set([
+								...shot.tags,
+								...(shot.tagRequirements ?? []).filter((tag) =>
+									tag.includes("/"),
+								),
+							]),
+						],
 						description: shot.visual,
-						terms: words([shot.visual, shot.subtitle, shot.voiceover].join(" ")).filter((term) => term.length > 1),
+						terms: words(
+							[shot.visual, shot.subtitle, shot.voiceover].join(" "),
+						).filter((term) => term.length > 1),
 						plannedDuration: shot.duration,
 					},
 				},
@@ -252,26 +294,113 @@ export async function searchRow({
 			throw new SupersededQuery("旧查询的结果已过期。");
 		if (result.queryStatus !== "succeeded")
 			throw new Error(result.reason || "素材查询未完成。");
-		if (result.candidates && (
-			result.projectId !== projectId || result.queryId !== queryId ||
-			result.shotId !== shot.id || result.targetSkuId !== shot.skuId ||
-			result.criteriaRevision !== criteriaRevision
-		)) throw new Error("素材查询回执的项目、镜头或版本不一致，请重新查询。");
+		if (
+			result.candidates &&
+			(result.projectId !== projectId ||
+				result.queryId !== queryId ||
+				result.shotId !== shot.id ||
+				result.targetSkuId !== shot.skuId ||
+				result.criteriaRevision !== criteriaRevision)
+		)
+			throw new Error("素材查询回执的项目、镜头或版本不一致，请重新查询。");
 		const ids = new Set(result.matches.map((match) => match.segmentId));
-		const next = groundShotTags(shot, {
+		const pendingAssetIds = result.unprocessedAssetIds ?? [];
+		const search = {
+			runId,
+			queryId,
+			criteriaRevision,
+			criteria,
+			searchedAssetIds: result.coverage?.searchedAssetIds ?? [],
+			pendingAssetIds,
+		};
+		if (
+			result.assetMatches ||
+			result.decision ||
+			result.outcome === "unavailable"
+		) {
+			const available = new Map(
+				skuClips(catalog, shot.productId, shot.skuId)
+					.filter(
+						(clip) => clip.outputKind === "clip_index" && ids.has(clip.id),
+					)
+					.map((clip) => [clip.id, clip]),
+			);
+			const suggestions =
+				result.outcome === "unavailable"
+					? []
+					: (result.selected ?? result.decision?.selected ?? []);
+			const matching = new Map(
+				result.matches.map((entry) => [entry.segmentId, entry]),
+			);
+			const candidateRanges: CandidateRange[] = suggestions.flatMap((item) => {
+				const clip = available.get(item.rangeId);
+				if (!clip) return [];
+				return [
+					{
+						...item,
+						fromSec: item.fromSec ?? clip.sourceIn,
+						toSec: item.toSec ?? clip.sourceOut,
+						representativeAtSec: matching.get(item.rangeId)
+							?.representativeAtSec,
+					},
+				];
+			});
+			const candidateIds =
+				result.outcome === "unavailable"
+					? [...ids].filter((id) => available.has(id))
+					: [...new Set(candidateRanges.map((range) => range.rangeId))];
+			const selectionOutcome: SelectionOutcome =
+				result.outcome === "unavailable"
+					? "not_selected"
+					: candidateIds.length
+						? "selected"
+						: result.decision?.missing
+							? "no_content"
+							: result.outcome === "incomplete" ||
+								  !search.searchedAssetIds.length
+								? "index_missing"
+								: "not_selected";
+			return groundShotTags(
+				{
+					...shot,
+					candidateIds,
+					candidateRanges,
+					selectedIds: selectionOutcome === "selected" ? candidateIds : [],
+					search: {
+						...search,
+						status:
+							selectionOutcome === "selected"
+								? "hit"
+								: selectionOutcome === "no_content"
+									? "empty"
+									: "pending",
+						selectionOutcome,
+						missing: result.decision?.missing || undefined,
+						assetMatches: result.assetMatches,
+						publishRevision: result.publishRevision,
+						fallback: result.fallback,
+					},
+				},
+				catalog,
+			);
+		}
+		const lexicalShot =
+			catalog.legacyIndexMatching && shot.search?.selectionOutcome
+				? {
+						...shot,
+						search: undefined,
+						candidateRanges: undefined,
+						selectedIds: null,
+					}
+				: shot;
+		const next = groundShotTags(lexicalShot, {
 			...catalog,
 			clips: catalog.clips.filter((clip) => ids.has(clip.id)),
 		});
-		const pendingAssetIds = result.unprocessedAssetIds ?? [];
 		return {
 			...next,
 			search: {
-				runId,
-				queryId,
-				criteriaRevision,
-				criteria,
-				searchedAssetIds: result.coverage?.searchedAssetIds ?? [],
-				pendingAssetIds,
+				...search,
 				status: next.candidateIds.length
 					? "hit"
 					: pendingAssetIds.length
@@ -306,29 +435,51 @@ export async function searchRows({
 	catalog,
 	signal,
 	runId,
+	copy,
+	rowsForContext = rows,
 }: {
 	projectId: string;
 	rows: AdShot[];
 	catalog: AdCatalog;
 	signal: AbortSignal;
 	runId?: string;
+	copy?: string;
+	rowsForContext?: AdShot[];
 }) {
 	let offset = 0;
 	const shots = [...rows];
 	const failures: QueryFailures = {};
+	const fullCopy =
+		copy ??
+		rowsForContext
+			.map((row) => row.voiceover || row.subtitle || row.visual)
+			.join("\n");
+	const positions = new Map(
+		rowsForContext.map((row, index) => [row.id, index + 1]),
+	);
 	async function next() {
 		while (offset < rows.length) {
 			signal.throwIfAborted();
 			const i = offset++,
 				row = rows[i];
 			try {
-				shots[i] = await searchRow({ projectId, shot: row, catalog, runId });
+				shots[i] = await searchRow({
+					projectId,
+					shot: row,
+					catalog,
+					runId,
+					copy: fullCopy,
+					shotNumber: positions.get(row.id) ?? i + 1,
+					total: rowsForContext.length,
+					signal,
+				});
 			} catch (e) {
 				if (e instanceof SupersededQuery) throw e;
 				shots[i] = {
 					...row,
 					search: e instanceof ShotLookupError ? e.search : undefined,
 					candidateIds: [],
+					candidateRanges: [],
 					gap: "",
 				};
 				failures[row.id] = {
@@ -339,6 +490,7 @@ export async function searchRows({
 		}
 	}
 	await Promise.all(Array.from({ length: Math.min(4, rows.length) }, next));
+	signal.throwIfAborted();
 	return { shots, failures };
 }
 

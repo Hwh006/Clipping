@@ -18,6 +18,7 @@ export interface AdClip {
 	skuId: string;
 	label: string;
 	tags: string[];
+	assetTags?: string[];
 	sourceName: string;
 	sourceUrl: string;
 	previewUrl: string;
@@ -37,6 +38,7 @@ export interface AdClip {
 export interface AdCatalog {
 	products: AdProduct[];
 	clips: AdClip[];
+	legacyIndexMatching?: boolean;
 	sources?: {
 		assetId: string;
 		skuId: string;
@@ -60,6 +62,21 @@ export interface ChosenRange {
 	sourceIn: number;
 	sourceOut: number;
 }
+export interface CandidateRange {
+	rangeId: string;
+	fromSec: number;
+	toSec: number;
+	reason: string;
+	representativeAtSec?: number;
+}
+export interface AssetMatch {
+	assetId: string;
+	reason?: string;
+	fallback?: boolean;
+	matchedDimensions?: string[];
+	score?: number;
+}
+export type SelectionOutcome = "selected" | "index_missing" | "not_selected" | "no_content";
 export interface AdShot {
 	id: string;
 	productId: string;
@@ -81,6 +98,7 @@ export interface AdShot {
 	/** Semantic picture requirements retained for a generated draft. */
 	tagRequirements?: string[];
 	candidateIds: string[];
+	candidateRanges?: CandidateRange[];
 	selectedIds: string[] | null;
 	chosenRange?: ChosenRange;
 	gap: string;
@@ -96,6 +114,11 @@ export interface AdShot {
 		searchedAssetIds: string[];
 		pendingAssetIds: string[];
 		status: "hit" | "empty" | "pending" | "failed";
+		selectionOutcome?: SelectionOutcome;
+		missing?: string;
+		assetMatches?: AssetMatch[];
+		publishRevision?: string;
+		fallback?: boolean;
 	};
 }
 export interface DraftInput {

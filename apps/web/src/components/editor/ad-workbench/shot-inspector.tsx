@@ -279,19 +279,26 @@ export function Candidates({
 	const clip = clips[view];
 	const url = clip?.previewUrl;
 	const indexed = clip?.outputKind === "clip_index";
+	const suggestions = new Map(
+		shot.candidateRanges?.map((range) => [range.rangeId, range]),
+	);
+	const suggested = suggestions.get(view);
 	const bounds =
 		edited?.id === view
 			? edited.bounds
-			: clip && {
-					sourceIn: clip.sourceIn,
-					sourceOut:
-						clip.category === "产品展示"
-							? Math.min(clip.sourceOut, clip.sourceIn + shot.duration)
-							: clip.sourceOut,
-				};
+			: suggested
+				? { sourceIn: suggested.fromSec, sourceOut: suggested.toSec }
+				: clip && {
+						sourceIn: clip.sourceIn,
+						sourceOut:
+							clip.category === "产品展示"
+								? Math.min(clip.sourceOut, clip.sourceIn + shot.duration)
+								: clip.sourceOut,
+					};
 	const isAllowed =
 		selected.has(view) ||
-		(shot.chosenRange?.clipId === view && !allIds.includes(view));
+		(shot.chosenRange?.clipId === view &&
+			(!allIds.includes(view) || selection === shot.selectedIds));
 	const chosenRange =
 		bounds &&
 		indexed &&
@@ -332,13 +339,23 @@ export function Candidates({
 				<div className="ad-heading">
 					<DialogTitle>第 {number} 镜的视频候选</DialogTitle>
 					<DialogDescription>{shot.visual}</DialogDescription>
+					{shot.search?.selectionOutcome === "not_selected" && shot.gap && (
+						<p className="ad-note">{shot.gap}</p>
+					)}
 				</div>
 				<div className="ad-candidate-body">
 					<div className="ad-player">
 						{clip && indexed && bounds ? (
 							<SourceTimeline
 								key={clip.id}
-								clip={clip}
+								clip={
+									suggested
+										? {
+												...clip,
+												representativeAtSec: suggested.representativeAtSec,
+											}
+										: clip
+								}
 								bounds={bounds}
 								projectId={projectId}
 								runId={shot.search?.runId}
@@ -433,40 +450,45 @@ export function Candidates({
 									</select>
 								</label>
 							)}
-						{visibleCandidates.map((c) => (
-							<div key={c.id} data-active={c.id === view}>
-								<input
-									aria-label={"选用 " + c.label}
-									type="checkbox"
-									disabled={readOnly || saving}
-									checked={selected.has(c.id)}
-									onChange={(event) => {
-										const checked = event.currentTarget.checked;
-										const next = new Set(selected);
-										if (checked) next.add(c.id);
-										else next.delete(c.id);
-										setSelection(allIds.filter((id) => next.has(id)));
-										preview(c.id);
-									}}
-								/>
-								<button
-									type="button"
-									aria-pressed={c.id === view}
-									onClick={() => preview(c.id)}
-								>
-									<Film size={14} />
-									<span>
-										{c.label}
-										{c.outputKind === "clip_index" && (
-											<small>
-												{seconds(c.sourceIn)}–{seconds(c.sourceOut)} 秒
-											</small>
-										)}
-										<small>{c.tags.join(" · ")}</small>
-									</span>
-								</button>
-							</div>
-						))}
+						{visibleCandidates.map((c) => {
+							const range = suggestions.get(c.id);
+							return (
+								<div key={c.id} data-active={c.id === view}>
+									<input
+										aria-label={"选用 " + c.label}
+										type="checkbox"
+										disabled={readOnly || saving}
+										checked={selected.has(c.id)}
+										onChange={(event) => {
+											const checked = event.currentTarget.checked;
+											const next = new Set(selected);
+											if (checked) next.add(c.id);
+											else next.delete(c.id);
+											setSelection(allIds.filter((id) => next.has(id)));
+											preview(c.id);
+										}}
+									/>
+									<button
+										type="button"
+										aria-pressed={c.id === view}
+										onClick={() => preview(c.id)}
+									>
+										<Film size={14} />
+										<span>
+											{c.label}
+											{c.outputKind === "clip_index" && (
+												<small>
+													{seconds(range?.fromSec ?? c.sourceIn)}–
+													{seconds(range?.toSec ?? c.sourceOut)} 秒
+												</small>
+											)}
+											<small>{c.tags.join(" · ")}</small>
+											{range?.reason && <small>{range.reason}</small>}
+										</span>
+									</button>
+								</div>
+							);
+						})}
 					</div>
 				</div>
 				{!readOnly && (
@@ -491,7 +513,11 @@ export function Candidates({
 						)}
 						<button
 							className="ad-action"
-							disabled={saving}
+							disabled={
+								saving ||
+								(shot.search?.selectionOutcome === "not_selected" &&
+									!chosenRange)
+							}
 							onClick={async () => {
 								setSaving(true);
 								try {

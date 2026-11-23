@@ -540,3 +540,51 @@ test("a saved source interval survives rebuilding the index and never falls back
 	expect(applyShotEdit(selected, { ...selected, subtitle: "新字幕" }).chosenRange).toEqual(range);
 	expect(applyShotEdit(selected, { ...selected, visual: "更换展示内容" }).chosenRange).toBeUndefined();
 });
+
+test("semantic choices bypass literal matching and place the first model-authorized subinterval", () => {
+	const base = shot();
+	const clip: AdClip = { ...item, outputKind: "clip_index", id: "new:0", tags: [],
+		assetTags: ["展示对象/磁吸收纳板"], sourceIn: 0, sourceOut: 4 };
+	const second: AdClip = { ...clip, id: "new:1", sourceIn: 4, sourceOut: 8 };
+	const catalog = { ...task.catalog, clips: [clip, second] };
+	const row = {
+		...base, duration: 2, visual: "磁吸刀套的取放", subtitle: "磁吸收纳板",
+		catalogTags: false, tags: ["磁吸刀套"], candidateIds: [clip.id, second.id, clip.id], selectedIds: null,
+		candidateRanges: [
+			{ rangeId: clip.id, fromSec: 1.1, toSec: 2.2, reason: "取下过程" },
+			{ rangeId: second.id, fromSec: 4, toSec: 6, reason: "挂回过程" },
+		],
+		search: {
+			queryId: "q", criteriaRevision: 1, criteria: "visual", searchedAssetIds: ["raw"],
+			pendingAssetIds: [], status: "hit", selectionOutcome: "selected",
+		},
+	} satisfies import("./types").AdShot;
+	const selected = groundShotTags(row, catalog);
+	expect(selected.candidateIds).toEqual([clip.id, second.id]);
+	expect(selected.tags).toContain("展示对象/磁吸收纳板");
+	expect(pickClip(selected, catalog, [clip.id])).toMatchObject({ id: clip.id, sourceIn: 1.1, sourceOut: 2.2 });
+	expect(pickClip({ ...selected, selectedIds: [second.id] }, catalog)).toMatchObject({ id: second.id, sourceIn: 4, sourceOut: 6 });
+	expect(pickClip({ ...row, candidateRanges: [{ ...row.candidateRanges[0], toSec: 3.3 }] }, catalog)).toBeUndefined();
+	const none = {
+		...row,
+		search: { ...row.search, status: "pending" as const, selectionOutcome: "not_selected" as const },
+	};
+	expect(refreshShot(none, catalog).gap).toContain("未完成选段");
+	expect(refreshShot(none, catalog).candidateIds).toEqual([clip.id, second.id]);
+	expect(pickClip(none, catalog)).toBeUndefined();
+	expect(refreshShot({
+		...row, candidateIds: [], search: { ...row.search, selectionOutcome: "index_missing" },
+	}, catalog).gap).toContain("待解析");
+	expect(refreshShot({
+		...row, candidateIds: [], search: { ...row.search, selectionOutcome: "no_content", missing: "没有过渡画面" },
+	}, catalog).gap).toContain("没有过渡画面");
+});
+
+test("unsolicited indexed ranges cannot become candidates except in explicit recovery mode", () => {
+	const clip: AdClip = { ...item, outputKind: "clip_index", tags: [], assetTags: item.tags };
+	const catalog = { ...task.catalog, clips: [clip] };
+	const baseline = { ...shot(), selectedIds: null };
+	expect(refreshShot(baseline, catalog).candidateIds).toEqual([]);
+	expect(pickClip({ ...baseline, candidateIds: [clip.id] }, catalog)).toBeUndefined();
+	expect(refreshShot(baseline, { ...catalog, legacyIndexMatching: true }).candidateIds).toEqual([clip.id]);
+});

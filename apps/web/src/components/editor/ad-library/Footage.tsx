@@ -69,6 +69,14 @@ export function ClipRows({
 					sourceOut: s.sourceOutSec,
 				},
 			});
+			const from =
+				verified.outputKind === "clip_index"
+					? (verified.inspectedIn ?? verified.sourceInSec)
+					: verified.sourceInSec;
+			const to =
+				verified.outputKind === "clip_index"
+					? (verified.inspectedOut ?? verified.sourceOutSec)
+					: verified.sourceOutSec;
 			const item = await importAdClip({
 				editor,
 				projectId,
@@ -80,11 +88,13 @@ export function ClipRows({
 					label: verified.description,
 					tags: verified.tags,
 					sourceUrl: api.mediaUrl(verified.sourceRef),
-					previewUrl: verified.previewRef ? api.mediaUrl(verified.previewRef) : "",
+					previewUrl: verified.previewRef
+						? api.mediaUrl(verified.previewRef)
+						: "",
 					outputKind: verified.outputKind,
 					sourceName: a.filename,
-					sourceIn: verified.sourceInSec,
-					sourceOut: verified.sourceOutSec,
+					sourceIn: from,
+					sourceOut: to,
 				},
 				segment: verified.outputKind !== "clip_index",
 			});
@@ -93,8 +103,8 @@ export function ClipRows({
 				throw new Error("时间线已切换，请在原场景重新添加。");
 			const sourceSeconds = item.duration ?? 0;
 			const duration = Math.min(
-				sourceSeconds - (verified.outputKind === "clip_index" ? verified.sourceInSec : 0),
-				verified.sourceOutSec - verified.sourceInSec,
+				sourceSeconds - (verified.outputKind === "clip_index" ? from : 0),
+				to - from,
 			);
 			if (duration <= 0) throw new Error("无法读取片段时长。");
 			const sourceDuration = mediaTimeFromSeconds({ seconds: sourceSeconds });
@@ -108,14 +118,16 @@ export function ClipRows({
 			if (element.type !== "video") throw new Error("无法创建视频片段。");
 			const clipDuration = mediaTimeFromSeconds({ seconds: duration });
 			const trimStart = mediaTimeFromSeconds({
-				seconds: verified.outputKind === "clip_index" ? verified.sourceInSec : 0,
+				seconds: verified.outputKind === "clip_index" ? from : 0,
 			});
 			const inserted = editor.timeline.insertElement({
 				element: {
 					...element,
 					duration: clipDuration,
 					trimStart,
-					trimEnd: roundMediaTime({ time: sourceDuration - trimStart - clipDuration }),
+					trimEnd: roundMediaTime({
+						time: sourceDuration - trimStart - clipDuration,
+					}),
 				},
 				placement: { mode: "auto" },
 			});
@@ -160,7 +172,9 @@ export function ClipRows({
 										path: s.previewRef || s.sourceRef,
 										kind: "video",
 										title: s.description || "片段预览",
-										...(s.outputKind === "clip_index" ? { from: s.sourceInSec, to: s.sourceOutSec } : {}),
+										...(s.outputKind === "clip_index"
+											? { from: s.sourceInSec, to: s.sourceOutSec }
+											: {}),
 									})
 								}
 							>

@@ -165,10 +165,31 @@ export function Search({
 				product && (
 					<section>
 						<h3>
-							{result.matches.length
-								? "匹配片段 · " + result.matches.length
-								: "已查素材中没有匹配片段"}
+							{result.outcome === "unavailable"
+								? "未完成选段"
+								: result.matches.length
+									? "匹配片段 · " + result.matches.length
+									: result.outcome === "incomplete"
+										? "原片待解析或缺少索引"
+										: "已查素材中没有匹配片段"}
 						</h3>
+						{result.outcome === "unavailable" && (
+							<p>模型暂未完成选段，可手动查看候选原片。</p>
+						)}
+						{result.outcome === "empty" && result.decision?.missing && (
+							<p>{result.decision.missing}</p>
+						)}
+						{!!result.assetMatches?.length && (
+							<ul>
+								{result.assetMatches.map((match) => (
+									<li key={match.assetId}>
+										{assets.find((asset) => asset.assetId === match.assetId)
+											?.filename ?? match.assetId}
+										{match.reason && " · " + match.reason}
+									</li>
+								))}
+							</ul>
+						)}
 						<p>
 							已查 {result.coverage.searchedAssetIds.length} 条原片
 							{result.unprocessedAssetIds.length > 0 &&
@@ -188,7 +209,17 @@ export function Search({
 						<ClipRows
 							products={products}
 							assets={assets}
-							segments={result.matches}
+							segments={result.matches.map((segment) => {
+								const reason = result.selected?.find(
+									(item) => item.rangeId === segment.segmentId,
+								)?.reason;
+								return reason
+									? {
+											...segment,
+											description: segment.description + " · " + reason,
+										}
+									: segment;
+							})}
 							view={view}
 						/>
 					</section>

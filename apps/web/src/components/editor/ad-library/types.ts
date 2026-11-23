@@ -1,3 +1,8 @@
+import type {
+	AssetMatch,
+	CandidateRange,
+} from "../../../../../../rust/ad-script/types";
+
 export type Sku = {
 	skuId: string;
 	productId: string;
@@ -28,8 +33,11 @@ export type Segment = {
 	sourceAssetId: string;
 	sourceInSec: number;
 	sourceOutSec: number;
+	inspectedIn?: number;
+	inspectedOut?: number;
 	previewRef: string;
 	outputKind?: "clip_index";
+	representativeAtSec?: number;
 	modelOpeningTags: string[];
 	openingTags: string[];
 	openingMode: "auto" | "manual";
@@ -49,7 +57,11 @@ export type IndexSegment = {
 };
 export type FrameResult = {
 	publishedRunId: string;
-	frames: { requestedAtSec: number; frameAtSec: number; frameRef: string | null }[];
+	frames: {
+		requestedAtSec: number;
+		frameAtSec: number;
+		frameRef: string | null;
+	}[];
 };
 export type Asset = {
 	uploadCategory?: UploadCategory | null;
@@ -101,13 +113,30 @@ export type QueryResult = {
 	shotId?: string;
 	targetSkuId?: string;
 	criteriaRevision?: number;
+	outcome?: "matched" | "empty" | "incomplete" | "unavailable";
+	assetMatches?: AssetMatch[];
+	decision?: {
+		selected: (Omit<CandidateRange, "fromSec" | "toSec"> & {
+			fromSec?: number | null;
+			toSec?: number | null;
+		})[];
+		missing: string | null;
+	} | null;
+	selected?: CandidateRange[];
+	fallback?: boolean;
+	publishRevision?: string;
 	candidates?: {
 		assetId: string;
 		sourceName: string;
 		sourceUrl: string;
 		durationSec: number;
 		publishedRunId: string;
-		ranges: { rangeId: string; sourceIn: number; sourceOut: number; representativeAtSec?: number }[];
+		ranges: {
+			rangeId: string;
+			sourceIn: number;
+			sourceOut: number;
+			representativeAtSec?: number;
+		}[];
 	}[];
 	queryStatus: "succeeded" | "failed";
 	matches: Segment[];
@@ -139,7 +168,9 @@ export function statusText(asset: Asset) {
 	if (asset.status === "cancel_requested") return "正在取消";
 	if (asset.status === "unbound") return "待绑定";
 	if (asset.outputKind === "clip_index") {
-		return asset.indexSegments?.some((segment) => segment.usability === "usable")
+		return asset.indexSegments?.some(
+			(segment) => segment.usability === "usable",
+		)
 			? "已索引"
 			: "已处理，无可用内容";
 	}

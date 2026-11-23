@@ -19,10 +19,12 @@ export const api = {
 		projectId,
 		name,
 		input = {},
+		signal,
 	}: {
 		projectId: string;
 		name: string;
 		input?: object;
+		signal?: AbortSignal;
 	}) {
 		return checked<T>(
 			await fetch(
@@ -35,6 +37,7 @@ export const api = {
 					method: "POST",
 					headers: { "Content-Type": "application/json" },
 					body: JSON.stringify(input),
+					signal,
 				},
 			),
 		);

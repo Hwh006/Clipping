@@ -5,8 +5,10 @@ export function leaf(tag: string) {
 	return clean(tag.split("/").pop() || tag);
 }
 const cameraGroup = /景别|方位|角度|俯仰|开场用途|场所|运镜/;
+const evidenceTags = (clip: AdClip) =>
+	clip.outputKind === "clip_index" ? clip.assetTags ?? clip.tags : clip.tags;
 export const contentTags = (clip: AdClip) =>
-	clip.tags.filter((tag) => !cameraGroup.test(tag.split("/")[0]));
+	evidenceTags(clip).filter((tag) => !cameraGroup.test(tag.split("/")[0]));
 const negative =
 	/无法|未能|未(?:观察到|显示|见|出现|确认|展示|发生|完成)|没有|不能确认|不清楚|不确定|难以辨认|不可见|无可见/;
 const segmenter = new Intl.Segmenter("zh", { granularity: "word" });
@@ -31,7 +33,7 @@ function evidence(clip: AdClip) {
 		.filter((clause) => !negative.test(clause));
 	return clean(
 		[
-			...clip.tags.filter((tag) => !negative.test(tag)).map(leaf),
+			...evidenceTags(clip).filter((tag) => !negative.test(tag)).map(leaf),
 			...observed,
 		].join(" "),
 	);
@@ -253,6 +255,7 @@ function equivalent(text: string, term: string) {
 			group.includes(term) && group.some((token) => text.includes(token)),
 	);
 }
+/** Ranks explanatory labels after selection; it never admits or excludes an indexed range. */
 function scoreTags(shot: AdShot, tags: string[]) {
 	const visual = clean(shot.visual);
 	const subtitle = clean(shot.subtitle);
@@ -301,7 +304,7 @@ export function matchShotTags(shot: AdShot, catalog: AdCatalog): string[] {
 	const ranked = source
 		.filter((clip) => candidates.has(clip.id))
 		.map((clip) => {
-			const scored = scoreTags({ ...shot, tags: [] }, clip.tags).slice(0, 3);
+			const scored = scoreTags({ ...shot, tags: [] }, evidenceTags(clip)).slice(0, 3);
 			const observed = evidence(clip);
 			const subtitleMatches = subtitleTerms.filter((term) =>
 				equivalent(observed, term),
@@ -341,9 +344,9 @@ export function groundShotTags(shot: AdShot, catalog: AdCatalog): AdShot {
 		(clip) => ids.has(clip.id),
 	);
 	const shared =
-		eligible[0]?.tags.filter((tag) =>
-			eligible.every((clip) => clip.tags.includes(tag)),
-		) ?? [];
+		(eligible.length ? evidenceTags(eligible[0]) : []).filter((tag) =>
+			eligible.every((clip) => evidenceTags(clip).includes(tag)),
+		);
 	const tags = [
 		...new Set(
 			scoreTags(shot, shared)
@@ -354,9 +357,15 @@ export function groundShotTags(shot: AdShot, catalog: AdCatalog): AdShot {
 	return { ...checked, tags, tagRequirements: requirements, catalogTags: true };
 }
 
-/** Conjunctive requirements are tested on a single published segment. */
+/** Preserve the model's validated order; only old clips and the explicit recovery flag use lexical matching. */
 export function refreshShot(shot: AdShot, catalog: AdCatalog): AdShot {
 	const clips = skuClips(catalog, shot.productId, shot.skuId);
+	if (shot.search?.selectionOutcome) {
+		const available = new Set(clips.filter((clip) => clip.outputKind === "clip_index").map((clip) => clip.id));
+		const candidateIds = [...new Set(shot.candidateIds)].filter((id) => available.has(id));
+		const refreshed = { ...shot, candidateIds };
+		return { ...refreshed, gap: candidateGap(refreshed, catalog) };
+	}
 	const needed = (shot.catalogTags ? (shot.tagRequirements ?? []) : shot.tags)
 		.filter(
 			(tag) => !cameraGroup.test(tag.split("/")[0]) && !negative.test(tag),
@@ -386,6 +395,7 @@ export function refreshShot(shot: AdShot, catalog: AdCatalog): AdShot {
 	);
 	const scored = clips
 		.flatMap((clip) => {
+			if (clip.outputKind === "clip_index" && !catalog.legacyIndexMatching) return [];
 			const text = evidence(clip);
 			if (requiredMotions.some((pattern) => !pattern.test(text))) return [];
 			if (
@@ -396,7 +406,7 @@ export function refreshShot(shot: AdShot, catalog: AdCatalog): AdShot {
 			)
 				return [];
 			if (shot.catalogTags) {
-				if (!shot.tags.every((tag) => clip.tags.includes(tag))) return [];
+				if (!shot.tags.every((tag) => evidenceTags(clip).includes(tag))) return [];
 			}
 			if (!needed.every((term) => {
 				if (equivalent(text, term)) return true;
@@ -410,7 +420,7 @@ export function refreshShot(shot: AdShot, catalog: AdCatalog): AdShot {
 				return [];
 			if (!shot.tags.length && !needed.length && !visualWords.length) return [];
 			const scopeScore = shot.tags.filter((tag) =>
-				clip.tags.includes(tag),
+				evidenceTags(clip).includes(tag),
 			).length;
 			const viewScore = [shot.shotSize, shot.camera].filter(
 				(view) => view && text.includes(clean(view)),
@@ -438,6 +448,15 @@ export function refreshShot(shot: AdShot, catalog: AdCatalog): AdShot {
 export function candidateGap(shot: AdShot, catalog: AdCatalog): string {
 	if (shot.chosenRange)
 		return chosenClip(shot, catalog) ? "" : "已保存区间的原片已不可用，请重新选段。";
+	const outcome = shot.search?.selectionOutcome;
+	if (outcome === "index_missing") return "本规格的原片待解析或缺少索引。";
+	if (outcome === "not_selected") return "未完成选段，请重试或从候选原片手动挑选。";
+	if (outcome === "no_content") return "缺少画面 · " + (shot.search?.missing || shot.visual || "没有符合本镜要求的区间。");
+	if (outcome === "selected" && !shot.candidateIds.length)
+		return "素材索引已更新，请重新查片。";
+	if (!outcome && !catalog.legacyIndexMatching && !shot.candidateIds.length &&
+		catalog.clips.some((clip) => clip.skuId === shot.skuId && clip.outputKind === "clip_index"))
+		return "等待按本镜要求选段。";
 	if (!shot.candidateIds.length) {
 		const pending = catalog.coverage?.find((item) => item.skuId === shot.skuId)
 			?.unprocessedDetails.some((asset) => asset.status === "queued" || asset.status === "running");
@@ -476,7 +495,7 @@ export function chosenClip(shot: AdShot, catalog: AdCatalog): AdClip | undefined
 	if (!source) return;
 	return {
 		id: range.clipId, productId: shot.productId, skuId: shot.skuId,
-		label: evidence?.label ?? shot.visual, tags: evidence?.tags ?? shot.tags,
+		label: evidence?.label ?? shot.visual, tags: evidence ? evidenceTags(evidence) : shot.tags,
 		sourceName: source.sourceName, sourceUrl: source.sourceUrl, previewUrl: "",
 		outputKind: "clip_index", sourceAssetId: range.assetId, sourceFingerprint: range.sourceFingerprint,
 		publishRevision: range.publishedRunId, sourceIn: range.sourceIn, sourceOut: range.sourceOut,
@@ -498,13 +517,29 @@ export function pickClip(
 		]),
 	);
 	const allowed = shot.selectedIds === null ? null : new Set(shot.selectedIds);
+	if (shot.search?.selectionOutcome) {
+		if (shot.search.selectionOutcome !== "selected") return undefined;
+		const ranges = new Map(shot.candidateRanges?.map((range) => [range.rangeId, range]));
+		for (const id of shot.candidateIds) {
+			if (allowed && !allowed.has(id)) continue;
+			const clip = byId.get(id);
+			const range = ranges.get(id);
+			if (clip?.outputKind !== "clip_index" || !range ||
+				!Number.isFinite(range.fromSec) || !Number.isFinite(range.toSec) ||
+				range.fromSec < clip.sourceIn || range.toSec > clip.sourceOut ||
+				range.toSec <= range.fromSec || range.toSec - range.fromSec > shot.duration + 1e-6) continue;
+			return { ...clip, sourceIn: range.fromSec, sourceOut: range.toSec, tags: evidenceTags(clip) };
+		}
+		return undefined;
+	}
 	const entire =
 		/完整(?:保留|展示|呈现|看到|动作|过程)|保留从.+到|从.+到.+(?:全过程|完整)/.test(
 			shot.visual,
 		);
 	const choices = shot.candidateIds.flatMap((id) => {
 		const clip = byId.get(id);
-		if (!clip || (allowed && !allowed.has(id))) return [];
+		if (!clip || (clip.outputKind === "clip_index" && !catalog.legacyIndexMatching) ||
+			(allowed && !allowed.has(id))) return [];
 
 		const actionIn = clip.actionIn ?? (entire ? clip.sourceIn : undefined);
 		const actionOut = clip.actionOut ?? (entire ? clip.sourceOut : undefined);

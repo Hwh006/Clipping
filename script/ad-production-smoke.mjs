@@ -42,6 +42,7 @@ const home = join(scratch, "library");
 const fixture = join(scratch, "empty-fixture");
 let server, serverExited, browser, cleaning, provider;
 let providerCalls = 0;
+let selectionCalls = 0;
 
 function cleanup() {
 	return (cleaning ??= (async () => {
@@ -275,6 +276,7 @@ async function acceptIndex({ origin, context, page, editorPath }) {
 	assert.equal(videos.length, 2);
 	assert.ok(videos.every((path) => path.startsWith("originals/")));
 	assert.equal(providerCalls, 1);
+	assert.equal(selectionCalls, 2);
 	const jobs = await read("opencut-confirmed-ad-exports", "jobs");
 	assert.equal(jobs.filter((job) => job.state === "rendered").length, 1);
 	console.log(
@@ -284,6 +286,7 @@ async function acceptIndex({ origin, context, page, editorPath }) {
 			probe,
 			intermediateVideos: 0,
 			providerCalls,
+			selectionCalls,
 		}),
 	);
 }
@@ -296,9 +299,29 @@ try {
 			const parts = [];
 			for await (const chunk of req) parts.push(chunk);
 			const data = JSON.parse(Buffer.concat(parts));
+			const reply = (value) => res.end(JSON.stringify({
+				status: "completed",
+				output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(value) }] }],
+			}));
+			const payload = JSON.parse(data.input[0].content[0].text);
+			const shape = data.text.format.schema.properties;
+			if (shape.assetMatches || shape.selected) {
+				selectionCalls++;
+				assert.equal(data.input[0].content.length, 1);
+				if (shape.assetMatches) return reply({
+					assetMatches: payload.assets.map(({ assetId }) => ({ assetId, reason: "原片有铰链特写" })),
+				});
+				assert.match(payload.copy, /部件特写/);
+				assert.equal(payload.shot, 1);
+				const [{ rangeId }] = payload.assets[0].segments;
+				return reply({
+					selected: [{ rangeId, fromSec: 0.5, toSec: 2.5, reason: "铰链在这段清楚可见" }],
+					missing: null,
+				});
+			}
 			assert.ok(data.text.format.schema.properties.segments);
 			providerCalls++;
-			const { durationSec } = JSON.parse(data.input[0].content[0].text);
+			const { durationSec } = payload;
 			const segments = [
 				{
 					fromSec: 0,
@@ -321,19 +344,7 @@ try {
 				tags: ["展示对象/铰链"],
 				segments,
 			};
-			res.end(
-				JSON.stringify({
-					status: "completed",
-					output: [
-						{
-							type: "message",
-							content: [
-								{ type: "output_text", text: JSON.stringify(analysis) },
-							],
-						},
-					],
-				}),
-			);
+			reply(analysis);
 		});
 		await new Promise((ready) => provider.listen(0, "127.0.0.1", ready));
 	}

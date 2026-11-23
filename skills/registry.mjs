@@ -47,6 +47,16 @@ export function modelSkillPrompt(skill) {
 	return `本次启用的 Skill：${skill.name}（版本 ${skill.version}）\n${skill.body}`;
 }
 
+export function storyboardSelectionSkill() {
+	const skill = activateSkill("storyboard");
+	const body = readPackageFile(
+		new URL("./storyboard/references/selection.md", import.meta.url),
+		"storyboard/references/selection.md",
+	).trim();
+	if (!body) throw new Error("分镜素材选段规则为空。");
+	return modelSkillPrompt({ ...skill, body });
+}
+
 export function preprocessingSkill() {
 	const skill = activateSkill("video-preprocessing");
 	const packageRoot = new URL("./video-preprocessing/", import.meta.url);
