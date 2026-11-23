@@ -42,11 +42,10 @@ export type IndexSegment = {
 	segmentId: string;
 	fromSec: number;
 	toSec: number;
-	category: UploadCategory;
 	description: string;
-	tags: string[];
 	usability: "usable" | "degraded" | "unusable";
 	reason: string | null;
+	openingRevision?: number;
 };
 export type FrameResult = {
 	publishedRunId: string;
@@ -72,7 +71,7 @@ export type Asset = {
 	error: string | null;
 	description: string;
 	tags: string[];
-	contentTypes: string[];
+	contentType?: UploadCategory | null;
 	segments: Segment[];
 	outputKind?: "legacy" | "clip_index" | null;
 	indexSegments?: IndexSegment[];

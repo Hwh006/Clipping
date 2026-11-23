@@ -183,7 +183,10 @@ async function openLibrary() {
 				db.prepare("DELETE FROM opencut_project_asset_exclusion WHERE assetId=?").run(assetId);
 				db.prepare(`DELETE FROM ad_opening_override WHERE segmentId IN (
 					SELECT s.segmentId FROM ad_segment s JOIN ad_run r USING(runId) WHERE r.assetId=?)`).run(assetId);
-				for (const table of ["ad_segment", "ad_attempt", "ad_frame", "ad_clip_index"])
+				for (const table of [
+					"ad_segment", "ad_attempt", "ad_frame", "ad_clip_index",
+					"ad_asset_opening_override", "ad_asset_index",
+				])
 					db.prepare(`DELETE FROM ${table} WHERE runId IN (SELECT runId FROM ad_run WHERE assetId=?)`).run(assetId);
 				db.prepare("DELETE FROM ad_run WHERE assetId=?").run(assetId);
 				db.prepare("DELETE FROM ad_asset WHERE projectId=? AND assetId=?").run(id, assetId);
@@ -264,6 +267,13 @@ async function openLibrary() {
 		const excluded = excludedAssets(editorProject);
 		if (body.assetId && excluded.has(body.assetId))
 			throw error("原片不在本项目可用范围内", 404);
+		if (name === "setOpeningTags" && body.assetId == null && typeof body.segmentId === "string") {
+			const legacy = db.prepare(`SELECT a.assetId FROM ad_asset a
+				JOIN ad_segment s ON s.runId=a.publishedRunId
+				WHERE a.projectId=? AND s.segmentId=?`).get(id, body.segmentId);
+			if (legacy && excluded.has(legacy.assetId))
+				throw error("片段不在本项目可用范围内", 404);
+		}
 		if (["bindAsset", "process_footage", "listAffectedAssets", "refreshAffectedAssets"].includes(name))
 			requirePreprocessingSkill();
 		if (name === "job_status" || name === "job_cancel" || name === "job_get") {

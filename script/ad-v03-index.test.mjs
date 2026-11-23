@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as wait } from "node:timers/promises";
+import { DatabaseSync } from "node:sqlite";
 import { initializeHome } from "./ad-library/seed.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -49,27 +50,29 @@ test(
 			assert.equal(frameTimesSec.length, content.length - 1);
 			assert.ok(request.text.format.schema.properties.segments);
 			assert.ok(!request.text.format.schema.properties.usableRanges);
+			assert.ok(!request.text.format.schema.properties.contentTypes);
+			assert.deepEqual(
+				Object.keys(
+					request.text.format.schema.properties.segments.items.properties,
+				).sort(),
+				["description", "fromSec", "reason", "toSec", "usability"],
+			);
 			const analysis = {
 				timeBase: "source_seconds",
 				description: "器具细节",
-				contentTypes: ["卖点展示"],
-				tags: [],
+				tags: ["展示/铰链", "颜色/黄色"],
 				segments: [
 					{
 						fromSec: 0,
 						toSec: 0.5,
-						category: "产品展示",
 						description: "主体失焦",
-						tags: [],
 						usability: "unusable",
 						reason: "无法看清边缘",
 					},
 					{
 						fromSec: 0.5,
 						toSec: durationSec,
-						category: "产品展示",
 						description: "铰链和握柄清楚可见",
-						tags: ["展示对象/铰链"],
 						usability: "usable",
 						reason: null,
 					},
@@ -156,6 +159,8 @@ test(
 		}
 		assert.equal(asset.status, "completed", JSON.stringify(asset));
 		assert.equal(asset.outputKind, "clip_index");
+		assert.equal(asset.contentType, "产品展示");
+		assert.deepEqual(asset.tags, ["展示对象/铰链"]);
 		assert.equal(asset.indexSegments[0].reason, "无法看清边缘");
 		assert.deepEqual(asset.segments, []);
 		const criteria = { description: "握柄清楚", category: "产品展示" };
@@ -205,5 +210,64 @@ test(
 			"empty",
 		);
 		assert.equal(requests.length, 1);
+		const range = {
+			assetId,
+			runId: asset.publishedRunId,
+			fromSec: 0.5,
+			toSec: asset.durationSec,
+		};
+		const updated = await command("setOpeningTags", {
+			...range,
+			expectedRevision: 0,
+			openingTags: ["部件细节开场"],
+		});
+		assert.equal(updated.openingRevision, 1);
+		assert.deepEqual(updated.openingTags, ["部件细节开场"]);
+		const denied = await send(
+			"/api/ad-library/command/setOpeningTags?projectId=editor-b",
+			{
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({
+					...range,
+					expectedRevision: 1,
+					openingTags: [],
+				}),
+			},
+		);
+		assert.equal(denied.status, 404);
+		const db = new DatabaseSync(join(scratch, "library", "ad.sqlite"), {
+			readOnly: true,
+		});
+		t.after(() => db.close());
+		const row = db
+			.prepare("SELECT contentType,tags FROM ad_asset_index WHERE runId=?")
+			.get(asset.publishedRunId);
+		assert.equal(row.contentType, "产品展示");
+		assert.deepEqual(JSON.parse(row.tags), ["展示对象/铰链"]);
+		assert.deepEqual(
+			db
+				.prepare(
+					"SELECT category,tags FROM ad_clip_index WHERE runId=? ORDER BY ordinal",
+				)
+				.all(asset.publishedRunId)
+				.map((item) => [item.category, item.tags]),
+			[
+				["", "[]"],
+				["", "[]"],
+			],
+		);
+		await command("deleteLibraryAssets", {
+			assetIds: [assetId],
+			confirmed: true,
+		});
+		assert.equal(
+			db.prepare("SELECT COUNT(*) AS n FROM ad_asset_index").get().n,
+			0,
+		);
+		assert.equal(
+			db.prepare("SELECT COUNT(*) AS n FROM ad_asset_opening_override").get().n,
+			0,
+		);
 	},
 );

@@ -107,6 +107,12 @@ async function acceptIndex({ origin, context, page, editorPath }) {
 		"yuv420p",
 		input,
 	]);
+	const unclassified = await request.post(
+		origin + "/api/ad-library/upload?name=v03-unclassified.mp4",
+		{ data: await readFile(input) },
+	);
+	assert.equal(unclassified.status(), 200, await unclassified.text());
+	assert.equal((await unclassified.json()).contentType, null);
 	const product = await command("saveProduct", {
 		name: "验收器具",
 		sellingPoints: "铰链",
@@ -137,9 +143,30 @@ async function acceptIndex({ origin, context, page, editorPath }) {
 		await new Promise((resolve) => setTimeout(resolve, 50));
 	}
 	assert.equal(asset.outputKind, "clip_index", JSON.stringify(asset));
+	assert.equal(asset.contentType, "产品展示");
 	assert.equal(asset.indexSegments.length, 2);
 	assert.deepEqual(asset.segments, []);
 	await page.reload();
+	await page.getByRole("button", { name: "媒体", exact: true }).click();
+	const tabs = page.getByRole("tablist", { name: "素材分类" });
+	const sourceCard = page
+		.getByRole("listbox", { name: "素材" })
+		.getByRole("option", { name: "v03-input.mp4", exact: true });
+	await tabs.getByRole("tab", { name: "操作演示" }).click();
+	await sourceCard.waitFor({ state: "hidden" });
+	await tabs.getByRole("tab", { name: "产品展示" }).click();
+	await sourceCard.click();
+	const detail = page.getByRole("region", { name: "素材详情" });
+	await detail.getByText("产品展示", { exact: true }).waitFor();
+	await detail.getByText(/刀头不清楚/).waitFor();
+	await detail.getByRole("button", { name: "关闭素材详情" }).click();
+	await tabs.getByRole("tab", { name: "全部" }).click();
+	await page
+		.getByRole("listbox", { name: "素材" })
+		.getByRole("option", { name: "v03-unclassified.mp4", exact: true })
+		.click();
+	await detail.getByText("未分类", { exact: true }).waitFor();
+	await detail.getByRole("button", { name: "关闭素材详情" }).click();
 	await page.getByLabel("对话引擎").selectOption("local");
 	const box = page.getByLabel("给剪辑 Agent 发消息");
 	const message =
@@ -244,7 +271,9 @@ async function acceptIndex({ origin, context, page, editorPath }) {
 	const paths = await readdir(join(home, "media", "assets", "ad-library"), {
 		recursive: true,
 	});
-	assert.equal(paths.filter((path) => path.endsWith(".mp4")).length, 1);
+	const videos = paths.filter((path) => path.endsWith(".mp4"));
+	assert.equal(videos.length, 2);
+	assert.ok(videos.every((path) => path.startsWith("originals/")));
 	assert.equal(providerCalls, 1);
 	const jobs = await read("opencut-confirmed-ad-exports", "jobs");
 	assert.equal(jobs.filter((job) => job.state === "rendered").length, 1);
@@ -274,18 +303,14 @@ try {
 				{
 					fromSec: 0,
 					toSec: 0.5,
-					category: "产品展示",
 					description: "主体失焦",
-					tags: [],
 					usability: "unusable",
 					reason: "刀头不清楚",
 				},
 				{
 					fromSec: 0.5,
 					toSec: durationSec,
-					category: "产品展示",
 					description: "铰链特写清楚",
-					tags: ["展示对象/铰链"],
 					usability: "usable",
 					reason: null,
 				},
@@ -293,8 +318,7 @@ try {
 			const analysis = {
 				timeBase: "source_seconds",
 				description: "展示铰链",
-				contentTypes: [],
-				tags: [],
+				tags: ["展示对象/铰链"],
 				segments,
 			};
 			res.end(

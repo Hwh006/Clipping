@@ -148,19 +148,10 @@ export function MediaDetail({
 				</Button>
 			</header>
 			<dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-x-3 gap-y-3">
-				{asset?.uploadCategory && (
-					<Field title="上传类别">{asset.uploadCategory}</Field>
-				)}
+				{asset && <Field title="上传类别">{asset.contentType ?? asset.uploadCategory ?? "未分类"}</Field>}
 				<Field title="所属商品">{owner?.name ?? "待关联"}</Field>
 				<Field title="商品规格">{bound?.name ?? "待选择"}</Field>
-				{asset?.mediaKind === "image" && (
-					<>
-						<Field title="画面类型">
-							<Tags tags={asset.contentTypes} />
-						</Field>
-						<TagFields tags={asset.tags} fallback="画面标签" />
-					</>
-				)}
+				{asset?.mediaKind === "image" && <TagFields tags={asset.tags} fallback="画面标签" />}
 			</dl>
 			{asset?.mediaKind === "image" && asset.description && (
 				<p className="mt-3 text-xs leading-relaxed text-muted-foreground">
@@ -180,6 +171,7 @@ export function MediaDetail({
 				<section ref={clipsRef} className="mt-3 scroll-mt-10 space-y-2 border-t pt-2">
 					<h4 className="text-xs font-medium">原片段落 {segmentCount}</h4>
 					<p className="text-xs text-muted-foreground">{asset.description}</p>
+					{asset.tags.length > 0 && <Tags tags={asset.tags} />}
 					{indexSegments.map((segment) => (
 						<div key={segment.segmentId} className="space-y-1 rounded border p-2 text-xs">
 							<button type="button" className="text-left hover:underline"
@@ -191,14 +183,13 @@ export function MediaDetail({
 									to: segment.toSec,
 								})}
 							>
-								{segment.fromSec.toFixed(2)}–{segment.toSec.toFixed(2)} 秒 · {segment.category}
+								{segment.fromSec.toFixed(2)}–{segment.toSec.toFixed(2)} 秒
 							</button>
 							<p>{segment.description}</p>
 							<p className="text-muted-foreground">
 								{{ usable: "可用", degraded: "证据不完整", unusable: "不可用" }[segment.usability]}
 								{segment.reason && " · " + segment.reason}
 							</p>
-							<Tags tags={segment.tags} />
 						</div>
 					))}
 				</section>

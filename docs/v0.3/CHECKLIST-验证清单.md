@@ -39,23 +39,23 @@
 
 ### 1.1 开始前
 
-- [ ] **备份数据库**（热备份，连 WAL 一起）
+- [x] **备份数据库**（热备份，连 WAL 一起）
   ```bash
   sqlite3 "$ADB" ".backup '/Users/heng/Documents/ChatGPT/Mew-code/.workbuddy/backups/ad-before-A-$(date +%Y%m%d-%H%M%S).sqlite'"
   ```
   期望：生成的备份文件 > 1 MB，`sqlite3 <备份> "select count(*) from ad_clip_index"` 返回 6
-- [ ] **确认起点数据**未变
+- [x] **确认起点数据**未变
   ```bash
   sqlite3 "$ADB" "select (select count(*) from ad_clip_index),(select count(*) from ad_segment),(select count(*) from ad_run)"
   ```
   期望：`6|0|1`
-- [ ] **确认两表尚不存在**
+- [x] **确认两表尚不存在**
   ```bash
   sqlite3 "$ADB" "select name from sqlite_master where type='table' and name in ('ad_asset_index','ad_asset_opening_override')"
   ```
   期望：空。
   > **不能用 `like 'ad_asset%'`** —— 会匹配到 `ad_asset` 本身，误判成「表已存在」。
-- [ ] **测试设施就位**：`node --test "$REPO/packages/openfilm/studio/server/ad/media-rules.test.mjs"` 能跑起来（文件不存在时会报缺文件，属正常，TA-09 会创建）
+- [x] **测试设施就位**：`node --test "$REPO/packages/openfilm/studio/server/ad/media-rules.test.mjs"` 能跑起来（文件不存在时会报缺文件，属正常，TA-09 会创建）
 
 ### 1.2 建表（TA-01 / TA-02）
 
@@ -420,15 +420,22 @@
 
 ---
 
+<a id="batch-results"></a>
+
 ## 6. 实测记录（跑一次填一次）
 
 | 日期 | 批次 | 分段数 | 耗时 | 标签数 | 被丢维度 | 重试次数 | 结论 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 2026-11-23（改造前基线） | — | 6 | ~150s | 24 | 0（无白名单） | 1 | 旧契约，11 个维度 |
-| | A | | | | | | |
+| 2026-11-23 | A · 历史解析回放 | 6 | 2.006s（含状态轮询） | 18/24 | 颜色、部件 | 0（作业未重试） | 在复制库对真实原片重新抽帧，复用历史模型结果验证新写入。15 张帧图，0 个物理裁片。 |
+| | A · 真实模型重跑 | | | | | | 待执行及人工验收 |
 | | B | | | | | | |
 | | C | | | | | | |
 | | D | | | | | | |
+
+批次 A 热备份位于工作区 `.workbuddy/backups/ad-before-A-2026-11-23-194222.sqlite`，大小 1,765,376 字节，完整性检查通过。起点的逻辑段、物理段和作业数为 `6|0|1`。回放证据位于同目录的 `ad-batch-A-replay-2026-11-23.json`。
+
+批次 A 配套引擎提交为 `577ae76`。引擎与标签规则合计 23 项、Classic 分镜与路由及 Skill 合计 42 项通过。引擎类型检查、Classic 生产构建通过。隔离 Chrome 验证分类筛选、单值详情、「未分类」兜底、问题段原因、取帧、原片选段和 H.264/AAC 导出。Web lint 为 0 错误、28 条已有警告。可选 TA-21 跳过。
 
 **人工验收意见**：
 

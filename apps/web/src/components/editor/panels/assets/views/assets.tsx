@@ -426,16 +426,19 @@ export function MediaView() {
 			),
 		);
 		return entries.filter(({ id, name, catalog }) => {
-			if (category && catalog?.uploadCategory !== category) return false;
+			const contentType = catalog?.contentType ?? catalog?.uploadCategory;
+			if (category && contentType !== category) return false;
 			const segments = catalog?.segments ?? [];
 			if (!query || id === revealId) return true;
 			const tags =
 				category && catalog?.segments.length
 					? []
-					: [...(catalog?.tags ?? []), ...(catalog?.contentTypes ?? [])];
+					: [...(catalog?.tags ?? [])];
 			return [
 				name,
 				owners.get(catalog?.boundSkuId ?? ""),
+				contentType,
+				...(catalog?.indexSegments ?? []).map((segment) => segment.description),
 				...tags,
 				...segments.flatMap((segment) => [
 					segment.description,

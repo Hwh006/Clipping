@@ -42,6 +42,7 @@ export function Search({
 				a.latestRunId,
 				a.status,
 				a.segments.map((s) => s.openingRevision).join("/"),
+				a.indexSegments?.map((s) => s.openingRevision).join("/"),
 			].join(":"),
 		)
 		.join(",");
