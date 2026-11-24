@@ -1,6 +1,6 @@
 # OpenCut Classic V3.1 开发 Task
 
-2026-11-25 · 待实施。以下人日是单任务开发与自测粗估，角色为建议分工。任务关联 [PRD](./prd.md)、[Spec](./spec.md#acceptance)和 [Plan](./plan.md)，验证项与证据登记在 [Checklist](./checklist.md)。勘查阶段的通过结果只记入基线。任务完成后登记实际文件与提交、验证命令或操作、实际结果和可回看证据。
+2026-11-25 · 已按下列任务开发，各任务的改动、实际验证和剩余范围见[本轮实施记录](./evidence/implementation.md)。以下人日是单任务开发与自测粗估，角色为建议分工。任务关联 [PRD](./prd.md)、[Spec](./spec.md#acceptance)和 [Plan](./plan.md)，验证项与证据登记在 [Checklist](./checklist.md)。勘查阶段的通过结果只记入基线。任务完成后登记实际文件与提交、验证命令或操作、实际结果和可回看证据。
 
 
 ## 用需求核对任务和交付

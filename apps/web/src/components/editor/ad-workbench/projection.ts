@@ -9,6 +9,7 @@ import type {
 	AdCatalog,
 	AdClip,
 	AdShot,
+	ChosenRange, SelectionFrame,
 	CandidateRange,
 	SelectionOutcome,
 } from "../../../../../../rust/ad-script/types";
@@ -177,6 +178,7 @@ export function searchCriteria(shot: AdShot) {
 	return JSON.stringify([
 		shot.productId,
 		shot.skuId,
+		shot.subject,
 		shot.visual,
 		shot.subtitle,
 		shot.voiceover,
@@ -202,8 +204,14 @@ export class ShotLookupError extends Error {
 	readonly search: NonNullable<AdShot["search"]>;
 }
 
+type VerifiedSelection = {
+	protocol: "v3.1"; projectId: string; taskId: string; shotId: string; queryId: string;
+	criteriaRevision: number; publishRevision: string; chosenRange?: ChosenRange; selected: CandidateRange[];
+	status: "selected" | "blocked" | "missing"; reason: string; searchedAssetIds: string[]; pendingAssetIds: string[];
+	decidedAt: number; frames: SelectionFrame[]; trace: unknown[]; evidenceIds: number[]; ruleHash: string; modelId: string;
+};
 export async function searchRow({
-	projectId,
+	projectId, taskId,
 	shot,
 	catalog,
 	runId,
@@ -212,7 +220,7 @@ export async function searchRow({
 	total = 1,
 	signal,
 }: {
-	projectId: string;
+	projectId: string; taskId: string;
 	shot: AdShot;
 	catalog: AdCatalog;
 	runId?: string;
@@ -221,7 +229,9 @@ export async function searchRow({
 	total?: number;
 	signal?: AbortSignal;
 }): Promise<AdShot> {
-	const key = JSON.stringify([projectId, shot.id]);
+	if (shot.tagConflicts?.length) return { ...shot, selectedIds: [], selection: undefined, chosenRange: undefined,
+		candidateIds: [], candidateRanges: [], stale: true, gap: "字幕和标签冲突：" + shot.tagConflicts.map((item) => item.reason).join("；") };
+	const key = JSON.stringify([projectId, taskId, shot.id]);
 	const selection = {
 		copy: copy ?? (shot.voiceover || shot.subtitle || shot.visual),
 		shot: shotNumber,
@@ -234,18 +244,36 @@ export async function searchRow({
 		durationSec: shot.duration,
 		tagRequirements: shot.tagRequirements ?? shot.tags,
 	};
-	const criteria = JSON.stringify([
-		searchCriteria(shot),
-		selection.copy,
-		shotNumber,
-		total,
-	]);
+	const criteria = searchCriteria(shot);
 	const criteriaRevision =
 		(shot.search?.criteriaRevision ?? 0) +
 		Number(shot.search?.criteria !== criteria);
 	const queryId = crypto.randomUUID();
 	inFlight.set(key, queryId);
 	try {
+		if (!catalog.legacyIndexMatching && (shot.conditionsProtocol === "v3.1" || !shot.search || shot.search.protocol === "v3.1")) {
+			const input = { shotId: shot.id, taskId, queryId, targetSkuId: shot.skuId, criteriaRevision,
+				selection: { ...selection, subject: shot.subject, tagRequirements: shot.tags } };
+			const perform = () => api.command<VerifiedSelection>({ projectId, name: "select_shot", input, signal });
+			const result = runId ? await storyboardStep({ config: { name: "select_shot", projectId, runId,
+				callId: queryId, input: { ...input, skuId: shot.skuId } }, perform }) : await perform();
+			if (inFlight.get(key) !== queryId || result.queryId !== queryId || result.shotId !== shot.id ||
+				result.taskId !== taskId || result.projectId !== projectId || result.criteriaRevision !== criteriaRevision)
+				throw new SupersededQuery("本镜查询已过期。");
+			const chosen = result.chosenRange;
+			const search = { protocol: "v3.1" as const, runId, queryId, criteriaRevision, criteria,
+				searchedAssetIds: result.searchedAssetIds, pendingAssetIds: result.pendingAssetIds,
+				status: chosen ? "hit" as const : result.status === "missing" ? "empty" as const : "failed" as const,
+				selectionOutcome: chosen ? "selected" as const : result.status === "missing" ? "no_content" as const : "index_missing" as const,
+				missing: chosen ? undefined : result.reason, publishRevision: result.publishRevision,
+				trace: result.trace, frames: result.frames, ruleHash: result.ruleHash, modelId: result.modelId };
+			if (result.status === "blocked") throw new ShotLookupError({ message: result.reason, search });
+			return { ...shot, stale: false, chosenRange: chosen, selectedIds: chosen ? [chosen.clipId] : [],
+				candidateIds: chosen ? [chosen.clipId] : [], candidateRanges: result.selected, gap: chosen ? "" : result.reason, search,
+				selection: chosen ? { source: "skill", protocol: "v3.1", taskId, reason: result.reason,
+					evidence: result.frames.filter((frame) => result.evidenceIds.includes(frame.id)),
+					queryId, criteriaRevision, publishRevision: result.publishRevision, decidedAt: result.decidedAt } : undefined };
+		}
 		const perform = () =>
 			api.command<QueryResult>({
 				projectId,
@@ -436,6 +464,7 @@ export async function searchRow({
 	} catch (error) {
 		if (inFlight.get(key) !== queryId)
 			throw new SupersededQuery("旧查询的结果已过期。");
+		if (error instanceof ShotLookupError) throw error;
 		if (error instanceof ApiError && error.body.code === "STALE_SELECTION")
 			throw new SupersededQuery(error.message);
 		const reason = error instanceof Error ? error.message : String(error);
@@ -457,21 +486,23 @@ export async function searchRow({
 }
 
 export async function searchRows({
-	projectId,
+	projectId, taskId,
 	rows,
 	catalog,
 	signal,
 	runId,
 	copy,
 	rowsForContext = rows,
+	onSettled,
 }: {
-	projectId: string;
+	projectId: string; taskId: string;
 	rows: AdShot[];
 	catalog: AdCatalog;
 	signal: AbortSignal;
 	runId?: string;
 	copy?: string;
 	rowsForContext?: AdShot[];
+	onSettled?: (shot: AdShot) => Promise<void>;
 }) {
 	let offset = 0;
 	const shots = [...rows];
@@ -491,7 +522,7 @@ export async function searchRows({
 				row = rows[i];
 			try {
 				shots[i] = await searchRow({
-					projectId,
+					projectId, taskId,
 					shot: row,
 					catalog,
 					runId,
@@ -501,9 +532,11 @@ export async function searchRows({
 					signal,
 				});
 			} catch (e) {
+				signal.throwIfAborted();
 				if (e instanceof SupersededQuery) throw e;
 				shots[i] = {
 					...row,
+					stale: true, chosenRange: undefined, selection: undefined, selectedIds: [],
 					search: e instanceof ShotLookupError ? e.search : undefined,
 					candidateIds: [],
 					candidateRanges: [],
@@ -514,6 +547,7 @@ export async function searchRows({
 					reason: e instanceof Error ? e.message : String(e),
 				};
 			}
+			if (!failures[row.id]) await onSettled?.(shots[i]);
 		}
 	}
 	await Promise.all(Array.from({ length: Math.min(4, rows.length) }, next));

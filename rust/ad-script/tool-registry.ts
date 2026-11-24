@@ -1,3 +1,4 @@
+import { timelineRequest } from "./timeline-request";
 import { requestsCurrentCut } from "./generation";
 
 type FieldType = "string" | "integer" | "number" | "array" | "object";
@@ -110,11 +111,12 @@ export const toolRegistry = {
 	clip_search: define("library", "按项目及规格查已发布片段", {
 		skuId: "string",
 	}),
+	select_shot: define("library", "按本镜锁定条件读帧并保存连续选段", { skuId: "string", shotId: "string", taskId: "string", criteriaRevision: "integer" }),
 	get_frames: define(
 		"library",
 		"按源时码读取素材索引帧",
 		{ assetId: "string", times: "array", publishedRunId: "string" },
-		{ entries: library, resource: "assetId" },
+		{ entries: ["chat", "button", "workflow"], resource: "assetId" },
 	),
 	clip_inspect: define("library", "核对指定片段和源区间", {
 		clipId: "string",
@@ -153,6 +155,9 @@ export const toolRegistry = {
 			baseline: "storyboardRevision",
 		},
 	),
+	timeline_adjust: define("editor", "按确认范围调整视频属性", timelineEdit, edit),
+	timeline_rollback: define("editor", "恢复已叫停调整前的状态", timelineEdit, edit),
+	timeline_restore: define("editor", "从成功版本恢复时间线", timelineEdit, edit),
 	timeline_replace_shot: define("editor", "应用换片方案", timelineEdit, edit),
 	timeline_reorder: define("editor", "应用镜头改序方案", timelineEdit, edit),
 	timeline_update_subtitle: define(
@@ -279,6 +284,12 @@ export function acceptsConfirmation(
 			(entry === "chat" &&
 				(name === "timeline_replace_shot" || name === "timeline_reorder"))
 		);
+	if (entry === "chat" && source.kind === "user-message") {
+		const request = timelineRequest(source.text ?? "");
+		if (name === "timeline_adjust") return request?.kind === "property" || request?.kind === "undo_paused";
+		if (name === "timeline_rollback") return request?.kind === "undo_paused";
+		if (name === "timeline_restore") return request?.kind === "restore";
+	}
 	return (
 		entry === "chat" &&
 		name === "timeline_generate" &&

@@ -8,7 +8,7 @@ import {
 	type ToolEntry,
 	type ToolStatus,
 } from "../../../../../rust/ad-script/tool-registry";
-import { readOperation, storeOperation, projectOperations } from "./storage";
+import { readOperation, storeOperation, projectOperations, pausedAt } from "./storage";
 import { appendRunEvent } from "./events";
 
 interface Identity {
@@ -128,7 +128,7 @@ function completed<T>({
 	});
 }
 export interface StoredOperation<T> {
-	input?: Record<string, unknown>;
+	input?: Record<string, unknown> & { priorSettings?: import("@/project/types").TProjectSettings };
 	projectId: string;
 	operationId: string;
 	signature: string;
@@ -265,10 +265,10 @@ export async function runEditorTool<T>(
 	);
 }
 
-export async function pendingGenerationOperations(projectId: string) {
+export async function pendingTimelineOperations(projectId: string) {
 	return (await projectOperations<StoredOperation<unknown>>(projectId)).filter(
 		(row) =>
-			row.receipt.name === "timeline_generate" &&
+			["timeline_generate", "timeline_restore", "timeline_adjust", "timeline_rollback"].includes(row.receipt.name) &&
 			row.input &&
 			row.receipt.confirmationSource &&
 			(row.receipt.status === "unknown" || row.receipt.status === "running"),
@@ -276,8 +276,8 @@ export async function pendingGenerationOperations(projectId: string) {
 }
 
 /** Reconcile the original scene, or give the mounted host a chance to continue a still-valid confirmation. */
-export async function reconcileSavedGenerations<
-	T extends { sceneId: string; revision: string },
+export async function reconcileSavedTimelineOperations<
+	T extends { sceneId: string; revision: string; generation?: { operationId: string; revision: string } },
 >({
 	projectId,
 	drafts,
@@ -293,11 +293,13 @@ export async function reconcileSavedGenerations<
 	}>;
 	resumeMissing?: (target: {
 		projectId: string;
+		name: ToolName;
+		paused: boolean;
 		input: Record<string, unknown>;
 		operationId: string;
 	}) => Promise<ToolOutcome<T | string> | undefined>;
 }) {
-	for (const row of await pendingGenerationOperations(projectId)) {
+	for (const row of await pendingTimelineOperations(projectId)) {
 		const input = row.input;
 		if (!input) continue;
 		const draft = drafts.find(
@@ -308,7 +310,9 @@ export async function reconcileSavedGenerations<
 				item.sceneId &&
 				item.receipt?.sceneId === item.sceneId,
 		);
-		const saved = draft?.receipt;
+		const saved = ["timeline_generate", "timeline_restore"].includes(row.receipt.name) && draft?.receipt?.generation?.operationId === row.operationId &&
+			draft.receipt.revision === draft.receipt.generation.revision ? draft.receipt : undefined;
+		const paused = Boolean(await pausedAt(row.receipt.confirmationSource!.id));
 		if (!saved && !resumeMissing) continue;
 		const call = row.receipt;
 		const result = await runEditorTool<T | string>({
@@ -322,13 +326,13 @@ export async function reconcileSavedGenerations<
 			resumeAfterReconcile:
 				resumeMissing &&
 				(() =>
-					resumeMissing({ projectId, input, operationId: row.operationId })),
+					resumeMissing({ projectId, input, operationId: row.operationId, name: call.name, paused })),
 		});
 		const summary =
 			result.status === "completed" &&
 			result.value &&
 			typeof result.value !== "string"
-				? "已核对原初剪，场景修订 " + result.value.revision
+				?  "已核对原操作，场景修订 " + result.value.revision
 				: result.businessResult === "conflict" &&
 					  typeof result.value === "string"
 					? result.value
@@ -347,4 +351,18 @@ export async function reconcileSavedGenerations<
 			});
 		}
 	}
+}
+
+export async function lastPausedTimelineWrite({ projectId, taskId }: { projectId: string; taskId: string }) {
+	const operations = (await projectOperations<StoredOperation<unknown>>(projectId)).filter((row) =>
+		row.input?.storyboardId === taskId && row.receipt.confirmationSource?.id &&
+		["timeline_generate", "timeline_restore", "timeline_adjust"].includes(row.receipt.name));
+	const pairs = await Promise.all(operations.map(async (row) => ({ row, at: await pausedAt(row.receipt.confirmationSource!.id) })));
+	return pairs.filter((pair) => pair.at).sort((a, b) => b.at! - a.at!)[0]?.row;
+}
+
+export async function editorTurnOperation({ projectId, messageId }: { projectId: string; messageId: string }) {
+	const rows = await projectOperations<StoredOperation<unknown>>(projectId);
+	return rows.find((row) => row.receipt.confirmationSource?.id === messageId &&
+		["timeline_generate", "timeline_adjust", "timeline_restore", "timeline_rollback"].includes(row.receipt.name));
 }

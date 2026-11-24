@@ -83,3 +83,35 @@ test("global settings validate a key, keep it server-side, and pin an accepted o
 	assert.equal((await deepseekCredential()).key, "fixture-valid");
 	assert.deepEqual(await readAiSettings(), current);
 });
+
+test("a restarted worker recovers both route and managed credential after rotation", async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "opencut-ai-recovery-"));
+	const previous = process.env.OPENCUT_AD_HOME;
+	process.env.OPENCUT_AD_HOME = join(dir, "isolated");
+	t.after(async () => {
+		if (previous === undefined) delete process.env.OPENCUT_AD_HOME;
+		else process.env.OPENCUT_AD_HOME = previous;
+		await rm(dir, { recursive: true, force: true });
+	});
+	t.mock.method(globalThis, "fetch", async () =>
+		Response.json({ choices: [{ message: { content: "OK" } }] }));
+	const signal = new AbortController().signal;
+	const original = await updateAiSettings({ provider: "deepseek", deepseekKey: "fixture-original" }, signal);
+	const request = (headers) => new Request("http://localhost", { headers });
+	const a = await beginAiOperation(request({ "x-opencut-ai-revision": original.revision }));
+	const updated = await updateAiSettings({ deepseekKey: "fixture-rotated", revision: original.revision }, signal);
+	const b = await beginAiOperation(request({ "x-opencut-ai-revision": updated.revision }));
+	const { execFileSync } = await import("node:child_process");
+	const proof = execFileSync(process.execPath, ["--input-type=module", "-e", `
+		import { aiRouteForRequest, beginAiOperation, deepseekCredential } from ${JSON.stringify(new URL("./ai-settings.mjs", import.meta.url).href)};
+		const [a,b] = JSON.parse(process.env.TEST_OPERATIONS);
+		const resumed = await beginAiOperation(new Request("http://localhost"), a.operationId);
+		for (const accepted of [resumed, b]) {
+			const route = await aiRouteForRequest(new Request("http://localhost", { headers: { "x-opencut-ai-operation": accepted.token } }));
+			const key = (await deepseekCredential(route.credentialRef)).key;
+			console.log(JSON.stringify([route.revision, key === "fixture-original" ? "original" : key === "fixture-rotated" ? "rotated" : "incorrect"]));
+		}
+	`], { env: { ...process.env, TEST_OPERATIONS: JSON.stringify([a,b]) }, encoding: "utf8" });
+	assert.deepEqual(proof.trim().split("\n").map((s) => JSON.parse(s)), [[original.revision,"original"],[updated.revision,"rotated"]]);
+	assert.doesNotMatch(JSON.stringify([a,b]), /fixture|credentialRef/);
+});

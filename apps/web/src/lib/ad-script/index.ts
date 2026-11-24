@@ -1,4 +1,5 @@
 // Framework-independent storyboard rules are shared with local tooling.
+import { manuscriptRows, lockedConditions } from "../../../../../rust/ad-script/shot-conditions";
 import { aiRequestHeaders } from "@/lib/ad-runtime/ai-settings-client";
 export * from "../../../../../rust/ad-script/types";
 export {
@@ -33,10 +34,8 @@ export {
 import {
 	alignShots,
 	buildLineShots,
-	copyLines,
 	copyLocal,
-	detectLayout,
-	planCopy,
+	lineDuration,
 	type CopyRequest,
 	type AdoptedCopy,
 } from "../../../../../rust/ad-script/copy";
@@ -60,14 +59,14 @@ import type {
 	DraftResult,
 } from "../../../../../rust/ad-script/types";
 
-type ProjectScope = { projectId?: string };
+type ProjectScope = { projectId?: string; conditionShotIds?: string[] };
 class StoryboardModelError extends Error {}
 
 async function requestAgent<T>({
 	action,
 	input,
 }: {
-	action: "draft" | "amend";
+	action: "draft" | "amend" | "conditions";
 	input: (DraftInput | AmendInput) & ProjectScope;
 }): Promise<T> {
 	const product = input.catalog.products.find((p) => p.id === input.productId);
@@ -85,6 +84,7 @@ async function requestAgent<T>({
 			skuId: input.skuId,
 			existingScript: input.existingScript,
 			adoptedCopy: input.adoptedCopy,
+			conditionShotIds: input.conditionShotIds,
 			trialClipIds: input.trialClipIds,
 			focus: input.focus,
 			shots: "shots" in input ? input.shots : undefined,
@@ -98,63 +98,6 @@ async function requestAgent<T>({
 	}
 	return result;
 }
-const FILL_INSTRUCTION =
-	"本次只补画面：每行口播已定，按口播顺序为每个镜头补写画面、主体、动作、景别、运镜、字幕与标签。不得增删镜头、改动镜头顺序或改写口播。";
-
-/** 补画面对象：画面为空的骨架，以及口播改过的镜头（旧画面已不对应新行）。 */
-function needsVisual(shot: AdShot) {
-	return !shot.visual.trim() || shot.stale === true;
-}
-/** 骨架镜头的画面交给分镜 Agent 补；模型不可用或返回不合规时用口播兜底，不阻断流程。 */
-async function fillLineShots({
-	input,
-	shots,
-}: {
-	input: DraftInput & ProjectScope;
-	shots: AdShot[];
-}) {
-	const pending = shots.filter(needsVisual);
-	if (!pending.length) return shots;
-	try {
-		const filled = await requestAgent<DraftResult>({
-			action: "amend",
-			input: {
-				...input,
-				query: input.query + "\n" + FILL_INSTRUCTION,
-				shots: pending,
-			},
-		});
-		const byId = new Map(filled.shots.map((shot) => [shot.id, shot]));
-		return shots.map((shot) => {
-			const row = byId.get(shot.id);
-			if (!row?.visual.trim()) return shot;
-			return {
-				...shot,
-				visual: row.visual,
-				subject: row.subject || shot.subject,
-				action: row.action || shot.action,
-				shotSize: row.shotSize || shot.shotSize,
-				camera: row.camera || shot.camera,
-				subtitle: row.subtitle || shot.subtitle,
-				keywords: row.keywords,
-				tags: row.tags,
-				tagRequirements: row.tagRequirements,
-				requiredView: row.requiredView,
-				gap: "",
-			};
-		});
-	} catch (error) {
-		input.signal?.throwIfAborted();
-		if (error instanceof StoryboardModelError) throw error;
-		console.warn("[ad] 分镜补画面失败，改按口播找片", error);
-		return shots.map((shot) =>
-			shot.visual.trim()
-				? shot
-				: { ...shot, visual: shot.voiceover, gap: "未补齐画面描述" },
-		);
-	}
-}
-
 /**
  * 一行文案 = 一个镜头。先按行建骨架，再由 Agent 补画面，最后按行锁定口播与时长。
  * 同一工作稿重跑时用 LCS 对齐既有镜头，匹配上的镜保留 ID 与选段，改过的行标 `stale`。
@@ -175,16 +118,32 @@ async function lineDraft({
 		buildLineShots(lines, input, { visualFromLine: input.engine !== "codex" });
 	// 对齐后新增的镜头没有画面：本地引擎没有模型可用，只能用口播兜底，
 	// 至少保证检索有输入，再由工作台提示「待补画面」。
-	if (input.engine === "codex") shots = await fillLineShots({ input, shots });
-	else
-		shots = shots.map((shot) =>
-			shot.visual.trim() ? shot : { ...shot, visual: shot.voiceover },
-		);
-	const planned = planCopy(
-		shots,
-		{ ...adopted, layout: "lines" },
-		goalDuration(input.query),
-	);
+	const locked = lockedConditions(shots, adopted, input.catalog, input.query);
+	const pending = shots.map((shot, i) => !shot.search || shot.stale ||
+		!shot.visual.trim() || locked[i].requirements.some((need) => !shot.visual.includes(need)));
+	const needsWork = pending.some(Boolean);
+	if (needsWork && input.engine === "codex") {
+		const conditionShotIds = shots.filter((_shot, i) => pending[i]).map((shot) => shot.id);
+		const filled = await requestAgent<{ shots: AdShot[] }>({ action: "conditions", input: { ...input, shots, conditionShotIds } });
+		const byId = new Map(filled.shots.map((row) => [row.id, row]));
+		shots = shots.map((shot, i) => {
+			if (!pending[i]) return shot;
+			const row = byId.get(shot.id);
+			if (!row) throw new Error("分镜补画面回包缺少目标镜头。");
+			return { ...shot, ...row, stale: shot.search ? true : shot.stale, gap: "", tagRequirements: undefined };
+		});
+	} else {
+		shots = shots.map((shot, i) => {
+			if (!pending[i]) return shot;
+			const visual = shot.stale ? shot.voiceover : shot.visual || shot.voiceover;
+			return { ...shot, subtitle: shot.voiceover, visual: [visual, ...locked[i].requirements.filter((need) => !visual.includes(need))].join("；"),
+				subject: shot.subject || "无", stale: shot.search ? true : shot.stale, catalogTags: true };
+		});
+	}
+	shots = shots.map((shot, i) => ({ ...shot, conditionsProtocol: "v3.1", explicitVisualRequirements: locked[i].explicit }));
+	const seconds = Math.round(shots.reduce((sum, shot) => sum + shot.duration, 0) * 100) / 100;
+	const targetSeconds = goalDuration(input.query);
+	const planned = { shots, adoptedCopy: adopted, timing: { seconds, targetSeconds, difference: targetSeconds === undefined ? 0 : Number((seconds - targetSeconds).toFixed(2)) } };
 	return {
 		...getFocus(input),
 		method: alignment
@@ -214,24 +173,12 @@ export async function draftStoryboard(
 					},
 				};
 	const adopted = scoped.adoptedCopy;
-	const lines =
-		adopted &&
-		!scoped.existingScript &&
-		(adopted.layout ?? detectLayout(adopted.text)) === "lines"
-			? copyLines(adopted.text)
-			: undefined;
+	const lines = adopted && !scoped.existingScript ? manuscriptRows(adopted) : undefined;
 	if (adopted && lines?.length)
-		return lineDraft({ input: scoped, adopted, lines });
-	const result =
-		input.engine === "codex"
-			? await requestAgent<DraftResult>({ action: "draft", input: scoped })
-			: draftLocal(scoped);
-	return input.adoptedCopy && !input.existingScript
-		? {
-				...result,
-				...planCopy(result.shots, input.adoptedCopy, goalDuration(input.query)),
-			}
-		: result;
+		return lineDraft({ input: { ...input, adoptedCopy: adopted }, adopted, lines });
+	return input.engine === "codex"
+		? requestAgent<DraftResult>({ action: "draft", input: scoped })
+		: draftLocal(scoped);
 }
 export async function composeCopy({
 	input,
@@ -269,6 +216,33 @@ export async function composeCopy({
 export async function amendStoryboard(
 	input: AmendInput & ProjectScope,
 ): Promise<{ shots: AdShot[]; method: string }> {
+	if (input.shots.every((shot) => shot.conditionsProtocol === "v3.1")) {
+		const revised = amendLocal(input);
+		const before = new Map(input.shots.map((shot) => [shot.id, shot]));
+		const changed = revised.shots.filter((shot) => JSON.stringify(shot) !== JSON.stringify(before.get(shot.id)));
+		if (!changed.length) return revised;
+		const normalized = revised.shots.map((shot) => {
+			const previous = before.get(shot.id)!;
+			if (!changed.includes(shot)) return shot;
+			const copy = shot.subtitle !== previous.subtitle ? shot.subtitle : shot.voiceover;
+			const copyChanged = copy !== previous.voiceover;
+			const explicit = [...(previous.explicitVisualRequirements ?? [])];
+			if (!copyChanged && shot.visual !== previous.visual) explicit.push(shot.visual);
+			return { ...shot, subtitle: copy, voiceover: copy, duration: copyChanged ? lineDuration(copy) : shot.duration,
+				tags: copyChanged ? previous.tags : shot.tags, explicitVisualRequirements: [...new Set(explicit)], stale: true };
+		});
+		const adopted: AdoptedCopy = { source: "user", retain: [], text: normalized.map((s) => s.voiceover).join("\n"),
+			visualNeeds: input.adoptedCopy?.visualNeeds };
+		const result = await lineDraft({ input: { ...input, adoptedCopy: adopted, previousShots: normalized },
+			adopted, lines: normalized.map((s) => s.voiceover) });
+		const byId = new Map(result.shots.map((shot) => [shot.id, shot]));
+		return { method: "按已锁定字幕重核分镜条件", shots: normalized.map((shot) => {
+			const previous = before.get(shot.id)!;
+			if (!changed.some((row) => row.id === shot.id)) return previous;
+			const updated = byId.get(shot.id)!;
+			return { ...updated, duration: shot.duration, tags: previous.subtitle !== shot.subtitle ? previous.tags : updated.tags };
+		}) };
+	}
 	return input.engine === "codex"
 		? requestAgent({ action: "amend", input })
 		: amendLocal(input);

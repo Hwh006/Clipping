@@ -68,6 +68,14 @@ export function storyboardSkill() {
 	return modelSkillPrompt({ ...skill, body: skill.body + "\n\n" + conditions });
 }
 
+// The V0.3 two-stage selector consumes this frozen single-segment contract.
+export function legacySelectionPrompt() {
+	return readPackageFile(
+		new URL("./storyboard/references/selection-v03.md", import.meta.url),
+		"storyboard/references/selection-v03.md",
+	).trim();
+}
+
 export function clipSelectionSkill() {
 	const skill = activateSkill("clip-selection");
 	const packageRoot = new URL("./clip-selection/", import.meta.url);
@@ -93,7 +101,7 @@ export function preprocessingSkill() {
 	}
 	const fields = ["操作演示", "产品展示"];
 	const evidence = ["outcomeEvidence", "repetitionCall", "subjectClarity"];
-	if (![rules?.tagging, ...fields.map((field) => rules?.segmentation?.[field]),
+	if (![rules?.indexInstructions, rules?.tagging, ...fields.map((field) => rules?.segmentation?.[field]),
 		...evidence.map((field) => rules?.descriptionEvidence?.[field]),
 	].every((value) => typeof value === "string" && value.trim())) {
 		throw new Error("视频预处理 Skill 的分段、打标或描述证据规则不完整。");

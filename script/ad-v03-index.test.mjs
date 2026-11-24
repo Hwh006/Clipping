@@ -75,7 +75,7 @@ test(
 				Object.keys(
 					request.text.format.schema.properties.segments.items.properties,
 				).sort(),
-				["description", "fromSec", "reason", "toSec", "usability"],
+				["description", "displayCount", "fromSec", "reason", "toSec", "usability"],
 			);
 			const analysis = {
 				timeBase: "source_seconds",
@@ -87,14 +87,14 @@ test(
 						toSec: 0.5,
 						description: "主体失焦",
 						usability: "unusable",
-						reason: "无法看清边缘",
+						reason: "无法看清边缘", displayCount: null,
 					},
 					{
 						fromSec: 0.5,
 						toSec: durationSec,
 						description: "铰链和握柄清楚可见",
 						usability: "usable",
-						reason: null,
+						reason: null, displayCount: "single",
 					},
 				],
 			};
@@ -175,6 +175,7 @@ test(
 		assert.deepEqual(asset.tags, ["展示对象/铰链"]);
 		assert.equal(asset.indexSegments[0].reason, "无法看清边缘");
 		assert.deepEqual(asset.segments, []);
+		assert.deepEqual(asset.indexSegments.map((segment) => segment.displayCount), [null, "single"]);
 		const criteria = { description: "握柄清楚", category: "产品展示" };
 		const found = await command("find_clips", {
 			targetSkuId: sku.skuId,

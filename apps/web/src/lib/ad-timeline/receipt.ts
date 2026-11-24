@@ -11,7 +11,7 @@ export function timelineRevision(tracks: SceneTracks): string {
 	if (cached) return cached;
 	// Native commands replace tracks immutably. The fingerprint survives reopening the project.
 	const data = JSON.stringify(tracks, (key, value) =>
-		key === "buffer" || key === "adGeneration" ? undefined : value,
+		key === "buffer" || key === "adGeneration" || key === "adAdjustment" || key === "adRollback" ? undefined : value,
 	);
 	let hash = 2166136261;
 	for (let i = 0; i < data.length; i++)

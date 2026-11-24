@@ -1,0 +1,30 @@
+{
+  "fixture": "隔离素材库和固定模型",
+  "suite": {
+    "tests": 24,
+    "pass": 24,
+    "fail": 0,
+    "skip": 0
+  },
+  "publication": {
+    "initial": {
+      "runId": "fc903337-6bf1-4fbc-aaa7-25c6eed7650b",
+      "segmentRows": 3
+    },
+    "failed": {
+      "runId": "4fe7f4a2-f8a9-4d61-b2bc-7b58ac247e4f",
+      "kept": "fc903337-6bf1-4fbc-aaa7-25c6eed7650b",
+      "stagedSegmentRows": 0
+    },
+    "retry": {
+      "runId": "f66e8e65-4fa7-44b3-8214-e0aa3668aa43",
+      "previous": "4fe7f4a2-f8a9-4d61-b2bc-7b58ac247e4f",
+      "sameSnapshot": true
+    },
+    "empty": {
+      "runId": "d79f2889-da77-4f1d-84ef-1c129c902fef",
+      "status": "completed",
+      "segments": 0
+    }
+  }
+}

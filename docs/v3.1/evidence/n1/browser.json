@@ -1,0 +1,50 @@
+[
+  {
+    "filename": "IMG_5647.MP4",
+    "fields": "视频类型\n操作演示\n所属商品\n厨房剪刀\n商品规格\n实拍样本规格\n视频描述\n剪刀靠近鸡身，第二次定位。剪口扩大，鸡身翻开。\n展示对象\n整鸡\n景别\n近景\n视角\n正面俯拍\n动作行为\n剪鸡\n空间场景\n桌面\n产品呈现\n剪鸡",
+    "sourceDurationSec": 17.245011,
+    "frozen": {
+      "ruleId": "2f1c4149550480cee1c1e4b3e094bcdf2cba9d8f58cccf5b3cc7a088020d20b5",
+      "skillRevision": "7:e9d934c60987b0af3c75fced3b5575d9d4e7265e91a0f1a5970c083ff8c0e4de",
+      "category": "操作演示",
+      "contentHash": "8e113e8455a310cd3ee04195b8a921fe200977e9c0e9be3a6c0abd5d4ebb1d3f"
+    },
+    "played": {
+      "currentTime": 8.005,
+      "width": 1080,
+      "height": 1920
+    }
+  },
+  {
+    "filename": "IMG_3394 (2).MP4",
+    "fields": "视频类型\n产品展示\n所属商品\n厨房剪刀\n商品规格\n实拍样本规格\n视频描述\n手持一件黄色剪刀的包装盒。绿色、紫色、黄色剪刀盒并列陈列。\n展示对象\n包装剪刀\n视角\n正面、俯拍\n产品呈现\n摆拍",
+    "sourceDurationSec": 6.838333,
+    "frozen": {
+      "ruleId": "dc713855aa625b231bc19ff2cea41f141db05c2f0363471e79f6a7c5ae7a7a39",
+      "skillRevision": "7:e9d934c60987b0af3c75fced3b5575d9d4e7265e91a0f1a5970c083ff8c0e4de",
+      "category": "产品展示",
+      "contentHash": "a83dcc1b25ec8bb3048006edd3c593362a433949123818e362a874f98fee11c0"
+    },
+    "played": {
+      "currentTime": 2.501667,
+      "width": 1080,
+      "height": 1920
+    }
+  },
+  {
+    "filename": "IMG_1886.MP4",
+    "fields": "视频类型\n操作演示\n所属商品\n厨房剪刀\n商品规格\n实拍样本规格\n视频描述\n从收纳位置拿下紫剪，中间位置空出。紫剪挂回后松手，保持并列。\n展示对象\n厨房剪\n视角\n右前方俯拍\n动作行为\n取下挂回\n产品呈现\n取放",
+    "sourceDurationSec": 6.615011,
+    "frozen": {
+      "ruleId": "2f1c4149550480cee1c1e4b3e094bcdf2cba9d8f58cccf5b3cc7a088020d20b5",
+      "skillRevision": "7:e9d934c60987b0af3c75fced3b5575d9d4e7265e91a0f1a5970c083ff8c0e4de",
+      "category": "操作演示",
+      "contentHash": "d266a8430a33f6a8675a8b8d3c262ba3531bc3beaab01e9bf192946338c43032"
+    },
+    "played": {
+      "currentTime": 4.031666,
+      "width": 1080,
+      "height": 1920
+    }
+  }
+]

@@ -85,11 +85,12 @@ export function notifyAiSettingsChange(switched: boolean) {
 
 const operations = new WeakMap<
 	AbortSignal,
-	{ revision?: string; pending?: Promise<{ token: string }> }
+	{ operationId: string; revision?: string; pending?: Promise<{ token: string }> }
 >();
 
-export function bindAiOperation(signal: AbortSignal) {
+export function bindAiOperation({ signal, operationId = crypto.randomUUID() }: { signal: AbortSignal; operationId?: string }) {
 	operations.set(signal, {
+		operationId,
 		revision: useAiSettings.getState().settings?.revision,
 	});
 }
@@ -107,7 +108,7 @@ export async function aiRequestHeaders(
 		: {};
 	if (!operation) return { ...result, ...expected };
 	operation.pending ??= aiSettingsCommand({
-		input: { action: "operation" },
+		input: { action: "operation", operationId: operation.operationId },
 		headers: expected,
 		signal,
 	});

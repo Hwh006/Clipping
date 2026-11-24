@@ -71,7 +71,7 @@ export async function runModel({
 		if (route.provider === "codex")
 			return runCodex({ prompt, signal, outputSchema, images, model: route.chatModel ?? null });
 		const settings = localAiSettings();
-		const { key } = await settings.deepseekCredential();
+		const { key } = await settings.deepseekCredential(route.credentialRef);
 		if (!key) throw new Error("请在全局设置中添加 DeepSeek 密钥。");
 		return runChat({
 			prompt, signal, outputSchema, images,

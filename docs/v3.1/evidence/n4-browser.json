@@ -1,0 +1,244 @@
+{
+  "sample": "本机生成的 6 秒测试图；真实 Chrome 与 IndexedDB，SQLite 选段校验，模拟模型与素材 API",
+  "checks": [
+    {
+      "scenario": "取消、跨段调节、刷新",
+      "initial": [
+        1,
+        3.3
+      ],
+      "saved": [
+        1,
+        3.2
+      ],
+      "decodedResultFrame": {
+        "mediaTime": 3,
+        "width": 160,
+        "height": 120
+      },
+      "refreshedFrame": {
+        "mediaTime": 3,
+        "width": 160,
+        "height": 120
+      },
+      "refreshedStoppedAt": 3.2
+    },
+    {
+      "scenario": "拒绝跨断档；索引更新后原选段照常播放，过期手调被拒绝",
+      "rejects": [
+        "连续区间跨过不可用画面或索引断档。",
+        "原片索引、绑定或项目可见范围已改变，请重新查片。"
+      ],
+      "retained": {
+        "clipId": "v1-0",
+        "assetId": "published-asset",
+        "skuId": "sku",
+        "sourceFingerprint": "fc0892e88de7d150e2f1cea53b9927d8fd6d391976da45196b8898247312ed7d",
+        "publishedRunId": "v1",
+        "sourceIn": 1,
+        "sourceOut": 3.2
+      }
+    },
+    {
+      "scenario": "先生成 V1、发布 v2 索引、旧卡回看、基于旧版改字幕后单镜新查",
+      "archive": {
+        "number": 1,
+        "revision": "734c30fc",
+        "range": {
+          "clipId": "v1-0",
+          "assetId": "published-asset",
+          "skuId": "sku",
+          "sourceFingerprint": "fc0892e88de7d150e2f1cea53b9927d8fd6d391976da45196b8898247312ed7d",
+          "publishedRunId": "v1",
+          "sourceIn": 1,
+          "sourceOut": 3.2
+        },
+        "frames": [
+          1,
+          2,
+          3
+        ]
+      },
+      "historicalFrame": {
+        "mediaTime": 3,
+        "width": 160,
+        "height": 120
+      },
+      "revised": {
+        "revision": 5,
+        "subtitle": "请看中间的图案。",
+        "range": {
+          "clipId": "v2-0",
+          "assetId": "published-asset",
+          "skuId": "sku",
+          "sourceFingerprint": "fc0892e88de7d150e2f1cea53b9927d8fd6d391976da45196b8898247312ed7d",
+          "publishedRunId": "v2",
+          "sourceIn": 1,
+          "sourceOut": 3.3
+        }
+      },
+      "queries": [
+        {
+          "shotId": "single",
+          "queryId": "e45d2e29-17b8-4a70-b896-0c91ff8c1007",
+          "status": "selected",
+          "reason": "已读取起点和结果",
+          "frames": [
+            1,
+            2,
+            3
+          ],
+          "range": {
+            "clipId": "v2-0",
+            "assetId": "published-asset",
+            "skuId": "sku",
+            "sourceFingerprint": "fc0892e88de7d150e2f1cea53b9927d8fd6d391976da45196b8898247312ed7d",
+            "publishedRunId": "v2",
+            "sourceIn": 1,
+            "sourceOut": 3.3
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "分行原稿、查片失败可重试、实拍证据缺失待补、另一镜继续",
+      "manuscript": "检查背面的刻字。\n\n看中间的图案。",
+      "subtitles": [
+        "检查背面的刻字。",
+        "看中间的图案。"
+      ],
+      "selections": [
+        {
+          "shotId": "fa602b2c-c6f0-4e8c-bb40-64e779edaeb4",
+          "status": "error",
+          "reason": "隔离测试模拟读取超时"
+        },
+        {
+          "shotId": "fa602b2c-c6f0-4e8c-bb40-64e779edaeb4",
+          "queryId": "ca2cf7e5-4d6b-4fe3-8612-0116116ad5bf",
+          "status": "missing",
+          "reason": "未见背面的刻字。",
+          "frames": [
+            1,
+            2,
+            3
+          ]
+        },
+        {
+          "shotId": "c29e4aa6-2f4e-4c83-b2ae-2bfede20dc7a",
+          "queryId": "1a3cb0c5-5e74-4c97-a909-ed79f1803fb6",
+          "status": "selected",
+          "reason": "已读取起点和结果",
+          "frames": [
+            1,
+            2,
+            3
+          ],
+          "range": {
+            "clipId": "v2-0",
+            "assetId": "published-asset",
+            "skuId": "sku",
+            "sourceFingerprint": "fc0892e88de7d150e2f1cea53b9927d8fd6d391976da45196b8898247312ed7d",
+            "publishedRunId": "v2",
+            "sourceIn": 1,
+            "sourceOut": 3.3
+          }
+        }
+      ],
+      "headers": [
+        "时间 / 节奏",
+        "字幕",
+        "产品规格",
+        "标签",
+        "片段"
+      ]
+    },
+    {
+      "scenario": "两窗口同镜竞争，旧回复延迟送达后修订与另一镜均保持",
+      "prior": {
+        "queryId": "c46d8c28-d58a-4c97-b748-ef2407f0da55",
+        "revision": 1,
+        "status": "missing"
+      },
+      "current": {
+        "queryId": "d9a388cc-c19b-4dfe-a9ca-b16f0a1a1b77",
+        "revision": 2,
+        "subtitle": "只看图案。",
+        "taskRevision": 9,
+        "range": {
+          "clipId": "v3-0",
+          "assetId": "published-asset",
+          "skuId": "sku",
+          "sourceFingerprint": "fc0892e88de7d150e2f1cea53b9927d8fd6d391976da45196b8898247312ed7d",
+          "publishedRunId": "v3",
+          "sourceIn": 1,
+          "sourceOut": 3.3
+        }
+      },
+      "untouched": {
+        "shotId": "c29e4aa6-2f4e-4c83-b2ae-2bfede20dc7a",
+        "before": {
+          "clipId": "v2-0",
+          "assetId": "published-asset",
+          "skuId": "sku",
+          "sourceFingerprint": "fc0892e88de7d150e2f1cea53b9927d8fd6d391976da45196b8898247312ed7d",
+          "publishedRunId": "v2",
+          "sourceIn": 1,
+          "sourceOut": 3.3
+        },
+        "after": {
+          "clipId": "v2-0",
+          "assetId": "published-asset",
+          "skuId": "sku",
+          "sourceFingerprint": "fc0892e88de7d150e2f1cea53b9927d8fd6d391976da45196b8898247312ed7d",
+          "publishedRunId": "v2",
+          "sourceIn": 1,
+          "sourceOut": 3.3
+        }
+      },
+      "reselected": [
+        {
+          "shotId": "fa602b2c-c6f0-4e8c-bb40-64e779edaeb4",
+          "queryId": "d9a388cc-c19b-4dfe-a9ca-b16f0a1a1b77",
+          "status": "selected",
+          "reason": "已读取起点和结果",
+          "frames": [
+            1,
+            2,
+            3
+          ],
+          "range": {
+            "clipId": "v3-0",
+            "assetId": "published-asset",
+            "skuId": "sku",
+            "sourceFingerprint": "fc0892e88de7d150e2f1cea53b9927d8fd6d391976da45196b8898247312ed7d",
+            "publishedRunId": "v3",
+            "sourceIn": 1,
+            "sourceOut": 3.3
+          }
+        }
+      ],
+      "history": [
+        {
+          "queryId": "ca2cf7e5-4d6b-4fe3-8612-0116116ad5bf",
+          "revision": 1,
+          "subtitle": "检查背面的刻字。",
+          "status": "missing"
+        },
+        {
+          "queryId": "c46d8c28-d58a-4c97-b748-ef2407f0da55",
+          "revision": 1,
+          "subtitle": "检查背面的刻字。",
+          "status": "missing"
+        },
+        {
+          "queryId": "d9a388cc-c19b-4dfe-a9ca-b16f0a1a1b77",
+          "revision": 2,
+          "subtitle": "只看图案。",
+          "status": "selected"
+        }
+      ]
+    }
+  ],
+  "errors": []
+}

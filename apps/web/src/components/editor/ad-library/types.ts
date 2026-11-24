@@ -53,6 +53,7 @@ export type IndexSegment = {
 	description: string;
 	usability: "usable" | "degraded" | "unusable";
 	reason: string | null;
+	displayCount?: "single" | "multiple" | null;
 	openingRevision?: number;
 };
 export type FrameResult = {
@@ -105,7 +106,7 @@ export const deepseekModels = [
 	"deepseek-reasoner",
 	"deepseek-v4-pro",
 ] as const;
-/** 只读文字的模型：选段不受影响，解析素材画面会被拒绝。 */
+/** 只读文字的模型无法核对原片图像。 */
 export const textOnlyModels: ReadonlySet<string> = new Set(["deepseek-v4-pro"]);
 /** 一组服务就是一个协议：OpenAI 走 Responses API，DeepSeek 走 chat/completions。 */
 export const modelChoices = [
@@ -119,7 +120,7 @@ export const modelChoices = [
 		providerRef: "deepseek",
 		models: deepseekModels,
 		label: "DeepSeek",
-		hint: "Flash 能读画面，可解析素材与选段；Chat / Reasoner 现指向 Flash；V4 Pro 只读文字，仅可选段。",
+		hint: "Flash、Chat 和 Reasoner 支持图像，可用于素材解析与选段。V4 Pro 仅支持文字。",
 	},
 ] as const;
 export type ProfileProvider = (typeof modelChoices)[number]["providerRef"];

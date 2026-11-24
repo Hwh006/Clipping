@@ -1,0 +1,350 @@
+{
+  "sample": {
+    "source": "用 PIL 绘制的白底红色圆形，200 × 160，所有时码为同一张合成静态图",
+    "imageSha256": "61df90e1db3ffc342beb85a5b72518a011c77f8449113f3dc2ea5acbe4d7b219",
+    "businessData": "虚构的演示色卡与同规格观察，用于验证路由及实际视觉协议"
+  },
+  "scope": "N2、N3 经实际 POST /api/ad-script，素材目录为隔离 fixture。N4 经实际供应商媒体协议和宿主循环，get_frames 返回合成色卡图像。",
+  "runs": [
+    {
+      "provider": "codex",
+      "fixture": "合成的红色色卡，未使用任何真实用户素材和商品资料",
+      "n2": {
+        "status": 200,
+        "result": {
+          "text": "红色圆形色卡，在白底上清晰可见。",
+          "source": "compose",
+          "retain": [],
+          "visualNeeds": [
+            {
+              "line": "红色圆形色卡，在白底上清晰可见。",
+              "requirement": "白色背景上清晰呈现红色圆形色卡",
+              "clipId": "demo1"
+            }
+          ]
+        }
+      },
+      "n3": {
+        "status": 200,
+        "result": {
+          "shots": [
+            {
+              "id": "56c9bf36-5a5c-49d6-bb62-37f11efaeaa2",
+              "subtitle": "这是一张红色圆形色卡。",
+              "voiceover": "这是一张红色圆形色卡。",
+              "subject": "红色",
+              "tags": [
+                "展示对象/红色卡片"
+              ],
+              "catalogTags": true,
+              "duration": 2,
+              "visual": "红色圆形色卡完整可见，圆形轮廓和红色外观清楚。"
+            }
+          ]
+        }
+      },
+      "n4": {
+        "status": "selected",
+        "reason": "红色圆形在全段持续清楚可辨，取原片完整展示区间；实际时长3秒，较预计2秒超出1秒。",
+        "trace": [
+          {
+            "tool": "clip_search",
+            "assets": [
+              "asset1"
+            ],
+            "pending": []
+          },
+          {
+            "tool": "get_frames",
+            "assetId": "asset1",
+            "supplement": false,
+            "reads": [
+              {
+                "requestedAtSec": 0,
+                "frameAtSec": 0,
+                "imageId": 0
+              },
+              {
+                "requestedAtSec": 1.5,
+                "frameAtSec": 1.5,
+                "imageId": 1
+              },
+              {
+                "requestedAtSec": 2.9,
+                "frameAtSec": 2.9,
+                "imageId": 2
+              }
+            ],
+            "reason": "先核对原片中红色圆形是否全段清楚可辨。"
+          }
+        ],
+        "frames": [
+          {
+            "id": 0,
+            "requestedAtSec": 0,
+            "frameAtSec": 0,
+            "frameRef": "generated/0",
+            "assetId": "asset1",
+            "publishedRunId": "v1"
+          },
+          {
+            "id": 1,
+            "requestedAtSec": 1.5,
+            "frameAtSec": 1.5,
+            "frameRef": "generated/1.5",
+            "assetId": "asset1",
+            "publishedRunId": "v1"
+          },
+          {
+            "id": 2,
+            "requestedAtSec": 2.9,
+            "frameAtSec": 2.9,
+            "frameRef": "generated/2.9",
+            "assetId": "asset1",
+            "publishedRunId": "v1"
+          }
+        ],
+        "assetId": "asset1",
+        "publishedRunId": "v1",
+        "fromSec": 0,
+        "toSec": 3,
+        "evidenceIds": [
+          0,
+          2
+        ]
+      }
+    },
+    {
+      "provider": "deepseek",
+      "fixture": "合成的红色色卡，未使用任何真实用户素材和商品资料",
+      "n2": {
+        "status": 200,
+        "result": {
+          "text": "这张红色色卡，纸面上能清楚看到一个红色圆形。",
+          "source": "compose",
+          "retain": [],
+          "visualNeeds": [
+            {
+              "line": "纸面上能清楚看到一个红色圆形",
+              "requirement": "白色背景上清晰可见的圆形红色卡片",
+              "clipId": "demo1"
+            }
+          ]
+        }
+      },
+      "n3": {
+        "status": 200,
+        "result": {
+          "shots": [
+            {
+              "id": "ea2a9f0c-c8d5-4890-b059-93f45b283cca",
+              "subtitle": "这是一张红色圆形色卡。",
+              "voiceover": "这是一张红色圆形色卡。",
+              "subject": "无",
+              "tags": [
+                "展示对象/红色卡片"
+              ],
+              "catalogTags": true,
+              "duration": 2,
+              "visual": "一张红色圆形色卡完整呈现，颜色和圆形轮廓清楚可见"
+            }
+          ]
+        }
+      },
+      "n4": {
+        "status": "blocked",
+        "reason": "取帧指令超出已核对原片范围。",
+        "trace": [
+          {
+            "tool": "clip_search",
+            "assets": [
+              "asset1"
+            ],
+            "pending": []
+          }
+        ],
+        "frames": []
+      }
+    },
+    {
+      "provider": "deepseek",
+      "fixture": "合成的红色色卡，未使用任何真实用户素材和商品资料",
+      "n2": {
+        "status": 200,
+        "result": {
+          "text": "这是红色色卡，纸面上可以看到一个红色圆形。",
+          "source": "compose",
+          "retain": [],
+          "visualNeeds": [
+            {
+              "line": "纸面上可以看到一个红色圆形",
+              "requirement": "白色背景上清晰可见一个红色圆形色卡",
+              "clipId": "demo1"
+            }
+          ]
+        }
+      },
+      "n3": {
+        "status": 200,
+        "result": {
+          "shots": [
+            {
+              "id": "e6bcbe32-cbe0-4f72-9490-6c25370b4199",
+              "subtitle": "这是一张红色圆形色卡。",
+              "voiceover": "这是一张红色圆形色卡。",
+              "subject": "红色",
+              "tags": [
+                "展示对象/红色卡片"
+              ],
+              "catalogTags": true,
+              "duration": 2,
+              "visual": "红色圆形色卡完整出现在画面中，颜色和圆形轮廓清楚可见"
+            }
+          ]
+        }
+      },
+      "n4": {
+        "status": "selected",
+        "reason": "展示镜，只证外观：0.5、1.5、2.5 秒三帧均为白底红色正圆，与字幕及 visual 描述一致，特征清楚且持续不变。出点取索引段末 3.0 秒（左闭右开，最后一帧 2.5 秒仍在区间内），入点取首个证据帧 0.5 秒；以商品资料为准，本镜展示红色圆形色卡外观。",
+        "trace": [
+          {
+            "tool": "clip_search",
+            "assets": [
+              "asset1"
+            ],
+            "pending": []
+          },
+          {
+            "tool": "get_frames",
+            "assetId": "asset1",
+            "supplement": false,
+            "reads": [
+              {
+                "requestedAtSec": 0.5,
+                "frameAtSec": 0.5,
+                "imageId": 0
+              },
+              {
+                "requestedAtSec": 1.5,
+                "frameAtSec": 1.5,
+                "imageId": 1
+              },
+              {
+                "requestedAtSec": 2.5,
+                "frameAtSec": 2.5,
+                "imageId": 2
+              }
+            ],
+            "reason": "候选 asset1 只有一段 0–3 秒的静态红圆展示；先取三个时点确认画面是否始终是同一张红色圆形色卡、是否清楚可辨，再据此决定采用哪段区间。"
+          },
+          {
+            "tool": "decision_validation",
+            "decision": {
+              "action": "select",
+              "assetId": "asset1",
+              "times": [],
+              "supplement": false,
+              "fromSec": 0.5,
+              "toSec": 2.5,
+              "evidenceIds": [
+                0,
+                1,
+                2
+              ],
+              "reason": "展示镜，只有外观可证：0.5、1.5、2.5 秒三帧均为白底红色圆形，与字幕及 visual 一致，整段特征持续清楚、无遮挡。取 0.5–2.5 秒共 2.0 秒，即特征清楚的一整段；以商品资料为准，本镜展示红色圆形色卡外观。"
+            },
+            "error": "选择缺少同源可播放的起点或结果帧证据；请读足证据，入点取证据帧的实际时码，结果证据帧严格早于出点。"
+          }
+        ],
+        "frames": [
+          {
+            "id": 0,
+            "requestedAtSec": 0.5,
+            "frameAtSec": 0.5,
+            "frameRef": "generated/0.5",
+            "assetId": "asset1",
+            "publishedRunId": "v1"
+          },
+          {
+            "id": 1,
+            "requestedAtSec": 1.5,
+            "frameAtSec": 1.5,
+            "frameRef": "generated/1.5",
+            "assetId": "asset1",
+            "publishedRunId": "v1"
+          },
+          {
+            "id": 2,
+            "requestedAtSec": 2.5,
+            "frameAtSec": 2.5,
+            "frameRef": "generated/2.5",
+            "assetId": "asset1",
+            "publishedRunId": "v1"
+          }
+        ],
+        "assetId": "asset1",
+        "publishedRunId": "v1",
+        "fromSec": 0.5,
+        "toSec": 3,
+        "evidenceIds": [
+          0,
+          1,
+          2
+        ]
+      },
+      "modelReplies": [
+        {
+          "frameCount": 0,
+          "reply": {
+            "action": "get_frames",
+            "assetId": "asset1",
+            "times": [
+              0.5,
+              1.5,
+              2.5
+            ],
+            "supplement": false,
+            "fromSec": null,
+            "toSec": null,
+            "evidenceIds": [],
+            "reason": "候选 asset1 只有一段 0–3 秒的静态红圆展示；先取三个时点确认画面是否始终是同一张红色圆形色卡、是否清楚可辨，再据此决定采用哪段区间。"
+          }
+        },
+        {
+          "frameCount": 3,
+          "reply": {
+            "action": "select",
+            "assetId": "asset1",
+            "times": [],
+            "supplement": false,
+            "fromSec": 0.5,
+            "toSec": 2.5,
+            "evidenceIds": [
+              0,
+              1,
+              2
+            ],
+            "reason": "展示镜，只有外观可证：0.5、1.5、2.5 秒三帧均为白底红色圆形，与字幕及 visual 一致，整段特征持续清楚、无遮挡。取 0.5–2.5 秒共 2.0 秒，即特征清楚的一整段；以商品资料为准，本镜展示红色圆形色卡外观。"
+          }
+        },
+        {
+          "frameCount": 3,
+          "reply": {
+            "action": "select",
+            "assetId": "asset1",
+            "times": [],
+            "supplement": false,
+            "fromSec": 0.5,
+            "toSec": 3,
+            "evidenceIds": [
+              0,
+              1,
+              2
+            ],
+            "reason": "展示镜，只证外观：0.5、1.5、2.5 秒三帧均为白底红色正圆，与字幕及 visual 描述一致，特征清楚且持续不变。出点取索引段末 3.0 秒（左闭右开，最后一帧 2.5 秒仍在区间内），入点取首个证据帧 0.5 秒；以商品资料为准，本镜展示红色圆形色卡外观。"
+          }
+        }
+      ]
+    }
+  ]
+}

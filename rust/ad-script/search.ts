@@ -646,6 +646,11 @@ export function shotIssues(
 		shot.transition >= shot.duration
 	)
 		issues.push("转场须为 0 或 0.5–1 秒，并短于本镜。");
+	if (shot.conditionsProtocol === "v3.1") {
+		if (!shot.visual.trim()) issues.push("请填写本镜画面要点。");
+		if (!shot.subtitle.trim()) issues.push("请填写本镜口播字幕。");
+		return issues;
+	}
 	if (editableOnly) {
 		if (!shot.visual.trim()) issues.push("请填写画面。");
 	} else if (
@@ -674,7 +679,7 @@ export function shotIssues(
 export function shotAdvice(shot: AdShot) {
 	const notes: string[] = [];
 	if (shot.duration > 5) notes.push("超过 5 秒，核对镜内动作或画面变化。");
-	if (shot.subtitle && clean(shot.voiceover) === clean(shot.subtitle))
+	if (shot.conditionsProtocol !== "v3.1" && shot.subtitle && clean(shot.voiceover) === clean(shot.subtitle))
 		notes.push("字幕与口播相同，建议字幕给结论、口播解释原因。");
 	if (!shot.subtitle.trim()) notes.push("静音观看时本镜没有字幕。");
 	if (shot.keywords.some((word) => !shot.subtitle.includes(word)))

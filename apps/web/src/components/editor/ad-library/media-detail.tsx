@@ -20,6 +20,42 @@ function Field({ title, children }: { title: string; children: ReactNode }) {
 	);
 }
 
+function VideoFacts({ asset }: { asset: Asset }) {
+	const category = asset.contentType ?? asset.uploadCategory;
+	const groups = new Map<string, string[]>();
+	for (const tag of asset.tags) {
+		const [dimension, ...parts] = tag.split("/");
+		const value = parts.join("/");
+		if (value) groups.set(dimension, [...new Set([...(groups.get(dimension) ?? []), value])]);
+	}
+	const values = (field: string) => groups.get(field) ?? [];
+	const presentation = category === "操作演示" ? "操作呈现/" : category === "产品展示" ? "展示呈现/" : undefined;
+	const fields = [
+		["展示对象", values("展示对象")],
+		["景别", values("景别")],
+		["视角", [...values("拍摄方位"), ...values("俯仰")]],
+		["动作行为", values("操作阶段")],
+		["空间场景", values("场所")],
+		["产品呈现", presentation
+			? values("内容类别").filter((v) => v.startsWith(presentation)).map((v) => v.slice(presentation.length))
+			: []],
+	] as const;
+	const additionalTags = asset.tags.filter((tag) =>
+		!["展示对象", "景别", "拍摄方位", "俯仰", "操作阶段", "场所", "内容类别"].includes(tag.split("/")[0])
+	);
+	return (
+		<>
+			{asset.description && (
+				<div className="col-span-full"><Field title="视频描述">{asset.description}</Field></div>
+			)}
+			{fields.map(([title, items]) => items.length > 0 && (
+				<Field key={title} title={title}>{items.join("、")}</Field>
+			))}
+			{additionalTags.length > 0 && <Field title="其他画面标签"><Tags tags={additionalTags} /></Field>}
+		</>
+	);
+}
+
 export function MediaDetail({
 	asset,
 	local,
@@ -148,9 +184,10 @@ export function MediaDetail({
 				</Button>
 			</header>
 			<dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-x-3 gap-y-3">
-				{asset && <Field title="上传类别">{asset.contentType ?? asset.uploadCategory ?? "未分类"}</Field>}
+				{asset && <Field title={asset.mediaKind === "video" ? "视频类型" : "上传类别"}>{asset.contentType ?? asset.uploadCategory ?? "未分类"}</Field>}
 				<Field title="所属商品">{owner?.name ?? "待关联"}</Field>
 				<Field title="商品规格">{bound?.name ?? "待选择"}</Field>
+				{asset?.mediaKind === "video" && <VideoFacts asset={asset} />}
 				{asset?.mediaKind === "image" && <TagFields tags={asset.tags} fallback="画面标签" />}
 			</dl>
 			{asset?.mediaKind === "image" && asset.description && (
@@ -170,8 +207,6 @@ export function MediaDetail({
 			{asset && indexed && (
 				<section ref={clipsRef} className="mt-3 scroll-mt-10 space-y-2 border-t pt-2">
 					<h4 className="text-xs font-medium">原片段落 {segmentCount}</h4>
-					<p className="text-xs text-muted-foreground">{asset.description}</p>
-					{asset.tags.length > 0 && <Tags tags={asset.tags} />}
 					{indexSegments.map((segment) => (
 						<div key={segment.segmentId} className="space-y-1 rounded border p-2 text-xs">
 							<button type="button" className="text-left hover:underline"
@@ -186,6 +221,9 @@ export function MediaDetail({
 								{segment.fromSec.toFixed(2)}–{segment.toSec.toFixed(2)} 秒
 							</button>
 							<p>{segment.description}</p>
+							{(asset.contentType ?? asset.uploadCategory) === "产品展示" && segment.displayCount && (
+								<Tags tags={[segment.displayCount === "single" ? "单个产品展示" : "多个产品同时展示"]} />
+							)}
 							<p className="text-muted-foreground">
 								{{ usable: "可用", degraded: "证据不完整", unusable: "不可用" }[segment.usability]}
 								{segment.reason && " · " + segment.reason}
@@ -259,6 +297,14 @@ export function MediaDetail({
 						>
 							重新解析
 						</Button>
+					)}
+					{asset?.status === "failed" && asset.latestRunId && (
+						<Button size="sm" variant="outline" disabled={busy || owner?.status !== "active"}
+							onClick={() => run(() => command("process_footage", {
+								assetId: asset.assetId, expectedBindingRevision: asset.bindingRevision,
+								retryOf: asset.latestRunId, requestId: crypto.randomUUID(),
+							}).then(() => undefined))}
+						>按原配置重试</Button>
 					)}
 					{isPending && asset?.latestRunId && (
 						<Button

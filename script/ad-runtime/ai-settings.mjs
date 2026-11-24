@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { link, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -53,7 +53,7 @@ function legacyDeepSeekKey() {
 	return "";
 }
 
-export async function deepseekCredential(saved) {
+async function currentCredential(saved) {
 	const value = saved ?? (await savedSettings());
 	const configured =
 		process.env.DEEPSEEK_API_KEY?.trim() || legacyDeepSeekKey();
@@ -96,7 +96,7 @@ function routeFor(saved) {
 
 async function status(saved) {
 	const { provider, revision, chatModel, mediaModel } = routeFor(saved);
-	const { source } = await deepseekCredential(saved);
+	const { source } = await currentCredential(saved);
 	return {
 		provider,
 		revision,
@@ -119,31 +119,88 @@ export async function readAiSettings() {
 	return status(await savedSettings());
 }
 
-export async function aiRouteForRequest(request) {
-	const token = request.headers.get("x-opencut-ai-operation");
-	if (token) {
-		const existing = snapshots.get(token);
-		if (!existing || existing.expires <= Date.now())
-			throw failure(
-				"AI_OPERATION_EXPIRED",
-				"本次 AI 操作已过期，请重新发起。",
-				409,
-			);
-		return existing.route;
+// Write once and publish atomically. Concurrent tabs and Next workers all see the
+// same accepted route, even after the browser or server process restarts.
+function recordPath(kind, id) {
+	return join(settingPath() + ".records", kind, id + ".json");
+}
+
+async function readRecord(kind, id) {
+	try {
+		return JSON.parse(await readFile(recordPath(kind, id), "utf8"));
+	} catch (error) {
+		if (error.code === "ENOENT") return;
+		throw failure("AI_RECORD_UNAVAILABLE", "无法读取本次操作的配置记录。", 503);
 	}
-	const route = routeFor(await savedSettings());
+}
+
+async function putRecord(kind, id, value) {
+	const file = recordPath(kind, id);
+	await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+	const temporary = file + "." + randomUUID();
+	try {
+		await writeFile(temporary, JSON.stringify(value), { mode: 0o600, flag: "wx" });
+		try {
+			await link(temporary, file);
+			return value;
+		} catch (error) {
+			if (error.code !== "EEXIST") throw error;
+			return await readRecord(kind, id);
+		}
+	} finally {
+		await rm(temporary, { force: true });
+	}
+}
+
+export async function deepseekCredential(credentialRef) {
+	if (!credentialRef) return currentCredential();
+	if (!/^[a-f0-9]{64}$/.test(credentialRef))
+		throw failure("AI_CREDENTIAL_UNAVAILABLE", "原操作的服务凭据不可用。", 409);
+	const stored = await readRecord("credentials", credentialRef);
+	if (!stored?.key)
+		throw failure("AI_CREDENTIAL_UNAVAILABLE", "原操作的服务凭据不可用。", 409);
+	return stored;
+}
+
+async function acceptedRoute(request) {
+	const saved = await savedSettings();
+	const route = routeFor(saved);
 	checkRevision(request.headers.get("x-opencut-ai-revision"), route);
+	if (route.provider === "deepseek") {
+		const credential = await currentCredential(saved);
+		if (!credential.key)
+			throw failure("DEEPSEEK_KEY_MISSING", "请在全局设置中添加 DeepSeek 密钥。");
+		const ref = createHash("sha256").update(credential.key).digest("hex");
+		await putRecord("credentials", ref, credential);
+		route.credentialRef = ref;
+	}
 	return route;
 }
 
-export async function beginAiOperation(request) {
-	const route = await aiRouteForRequest(request);
+export async function aiRouteForRequest(request) {
+	const token = request.headers.get("x-opencut-ai-operation");
+	if (!token) return acceptedRoute(request);
+	if (!/^[a-f0-9-]{36}$/.test(token))
+		throw failure("AI_OPERATION_EXPIRED", "本次 AI 操作已过期，请恢复原操作。", 409);
+	const existing = snapshots.get(token) ?? await readRecord("tickets", token);
+	if (!existing || existing.expires <= Date.now())
+		throw failure("AI_OPERATION_EXPIRED", "本次 AI 操作已过期，请恢复原操作。", 409);
+	return existing.route;
+}
+
+export async function beginAiOperation(request, operationId = randomUUID()) {
+	if (!/^[a-f0-9-]{36}$/.test(operationId))
+		throw failure("INVALID_OPERATION_ID", "无法识别本次 AI 操作。");
+	const previous = await readRecord("operations", operationId);
+	const route = previous ?? await putRecord("operations", operationId, await acceptedRoute(request));
 	const now = Date.now();
 	for (const [key, entry] of snapshots)
 		if (entry.expires <= now) snapshots.delete(key);
 	const token = randomUUID();
-	snapshots.set(token, { route, expires: now + ticketLifetimeMs });
-	return { token };
+	const entry = { route, expires: now + ticketLifetimeMs };
+	snapshots.set(token, entry);
+	await putRecord("tickets", token, entry);
+	return { token, operationId, provider: route.provider, revision: route.revision };
 }
 
 export async function codexLoginStatus() {
@@ -236,7 +293,7 @@ export async function updateAiSettings(
 			revision: randomUUID(),
 		};
 		if (key !== undefined) next.deepseekKey = key;
-		if (provider === "deepseek" && !(await deepseekCredential(next)).key)
+		if (provider === "deepseek" && !(await currentCredential(next)).key)
 			throw failure(
 				"DEEPSEEK_KEY_MISSING",
 				"请在全局设置中添加 DeepSeek 密钥。",

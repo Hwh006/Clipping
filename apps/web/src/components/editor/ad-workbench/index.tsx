@@ -1,5 +1,12 @@
 "use client";
 
+import { reviewCaptionTags } from "@/lib/ad-runtime/tag-conflicts";
+import { readOperation, readDraftCheckpoint, updateDraftCheckpoint, type DraftCheckpoint } from "@/lib/ad-runtime/storage";
+import { rollbackGeneratedScene } from "@/lib/ad-timeline/rollback";
+import { authorizedTrim, durationConflict, readDurationConstraint, trimRange } from "../../../../../../rust/ad-script/duration-constraint";
+import { changeConditions, conditionWait, recordEditedConditions } from "../../../../../../rust/ad-script/conditions";
+import { requestsShotDeletion, suppliedCopyReply } from "../../../../../../rust/ad-script/production-request";
+import { productionRequest } from "@/lib/ad-script/conversation";
 import {
 	useCallback,
 	useEffect,
@@ -8,7 +15,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { Clapperboard, History } from "lucide-react";
+import { Clapperboard } from "lucide-react";
 import { toast } from "sonner";
 import { bindAiOperation } from "@/lib/ad-runtime/ai-settings-client";
 import { useEditor } from "@/editor/use-editor";
@@ -19,15 +26,11 @@ import {
 	DialogDescription,
 	DialogTitle,
 } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { previewTimelineRequest, timelineRequest } from "../../../../../../rust/ad-script/timeline-request";
 import {
 	amendStoryboard,
 	composeCopy,
+	requestsNewStoryboard,
 	copyFromMessage,
 	retainedLines,
 	asksCopyOptimization,
@@ -57,6 +60,8 @@ import {
 	type AdShot,
 } from "@/lib/ad-script";
 import {
+	adjustAdTimeline, canvasSceneIds, validCanvasSize, sameRenderSettings,
+	restoreAdTimeline,
 	generateAdTimeline,
 	reorderAdTimeline,
 	readAdTimeline,
@@ -70,13 +75,16 @@ import { appendRunEvent } from "@/lib/ad-runtime/events";
 import {
 	issueEditorConfirmation,
 	runEditorTool,
-	reconcileSavedGenerations,
-	type ToolOutcome,
+	reconcileSavedTimelineOperations, lastPausedTimelineWrite, editorTurnOperation,
+	type StoredOperation, type ToolOutcome,
 } from "@/lib/ad-runtime/host";
 import { timelineRevision } from "@/lib/ad-timeline/receipt";
 import { inspectAdExport } from "@/lib/ad-timeline/export";
 import {
-	loadTasks,
+	loadTasks, detachDraft, workingParent, versionContent,
+	readStoryboardSnapshot,
+	type PublishedStoryboard,
+	type PublishedTimeline,
 	saveTask,
 	type AdTask,
 	type Engine,
@@ -176,7 +184,9 @@ export function AdWorkbench({
 	const [id, setId] = useState("");
 	const [open, setOpen] = useState(false);
 	const [editing, setEditing] = useState(false);
-	const [history, setHistory] = useState(false);
+	const [openedVersion, setOpenedVersion] = useState<PublishedStoryboard>();
+	const openingStoryboard = useRef(0);
+	const history = !!openedVersion;
 	const [replacement, setReplacement] = useState<{
 		task: AdTask;
 		shot: AdShot;
@@ -192,7 +202,7 @@ export function AdWorkbench({
 	const abort = useRef<AbortController | null>(null);
 	const mounted = useRef(true);
 	const task = tasks.find((t) => t.id === id);
-	const storyboard = history && task?.initial ? task.initial : task;
+	const storyboard = openedVersion?.task.initial ?? openedVersion?.task ?? task;
 	const reviewedRows = useMemo(() => {
 		if (!storyboard || !task) return [];
 		return timelineRows({
@@ -213,14 +223,47 @@ export function AdWorkbench({
 		});
 	}, [storyboard, task, history]);
 	const put = useCallback(
-		async (next: AdTask, operationId?: string) => {
-			const saved = await saveTask({ task: next, operationId });
+		async (next: AdTask, operationId?: string, publication?: PublishedTimeline) => {
+			const saved = await saveTask({ task: next, operationId, publication });
 			if (mounted.current && saved.projectId === projectId)
 				setTasks((all) => [saved, ...all.filter((t) => t.id !== saved.id)]);
 			return saved;
 		},
 		[projectId],
 	);
+	const publishGenerated = useCallback(async ({ t, receipt }: { t: AdTask; receipt: AdTimelineReceipt }) => {
+		const saved = await storageService.loadProject({ id: t.projectId });
+		const scene = saved?.project.scenes.find((item) => item.id === receipt.sceneId);
+		if (!saved || !scene || timelineRevision(scene.tracks) !== receipt.revision)
+			throw new Error("已写入的场景尚未核实，保留原生成记录待恢复。");
+		const operationId = scene.tracks.main.adGeneration?.operationId;
+		if (!operationId) throw new Error("已保存场景缺少本次生成标识。");
+		return put(actualTask({ task: t, receipt }), "publish/" + operationId,
+			{ scene, settings: saved.project.settings });
+	}, [put]);
+	const revealStoryboard = useCallback(async ({ selected, version }: { selected: string; version?: number }) => {
+		const request = ++openingStoryboard.current;
+		setOpen(false);
+		setOpenedVersion(undefined);
+		setEditing(false);
+		setInspector(undefined);
+		if (version !== undefined) {
+			try {
+				const snapshot = await readStoryboardSnapshot({ kind: "version", projectId, taskId: selected, revision: version });
+				if (request !== openingStoryboard.current || !mounted.current) return;
+				if (!snapshot) throw Error("找不到对应的历史版本。");
+				setOpenedVersion(snapshot);
+			} catch (error) {
+				if (request === openingStoryboard.current && mounted.current) {
+					setError(messageOf(error));
+					toast.error(messageOf(error));
+				}
+				return;
+			}
+		}
+		setId(selected);
+		setOpen(true);
+	}, [projectId]);
 	const reload = useCallback(
 		() =>
 			loadTasks(projectId).then((list) => {
@@ -229,13 +272,14 @@ export function AdWorkbench({
 				const url = new URL(window.location.href);
 				const requested = url.searchParams.get("storyboard");
 				if (requested && list.some((item) => item.id === requested)) {
-					setId(requested);
-					setOpen(true);
+					const version = Number(url.searchParams.get("version"));
+					void revealStoryboard({ selected: requested, version: Number.isInteger(version) && version > 0 ? version : undefined });
+					url.searchParams.delete("version");
 					url.searchParams.delete("storyboard");
 					window.history.replaceState(window.history.state, "", url);
 				}
 			}),
-		[projectId],
+		[projectId, revealStoryboard],
 	);
 	const latestCatalog = useCallback(
 		async (scope = projectId) => {
@@ -246,6 +290,7 @@ export function AdWorkbench({
 		[projectId],
 	);
 	useEffect(() => {
+		openingStoryboard.current++;
 		mounted.current = true;
 		const update = () =>
 			void latestCatalog().catch((e) => {
@@ -292,23 +337,28 @@ export function AdWorkbench({
 						return existing;
 					}
 				}
-				if (!receipt || receipt.revision === existing.receipt?.revision)
-					return existing;
+				const adjustment = editor.scenes.getScenes().find((item) => item.id === sceneId)?.tracks.main.adAdjustment;
+				const unseen = adjustment && !existing.adjustments?.some((a) => a.operationId === adjustment.operationId);
+				if (!receipt || (receipt.revision === existing.receipt?.revision && !unseen)) return existing;
 				await editor.project.saveCurrentProject({ throwOnError: true });
-				if (inProject()) return put(actualTask({ task: existing, receipt }));
+				if (inProject()) {
+					if (existing.generationOperationId && !existing.receipt)
+						return publishGenerated({ t: existing, receipt });
+					return put(actualTask({ task: unseen ? { ...existing,
+						adjustments: [...(existing.adjustments ?? []), adjustment] } : existing, receipt }));
+				}
 			}),
-		[editor, projectId, put],
+		[editor, projectId, put, publishGenerated],
 	);
-	const resumeMissingGeneration = useEffectEvent(
-		async ({
-			projectId: targetProjectId,
+	async function recoverTimelineWrite({
+			projectId: targetProjectId, name, paused,
 			input,
 			operationId,
 		}: {
-			projectId: string;
+			projectId: string; name: string; paused: boolean;
 			input: Record<string, unknown>;
 			operationId: string;
-		}): Promise<ToolOutcome<AdTimelineReceipt | string> | undefined> => {
+		}): Promise<ToolOutcome<AdTimelineReceipt | string> | undefined> {
 			const inProject = () =>
 				mounted.current &&
 				targetProjectId === projectId &&
@@ -323,6 +373,104 @@ export function AdWorkbench({
 				(item) => item.id === input.storyboardId,
 			);
 			if (!draft) return conflict("原分镜已删除，已停止恢复初剪。");
+			if (name === "timeline_rollback") {
+				if (typeof input.sceneId !== "string" || typeof input.priorSceneId !== "string" ||
+					typeof input.originalOperationId !== "string" || typeof input.expectedRevision !== "string") return;
+				const original = await readOperation<StoredOperation<unknown>>([projectId, input.originalOperationId]);
+				const old = original?.input;
+				if (!old?.priorSettings || old.storyboardId !== draft.id || (old.targetSceneId ?? old.sceneId) !== input.sceneId ||
+					old.priorSceneId !== input.priorSceneId) return conflict("无法核对原操作所影响的工程范围。");
+				const prior = await readStoryboardSnapshot({ kind:"draft", projectId, taskId:draft.id, revision:Number(old.storyboardRevision) });
+				if (!prior) return conflict("原操作的工作稿快照缺失。");
+				const sameTarget = draft.revision === input.storyboardRevision && draft.sceneId === input.sceneId &&
+					draft.generationOperationId === input.originalOperationId;
+				const receipt = await rollbackGeneratedScene({ editor, projectId, operationId, sourceId:input.originalOperationId,
+					sceneId:input.sceneId, priorSceneId:input.priorSceneId, expectedRevision:input.expectedRevision,
+					priorSettings:old.priorSettings, mayWrite:sameTarget && !paused && inProject() });
+				if (!receipt) return;
+				if (sameTarget) {
+					await put({ ...prior, revision:draft.revision, versions:draft.versions, adjustments:draft.adjustments }, "rollback/" + operationId);
+				} else if (draft.generationOperationId === input.originalOperationId) {
+					return conflict("已恢复原生场景，工作稿存在后续编辑，请核对。");
+				}
+				return { result:"success", value:receipt };
+			}
+			// Restore and property writes have distinct baselines and replay contracts.
+			if (name === "timeline_restore" || name === "timeline_adjust") {
+				if (typeof input.sceneId !== "string" || typeof input.expectedRevision !== "string") return;
+				const stored = (await storageService.loadProject({ id: projectId }))?.project;
+				const mountedScene = (id: string) => editor.scenes.getScenes().find((scene) => scene.id === id);
+				const persistedScene = (id: string) => stored?.scenes.find((scene) => scene.id === id);
+				const baseline = persistedScene(input.sceneId);
+				const live = mountedScene(input.sceneId);
+				if (!stored || !baseline || !live || !inProject()) return;
+				const actual = readAdTimeline({ editor, sceneId: input.sceneId });
+				if (!actual || actual.revision !== timelineRevision(baseline.tracks)) return;
+				if (name === "timeline_adjust") {
+					const marker = baseline.tracks.main.adAdjustment;
+					if (marker?.operationId === operationId && marker.afterRevision === actual.revision) {
+						await syncTimeline({ sceneId: input.sceneId });
+						return { result: "success", value: actual };
+					}
+					const historical = draft.adjustments?.find((adjustment) => adjustment.operationId === operationId);
+					if (historical) {
+						// A later native change can obscure the old receipt. Never return its revision as the old effect.
+						return { result: "success", value: "已核对该调整，原场景修订 " + historical.afterRevision };
+					}
+					if (paused) return;
+					if (draft.revision !== input.storyboardRevision || draft.sceneId !== input.sceneId || actual.revision !== input.expectedRevision)
+						return conflict("原调整的时间线或工作稿已改变，请核对后重新确认。");
+					if ((input.field !== "speed" && input.field !== "scale" && input.field !== "canvas") || input.operationId !== operationId ||
+						typeof input.message !== "string" || (input.rowId !== undefined && typeof input.rowId !== "string") ||
+						(input.value !== undefined && typeof input.value !== "number")) return;
+					const restoreId = input.restore && typeof input.restore === "object" && "operationId" in input.restore ? input.restore.operationId : undefined;
+					const restore = typeof restoreId === "string" ? draft.adjustments?.find((a) => a.operationId === restoreId) : undefined;
+					if (input.restore && !restore) return conflict("原属性的恢复基线缺失。");
+					const receipt = await adjustAdTimeline({ editor, operationId, sceneId: input.sceneId, expectedRevision: input.expectedRevision,
+						field: input.field, value: input.value, rowId: input.rowId, message: input.message, restore,
+						canvasSize: validCanvasSize(input.canvasSize) ? input.canvasSize : undefined,
+						expectedCanvas: validCanvasSize(input.expectedCanvas) ? input.expectedCanvas : undefined,
+						sceneIds: Array.isArray(input.sceneIds) ? input.sceneIds.filter((id): id is string => typeof id === "string") : undefined });
+					await syncTimeline({ sceneId: input.sceneId });
+					return { result: "success", value: receipt };
+				}
+				if (typeof input.targetSceneId !== "string" || typeof input.sourceVersion !== "number") return;
+				const target = persistedScene(input.targetSceneId);
+				const currentTarget = mountedScene(input.targetSceneId);
+				const published = draft.versions?.find((version) => version.operationId === operationId);
+				if (published) {
+					const result = await readStoryboardSnapshot({ kind: "version", projectId, taskId: draft.id, revision: published.number });
+					if (result?.task.receipt) return { result: "success", value: result.task.receipt };
+				}
+				const reserved = draft.generationOperationId === operationId && draft.sceneId === input.targetSceneId &&
+					draft.revision === Number(input.storyboardRevision) + 1;
+				if (target || currentTarget) {
+					if (!target || !currentTarget || !reserved) return;
+					const marker = target.tracks.main.adGeneration;
+					const receipt = readAdTimeline({ editor, sceneId: target.id });
+					if (marker?.operationId !== operationId || marker.storyboardRevision !== input.storyboardRevision || !receipt ||
+						receipt.revision !== marker.revision || timelineRevision(target.tracks) !== marker.revision) return;
+					await publishGenerated({ t: draft, receipt });
+					return { result: "success", value: receipt };
+				}
+				if (paused) return;
+				const baseSceneId = draft.sceneId ?? (input.baselineVersion === workingParent(draft)
+					? draft.versions?.find((v) => v.number === input.baselineVersion)?.sceneId : undefined);
+				if ((!reserved && (draft.revision !== input.storyboardRevision || baseSceneId !== input.sceneId)) ||
+					actual.revision !== input.expectedRevision) return conflict("原整版恢复的目标已改变，请重新核对。");
+				const source = await readStoryboardSnapshot({ kind: "version", projectId, taskId: draft.id, revision: input.sourceVersion });
+				if (!source || source.version.revision !== input.sourceRevision) return conflict("原操作引用的历史版本无法核实。");
+				const prior = versionContent(source.task);
+				const next = reserved ? draft : await put({ ...draft, ...prior, failures: source.task.failures, initial: prior,
+					parentVersion: input.sourceVersion, sceneId: input.targetSceneId, receipt: undefined, generationOperationId: operationId });
+				const receipt = await restoreAdTimeline({ editor, source: source.scene, settings: source.settings,
+					sceneId: input.targetSceneId, operationId, storyboardRevision: Number(input.storyboardRevision), baselineSceneId: input.sceneId,
+					expectedSettings: input.priorSettings,
+					authorizedSettingsScenes: Array.isArray(input.authorizedSettingsScenes) ? input.authorizedSettingsScenes.filter((id): id is string => typeof id === "string") : undefined });
+				await publishGenerated({ t: next, receipt });
+				return { result: "success", value: receipt };
+			}
+			if (name !== "timeline_generate" || paused) return;
 			const reserved =
 				draft.generationOperationId === operationId &&
 				!!draft.initial &&
@@ -390,8 +538,8 @@ export function AdWorkbench({
 				result: "success",
 				value: await generateConfirmed({ script: draft, operationId, sceneId }),
 			};
-		},
-	);
+	}
+	const resumeTimelineWrite = useEffectEvent(recoverTimelineWrite);
 	// Recover a completed native write after reload; also follow edits made directly on the timeline.
 	useEffect(() => {
 		let timer: ReturnType<typeof setTimeout>;
@@ -421,10 +569,10 @@ export function AdWorkbench({
 				});
 			}
 			if (alive && !working.current)
-				await reconcileSavedGenerations({
+				await reconcileSavedTimelineOperations({
 					projectId,
 					drafts: await loadTasks(projectId),
-					resumeMissing: resumeMissingGeneration,
+					resumeMissing: resumeTimelineWrite,
 				});
 		};
 		const changed = () => {
@@ -451,16 +599,18 @@ export function AdWorkbench({
 	async function work<T>({
 		label,
 		fn,
+		aiOperationId,
 		external,
 	}: {
 		label: string;
 		fn: (signal: AbortSignal) => Promise<T>;
 		external?: AbortSignal;
+		aiOperationId?: string;
 	}): Promise<T> {
 		if (working.current) throw new Error("当前操作进行中。");
 		working.current = true;
 		const controller = new AbortController();
-		bindAiOperation(controller.signal);
+		bindAiOperation({ signal: controller.signal, operationId: aiOperationId });
 		abort.current = controller;
 		const stop = () => controller.abort();
 		external?.addEventListener("abort", stop, { once: true });
@@ -502,15 +652,13 @@ export function AdWorkbench({
 			() => {},
 		);
 	}
-	function selectTask(selected?: string) {
+	function selectTask({ selected, version }: { selected?: string; version?: number }) {
 		void reload().catch(fail);
-		if (selected) setId(selected);
-		setEditing(false);
-		setHistory(false);
-		setInspector(undefined);
-		setOpen(true);
+		if (selected ?? id) void revealStoryboard({ selected: selected ?? id, version });
 	}
+
 	async function draftInChat({
+		conversationId,
 		brief,
 		traceId,
 		live,
@@ -521,6 +669,7 @@ export function AdWorkbench({
 		scope = projectId,
 	}: {
 		brief: PendingAdBrief;
+		conversationId: string;
 		traceId: string;
 		live: AdCatalog;
 		signal: AbortSignal;
@@ -529,10 +678,11 @@ export function AdWorkbench({
 		clarification?: string;
 		scope?: string;
 	}) {
+		const parsed = productionRequest(brief.query);
 		const { product, sku, skuCandidates, message } = resolveScope({
 			...brief,
 			catalog: live,
-			query: clarification || brief.query,
+			query: clarification || parsed.instruction,
 		});
 		if (!product || !sku) {
 			const options = product
@@ -553,6 +703,13 @@ export function AdWorkbench({
 					).map((p) => ({ id: p.id, label: p.name })),
 				} satisfies WaitingSlot,
 				pendingBrief: { ...brief, productId: product?.id ?? brief.productId },
+			};
+		}
+		if (brief.ambiguousBody !== undefined) {
+			return {
+				text: "下面哪些行是要采用的口播？可回复「全部采用」或直接粘贴要采用的原文。\n" + brief.ambiguousBody,
+				waitingSlot: { field: "copy", request: brief.query } satisfies WaitingSlot,
+				pendingBrief: { ...brief, productId: product.id, skuId: sku.id },
 			};
 		}
 		if (!brief.focus) {
@@ -586,7 +743,7 @@ export function AdWorkbench({
 				},
 			};
 		}
-		const goal = requestedGoal(brief.query) ?? product.sellingPoints;
+		const goal = requestedGoal(parsed.instruction) ?? product.sellingPoints;
 		if (
 			!brief.existingScript &&
 			!original &&
@@ -603,6 +760,16 @@ export function AdWorkbench({
 			};
 		}
 		setStatus("正在按规格试查素材、起草分镜…");
+		const checkpoint = await updateDraftCheckpoint({ messageId: traceId, update: (prior) => prior ?? ({
+			messageId: traceId, projectId: scope, conversationId, draftId: current?.id ?? chatId,
+			revision: current?.revision ?? 0, brief: { ...brief, productId: product.id, skuId: sku.id },
+			engine, completed: {},
+		}) });
+		if (checkpoint.reply) return checkpoint.reply;
+		if (checkpoint.projectId !== scope || checkpoint.draftId !== (current?.id ?? chatId) ||
+			checkpoint.conversationId !== conversationId || checkpoint.revision !== (current?.revision ?? 0))
+			throw Error("原草稿修订已改变，请核对当前稿后再继续。");
+		const remember = (data: Partial<DraftCheckpoint>) => updateDraftCheckpoint({ messageId: traceId, update: (prior) => ({ ...prior!, ...data }) });
 		const queryId = crypto.randomUUID();
 		const criteria = {
 			description: goal ?? "",
@@ -637,23 +804,26 @@ export function AdWorkbench({
 				throw new Error(result.reason || "规格素材试查失败。");
 			return { id, filter, result };
 		};
-		let lookup = await trialSearch({ id: queryId, filter: criteria });
-		if (!lookup.result.matches.length && live.clips.some((clip) => clip.skuId === sku.id))
-			lookup = await trialSearch({ id: crypto.randomUUID(), filter: { category: criteria.category } });
-		if (!lookup.result.matches.length && live.clips.some((clip) => clip.skuId === sku.id && !clip.category))
-			lookup = await trialSearch({
-				id: crypto.randomUUID(),
-				filter: { description: criteria.description, terms: criteria.terms },
-			});
-		const trialResult = lookup.result;
-		const trial = {
-			queryId: lookup.id,
-			skuId: sku.id,
-			criteria: JSON.stringify(lookup.filter),
-			clipIds: trialResult.matches.map((match) => match.segmentId),
-			searchedAssetIds: trialResult.coverage?.searchedAssetIds ?? [],
-			pendingAssetIds: trialResult.unprocessedAssetIds ?? [],
-		};
+		const trial = checkpoint.trial ?? await (async () => {
+			let lookup = await trialSearch({ id: queryId, filter: criteria });
+			if (!lookup.result.matches.length && live.clips.some((clip) => clip.skuId === sku.id))
+				lookup = await trialSearch({ id: crypto.randomUUID(), filter: { category: criteria.category } });
+			if (!lookup.result.matches.length && live.clips.some((clip) => clip.skuId === sku.id && !clip.category))
+				lookup = await trialSearch({
+					id: crypto.randomUUID(),
+					filter: { description: criteria.description, terms: criteria.terms },
+				});
+			const trialResult = lookup.result;
+			return {
+				queryId: lookup.id,
+				skuId: sku.id,
+				criteria: JSON.stringify(lookup.filter),
+				clipIds: trialResult.matches.map((match) => match.segmentId),
+				searchedAssetIds: trialResult.coverage?.searchedAssetIds ?? [],
+				pendingAssetIds: trialResult.unprocessedAssetIds ?? [],
+			};
+		})();
+		if (!checkpoint.trial) await remember({ trial });
 		const retain = retainedLines(brief.query);
 		if (original && retain.some((line) => !original.includes(line)))
 			throw new Error("指定保留句未出现在提供的文案中，请核对原句。");
@@ -681,7 +851,7 @@ export function AdWorkbench({
 				},
 				config: {
 					projectId: scope,
-					engine,
+					engine: checkpoint.engine,
 					productId: product.id,
 					skuId: sku.id,
 					trialClipIds: trial.clipIds,
@@ -699,12 +869,13 @@ export function AdWorkbench({
 			});
 			return adopted;
 		};
-		const adoptedCopy = brief.existingScript
+		const adoptedCopy = checkpoint.adoptedCopy ?? (brief.existingScript
 			? undefined
 			: original && !asksCopyOptimization(brief.query)
 				? { source: "user" as const, text: original, retain }
-				: await makeCopy();
-		const result = await storyboardStep({
+				: await makeCopy());
+		if (adoptedCopy && !checkpoint.adoptedCopy) await remember({ adoptedCopy });
+		const result = checkpoint.result ?? await storyboardStep({
 			config: {
 				name: "storyboard_draft",
 				projectId: scope,
@@ -725,7 +896,7 @@ export function AdWorkbench({
 					previousShots: current?.shots,
 					trialClipIds: trial.clipIds,
 					projectId: scope,
-					engine,
+					engine: checkpoint.engine,
 					focus: brief.focus,
 					productId: product.id,
 					skuId: sku.id,
@@ -735,11 +906,15 @@ export function AdWorkbench({
 		});
 		signal.throwIfAborted();
 		// 只查需要选段的镜头：重跑时对齐上的镜头沿用上次结果，只有改过的（stale）与新增的才重新查。
-		const pending = result.shots.filter((shot) => shot.stale || !shot.search);
+		if (!checkpoint.result) await remember({ result });
+		const pending = result.shots.filter((shot) => (shot.stale || !shot.search) && !checkpoint.completed[shot.id]);
 		const checked = pending.length
-			? await searchRows({
+			? await searchRows({ taskId: storyboardId,
 					projectId: scope,
 					rows: pending,
+					onSettled: (shot) => updateDraftCheckpoint({ messageId: traceId, update: (prior) => ({
+						...prior!, completed: { ...prior!.completed, [shot.id]: shot },
+					}) }).then(() => {}),
 					copy: selectionCopy({ adoptedCopy: result.adoptedCopy ?? adoptedCopy, existingScript: brief.existingScript, shots: result.shots }),
 					catalog: live,
 					signal,
@@ -749,7 +924,7 @@ export function AdWorkbench({
 			: { shots: [] as AdShot[], failures: {} as QueryFailures };
 		signal.throwIfAborted();
 		const refreshed = new Map(checked.shots.map((shot) => [shot.id, shot]));
-		const shots = result.shots.map((shot) => refreshed.get(shot.id) ?? shot);
+		const shots = result.shots.map((shot) => refreshed.get(shot.id) ?? checkpoint.completed[shot.id] ?? shot);
 		const failures: QueryFailures = { ...(current?.failures ?? {}), ...checked.failures };
 		for (const shot of checked.shots)
 			if (!checked.failures[shot.id]) delete failures[shot.id];
@@ -779,16 +954,19 @@ export function AdWorkbench({
 						shots,
 						id: current?.id ?? chatId,
 						projectId: scope,
+						conversationId,
 						revision: current?.revision ?? 0,
 						updatedAt: 0,
 						query: brief.query,
+						durationConstraint: readDurationConstraint(parsed.instruction) ?? current?.durationConstraint,
 						existingScript: brief.existingScript,
 						productId: product.id,
 						productName: product.name,
 						skuId: sku.id,
 						skuName: sku.name,
-						engine,
+						engine: checkpoint.engine,
 						clips: catalogClips({ shots, catalog: live }),
+						unpublished: true,
 						failures,
 					},
 					operationId,
@@ -796,16 +974,22 @@ export function AdWorkbench({
 		});
 		if (scope === projectId) {
 			setId(saved.id);
-			setHistory(false);
+			setOpenedVersion(undefined);
 		}
-		return {
+		const pendingChecks = saved.shots.flatMap((shot, index) => {
+			const failure = saved.failures[shot.id];
+			return failure ? ["第 " + (index + 1) + " 镜待核实：" + failure.reason] : [];
+		});
+		const progress = pendingChecks.length ? "\n查片已返回 " + (saved.shots.length - pendingChecks.length) +
+			" 镜。可在以下镜头重试。\n" + pendingChecks.join("\n") : "";
+		const reply = {
 			taskId: saved.id,
 			text:
 				(current ? "已更新当前脚本，按「" : "已新建脚本，按「") +
 				saved.focus +
 				"」起草 " +
 				saved.shots.length +
-				" 镜，可打开分镜预览候选并确认。" +
+				" 镜，可打开分镜预览候选并确认。" + progress +
 				(saved.timing?.difference
 					? "采用文案和画面计划共 " +
 						saved.timing.seconds +
@@ -816,6 +1000,8 @@ export function AdWorkbench({
 						" 秒。"
 					: ""),
 		};
+		await remember({ reply });
+		return reply;
 	}
 	function prepareAmendment({
 		input,
@@ -826,7 +1012,7 @@ export function AdWorkbench({
 		task: AdTask;
 		traceId?: string;
 	}) {
-		const perform = () => amendStoryboard(input);
+		const perform = () => amendStoryboard({ ...input, adoptedCopy: task.adoptedCopy });
 		if (!traceId) return perform();
 		return storyboardStep({
 			config: {
@@ -912,7 +1098,7 @@ export function AdWorkbench({
 				? [{ ...row, search: prior?.search ?? row.search }]
 				: [];
 		});
-		const checked = await searchRows({
+		const checked = await searchRows({ taskId: t.id,
 			projectId: t.projectId,
 			rows: needsSearch,
 			rowsForContext: result.shots,
@@ -990,7 +1176,7 @@ export function AdWorkbench({
 			focus,
 			existingScript: supplied,
 		});
-		const checked = await searchRows({
+		const checked = await searchRows({ taskId: t.id,
 			projectId: t.projectId,
 			rows: revised,
 			copy: selectionCopy({ ...t, shots: revised }),
@@ -1028,6 +1214,8 @@ export function AdWorkbench({
 			replacementTargets: undefined,
 			focusSuggested: false,
 			initial: {
+				adoptedCopy: t.adoptedCopy,
+				timing: t.timing,
 				shots: t.shots,
 				clips: t.clips,
 				focus: t.focus,
@@ -1041,18 +1229,29 @@ export function AdWorkbench({
 		t,
 		draft,
 		signal,
+		source, operationId,
 	}: {
 		t: AdTask;
+		operationId?: string;
+		source?: AdTask;
 		draft: AdShot[];
 		signal: AbortSignal;
 	}) {
+		const baseline = source ? { ...t, ...versionContent(source) } : t;
 		const live = await latestCatalog();
 		const changed = draft.flatMap((row, index) => {
-			const prior = t.shots[index];
+			const prior = baseline.shots.find((item) => item.id === row.id);
+			if (!prior) throw new Error("镜头身份已变化，请重开编辑。");
 			const shot = {
 				...row,
 				visual: row.visual.trim(),
-				subtitle: row.subtitle.trim(),
+				subtitle: row.subtitle,
+				...(prior.subtitle !== row.subtitle && {
+					voiceover: row.subtitle,
+					visual: [row.subtitle, ...(baseline.adoptedCopy?.visualNeeds ?? [])
+						.filter((need) => row.subtitle.includes(need.line)).map((need) => need.requirement),
+						...(row.explicitVisualRequirements ?? [])].filter(Boolean).join("；"),
+				}),
 				transition: row.transition < row.duration ? row.transition : 0,
 			};
 			if (
@@ -1080,50 +1279,59 @@ export function AdWorkbench({
 				},
 			];
 		});
-		if (!changed.length) {
+		if (!source && !changed.length && draft.length === t.shots.length) {
 			setEditing(false);
 			return;
 		}
 		const needsSearch = changed.filter(
 			(row) =>
 				searchCriteria(row) !==
-				searchCriteria(t.shots.find((prior) => prior.id === row.id)!),
+				searchCriteria(baseline.shots.find((prior) => prior.id === row.id)!),
 		);
-		const checked = await searchRows({
+		const conflicts = await reviewCaptionTags({ shots: needsSearch.filter((row) => {
+			const before = baseline.shots.find((s) => s.id === row.id);
+			return before?.subtitle !== row.subtitle || JSON.stringify(before?.tags) !== JSON.stringify(row.tags) || !!before?.tagConflicts?.length;
+		}), signal, engine });
+		for (const row of changed) {
+			row.tagConflicts = conflicts[row.id] ?? [];
+			if (row.tagConflicts.length) {
+				row.selectedIds = []; row.selection = undefined; row.chosenRange = undefined;
+				row.candidateIds = []; row.candidateRanges = []; row.stale = true;
+				row.gap = "字幕和标签冲突：" + row.tagConflicts.map((item) => item.tag + " · " + item.reason).join("；");
+			}
+		}
+		const checked = await searchRows({ taskId: t.id,
 			projectId,
-			rows: needsSearch,
+			rows: needsSearch.filter((row) => !conflicts[row.id]),
 			rowsForContext: draft,
-			copy: selectionCopy({ ...t, shots: draft }),
+			copy: selectionCopy({ ...baseline, shots: draft }),
 			catalog: live,
 			signal,
 		});
 		signal.throwIfAborted();
-		const byId = new Map(checked.shots.map((row) => [row.id, row]));
+		const byId = new Map([...changed, ...checked.shots].map((row) => [row.id, row]));
 		const shots = draft.map((row) => byId.get(row.id) ?? row);
-		const failures = { ...t.failures };
+		const failures = Object.fromEntries(Object.entries(baseline.failures).filter(([id]) => shots.some((row) => row.id === id)));
 		for (const row of needsSearch) delete failures[row.id];
 		const uniformSku = shots.every((row) => row.skuId === shots[0]?.skuId)
 			? live.products
-					.find((product) => product.id === t.productId)
+					.find((product) => product.id === baseline.productId)
 					?.skus.find((sku) => sku.id === shots[0]?.skuId)
 			: undefined;
 		const next = {
-			...t,
-			skuId: uniformSku?.id ?? t.skuId,
-			skuName: uniformSku?.name ?? t.skuName,
+			...detachDraft(baseline),
+			conditions: recordEditedConditions(baseline, shots, "编辑分镜/" + crypto.randomUUID()),
+			parentVersion: openedVersion?.version.number ?? workingParent(t),
+			skuId: uniformSku?.id ?? baseline.skuId,
+			skuName: uniformSku?.name ?? baseline.skuName,
 			shots,
 			failures: { ...failures, ...checked.failures },
-			clips: catalogClips({ shots, catalog: live, previous: t.clips }),
+			clips: catalogClips({ shots, catalog: live, previous: baseline.clips }),
 			coverage: undefined,
-			initial: undefined,
-			receipt: undefined,
-			sceneId: undefined,
-			pendingOrder: undefined,
-			pendingShotIds: undefined,
-			replacementTargets: undefined,
 		};
-		await put(next);
-		setEditing(false);
+		await put(next, operationId);
+		setOpenedVersion(undefined);
+		setEditing(Object.keys(conflicts).length > 0);
 	}
 	async function retryShot({ t, s, signal }: { t: AdTask; s: AdShot; signal: AbortSignal }) {
 		let live: AdCatalog;
@@ -1131,7 +1339,7 @@ export function AdWorkbench({
 		const failures = { ...t.failures };
 		try {
 			live = await latestCatalog();
-			changed = await searchRow({
+			changed = await searchRow({ taskId: t.id,
 				projectId, shot: s, catalog: live, copy: selectionCopy(t), signal,
 				shotNumber: t.shots.findIndex((shot) => shot.id === s.id) + 1,
 				total: t.shots.length,
@@ -1183,6 +1391,11 @@ export function AdWorkbench({
 				name: "clip_inspect", projectId,
 				input: {
 					clipId: chosenRange.clipId, skuId: shot.skuId,
+					...(shot.selection?.protocol === "v3.1" && {
+						protocol: "v3.1", assetId: chosenRange.assetId, publishedRunId: chosenRange.publishedRunId,
+						sourceFingerprint: chosenRange.sourceFingerprint, taskId: t.id, shotId: shot.id,
+						queryId: shot.selection.queryId, criteriaRevision: shot.selection.criteriaRevision,
+					}),
 					sourceIn: chosenRange.sourceIn, sourceOut: chosenRange.sourceOut,
 				},
 			});
@@ -1317,6 +1530,8 @@ export function AdWorkbench({
 		operationId: string;
 		sceneId: string;
 	}) {
+		const pendingCondition = conditionWait(t);
+		if (pendingCondition) throw Error(pendingCondition);
 		const issues = t.shots.flatMap((s, i) =>
 			shotIssues(s, { editableOnly: true }).map(
 				(issue) => "第 " + (i + 1) + " 镜：" + issue,
@@ -1339,9 +1554,10 @@ export function AdWorkbench({
 			});
 		});
 		const clips = catalogClips({ shots, catalog: latest, previous: t.clips });
-		requireReadyFootage(
-			timelineRows({ shots, catalog: latest, failures: t.failures }),
-		);
+		const rows = timelineRows({ shots, catalog: latest, failures: t.failures });
+		requireReadyFootage(rows);
+		const conflict = durationConflict(rows, t.durationConstraint);
+		if (conflict) throw Error(conflict);
 		if (
 			shots.some(
 				(s, i) => s.candidateIds.join() !== t.shots[i].candidateIds.join(),
@@ -1364,6 +1580,9 @@ export function AdWorkbench({
 	}: {
 		t: AdTask;
 		name:
+			| "timeline_adjust"
+			| "timeline_restore"
+			| "timeline_rollback"
 			| "timeline_generate"
 			| "timeline_replace_shot"
 			| "timeline_reorder"
@@ -1401,6 +1620,7 @@ export function AdWorkbench({
 			operationId: name + "/" + source.id,
 			confirmation,
 			validateTarget: async () => {
+				abort.current?.signal.throwIfAborted();
 				if (editor.project.getActiveOrNull()?.metadata.id !== t.projectId)
 					return { result: "conflict", value: "请回到所属项目再确认。" };
 				const saved = (await loadTasks(t.projectId)).find(
@@ -1414,11 +1634,13 @@ export function AdWorkbench({
 							(saved?.revision ?? "已移除") +
 							"。请核对最新版本。",
 					};
+				const baselineScene = saved.sceneId ?? (name === "timeline_restore" && scope.baselineVersion === workingParent(saved)
+					? saved.versions?.find((version) => version.number === scope.baselineVersion)?.sceneId : undefined);
 				if (
 					name !== "timeline_generate" &&
-					(!t.sceneId ||
-						saved.sceneId !== t.sceneId ||
-						readAdTimeline({ editor, sceneId: t.sceneId })?.revision !==
+					(!baselineScene ||
+						baselineScene !== scope.sceneId ||
+						readAdTimeline({ editor, sceneId: baselineScene })?.revision !==
 							scope.expectedRevision)
 				)
 					return {
@@ -1432,7 +1654,7 @@ export function AdWorkbench({
 							"。请重新预览。",
 					};
 			},
-			execute: async () => ({ result: "success", value: await apply() }),
+			execute: async () => { abort.current?.signal.throwIfAborted(); return { result: "success", value: await apply() }; },
 		});
 		if (
 			receipt.status !== "completed" ||
@@ -1458,6 +1680,11 @@ export function AdWorkbench({
 			runId?: string;
 		};
 	}) {
+		const pendingCondition = conditionWait(script);
+		if (pendingCondition) throw Error(pendingCondition);
+		const conflict = durationConflict(timelineRows({ shots: script.shots,
+			catalog: { products: catalog.products, clips: Object.values(script.clips) }, failures: script.failures }), script.durationConstraint);
+		if (conflict) throw Error(conflict);
 		const sceneId =
 			script.initial && script.sceneId && !script.receipt
 				? script.sceneId
@@ -1465,7 +1692,8 @@ export function AdWorkbench({
 		await editorWrite({
 			t: script,
 			name: "timeline_generate",
-			scope: { sceneId, allowed: allowedClips(script) },
+			scope: { sceneId, allowed: allowedClips(script), priorSceneId: editor.scenes.getActiveScene().id,
+				priorSettings: structuredClone(editor.project.getActive().settings) },
 			source,
 			apply: () =>
 				generateConfirmed({
@@ -1474,7 +1702,7 @@ export function AdWorkbench({
 					operationId: "timeline_generate/" + source.id,
 				}),
 		});
-		setHistory(false);
+		setOpenedVersion(undefined);
 		setOpen(false);
 		toast.success("初剪已保存，可在时间线预览和导出。");
 	}
@@ -1487,6 +1715,8 @@ export function AdWorkbench({
 		operationId: string;
 		sceneId: string;
 	}) {
+		const pendingCondition = conditionWait(script);
+		if (pendingCondition) throw Error(pendingCondition);
 		const inProject = () =>
 			editor.project.getActiveOrNull()?.metadata.id === projectId;
 		if (!inProject() || script.projectId !== projectId)
@@ -1503,6 +1733,8 @@ export function AdWorkbench({
 			catalog: live,
 			failures: t.failures,
 		});
+		const conflict = durationConflict(rows, t.durationConstraint);
+		if (conflict) throw Error(conflict);
 		return navigator.locks.request("opencut-ad-scene-" + sceneId, async () => {
 			const latest = (await loadTasks(projectId)).find(
 				(saved) => saved.id === t.id,
@@ -1520,7 +1752,7 @@ export function AdWorkbench({
 				sceneId,
 				title: t.productName + " · 广告初剪",
 			});
-			await put(actualTask({ task: t, receipt }));
+			await publishGenerated({ t, receipt });
 			return receipt;
 		});
 	}
@@ -1583,7 +1815,7 @@ export function AdWorkbench({
 	}
 	async function send({
 		message,
-		turns,
+		turns, shotReference,
 		signal,
 		chatId,
 		messageId,
@@ -1598,8 +1830,11 @@ export function AdWorkbench({
 	}: ChatTurn) {
 		return work({
 			label: "正在理解消息…",
+			aiOperationId: messageId,
 			fn: async (activeSignal) => {
-				const projectReply = await dispatchProjectChat({
+				const copyReply = pendingBrief && (pendingBrief.ambiguousBody !== undefined || pendingBrief.awaitingCopy)
+					? suppliedCopyReply(message) : undefined;
+				const projectReply = copyReply === undefined && await dispatchProjectChat({
 					turn: {
 						messageId,
 						conversationId: chatId,
@@ -1614,10 +1849,11 @@ export function AdWorkbench({
 					await reload();
 					return projectReply;
 				}
-				const fixed = fixedChatPlan(message);
+				const preview = previewTimelineRequest(message);
+				const fixed = copyReply === undefined && !preview ? fixedChatPlan(message) : undefined;
 				if (fixed?.action === "unsupported" || fixed?.action === "export_guide")
 					return { text: fixed.text, pendingBrief };
-				if (fixed?.action === "answer") return { text: fixed.text };
+				if (fixed?.action === "answer" && !timelineRequest(message) && !requestsShotDeletion(message)) return { text: fixed.text };
 				let libraryError = "";
 				const live = await latestCatalog(scope).catch((e) => {
 					libraryError = messageOf(e);
@@ -1627,6 +1863,11 @@ export function AdWorkbench({
 				let current = scopedTasks.find(
 					(t) => t.id === (linkedTaskId ?? draftId),
 				);
+				if (copyReply !== undefined && pendingBrief) {
+					if (libraryError) throw Error(libraryError);
+					return draftInChat({ conversationId: chatId, traceId: messageId, live, signal: activeSignal, chatId: draftId, current, scope,
+						brief: { ...pendingBrief, copy: copyReply, ambiguousBody: undefined, awaitingCopy: false } });
+				}
 				if (
 					!current &&
 					!linkedTaskId &&
@@ -1657,6 +1898,135 @@ export function AdWorkbench({
 							})),
 						} satisfies WaitingSlot,
 					};
+				if (preview) {
+					if (!current?.receipt) return { text: "请指定已生成时间线的制作任务，以便预览调整。" };
+					return { taskId: current.id, text: "调整方案为「" + preview + "」。当前时间线修订 " + current.receipt.revision +
+						"。确认执行时请发送上述操作。" };
+				}
+				const timeline = timelineRequest(message);
+				if (timeline) {
+					if (!current) return { text: "请指定要处理的制作任务。" };
+					if (scope !== projectId) return { text: "请先打开该任务所属工程。" };
+					const t = current;
+					const source = { kind: "user-message" as const, id: messageId, text: message, runId };
+					if (timeline.kind === "undo_paused") {
+						const original = await lastPausedTimelineWrite({ projectId: scope, taskId: t.id });
+						const input = original?.input;
+						if (!original || !input) return { text: "没有找到这个任务已叫停的工程操作。当前分镜修订为 " + t.revision + "。" };
+						const stored = (await storageService.loadProject({ id: scope }))?.project;
+						if (!stored) return { text: "无法核实原工程。" };
+						const originalId = original.operationId;
+						const targetId = String(input.targetSceneId ?? input.sceneId);
+						const scene = stored.scenes.find((item) => item.id === targetId);
+						const actual = readAdTimeline({ editor, sceneId: targetId });
+						if (original.receipt.name === "timeline_adjust") {
+							const adjustment = t.adjustments?.find((item) => item.operationId === originalId) ??
+								(scene?.tracks.main.adAdjustment?.operationId === originalId ? scene.tracks.main.adAdjustment : undefined);
+							if (!adjustment) return { text: actual?.revision === input.expectedRevision ?
+								"原调整没有写入，时间线仍是当时的修订。" : "未能核实该次调整的效果，请核对当前场景。" };
+							if (!actual || t.sceneId !== targetId) return { text: "当前场景与叫停操作的目标不同。" };
+							const target = { sceneId: targetId, expectedRevision: actual.revision, restore: adjustment,
+								operationId: "timeline_adjust/" + messageId, message, field: adjustment.field };
+							const restored = await editorWrite({ t, name: "timeline_adjust", scope: target, source,
+								apply: () => adjustAdTimeline({ editor, ...target }) });
+							await syncTimeline({ sceneId: restored.sceneId });
+							return { taskId: t.id, text: "已恢复叫停调整前的" + ({ speed: "倍速", scale: "缩放", canvas: "画布尺寸" }[adjustment.field]) + "，场景修订 " + restored.revision + "。" };
+						}
+						const prior = await readStoryboardSnapshot({ kind: "draft", projectId: scope, taskId: t.id, revision: Number(input.storyboardRevision) });
+						if (!prior || typeof input.priorSceneId !== "string" || !input.priorSettings)
+							return { text: "未找到完整的执行前快照，保留当前时间线与工作稿。" };
+						const priorSceneId = input.priorSceneId;
+						if (!stored.scenes.some((item) => item.id === priorSceneId)) return { text: "执行前的场景已移除，无法恢复。" };
+						if (!scene) {
+							if (t.generationOperationId !== originalId) return { text: "这次操作没有写入新场景，原工作稿仍可用。" };
+							if (t.revision !== prior.revision + 1) return { text: "工作稿已有后续编辑，请核对需要恢复的范围。" };
+							await put({ ...prior, revision: t.revision, versions: t.versions, adjustments: t.adjustments }, messageId + "/rollback-draft");
+							return { taskId: t.id, text: "已撤回叫停操作的草稿准备步骤，工程没有新增场景。" };
+						}
+						const marker = scene.tracks.main.adGeneration;
+						if (!actual || marker?.operationId !== originalId || marker.revision !== actual.revision ||
+							t.generationOperationId !== originalId || t.sceneId !== targetId || t.revision > prior.revision + 2)
+							return { text: "目标场景或工作稿已有后续改动，请明确恢复范围。" };
+						const target = { sceneId: targetId, expectedRevision: actual.revision, originalOperationId: originalId, priorSceneId };
+						await editorWrite({ t, name:"timeline_rollback", scope:target, source, apply: async () => {
+							const result = await recoverTimelineWrite({ projectId:scope, name:"timeline_rollback", paused:false,
+								input:{ ...target, storyboardId:t.id, storyboardRevision:t.revision }, operationId:"timeline_rollback/" + messageId });
+							if (!result) throw Error("当前恢复范围待核对。");
+							if (typeof result.value === "string") throw Error(result.value);
+							return result.value;
+						} });
+						return { taskId: t.id, text: "已恢复叫停操作前的工作稿和工程场景。" };
+					}
+					if (timeline.kind === "property") {
+						if (!t.sceneId || !t.receipt) return { text: "请先生成要调整的时间线。" };
+						const rowId = timeline.shot === undefined ? undefined : t.receipt.shots[timeline.shot - 1]?.id;
+						if ((timeline.shot !== undefined && !rowId) || (!rowId && !timeline.all && !timeline.undo && t.receipt.shots.length > 1))
+							return { text: "请明确要调整第几镜，或指定全片。" };
+						const restore = timeline.undo ? t.adjustments?.findLast((a) => a.sceneId === t.sceneId &&
+							a.field === timeline.field && (!rowId || a.changes.some((c) => c.rowId === rowId))) : undefined;
+						if (timeline.undo && !restore) return { text: "当前场景没有可核实的这项调整记录。" };
+						const ids = timeline.field === "canvas" ? canvasSceneIds({ editor, sceneId: t.sceneId }) : undefined;
+						if (ids && ids.length > 1 && !timeline.projectWide)
+							return { text: "当前工程有 " + ids.length + " 个使用画布的场景。请指明整个项目，例如「把整个项目的画布尺寸改为720×1280」或「恢复整个项目的画布尺寸」。" };
+						const target = { sceneId: t.sceneId, expectedRevision: t.receipt.revision, rowId, value: timeline.value,
+							...(ids && { sceneIds: ids, canvasSize: timeline.canvasSize, expectedCanvas: editor.project.getActive().settings.canvasSize }),
+							field: timeline.field, restore, operationId: "timeline_adjust/" + messageId, message };
+						const receipt = await editorWrite({ t, name: "timeline_adjust", scope: target, source,
+							apply: () => adjustAdTimeline({ editor, ...target }) });
+						await syncTimeline({ sceneId: receipt.sceneId });
+						return { taskId: t.id, text: "已保存时间线调整，修订 " + receipt.revision + "。" };
+					}
+					const snapshot = await readStoryboardSnapshot({ kind: "version", projectId: scope, taskId: t.id, revision: timeline.version });
+					if (!snapshot) return { text: "本任务找不到已发布的 V" + timeline.version + "。" };
+					const sourceDraft = versionContent(snapshot.task);
+					if (timeline.kind === "copy") {
+						function locate({ rows, locator }: { rows: AdShot[]; locator: string }) {
+							const number = locator.match(/^第\s*(\d+)/);
+							return number ? rows.slice(Number(number[1]) - 1, Number(number[1])) :
+								rows.filter((r) => r.subtitle.includes(locator.slice(1, -1)));
+						}
+						const from = locate({ rows: sourceDraft.shots, locator: timeline.source });
+						const to = locate({ rows: t.shots, locator: timeline.target });
+						if (from.length !== 1 || to.length !== 1) {
+							const side = from.length !== 1 ? "source" as const : "target" as const;
+							const rows = side === "source" ? sourceDraft.shots : t.shots;
+							const matches = side === "source" ? from : to;
+							const choices = (matches.length ? matches : rows).map((row) => ({ id: row.id, label: "第" + (rows.indexOf(row) + 1) + "镜" }));
+							return { taskId: t.id, text: side === "source" ? "请指出 V" + timeline.version + " 中的来源镜号。" :
+								"请指出当前稿的目标镜号。", waitingSlot: { field: "historyShot", request: message, choices,
+									historyChoice: { taskId: t.id, revision: t.revision, version: timeline.version,
+										source: timeline.source, target: timeline.target, side } } satisfies WaitingSlot };
+						}
+						const next = await put({ ...detachDraft(t), shots: t.shots.map((row) => row.id === to[0].id ? { ...from[0], id: row.id } : row),
+							clips: { ...t.clips, ...sourceDraft.clips }, failures: Object.fromEntries(Object.entries(t.failures).filter(([key]) => key !== to[0].id)) }, "copy/" + messageId);
+						return { taskId: next.id, text: "已将 V" + timeline.version + " 的" + timeline.source + "保存到当前稿" + timeline.target + "。" };
+					}
+					const parentVersion = workingParent(t);
+					const parent = t.versions?.find((version) => version.number === parentVersion);
+					const previousSceneId = t.sceneId ?? parent?.sceneId;
+					const baseReceipt = previousSceneId && readAdTimeline({ editor, sceneId: previousSceneId });
+					if (!previousSceneId || !baseReceipt) return { text: "请先定位要恢复的当前已生成时间线。" };
+					const priorSettings = structuredClone(editor.project.getActive().settings);
+					const authorizedSettingsScenes = timeline.projectWide ? canvasSceneIds({ editor, sceneId: previousSceneId }) : [previousSceneId];
+					if (!timeline.projectWide && !sameRenderSettings({ left: priorSettings, right: snapshot.settings }) &&
+						canvasSceneIds({ editor, sceneId: previousSceneId }).length > 1)
+						return { taskId: t.id, text: "V" + timeline.version + " 的画布、帧率或背景与当前工程不同，恢复会影响其他场景。若同意，请发送「回到V" + timeline.version + "重新生成并同步整个项目的设置」。" };
+					const operationId = "timeline_restore/" + messageId;
+					const sceneId = crypto.randomUUID();
+					const expectedRevision = t.receipt?.revision ?? baseReceipt.revision;
+					await editorWrite({ t, name: "timeline_restore", scope: { sceneId: previousSceneId, expectedRevision, baselineVersion: parent?.number,
+						sourceVersion: timeline.version, sourceRevision: snapshot.version.revision, targetSceneId: sceneId,
+						priorSceneId: editor.scenes.getActiveScene().id, priorSettings, authorizedSettingsScenes },
+						source, apply: async () => {
+							const reserved = await put({ ...t, ...sourceDraft, failures: snapshot.task.failures, initial: sourceDraft,
+								parentVersion: timeline.version, sceneId, receipt: undefined, generationOperationId: operationId });
+							const result = await restoreAdTimeline({ editor, source: snapshot.scene, settings: snapshot.settings,
+								sceneId, operationId, storyboardRevision: reserved.revision - 1, baselineSceneId: previousSceneId, expectedSettings: priorSettings, authorizedSettingsScenes });
+							await publishGenerated({ t: reserved, receipt: result });
+							return result;
+						} });
+					return { taskId: t.id, text: "已依据 V" + timeline.version + " 的脚本、片段和时间线恢复并生成新版本。" };
+				}
 				const reference = message.match(/@(?:当前)?分镜脚本「([^」]+)」/);
 				const sceneRef = message.match(/@场景「([^」]+)」/);
 				const project = (await storageService.loadProject({ id: scope }))
@@ -1670,6 +2040,19 @@ export function AdWorkbench({
 				)
 					return { text: "指定的项目、脚本或场景与任务归属不符，请重新选择。" };
 				const shotNumber = mentionedShot(message);
+				if (requestsShotDeletion(message)) {
+					if (!current || !current.shots.length) return { text: "当前没有可删除镜头的工作稿。" };
+					if (scope !== projectId) return { text: "请先打开这份工作稿所属工程。" };
+					const referred = shotReference?.taskId === current.id && shotReference.revision === current.revision
+						? current.shots.find((shot) => shot.id === shotReference.shotId) : undefined;
+					const shot = shotNumber ? current.shots[shotNumber - 1] : referred ?? (current.shots.length === 1 ? current.shots[0] : undefined);
+					if (!shot) return { taskId: current.id, text: "请选择要从当前草稿删除的镜头。", waitingSlot: {
+						field: "shot", request: "删除这个镜头", shotChoiceBase: { taskId: current.id, revision: current.revision }, choices: current.shots.map((row, i) => ({ id: row.id, label: "第 " + (i + 1) + " 镜" })),
+					} satisfies WaitingSlot };
+					await saveStoryboard({ t: current, draft: current.shots.filter((row) => row.id !== shot.id),
+						signal: activeSignal, operationId: messageId + "/delete-shot" });
+					return { taskId: current.id, text: "已从草稿删除第 " + (current.shots.indexOf(shot) + 1) + " 镜。" };
+				}
 				const specified = shotNumber
 					? current?.shots[shotNumber - 1]
 					: undefined;
@@ -1685,6 +2068,7 @@ export function AdWorkbench({
 					if (!specified)
 						return { text: current ? missingShot : "本项目尚未起草分镜。" };
 					return {
+						taskId: current!.id, shotReference: { taskId: current!.id, revision: current!.revision, shotId: specified.id },
 						text:
 							"第 " +
 							shotNumber +
@@ -1693,6 +2077,70 @@ export function AdWorkbench({
 								specified.gap ||
 								"已查询到 " + specified.candidateIds.length + " 个候选。"),
 					};
+				}
+				if (current && !pendingBrief && !asksForExplanation(message)) {
+					const instruction = productionRequest(message).instruction;
+					const crop = authorizedTrim(instruction);
+					if (crop) {
+						if (!crop.shot || !crop.range || !crop.omitted)
+							return { text: "请明确指定镜号、原片保留时码和接受省略的阶段，例如「同意第 2 镜保留原片 3–5 秒，接受省略准备阶段」。" };
+						const row = current.shots[targetIndex("第" + crop.shot + "镜", current.shots)];
+						if (!row?.chosenRange || row.selection?.protocol !== "v3.1") return { text: "该镜还没有已取证的可裁片段。" };
+						const range = trimRange(row.chosenRange, crop.range);
+						const proof = await api.command<{ reason: string; evidence: NonNullable<AdShot["selection"]>["evidence"] }>({
+							projectId: scope, name: "verifyAuthorizedTrim", signal: activeSignal, input: {
+								...range, protocol: "v3.1", taskId: current.id, shotId: row.id,
+								queryId: row.selection.queryId, criteriaRevision: row.selection.criteriaRevision,
+								omitted: crop.omitted, original: row.chosenRange, messageId,
+							},
+						});
+						const reason = proof.reason + "。经用户确认省略：" + crop.omitted;
+						const updated = { ...row, chosenRange: range, selection: { ...row.selection, reason, evidence: proof.evidence,
+							trim: { messageId, omitted: crop.omitted, previous: row.chosenRange, reason: proof.reason } } };
+						const next = await put({ ...detachDraft(current), shots: current.shots.map((s) => s.id === row.id ? updated : s) }, messageId + "/trim");
+						const conflict = durationConflict(timelineRows({ shots: next.shots, catalog: { ...live, clips: Object.values(next.clips) }, failures: next.failures }), next.durationConstraint);
+						return { taskId: next.id, text: "第 " + crop.shot + " 镜已保存原片 " + range.sourceIn + "–" + range.sourceOut + " 秒。" + reason + (conflict ? "\n" + conflict : "") };
+					}
+					const limit = readDurationConstraint(instruction);
+					if (limit && !requestsNewStoryboard(instruction) && /总时长|成片时长|硬性时长/.test(instruction)) {
+						const next = await put({ ...detachDraft(current), durationConstraint: limit }, messageId + "/duration");
+						const reason = durationConflict(timelineRows({ shots: next.shots, catalog: { ...live, clips: Object.values(next.clips) }, failures: next.failures }), limit);
+						return { taskId: next.id, text: reason ?? "已保存成片时长要求，当前采用区间符合要求。" };
+					}
+					const changes = changeConditions(current, productionRequest(message).instruction, messageId, live);
+					if (changes) {
+						if (!changes.shots || !changes.conditions) {
+							return { text: changes.message,
+								waitingSlot: changes.message.includes("哪几镜") ? {
+									field: "detail", request: message, modelField: "镜头范围",
+								} satisfies WaitingSlot : undefined };
+						}
+						const conflicts = await reviewCaptionTags({ shots: changes.shots.filter((s) => {
+							const before = current!.shots.find((row) => row.id === s.id);
+							return !!before && (JSON.stringify(s.tags) !== JSON.stringify(before.tags) || (!!before.tagConflicts?.length && changes.affected?.includes(s.id)));
+						}), signal: activeSignal, engine });
+						const blocked = Object.entries(conflicts).map(([id, list]) => "第 " + (changes.shots!.findIndex((s) => s.id === id) + 1) +
+							" 镜字幕与标签「" + list.map((c) => c.tag).join("、") + "」冲突。" + list.map((c) => c.reason).join("；"));
+						const revised = changes.shots.map((s) => changes.affected?.includes(s.id)
+							? { ...s, tagConflicts: conflicts[s.id] ?? [], ...(conflicts[s.id] && { stale: true, gap: "字幕与标签待确认" }) } : s);
+						const defaultSku = changes.applied ? changes.conditions.defaults.skuId?.value : undefined;
+						const sku = live.products.find((product) => product.id === current!.productId)?.skus.find((option) => option.id === defaultSku);
+						const next = await put({ ...(changes.applied ? detachDraft(current) : current),
+							...(typeof defaultSku === "string" && { skuId: defaultSku, skuName: sku?.name ?? defaultSku }),
+							conditions: changes.conditions, shots: revised }, messageId + "/conditions");
+						if (changes.affected?.length && !changes.missing) {
+							const checked = await searchRows({ taskId: next.id, projectId: scope, rows: next.shots.filter((row) => changes.affected!.includes(row.id) && !conflicts[row.id] && !conditionWait({ ...next, shots: [row] })),
+								rowsForContext: next.shots, copy: selectionCopy(next), catalog: live, signal: activeSignal, runId });
+							activeSignal.throwIfAborted();
+							const byId = new Map(checked.shots.map((shot) => [shot.id, shot]));
+							const shots = next.shots.map((shot) => byId.get(shot.id) ?? shot);
+							const failures = { ...next.failures };
+							for (const id of changes.affected) delete failures[id];
+							await put({ ...next, shots, failures: { ...failures, ...checked.failures },
+								clips: catalogClips({ shots, catalog: live, previous: next.clips }) }, messageId + "/condition-results");
+						}
+						return { taskId: next.id, text: blocked.length ? blocked.join("\n") + " 请指定保留的字幕或将冲突标签替换成哪一项。" : changes.message };
+					}
 				}
 				if (classifyConversation(message) === "script_adjust") {
 					if (!current)
@@ -1763,7 +2211,7 @@ export function AdWorkbench({
 						selectedIds: null,
 						candidateIds: [],
 					};
-					const checked = await searchRows({
+					const checked = await searchRows({ taskId: current.id,
 						projectId: scope,
 						rows: [changed],
 						rowsForContext: current.shots,
@@ -1971,6 +2419,7 @@ export function AdWorkbench({
 					};
 				}
 				const startNewDraft = (query: string) => {
+					const parsed = productionRequest(query);
 					if (libraryError) throw new Error(libraryError);
 					const redraw = !!current && /重写|重新起草|重起草|重做整/.test(query);
 					const existingScript =
@@ -1980,6 +2429,7 @@ export function AdWorkbench({
 							? message
 							: undefined;
 					return draftInChat({
+						conversationId: chatId,
 						traceId: messageId,
 						brief: {
 							operationId: runId + "/draft",
@@ -1989,13 +2439,14 @@ export function AdWorkbench({
 										.map((shot) => shot.voiceover || shot.subtitle)
 										.filter(Boolean)
 										.join("\n"))
-								: undefined,
+								: parsed.copy ?? copyFromMessage(query),
+							ambiguousBody: parsed.ambiguousBody,
 							query: redraw ? current!.query + "\n" + query : query,
 							existingScript:
 								existingScript ??
 								(redraw ? current!.existingScript : undefined),
 							focus:
-								statedFocus(message) ?? (redraw ? current!.focus : undefined),
+								statedFocus(parsed.instruction) ?? (redraw ? current!.focus : undefined),
 							productId: current?.productId,
 							skuId: current?.skuId,
 						},
@@ -2033,8 +2484,17 @@ export function AdWorkbench({
 					!/[?？]|^(为什么|如何|怎么)/.test(trimmed)
 				) {
 					if (libraryError) throw new Error(libraryError);
+					if (pendingBrief.ambiguousBody !== undefined)
+						return draftInChat({
+						conversationId: chatId,
+							traceId: messageId, live, signal: activeSignal, chatId: draftId, current, scope,
+							brief: { ...pendingBrief, ambiguousBody: undefined,
+								copy: /^(?:全部|整段|原文)(?:采用|保留)[。！! ]*$/.test(trimmed)
+									? pendingBrief.ambiguousBody : (copyFromMessage(message) ?? message) },
+						});
 					if (pendingBrief.awaitingGoal)
 						return draftInChat({
+						conversationId: chatId,
 							traceId: messageId,
 							brief: {
 								...pendingBrief,
@@ -2051,6 +2511,7 @@ export function AdWorkbench({
 						});
 					if (pendingBrief.awaitingCopy)
 						return draftInChat({
+						conversationId: chatId,
 							traceId: messageId,
 							brief: {
 								...pendingBrief,
@@ -2072,6 +2533,7 @@ export function AdWorkbench({
 					);
 					if (focus || isScopeReply)
 						return draftInChat({
+						conversationId: chatId,
 							traceId: messageId,
 							brief: { ...pendingBrief, focus: focus ?? pendingBrief.focus },
 							live,
@@ -2460,7 +2922,7 @@ export function AdWorkbench({
 							row &&
 							searchCriteria(row) !== searchCriteria(scoped.shots[target])
 						) {
-							const checked = await searchRow({
+							const checked = await searchRow({ taskId: scoped.id,
 								projectId: scope,
 								runId: messageId,
 								copy: selectionCopy(scoped),
@@ -2588,7 +3050,7 @@ export function AdWorkbench({
 						taskId: current.id,
 						text: "可打开该项目的分镜脚本核对候选和缺口。",
 					};
-				selectTask(current.id);
+				selectTask({ selected: current.id });
 				return {
 					taskId: current.id,
 					text: current.receipt
@@ -2599,8 +3061,42 @@ export function AdWorkbench({
 			external: signal,
 		});
 	}
+	async function resumeConversation({ sourceId, sourceProjectId, chatId, signal }: Parameters<React.ComponentProps<typeof ChatSidebar>["onResume"]>[0]) {
+		const checkpoint = await readDraftCheckpoint(sourceId);
+		if (!checkpoint) return work({ label: "正在核对项目任务…", external: signal, fn: async (activeSignal) => {
+			let native = await editorTurnOperation({ projectId: sourceProjectId, messageId: sourceId });
+			if (native) {
+				if (sourceProjectId !== projectId) throw Error("请回到原操作所属工程核对结果。");
+				if (native.receipt.status === "running" || native.receipt.status === "unknown") {
+					await reconcileSavedTimelineOperations({ projectId, drafts: await loadTasks(projectId), resumeMissing: recoverTimelineWrite });
+					native = await editorTurnOperation({ projectId, messageId: sourceId });
+				}
+				if (native?.receipt.status === "completed") {
+					await reload();
+					return { taskId: String(native.input?.storyboardId),
+						text: "已核对并补回原工程操作的完成回执。" + (typeof native.receipt.value === "object" && native.receipt.value && "revision" in native.receipt.value ? "场景修订 " + native.receipt.value.revision + "。" : "") };
+				}
+				throw Error(native?.receipt.message ?? "原工程操作效果待核实。");
+			}
+			const result = await resumeProjectChat({ messageId: sourceId, sourceProjectId, conversationId: chatId, signal: activeSignal });
+			await reload();
+			return result;
+		} });
+		if (checkpoint.projectId !== sourceProjectId || checkpoint.conversationId !== chatId) throw Error("原操作属于另一个制作任务。");
+		if (checkpoint.reply) return checkpoint.reply;
+		return work({ label: "正在恢复分镜制作…", external: signal, aiOperationId: sourceId, fn: async (activeSignal) => {
+			const current = (await loadTasks(sourceProjectId)).find((task) => task.id === checkpoint.draftId);
+			if (current && current.draftOperationId === checkpoint.brief.operationId)
+				return { taskId: current.id, text: "已核对原操作保存的分镜，可打开查看。" };
+			if ((current?.revision ?? 0) !== checkpoint.revision) throw Error("原草稿修订已改变，请重新确认需要继续的操作。");
+			return draftInChat({ traceId: sourceId, conversationId: chatId, chatId: checkpoint.draftId,
+				brief: checkpoint.brief, current, scope: sourceProjectId,
+				live: await latestCatalog(sourceProjectId), signal: activeSignal });
+		} });
+	}
+
 	function inspect(shot: AdShot) {
-		if (task) setInspector({ shot, task, historical: history });
+		if (task) setInspector({ shot, task: openedVersion?.task ?? task, historical: history });
 	}
 	const locked = !!status;
 	return (
@@ -2613,22 +3109,8 @@ export function AdWorkbench({
 				status={status}
 				onStop={() => abort.current?.abort()}
 				onSend={send}
-				onResume={({ sourceId, sourceProjectId, chatId, signal }) =>
-					work({
-						label: "正在核对项目任务…",
-						fn: async (activeSignal) => {
-							const result = await resumeProjectChat({
-								messageId: sourceId,
-								conversationId: chatId,
-								sourceProjectId,
-								signal: activeSignal,
-							});
-							await reload();
-							return result;
-						},
-						external: signal,
-					})
-				}
+				onResume={resumeConversation}
+				versionTasks={tasks}
 				onOpenTask={selectTask}
 				collapsed={collapsed}
 				onFold={onFold}
@@ -2651,6 +3133,7 @@ export function AdWorkbench({
 					if (!locked) {
 						setOpen(v);
 						if (!v) {
+							openingStoryboard.current++;
 							setInspector(undefined);
 							setEditing(false);
 						}
@@ -2663,31 +3146,12 @@ export function AdWorkbench({
 							<Clapperboard size={21} />
 						</div>
 						<div>
-							<DialogTitle>分镜脚本</DialogTitle>
+							<DialogTitle>分镜脚本{openedVersion ? ` V${openedVersion.version.number}` : task?.unpublished ? " · 未生成新版本" : ""}</DialogTitle>
 							<DialogDescription className="sr-only">
 								核对分镜内容并选择候选片段。
 							</DialogDescription>
 						</div>
-						{!editing && task?.initial && task.receipt && (
-							<Tooltip>
-								<TooltipTrigger asChild>
-									<Button
-										variant="ghost"
-										size="icon"
-										className="absolute top-5 right-13 text-muted-foreground aria-pressed:bg-blue-500/10 aria-pressed:text-blue-600 dark:aria-pressed:text-blue-400"
-										aria-label="显示初始版本"
-										aria-pressed={history}
-										disabled={locked}
-										onClick={() => setHistory((visible) => !visible)}
-									>
-										<History />
-									</Button>
-								</TooltipTrigger>
-								<TooltipContent side="bottom" align="end">
-									显示初始版本
-								</TooltipContent>
-							</Tooltip>
-						)}
+
 					</div>
 					{(error || status) && (
 						<div className={error ? "ad-alert" : "ad-running"} role="status">
@@ -2701,7 +3165,7 @@ export function AdWorkbench({
 					) : editing ? (
 						<StoryboardEdit
 							key={task.id}
-							shots={task.shots}
+							shots={storyboard.shots}
 							catalog={catalog}
 							locked={locked}
 							onCancel={() => setEditing(false)}
@@ -2709,7 +3173,7 @@ export function AdWorkbench({
 								void action({
 									label: "正在保存分镜并更新候选…",
 									fn: (signal) =>
-										saveStoryboard({ t: task, draft: shots, signal }),
+										saveStoryboard({ t: task, draft: shots, signal, source: openedVersion?.task }),
 								})
 							}
 						/>
@@ -2780,7 +3244,7 @@ export function AdWorkbench({
 							)}
 							<div className="ad-script-scroll">
 								<ScriptTable
-									task={task}
+									task={openedVersion?.task ?? task}
 									shots={storyboard.shots}
 									catalog={catalog}
 									rows={reviewedRows}
@@ -2794,6 +3258,8 @@ export function AdWorkbench({
 									}
 								/>
 							</div>
+							{history && <div className="ad-footer"><button className="ad-secondary"
+								onClick={() => setEditing(true)} disabled={locked}>以此版本编辑</button></div>}
 							{!history && (
 								<div className="ad-footer">
 									<button
@@ -2882,13 +3348,13 @@ export function AdWorkbench({
 					shot={inspector.shot}
 					number={
 						(inspector.historical
-							? inspector.task.initial!.shots
+							? (inspector.task.initial ?? inspector.task).shots
 							: inspector.task.shots
 						).findIndex((s) => s.id === inspector.shot.id) + 1
 					}
 					clips={
 						inspector.historical
-							? inspector.task.initial!.clips
+							? (inspector.task.initial ?? inspector.task).clips
 							: inspector.task.clips
 					}
 					readOnly={inspector.historical}

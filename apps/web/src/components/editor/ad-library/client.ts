@@ -3,7 +3,7 @@ import { aiRequestHeaders, loadAiSettings } from "@/lib/ad-runtime/ai-settings-c
 
 const base = "/api/ad-library";
 const MEDIA_CHUNK_SIZE = 8 * 1024 * 1024;
-const modelCommands = new Set(["find_clips", "clip_search", "bindAsset", "asset_bind", "process_footage", "asset_process", "refreshAffectedAssets"]);
+const modelCommands = new Set(["verifyAuthorizedTrim", "find_clips", "select_shot", "bindAsset", "asset_bind", "process_footage", "asset_process", "refreshAffectedAssets"]);
 
 export class ApiError extends Error {
 	constructor(public body: { error?: string; code?: string; field?: string }) {
@@ -32,6 +32,7 @@ export const api = {
 		input?: object;
 		signal?: AbortSignal;
 	}) {
+		const retry = (name === "process_footage" || name === "asset_process") && "retryOf" in input;
 		return checked<T>(
 			await fetch(
 				base +
@@ -41,7 +42,7 @@ export const api = {
 					encodeURIComponent(projectId),
 				{
 					method: "POST",
-					headers: modelCommands.has(name) ? await aiRequestHeaders(signal) : { "Content-Type": "application/json" },
+					headers: modelCommands.has(name) && !retry ? await aiRequestHeaders(signal) : { "Content-Type": "application/json" },
 					body: JSON.stringify(input),
 					signal,
 				},

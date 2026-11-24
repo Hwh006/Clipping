@@ -60,7 +60,7 @@ export async function verifyNativeSubtitle({ page, projectId, draft, record }) {
 	const before = await read();
 	const row = before.receipt.shots[1];
 	assert.ok(row.subtitles[0].elementId);
-	await page.getByLabel("对话引擎").selectOption("local");
+	await page.getByLabel("AI 服务", { exact: true }).selectOption("local");
 	await sendEditorMessage(
 		page,
 		"把第二镜字幕改成『用后冲洗』，先给我看看",
@@ -113,12 +113,12 @@ export async function verifyNativeExport({
 	record,
 	installFixtures,
 }) {
-	await page.getByLabel("对话引擎").selectOption("local");
+	await page.getByLabel("AI 服务", { exact: true }).selectOption("local");
 	const projectUrl = page.url();
 	const second = await context.newPage();
 	await installFixtures(second, true);
 	await second.goto(projectUrl);
-	await second.getByLabel("对话引擎").selectOption("local");
+	await second.getByLabel("AI 服务", { exact: true }).selectOption("local");
 	const read = () => record(page, "opencut-ad-storyboards", "tasks", draft.id);
 	const initial = await read();
 	const scene = initial.sceneId;
@@ -201,7 +201,7 @@ export async function verifyNativeExport({
 }
 
 export async function verifyDraftCase({ page, projectId, record, scenario }) {
-	await page.getByLabel("对话引擎").selectOption("local");
+	await page.getByLabel("AI 服务", { exact: true }).selectOption("local");
 	const base = "请制作验收剪刀标准款的广告分镜，侧重使用演示，主推剪辣椒";
 	const keep = "用后冲洗。";
 	const original = "剪辣椒。剪辣椒。" + keep;
@@ -373,7 +373,7 @@ export async function verifySplitReplacement({
 	);
 	const [left, right] = split.receipt.shots[1].segments;
 	assert.equal(right.start, 4);
-	await page.getByLabel("对话引擎").selectOption("local");
+	await page.getByLabel("AI 服务", { exact: true }).selectOption("local");
 	const baseline = await readProject();
 	await sendEditorMessage(
 		page,
@@ -433,7 +433,7 @@ export async function verifyManualEdits({ page, projectId, draft, record }) {
 		await input.press("Enter");
 	}
 	const original = await read();
-	await page.getByLabel("对话引擎").selectOption("local");
+	await page.getByLabel("AI 服务", { exact: true }).selectOption("local");
 	await sendEditorMessage(
 		page,
 		"把第二镜字幕改成『第一轮』",
@@ -473,7 +473,7 @@ export async function verifyManualEdits({ page, projectId, draft, record }) {
 	assert.deepEqual(after.initial, original.initial);
 	await page.reload({ waitUntil: "commit", timeout: 90000 });
 	await page.getByText("请核对分镜。", { exact: true }).waitFor();
-	await page.getByLabel("对话引擎").selectOption("local");
+	await page.getByLabel("AI 服务", { exact: true }).selectOption("local");
 	const reloaded = await read();
 	assert.deepEqual(reloaded.receipt, after.receipt);
 	const savedProject = await record(
@@ -524,7 +524,7 @@ export async function verifyCompoundAndStaleOrder({
 	const read = () => record(page, "opencut-ad-storyboards", "tasks", draft.id);
 	const first = await read();
 	const message = "把第二镜字幕改成『一并修改』，再把第二镜移到第一镜";
-	await page.getByLabel("对话引擎").selectOption("local");
+	await page.getByLabel("AI 服务", { exact: true }).selectOption("local");
 	await sendEditorMessage(page, message, /请核对两个变化/);
 	const apply = page.getByRole("button", { name: "确认调整顺序", exact: true });
 	await apply.waitFor();
@@ -565,7 +565,7 @@ export async function verifyCompoundAndStaleOrder({
 	await second.close();
 	await page.reload({ waitUntil: "commit", timeout: 90000 });
 	await page.getByText("请核对分镜。", { exact: true }).waitFor();
-	await page.getByLabel("对话引擎").selectOption("local");
+	await page.getByLabel("AI 服务", { exact: true }).selectOption("local");
 	const currentOrder = changed.receipt.shots.map((s) => s.id);
 	const sourceIndex = changed.receipt.shots.findIndex(
 		(s) => s.subtitles?.length === 1,
@@ -639,7 +639,7 @@ export async function verifyGenerationRecovery({
 			await delay(75);
 		} while (Date.now() < deadline);
 		throw Error(
-			label +
+			label + " / " + (await page.locator("body").innerText()).slice(-1500) +
 				" " +
 				JSON.stringify(
 					(await operations()).map((o) => [
@@ -652,8 +652,9 @@ export async function verifyGenerationRecovery({
 	}
 	const stale = scenario === "recover-stale";
 	const reserved = scenario === "recover-reserved";
+	const written = stale || scenario === "recover-written";
 	await page.evaluate(
-		({ stale, reserved }) => {
+		({ written, reserved }) => {
 			const put = IDBObjectStore.prototype.put;
 			IDBObjectStore.prototype.put = function (value, ...args) {
 				const isReserved =
@@ -667,16 +668,17 @@ export async function verifyGenerationRecovery({
 				if (
 					reserved
 						? isNative
-						: isReserved && (stale ? value.receipt : !value.receipt)
+						: isReserved && (written ? value.receipt : !value.receipt)
 				) {
+					const tx = this.transaction;
 					const request = put.call(this, value, ...args);
-					this.transaction.abort();
+					request.addEventListener("success", () => tx.abort(), { once: true });
 					return request;
 				}
 				return put.call(this, value, ...args);
 			};
 		},
-		{ stale, reserved },
+		{ written, reserved },
 	);
 	await generation.click();
 	const op = await until("未读取到中断记录", async () =>
@@ -689,9 +691,9 @@ export async function verifyGenerationRecovery({
 	assert.deepEqual(op.receipt.confirmationSource.kind, "button");
 	assert.equal(
 		before.scenes.length,
-		projectBefore.scenes.length + (stale ? 1 : 0),
+		projectBefore.scenes.length + (written ? 1 : 0),
 	);
-	if (stale || reserved)
+	if (written || reserved)
 		assert.equal(interrupted.generationOperationId, op.operationId);
 	else assert.deepEqual(interrupted, draft);
 	const url = page.url();
@@ -740,6 +742,12 @@ export async function verifyGenerationRecovery({
 		assert.equal(updated.generationOperationId, op.operationId);
 		assert.equal(updated.receipt.revision, result.receipt.value.revision);
 		assert.equal(updated.revision, draft.revision + 2);
+		assert.equal(updated.versions.length, 1);
+		assert.equal(updated.versions[0].operationId, op.operationId);
+		if (written) {
+			await page.getByRole("button", { name:"查看分镜脚本 V1", exact:true }).waitFor();
+			assert.equal(await page.getByRole("button", { name:"查看分镜脚本 V1", exact:true }).count(), 1);
+		}
 	}
 	console.log(
 		"C19.6",
@@ -765,7 +773,7 @@ export async function verifyTargetedDraft({ page, projectId, draft, record }) {
 			queries.push(req.postDataJSON());
 	});
 	await page.keyboard.press("Escape");
-	await page.getByLabel("对话引擎").selectOption("local");
+	await page.getByLabel("AI 服务", { exact: true }).selectOption("local");
 	await sendEditorMessage(
 		page,
 		"把第二镜字幕改成『干净收好』",
@@ -854,7 +862,7 @@ export async function verifyDeniedGeneration({
 			url.pathname.startsWith("/editor/") && !url.pathname.endsWith(projectId),
 	);
 	const B = new URL(other.url()).pathname.split("/").at(-1);
-	await other.getByLabel("对话引擎").waitFor();
+	await other.getByLabel("AI 服务", { exact: true }).waitFor();
 	await other.close();
 	const project = (id) => record(page, "video-editor-projects", "projects", id);
 	const before = [await project(projectId), await project(B)];

@@ -1,0 +1,24 @@
+{
+  "fixture": "local MP4, Chrome, fixed trim reinspection response",
+  "originallyEstimated": 1.5,
+  "before": {
+    "range": [
+      1,
+      4
+    ],
+    "total": 6.25
+  },
+  "limit": 5.25,
+  "blockedBeforeWorkspaceWrite": true,
+  "after": {
+    "range": [
+      2,
+      4
+    ],
+    "omitted": "准备阶段",
+    "nextShotStart": 2,
+    "total": 5.25,
+    "version": 1
+  },
+  "checks": 1
+}

@@ -1,0 +1,269 @@
+{
+  "source": "IMG_5647.MP4",
+  "sha256": "8e113e8455a310cd3ee04195b8a921fe200977e9c0e9be3a6c0abd5d4ebb1d3f",
+  "model": "本地固定回包，无网络，图像读取真实源文件",
+  "results": [
+    {
+      "body": {
+        "taskId": "offline",
+        "shotId": "fda0ddcf-daa4-478e-9667-10b2dac2ef48",
+        "targetSkuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+        "queryId": "6ebe086b-7f28-4703-9093-4ce3a866c64b",
+        "criteriaRevision": 1,
+        "selection": {
+          "subtitle": "剪开整鸡。",
+          "visual": "只展示实际下剪至鸡身翻开。",
+          "durationSec": 2,
+          "tagRequirements": [],
+          "subject": "剪刀"
+        }
+      },
+      "range": {
+        "clipId": "2676b529-af2a-456b-8003-bf2d9f33eab0:1",
+        "assetId": "862608c4-7f19-473f-a920-7eeda3e20188",
+        "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+        "sourceFingerprint": "8e113e8455a310cd3ee04195b8a921fe200977e9c0e9be3a6c0abd5d4ebb1d3f",
+        "publishedRunId": "2676b529-af2a-456b-8003-bf2d9f33eab0",
+        "sourceIn": 8.005,
+        "sourceOut": 15.5
+      },
+      "segments": [
+        {
+          "ordinal": 1,
+          "fromSec": 3.5,
+          "toSec": 8.5,
+          "usability": "usable"
+        },
+        {
+          "ordinal": 2,
+          "fromSec": 8.5,
+          "toSec": 12.5,
+          "usability": "usable"
+        },
+        {
+          "ordinal": 3,
+          "fromSec": 12.5,
+          "toSec": 15.5,
+          "usability": "usable"
+        }
+      ],
+      "cited": [
+        8.005,
+        10.006667,
+        15.01
+      ],
+      "trace": [
+        {
+          "tool": "clip_search",
+          "assets": [
+            "862608c4-7f19-473f-a920-7eeda3e20188"
+          ],
+          "pending": []
+        },
+        {
+          "tool": "get_frames",
+          "assetId": "862608c4-7f19-473f-a920-7eeda3e20188",
+          "supplement": false,
+          "reads": [
+            {
+              "requestedAtSec": 7.5,
+              "frameAtSec": 7.505,
+              "imageId": 0
+            },
+            {
+              "requestedAtSec": 8,
+              "frameAtSec": 8.005,
+              "imageId": 1
+            },
+            {
+              "requestedAtSec": 10,
+              "frameAtSec": 10.006667,
+              "imageId": 2
+            },
+            {
+              "requestedAtSec": 15,
+              "frameAtSec": 15.01,
+              "imageId": 3
+            }
+          ],
+          "reason": "实际帧先粗查准备、定位、切开与翻开结果。"
+        },
+        {
+          "tool": "get_frames",
+          "assetId": "862608c4-7f19-473f-a920-7eeda3e20188",
+          "supplement": true,
+          "window": {
+            "fromSec": 7,
+            "toSec": 15.51
+          },
+          "reads": [
+            {
+              "requestedAtSec": 7.8,
+              "frameAtSec": 7.805,
+              "imageId": 4
+            }
+          ],
+          "reason": "7.5 到 8 秒间隔超过 0.3 秒，补查两者之间。"
+        }
+      ],
+      "reason": "采用可确认切口的 8.005 秒，之前属定位和试探，实际起点可能略早；15.01 秒鸡身翻开。",
+      "ruleHash": "7c073992a58525ba1b8267e21447cf88615b8eaf0b49c80ae354b6fff9031461"
+    },
+    {
+      "body": {
+        "taskId": "offline",
+        "shotId": "79601636-4ecd-433a-afe7-7f46c85c4c6a",
+        "targetSkuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+        "queryId": "7235299d-8131-440b-8520-f052ae38fe17",
+        "criteriaRevision": 1,
+        "selection": {
+          "subtitle": "剪开整鸡。",
+          "visual": "保留准备动作，从剪刀靠近至鸡身翻开。",
+          "durationSec": 2,
+          "tagRequirements": [],
+          "subject": "剪刀"
+        }
+      },
+      "range": {
+        "clipId": "2676b529-af2a-456b-8003-bf2d9f33eab0:1",
+        "assetId": "862608c4-7f19-473f-a920-7eeda3e20188",
+        "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+        "sourceFingerprint": "8e113e8455a310cd3ee04195b8a921fe200977e9c0e9be3a6c0abd5d4ebb1d3f",
+        "publishedRunId": "2676b529-af2a-456b-8003-bf2d9f33eab0",
+        "sourceIn": 3.501667,
+        "sourceOut": 15.5
+      },
+      "segments": [
+        {
+          "ordinal": 1,
+          "fromSec": 3.5,
+          "toSec": 8.5,
+          "usability": "usable"
+        },
+        {
+          "ordinal": 2,
+          "fromSec": 8.5,
+          "toSec": 12.5,
+          "usability": "usable"
+        },
+        {
+          "ordinal": 3,
+          "fromSec": 12.5,
+          "toSec": 15.5,
+          "usability": "usable"
+        }
+      ],
+      "cited": [
+        3.501667,
+        7.505,
+        10.006667,
+        15.01
+      ],
+      "trace": [
+        {
+          "tool": "clip_search",
+          "assets": [
+            "862608c4-7f19-473f-a920-7eeda3e20188"
+          ],
+          "pending": []
+        },
+        {
+          "tool": "get_frames",
+          "assetId": "862608c4-7f19-473f-a920-7eeda3e20188",
+          "supplement": false,
+          "reads": [
+            {
+              "requestedAtSec": 3.5,
+              "frameAtSec": 3.501667,
+              "imageId": 0
+            },
+            {
+              "requestedAtSec": 7.5,
+              "frameAtSec": 7.505,
+              "imageId": 1
+            },
+            {
+              "requestedAtSec": 10,
+              "frameAtSec": 10.006667,
+              "imageId": 2
+            },
+            {
+              "requestedAtSec": 15,
+              "frameAtSec": 15.01,
+              "imageId": 3
+            }
+          ],
+          "reason": "实际帧先粗查准备、定位、切开与翻开结果。"
+        }
+      ],
+      "reason": "用户要求保留准备，从刀尖靠近开始，保留至鸡身翻开。",
+      "ruleHash": "7c073992a58525ba1b8267e21447cf88615b8eaf0b49c80ae354b6fff9031461"
+    }
+  ],
+  "sparseSampleLimit": {
+    "fromSec": 8.005,
+    "toSec": 15.5,
+    "reason": "7.505 秒定位，8.005 秒已有切口。请求 7.9 秒仍得 8.005 秒。受采样精度限制，实际起效可能略早于 8.005 秒。",
+    "trace": [
+      {
+        "tool": "clip_search",
+        "assets": [
+          "862608c4-7f19-473f-a920-7eeda3e20188"
+        ],
+        "pending": []
+      },
+      {
+        "tool": "get_frames",
+        "assetId": "862608c4-7f19-473f-a920-7eeda3e20188",
+        "supplement": false,
+        "reads": [
+          {
+            "requestedAtSec": 7.3,
+            "frameAtSec": 7.505,
+            "imageId": 0
+          },
+          {
+            "requestedAtSec": 7.81,
+            "frameAtSec": 8.005,
+            "imageId": 1
+          },
+          {
+            "requestedAtSec": 10,
+            "frameAtSec": 10.006667,
+            "imageId": 2
+          },
+          {
+            "requestedAtSec": 15,
+            "frameAtSec": 15.01,
+            "imageId": 3
+          }
+        ],
+        "reason": "粗查起效及结果"
+      },
+      {
+        "tool": "get_frames",
+        "assetId": "862608c4-7f19-473f-a920-7eeda3e20188",
+        "supplement": true,
+        "window": {
+          "fromSec": 6.8,
+          "toSec": 15.51
+        },
+        "reads": [
+          {
+            "requestedAtSec": 7.9,
+            "frameAtSec": 8.005,
+            "imageId": 1
+          }
+        ],
+        "reason": "起效前后相隔 0.5 秒，再读中间。"
+      }
+    ]
+  },
+  "playback": {
+    "frameCount": 224,
+    "first": 8.038333,
+    "last": 15.476667,
+    "resultFrame": 15.01
+  },
+  "recordingSha256": "e34a1843d9e49cb7efdcd85d23a37652c1685b92e1a0ca20691b8eccabb65fe8"
+}

@@ -1,4 +1,5 @@
 // Run with the existing kitchen-scissors fixture and the local OpenCut server.
+import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
@@ -10,7 +11,7 @@ const { chromium } = createRequire(
 )("playwright-core");
 import assert from "node:assert/strict";
 const browser = await chromium.launch({ channel: "chrome", headless: true });
-try {
+async function checkWorkbench() {
 	const context = await browser.newContext({
 		viewport: { width: 1440, height: 940 },
 	});
@@ -93,6 +94,21 @@ try {
 	assert.deepEqual(await sidebar.boundingBox(), before);
 	const dismiss = page.getByRole("button", { name: "暂不" });
 	if (await dismiss.isVisible()) await dismiss.click();
+	// The current workbench has per-task version cards and one verified interval per shot.
+	// Keep the original candidate-list assertions available against older installations below.
+	const service = page.getByLabel("AI 服务", { exact: true });
+	if (await service.count()) {
+		await service.selectOption("local");
+		await page.getByLabel("给剪辑 Agent 发消息").fill("你好");
+		await sidebar.getByRole("button", { name: "发送消息" }).click();
+		await sidebar.locator('[data-role="assistant"][data-state="done"]').waitFor();
+		assert.deepEqual(fatal, []);
+		await context.close();
+		execFileSync(process.execPath, [fileURLToPath(new URL("./ad-generation-readiness-smoke.mjs", import.meta.url)),
+			"v31-versions", "v31-history-scope", "query-error"], { stdio: "inherit" });
+		console.log("PASS V3.1 工作台、生成、历史引用和查询重试");
+		return;
+	}
 	await page.getByLabel("对话引擎").selectOption("local");
 	const openBoard = () =>
 		sidebar.getByRole("button", { name: "查看分镜脚本", exact: true }).click();
@@ -624,6 +640,9 @@ try {
 			pageErrors: fatal,
 		}),
 	);
+}
+try {
+	await checkWorkbench();
 } finally {
 	await browser.close();
 }

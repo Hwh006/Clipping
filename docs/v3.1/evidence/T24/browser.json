@@ -1,0 +1,962 @@
+{
+  "model": "in-process fixed responses",
+  "N1": [
+    {
+      "name": "IMG_5647.MP4",
+      "frameCount": 36,
+      "ruleId": "8d8677428c5dc5a474c49027c5eb4e2525b3ae5e1febf46d1fe8a922062edfde",
+      "uploadCategory": "操作演示",
+      "returnedTags": [
+        "展示对象/厨房剪",
+        "展示对象/整鸡",
+        "操作阶段/剪鸡",
+        "内容类别/操作呈现/剪鸡"
+      ]
+    },
+    {
+      "name": "IMG_1886.MP4",
+      "frameCount": 15,
+      "ruleId": "34a0468e21a4e5d18522eb275e295bd44c0b1f9729e2f313dc6919fd10fa2873",
+      "uploadCategory": "产品展示",
+      "returnedTags": [
+        "展示对象/厨房剪",
+        "状态/并列悬挂",
+        "内容类别/展示呈现/摆拍"
+      ]
+    }
+  ],
+  "N4": [
+    {
+      "shot": "62b5f4f2-cfb4-419f-b389-c95f3661312e",
+      "asset": "IMG_5647.MP4",
+      "frameCount": 0,
+      "action": "get_frames",
+      "range": [
+        null,
+        null
+      ]
+    },
+    {
+      "shot": "8cea85ac-7f38-4b71-bb56-9e6c301ab9fb",
+      "asset": "IMG_1886.MP4",
+      "frameCount": 0,
+      "action": "get_frames",
+      "range": [
+        null,
+        null
+      ]
+    },
+    {
+      "shot": "62b5f4f2-cfb4-419f-b389-c95f3661312e",
+      "asset": "IMG_5647.MP4",
+      "frameCount": 2,
+      "action": "select",
+      "range": [
+        8.005,
+        15.51
+      ]
+    },
+    {
+      "shot": "8cea85ac-7f38-4b71-bb56-9e6c301ab9fb",
+      "asset": "IMG_1886.MP4",
+      "frameCount": 2,
+      "action": "select",
+      "range": [
+        5.508333,
+        6.516667
+      ]
+    },
+    {
+      "shot": "8cea85ac-7f38-4b71-bb56-9e6c301ab9fb",
+      "asset": "IMG_1886.MP4",
+      "frameCount": 0,
+      "action": "get_frames",
+      "range": [
+        null,
+        null
+      ]
+    },
+    {
+      "shot": "8cea85ac-7f38-4b71-bb56-9e6c301ab9fb",
+      "asset": "IMG_1886.MP4",
+      "frameCount": 2,
+      "action": "select",
+      "range": [
+        5.508333,
+        6.516667
+      ]
+    },
+    {
+      "shot": "62b5f4f2-cfb4-419f-b389-c95f3661312e",
+      "asset": "IMG_5647.MP4",
+      "frameCount": 0,
+      "action": "get_frames",
+      "range": [
+        null,
+        null
+      ]
+    },
+    {
+      "shot": "62b5f4f2-cfb4-419f-b389-c95f3661312e",
+      "asset": "IMG_5647.MP4",
+      "frameCount": 2,
+      "action": "select",
+      "range": [
+        8.005,
+        15.51
+      ]
+    },
+    {
+      "shot": "62b5f4f2-cfb4-419f-b389-c95f3661312e",
+      "asset": "IMG_5647.MP4",
+      "frameCount": 0,
+      "action": "get_frames",
+      "range": [
+        null,
+        null
+      ]
+    },
+    {
+      "shot": "62b5f4f2-cfb4-419f-b389-c95f3661312e",
+      "asset": "IMG_5647.MP4",
+      "frameCount": 2,
+      "action": "select",
+      "range": [
+        8.005,
+        15.51
+      ]
+    },
+    {
+      "shot": "62b5f4f2-cfb4-419f-b389-c95f3661312e",
+      "asset": "IMG_1886.MP4",
+      "frameCount": 0,
+      "action": "get_frames",
+      "range": [
+        null,
+        null
+      ]
+    },
+    {
+      "shot": "62b5f4f2-cfb4-419f-b389-c95f3661312e",
+      "asset": "IMG_1886.MP4",
+      "frameCount": 2,
+      "action": "select",
+      "range": [
+        5.508333,
+        6.516667
+      ]
+    },
+    {
+      "shot": "62b5f4f2-cfb4-419f-b389-c95f3661312e",
+      "asset": "IMG_1886.MP4",
+      "frameCount": 0,
+      "action": "get_frames",
+      "range": [
+        null,
+        null
+      ]
+    },
+    {
+      "shot": "62b5f4f2-cfb4-419f-b389-c95f3661312e",
+      "asset": "IMG_1886.MP4",
+      "frameCount": 2,
+      "action": "select",
+      "range": [
+        5.508333,
+        6.516667
+      ]
+    },
+    {
+      "shot": "62b5f4f2-cfb4-419f-b389-c95f3661312e",
+      "asset": "IMG_1886.MP4",
+      "frameCount": 0,
+      "action": "get_frames",
+      "range": [
+        null,
+        null
+      ]
+    },
+    {
+      "shot": "62b5f4f2-cfb4-419f-b389-c95f3661312e",
+      "asset": "IMG_1886.MP4",
+      "frameCount": 2,
+      "action": "select",
+      "range": [
+        5.508333,
+        6.516667
+      ]
+    }
+  ],
+  "chat": [
+    {
+      "text": "请为厨房剪刀磁吸款制作广告视频，沿用原文。\n文案是：\n整鸡剪开给你看\n\n三把剪刀并列挂好",
+      "answer": "剪辑 Agent\n\n 这条广告希望侧重使用演示，还是外观展示？\n\n使用演示\n外观展示"
+    },
+    {
+      "text": "侧重使用演示，直接采用上述原文，保留原字原行。",
+      "answer": "剪辑 Agent\n\n 已新建脚本，按「使用演示」起草 2 镜，可打开分镜预览候选并确认。\n\n运行记录（5）\n查看分镜脚本"
+    },
+    {
+      "text": "第2镜倍速改为2倍",
+      "answer": "剪辑 Agent\n\n 已保存时间线调整，修订 4db7a0ca。\n\n运行记录（1）\n查看分镜脚本"
+    },
+    {
+      "text": "第2镜尺寸改为80%",
+      "answer": "剪辑 Agent\n\n 已保存时间线调整，修订 c92874a0。\n\n运行记录（1）\n查看分镜脚本"
+    },
+    {
+      "text": "恢复第2镜倍速",
+      "answer": "剪辑 Agent\n\n 已保存时间线调整，修订 c77f76a9。\n\n运行记录（1）\n查看分镜脚本"
+    },
+    {
+      "text": "恢复到V1",
+      "answer": "剪辑 Agent\n\n \n\n运行记录（1）\n查看分镜脚本 V3"
+    },
+    {
+      "text": "将第1镜的标签改为展示对象/厨房剪",
+      "answer": "剪辑 Agent\n\n 已保存标签。涉及 1 镜。\n\n运行记录（1）\n查看分镜脚本"
+    },
+    {
+      "text": "第一镜画面追加看清厨房剪",
+      "answer": "剪辑 Agent\n\n 已保存画面要求。涉及 1 镜。\n\n运行记录（1）\n查看分镜脚本"
+    },
+    {
+      "text": "第1镜字幕改为剪开鸡身",
+      "answer": "剪辑 Agent\n\n 第 1 镜字幕已改为「剪开鸡身」，场景修订 78284134。\n\n运行记录（1）\n查看分镜脚本"
+    },
+    {
+      "text": "第一镜画面追加看清松手",
+      "answer": "剪辑 Agent\n\n 已保存画面要求。涉及 1 镜。\n\n运行记录（1）\n查看分镜脚本"
+    }
+  ],
+  "stages": [
+    {
+      "stage": "upload-bind-publish",
+      "name": "IMG_5647.MP4",
+      "assetId": "01034176-7591-4334-a9f4-3f12b37b8731",
+      "runId": "dd0d6218-177e-40af-a483-49cd220af823"
+    },
+    {
+      "stage": "upload-bind-publish",
+      "name": "IMG_1886.MP4",
+      "assetId": "71419d1d-0bf9-4c65-9401-16d0bc22ab97",
+      "runId": "e2f50bc6-2dba-4ef3-b3d6-54880962d2b5"
+    },
+    {
+      "stage": "original-script-and-saved-selection",
+      "task": "500cbee4-5b53-4eac-a618-11e91779eb9d",
+      "shots": [
+        {
+          "id": "62b5f4f2-cfb4-419f-b389-c95f3661312e",
+          "text": "整鸡剪开给你看",
+          "estimate": 1.4,
+          "range": {
+            "clipId": "dd0d6218-177e-40af-a483-49cd220af823:1",
+            "assetId": "01034176-7591-4334-a9f4-3f12b37b8731",
+            "skuId": "19cde2b5-5d2d-4a9e-862e-cdf9fe1a8d5e",
+            "sourceFingerprint": "8e113e8455a310cd3ee04195b8a921fe200977e9c0e9be3a6c0abd5d4ebb1d3f",
+            "publishedRunId": "dd0d6218-177e-40af-a483-49cd220af823",
+            "sourceIn": 8.005,
+            "sourceOut": 15.51
+          }
+        },
+        {
+          "id": "8cea85ac-7f38-4b71-bb56-9e6c301ab9fb",
+          "text": "三把剪刀并列挂好",
+          "estimate": 1.6,
+          "range": {
+            "clipId": "e2f50bc6-2dba-4ef3-b3d6-54880962d2b5:1",
+            "assetId": "71419d1d-0bf9-4c65-9401-16d0bc22ab97",
+            "skuId": "19cde2b5-5d2d-4a9e-862e-cdf9fe1a8d5e",
+            "sourceFingerprint": "d266a8430a33f6a8675a8b8d3c262ba3531bc3beaab01e9bf192946338c43032",
+            "publishedRunId": "e2f50bc6-2dba-4ef3-b3d6-54880962d2b5",
+            "sourceIn": 5.508333,
+            "sourceOut": 6.516667
+          }
+        }
+      ]
+    },
+    {
+      "stage": "second-shot-preview",
+      "sourceTime": 5.645282
+    },
+    {
+      "stage": "manual-preview-boundary",
+      "trimmedTo": 15.5
+    },
+    {
+      "stage": "manual-end-after-refresh",
+      "sourceOut": 15.5,
+      "player": {
+        "currentTime": 15.5,
+        "paused": true
+      }
+    },
+    {
+      "stage": "timeline-generation",
+      "receipt": {
+        "sceneId": "e97f48f8-9274-489b-8997-57175cca8fa3",
+        "generation": {
+          "operationId": "timeline_generate/9ffc555a-d402-4aa9-a6f6-95cd39665a3c",
+          "storyboardRevision": 2,
+          "revision": "459ee488",
+          "settings": {
+            "fps": {
+              "numerator": 30,
+              "denominator": 1
+            },
+            "canvasSize": {
+              "width": 1080,
+              "height": 1920
+            },
+            "canvasSizeMode": "preset",
+            "lastCustomCanvasSize": null,
+            "originalCanvasSize": {
+              "width": 1080,
+              "height": 1920
+            },
+            "background": {
+              "type": "color",
+              "color": "#000000"
+            }
+          }
+        },
+        "revision": "459ee488",
+        "shots": [
+          {
+            "id": "62b5f4f2-cfb4-419f-b389-c95f3661312e",
+            "start": 0,
+            "duration": 7.495,
+            "segments": [
+              {
+                "elementId": "aef19f28-b8f5-4d2f-a49e-fbcdc317a786",
+                "mediaId": "88f2aa8a-241b-4cc1-968b-142395e5c642",
+                "clipId": "dd0d6218-177e-40af-a483-49cd220af823:1",
+                "sourceName": "IMG_5647.MP4",
+                "sourceUrl": "/api/ad-library/media?ref=assets%2Fad-library%2Foriginals%2F01034176-7591-4334-a9f4-3f12b37b8731%2FIMG_5647.MP4&projectId=b1c00c95-cf69-40d6-bf85-9a837bf15966",
+                "sourceIn": 8.005,
+                "sourceOut": 15.5,
+                "start": 0,
+                "duration": 7.495,
+                "tags": [
+                  "展示对象/厨房剪",
+                  "展示对象/整鸡",
+                  "操作阶段/剪鸡",
+                  "内容类别/操作呈现/剪鸡"
+                ]
+              }
+            ],
+            "gap": false,
+            "queryFailed": false,
+            "subtitles": [
+              {
+                "elementId": "ec988967-3c3f-4346-b01e-3984137b4051",
+                "text": "整鸡剪开给你看",
+                "start": 0,
+                "duration": 7.495
+              }
+            ]
+          },
+          {
+            "id": "8cea85ac-7f38-4b71-bb56-9e6c301ab9fb",
+            "start": 7.495,
+            "duration": 1.0083333333333337,
+            "segments": [
+              {
+                "elementId": "216558c3-bd2e-4b5f-9c53-340aaaa2e683",
+                "mediaId": "a6448db6-e726-479a-a03d-ef98e6cf0790",
+                "clipId": "e2f50bc6-2dba-4ef3-b3d6-54880962d2b5:1",
+                "sourceName": "IMG_1886.MP4",
+                "sourceUrl": "/api/ad-library/media?ref=assets%2Fad-library%2Foriginals%2F71419d1d-0bf9-4c65-9401-16d0bc22ab97%2FIMG_1886.MP4&projectId=b1c00c95-cf69-40d6-bf85-9a837bf15966",
+                "sourceIn": 5.508333333333334,
+                "sourceOut": 6.5166666666666675,
+                "start": 7.495,
+                "duration": 1.0083333333333333,
+                "tags": [
+                  "展示对象/厨房剪",
+                  "状态/并列悬挂",
+                  "内容类别/展示呈现/摆拍"
+                ]
+              }
+            ],
+            "gap": false,
+            "queryFailed": false,
+            "subtitles": [
+              {
+                "elementId": "7dcdc564-7d8b-476d-bda0-9d040f0c2b0b",
+                "text": "三把剪刀并列挂好",
+                "start": 7.495,
+                "duration": 1.0083333333333333
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "stage": "saved-tag-conflict",
+      "shot": "8cea85ac-7f38-4b71-bb56-9e6c301ab9fb",
+      "revision": 5,
+      "conflict": [
+        {
+          "tag": "状态/并列悬挂",
+          "reason": "字幕与标签对同一画面的包含要求相反"
+        }
+      ],
+      "n4Calls": 0
+    },
+    {
+      "stage": "mock-caption-tag-review",
+      "shots": [
+        {
+          "id": "8cea85ac-7f38-4b71-bb56-9e6c301ab9fb",
+          "subtitle": "三把厨房剪并列挂好",
+          "tags": [
+            "状态/并列悬挂"
+          ]
+        }
+      ]
+    },
+    {
+      "stage": "single-shot-edit",
+      "task": "500cbee4-5b53-4eac-a618-11e91779eb9d",
+      "revision": 6,
+      "editedShotId": "8cea85ac-7f38-4b71-bb56-9e6c301ab9fb",
+      "queryCalls": [
+        {
+          "shot": "8cea85ac-7f38-4b71-bb56-9e6c301ab9fb",
+          "asset": "IMG_1886.MP4",
+          "frameCount": 0,
+          "action": "get_frames",
+          "range": [
+            null,
+            null
+          ]
+        },
+        {
+          "shot": "8cea85ac-7f38-4b71-bb56-9e6c301ab9fb",
+          "asset": "IMG_1886.MP4",
+          "frameCount": 2,
+          "action": "select",
+          "range": [
+            5.508333,
+            6.516667
+          ]
+        }
+      ]
+    },
+    {
+      "stage": "versions-and-adjustment",
+      "before": {
+        "version": 2,
+        "scene": "e150e692-3edc-4c94-83fd-a412c948cf41",
+        "adjustments": [],
+        "elements": [
+          {
+            "id": "9ad1155a-c0ac-4d0b-a814-9926f194a758",
+            "row": "62b5f4f2-cfb4-419f-b389-c95f3661312e",
+            "mediaId": "88f2aa8a-241b-4cc1-968b-142395e5c642",
+            "start": 0,
+            "duration": 899400,
+            "trimStart": 960600,
+            "trimEnd": 210117,
+            "speed": 1,
+            "scale": 1
+          },
+          {
+            "id": "8860c2c7-4af2-4be3-87a5-575d92aa2d1f",
+            "row": "8cea85ac-7f38-4b71-bb56-9e6c301ab9fb",
+            "mediaId": "a6448db6-e726-479a-a03d-ef98e6cf0790",
+            "start": 899400,
+            "duration": 121000,
+            "trimStart": 661000,
+            "trimEnd": 14735,
+            "speed": 1,
+            "scale": 1
+          }
+        ]
+      },
+      "faster": {
+        "version": 2,
+        "scene": "e150e692-3edc-4c94-83fd-a412c948cf41",
+        "adjustments": [
+          {
+            "operationId": "timeline_adjust/2805cbf8-5029-406b-9a5c-1d9d252ce8ad",
+            "message": "第2镜倍速改为2倍",
+            "field": "speed",
+            "sceneId": "e150e692-3edc-4c94-83fd-a412c948cf41",
+            "beforeRevision": "899d2c78",
+            "afterRevision": "4db7a0ca",
+            "changes": [
+              {
+                "id": "8860c2c7-4af2-4be3-87a5-575d92aa2d1f",
+                "rowId": "8cea85ac-7f38-4b71-bb56-9e6c301ab9fb",
+                "mediaId": "a6448db6-e726-479a-a03d-ef98e6cf0790",
+                "trimStart": 661000,
+                "trimEnd": 14735,
+                "before": [
+                  1,
+                  1
+                ],
+                "after": [
+                  2,
+                  2
+                ]
+              }
+            ]
+          }
+        ],
+        "elements": [
+          {
+            "id": "9ad1155a-c0ac-4d0b-a814-9926f194a758",
+            "row": "62b5f4f2-cfb4-419f-b389-c95f3661312e",
+            "mediaId": "88f2aa8a-241b-4cc1-968b-142395e5c642",
+            "start": 0,
+            "duration": 899400,
+            "trimStart": 960600,
+            "trimEnd": 210117,
+            "speed": 1,
+            "scale": 1
+          },
+          {
+            "id": "8860c2c7-4af2-4be3-87a5-575d92aa2d1f",
+            "row": "8cea85ac-7f38-4b71-bb56-9e6c301ab9fb",
+            "mediaId": "a6448db6-e726-479a-a03d-ef98e6cf0790",
+            "start": 899400,
+            "duration": 60500,
+            "trimStart": 661000,
+            "trimEnd": 14735,
+            "speed": 2,
+            "scale": 1
+          }
+        ]
+      },
+      "scaled": {
+        "version": 2,
+        "scene": "e150e692-3edc-4c94-83fd-a412c948cf41",
+        "adjustments": [
+          {
+            "operationId": "timeline_adjust/2805cbf8-5029-406b-9a5c-1d9d252ce8ad",
+            "message": "第2镜倍速改为2倍",
+            "field": "speed",
+            "sceneId": "e150e692-3edc-4c94-83fd-a412c948cf41",
+            "beforeRevision": "899d2c78",
+            "afterRevision": "4db7a0ca",
+            "changes": [
+              {
+                "id": "8860c2c7-4af2-4be3-87a5-575d92aa2d1f",
+                "rowId": "8cea85ac-7f38-4b71-bb56-9e6c301ab9fb",
+                "mediaId": "a6448db6-e726-479a-a03d-ef98e6cf0790",
+                "trimStart": 661000,
+                "trimEnd": 14735,
+                "before": [
+                  1,
+                  1
+                ],
+                "after": [
+                  2,
+                  2
+                ]
+              }
+            ]
+          },
+          {
+            "operationId": "timeline_adjust/51a5afdf-3849-4b16-86dc-6e25558e2be3",
+            "message": "第2镜尺寸改为80%",
+            "field": "scale",
+            "sceneId": "e150e692-3edc-4c94-83fd-a412c948cf41",
+            "beforeRevision": "4db7a0ca",
+            "afterRevision": "c92874a0",
+            "changes": [
+              {
+                "id": "8860c2c7-4af2-4be3-87a5-575d92aa2d1f",
+                "rowId": "8cea85ac-7f38-4b71-bb56-9e6c301ab9fb",
+                "mediaId": "a6448db6-e726-479a-a03d-ef98e6cf0790",
+                "trimStart": 661000,
+                "trimEnd": 14735,
+                "before": [
+                  1,
+                  1
+                ],
+                "after": [
+                  0.8,
+                  0.8
+                ]
+              }
+            ]
+          }
+        ],
+        "elements": [
+          {
+            "id": "9ad1155a-c0ac-4d0b-a814-9926f194a758",
+            "row": "62b5f4f2-cfb4-419f-b389-c95f3661312e",
+            "mediaId": "88f2aa8a-241b-4cc1-968b-142395e5c642",
+            "start": 0,
+            "duration": 899400,
+            "trimStart": 960600,
+            "trimEnd": 210117,
+            "speed": 1,
+            "scale": 1
+          },
+          {
+            "id": "8860c2c7-4af2-4be3-87a5-575d92aa2d1f",
+            "row": "8cea85ac-7f38-4b71-bb56-9e6c301ab9fb",
+            "mediaId": "a6448db6-e726-479a-a03d-ef98e6cf0790",
+            "start": 899400,
+            "duration": 60500,
+            "trimStart": 661000,
+            "trimEnd": 14735,
+            "speed": 2,
+            "scale": 0.8
+          }
+        ]
+      },
+      "restored": {
+        "version": 2,
+        "scene": "e150e692-3edc-4c94-83fd-a412c948cf41",
+        "adjustments": [
+          {
+            "operationId": "timeline_adjust/2805cbf8-5029-406b-9a5c-1d9d252ce8ad",
+            "message": "第2镜倍速改为2倍",
+            "field": "speed",
+            "sceneId": "e150e692-3edc-4c94-83fd-a412c948cf41",
+            "beforeRevision": "899d2c78",
+            "afterRevision": "4db7a0ca",
+            "changes": [
+              {
+                "id": "8860c2c7-4af2-4be3-87a5-575d92aa2d1f",
+                "rowId": "8cea85ac-7f38-4b71-bb56-9e6c301ab9fb",
+                "mediaId": "a6448db6-e726-479a-a03d-ef98e6cf0790",
+                "trimStart": 661000,
+                "trimEnd": 14735,
+                "before": [
+                  1,
+                  1
+                ],
+                "after": [
+                  2,
+                  2
+                ]
+              }
+            ]
+          },
+          {
+            "operationId": "timeline_adjust/51a5afdf-3849-4b16-86dc-6e25558e2be3",
+            "message": "第2镜尺寸改为80%",
+            "field": "scale",
+            "sceneId": "e150e692-3edc-4c94-83fd-a412c948cf41",
+            "beforeRevision": "4db7a0ca",
+            "afterRevision": "c92874a0",
+            "changes": [
+              {
+                "id": "8860c2c7-4af2-4be3-87a5-575d92aa2d1f",
+                "rowId": "8cea85ac-7f38-4b71-bb56-9e6c301ab9fb",
+                "mediaId": "a6448db6-e726-479a-a03d-ef98e6cf0790",
+                "trimStart": 661000,
+                "trimEnd": 14735,
+                "before": [
+                  1,
+                  1
+                ],
+                "after": [
+                  0.8,
+                  0.8
+                ]
+              }
+            ]
+          },
+          {
+            "operationId": "timeline_adjust/c232c71f-e927-44e0-b08b-53377daed8f9",
+            "message": "恢复第2镜倍速",
+            "field": "speed",
+            "sceneId": "e150e692-3edc-4c94-83fd-a412c948cf41",
+            "beforeRevision": "c92874a0",
+            "afterRevision": "c77f76a9",
+            "changes": [
+              {
+                "id": "8860c2c7-4af2-4be3-87a5-575d92aa2d1f",
+                "rowId": "8cea85ac-7f38-4b71-bb56-9e6c301ab9fb",
+                "mediaId": "a6448db6-e726-479a-a03d-ef98e6cf0790",
+                "trimStart": 661000,
+                "trimEnd": 14735,
+                "before": [
+                  2,
+                  2
+                ],
+                "after": [
+                  1,
+                  1
+                ]
+              }
+            ]
+          }
+        ],
+        "elements": [
+          {
+            "id": "9ad1155a-c0ac-4d0b-a814-9926f194a758",
+            "row": "62b5f4f2-cfb4-419f-b389-c95f3661312e",
+            "mediaId": "88f2aa8a-241b-4cc1-968b-142395e5c642",
+            "start": 0,
+            "duration": 899400,
+            "trimStart": 960600,
+            "trimEnd": 210117,
+            "speed": 1,
+            "scale": 1
+          },
+          {
+            "id": "8860c2c7-4af2-4be3-87a5-575d92aa2d1f",
+            "row": "8cea85ac-7f38-4b71-bb56-9e6c301ab9fb",
+            "mediaId": "a6448db6-e726-479a-a03d-ef98e6cf0790",
+            "start": 899400,
+            "duration": 121000,
+            "trimStart": 661000,
+            "trimEnd": 14735,
+            "speed": 1,
+            "scale": 0.8
+          }
+        ]
+      }
+    },
+    {
+      "stage": "restored-version",
+      "versions": [
+        {
+          "number": 1,
+          "operationId": "timeline_generate/9ffc555a-d402-4aa9-a6f6-95cd39665a3c",
+          "sceneId": "e97f48f8-9274-489b-8997-57175cca8fa3",
+          "revision": "459ee488",
+          "createdAt": 1795556447994
+        },
+        {
+          "number": 2,
+          "operationId": "timeline_generate/adf60dc1-80fb-470f-9451-eda667da5995",
+          "sceneId": "e150e692-3edc-4c94-83fd-a412c948cf41",
+          "revision": "899d2c78",
+          "createdAt": 1795556449308
+        },
+        {
+          "number": 3,
+          "operationId": "timeline_restore/0f222994-17e3-472a-854c-2357faab7fc5",
+          "sceneId": "c54de881-41db-42b6-ba15-41fa9bbcfd4d",
+          "revision": "459ee488",
+          "createdAt": 1795556449989
+        }
+      ],
+      "cards": [
+        "查看分镜脚本 V1",
+        "查看分镜脚本 V2",
+        "查看分镜脚本 V3"
+      ],
+      "fullRestoredEffectsHash": "70ef81d31fbc55edb1d478418192fb9cecc9150e6fbb7bcc7386673f712388fb"
+    },
+    {
+      "stage": "rendered-export",
+      "probe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "width": 1080,
+            "height": 1920,
+            "duration": "8.500000"
+          },
+          {
+            "codec_name": "aac",
+            "duration": "8.591383"
+          }
+        ],
+        "format": {
+          "duration": "8.591383"
+        }
+      },
+      "sha256": "7241b8ae6ee844831fe7f9f6c0621ccd5ed660210b54a8288139c12c2ef9188b"
+    },
+    {
+      "stage": "single-caption-tool",
+      "revision": 18,
+      "shot": {
+        "id": "62b5f4f2-cfb4-419f-b389-c95f3661312e",
+        "subtitle": "剪开鸡身",
+        "visual": "整鸡剪开给你看；看清厨房剪",
+        "tags": [
+          "展示对象/厨房剪"
+        ],
+        "explicitVisualRequirements": [
+          "看清厨房剪"
+        ],
+        "skuId": "19cde2b5-5d2d-4a9e-862e-cdf9fe1a8d5e",
+        "duration": 7.495,
+        "chosenRange": {
+          "clipId": "dd0d6218-177e-40af-a483-49cd220af823:1",
+          "assetId": "01034176-7591-4334-a9f4-3f12b37b8731",
+          "skuId": "19cde2b5-5d2d-4a9e-862e-cdf9fe1a8d5e",
+          "sourceFingerprint": "8e113e8455a310cd3ee04195b8a921fe200977e9c0e9be3a6c0abd5d4ebb1d3f",
+          "publishedRunId": "dd0d6218-177e-40af-a483-49cd220af823",
+          "sourceIn": 8.005,
+          "sourceOut": 15.51
+        }
+      },
+      "queryCalls": []
+    },
+    {
+      "stage": "mock-caption-tag-review",
+      "shots": [
+        {
+          "id": "62b5f4f2-cfb4-419f-b389-c95f3661312e",
+          "subtitle": "剪完挂回",
+          "tags": [
+            "展示对象/厨房剪"
+          ]
+        }
+      ]
+    },
+    {
+      "stage": "saved-subtitle-replaces-derived-visual",
+      "revision": 19,
+      "shot": {
+        "id": "62b5f4f2-cfb4-419f-b389-c95f3661312e",
+        "subtitle": "剪完挂回",
+        "visual": "剪完挂回；看清厨房剪",
+        "tags": [
+          "展示对象/厨房剪"
+        ],
+        "explicitVisualRequirements": [
+          "看清厨房剪"
+        ],
+        "skuId": "19cde2b5-5d2d-4a9e-862e-cdf9fe1a8d5e",
+        "duration": 7.495,
+        "chosenRange": {
+          "clipId": "e2f50bc6-2dba-4ef3-b3d6-54880962d2b5:1",
+          "assetId": "71419d1d-0bf9-4c65-9401-16d0bc22ab97",
+          "skuId": "19cde2b5-5d2d-4a9e-862e-cdf9fe1a8d5e",
+          "sourceFingerprint": "d266a8430a33f6a8675a8b8d3c262ba3531bc3beaab01e9bf192946338c43032",
+          "publishedRunId": "e2f50bc6-2dba-4ef3-b3d6-54880962d2b5",
+          "sourceIn": 5.508333,
+          "sourceOut": 6.516667
+        }
+      },
+      "queryCalls": [
+        {
+          "shot": "62b5f4f2-cfb4-419f-b389-c95f3661312e",
+          "asset": "IMG_1886.MP4",
+          "frameCount": 0,
+          "action": "get_frames",
+          "range": [
+            null,
+            null
+          ]
+        },
+        {
+          "shot": "62b5f4f2-cfb4-419f-b389-c95f3661312e",
+          "asset": "IMG_1886.MP4",
+          "frameCount": 2,
+          "action": "select",
+          "range": [
+            5.508333,
+            6.516667
+          ]
+        }
+      ]
+    },
+    {
+      "stage": "changed-estimate-keeps-explicit-visual",
+      "revision": 20,
+      "shot": {
+        "id": "62b5f4f2-cfb4-419f-b389-c95f3661312e",
+        "subtitle": "剪完挂回",
+        "visual": "剪完挂回；看清厨房剪",
+        "tags": [
+          "展示对象/厨房剪"
+        ],
+        "explicitVisualRequirements": [
+          "看清厨房剪"
+        ],
+        "skuId": "19cde2b5-5d2d-4a9e-862e-cdf9fe1a8d5e",
+        "duration": 3,
+        "chosenRange": {
+          "clipId": "e2f50bc6-2dba-4ef3-b3d6-54880962d2b5:1",
+          "assetId": "71419d1d-0bf9-4c65-9401-16d0bc22ab97",
+          "skuId": "19cde2b5-5d2d-4a9e-862e-cdf9fe1a8d5e",
+          "sourceFingerprint": "d266a8430a33f6a8675a8b8d3c262ba3531bc3beaab01e9bf192946338c43032",
+          "publishedRunId": "e2f50bc6-2dba-4ef3-b3d6-54880962d2b5",
+          "sourceIn": 5.508333,
+          "sourceOut": 6.516667
+        }
+      },
+      "queryCalls": [
+        {
+          "shot": "62b5f4f2-cfb4-419f-b389-c95f3661312e",
+          "asset": "IMG_1886.MP4",
+          "frameCount": 0,
+          "action": "get_frames",
+          "range": [
+            null,
+            null
+          ]
+        },
+        {
+          "shot": "62b5f4f2-cfb4-419f-b389-c95f3661312e",
+          "asset": "IMG_1886.MP4",
+          "frameCount": 2,
+          "action": "select",
+          "range": [
+            5.508333,
+            6.516667
+          ]
+        }
+      ]
+    },
+    {
+      "stage": "append-visual-requirement",
+      "revision": 22,
+      "shot": {
+        "id": "62b5f4f2-cfb4-419f-b389-c95f3661312e",
+        "subtitle": "剪完挂回",
+        "visual": "剪完挂回；看清厨房剪；看清松手",
+        "tags": [
+          "展示对象/厨房剪"
+        ],
+        "explicitVisualRequirements": [
+          "看清厨房剪",
+          "看清松手"
+        ],
+        "skuId": "19cde2b5-5d2d-4a9e-862e-cdf9fe1a8d5e",
+        "duration": 3,
+        "chosenRange": {
+          "clipId": "e2f50bc6-2dba-4ef3-b3d6-54880962d2b5:1",
+          "assetId": "71419d1d-0bf9-4c65-9401-16d0bc22ab97",
+          "skuId": "19cde2b5-5d2d-4a9e-862e-cdf9fe1a8d5e",
+          "sourceFingerprint": "d266a8430a33f6a8675a8b8d3c262ba3531bc3beaab01e9bf192946338c43032",
+          "publishedRunId": "e2f50bc6-2dba-4ef3-b3d6-54880962d2b5",
+          "sourceIn": 5.508333,
+          "sourceOut": 6.516667
+        }
+      },
+      "queryCalls": [
+        {
+          "shot": "62b5f4f2-cfb4-419f-b389-c95f3661312e",
+          "asset": "IMG_1886.MP4",
+          "frameCount": 0,
+          "action": "get_frames",
+          "range": [
+            null,
+            null
+          ]
+        },
+        {
+          "shot": "62b5f4f2-cfb4-419f-b389-c95f3661312e",
+          "asset": "IMG_1886.MP4",
+          "frameCount": 2,
+          "action": "select",
+          "range": [
+            5.508333,
+            6.516667
+          ]
+        }
+      ]
+    }
+  ],
+  "pageErrors": [],
+  "projectId": "b1c00c95-cf69-40d6-bf85-9a837bf15966"
+}

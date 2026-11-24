@@ -1,6 +1,6 @@
 import { randomUUID, createHash } from "node:crypto";
 import { createReadStream, createWriteStream, existsSync } from "node:fs";
-import { mkdir, rename, rm, stat } from "node:fs/promises";
+import { readFile, mkdir, rename, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import {
 	basename,
@@ -15,8 +15,9 @@ import { pipeline } from "node:stream/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { firstFrame } from "./thumbnail.mjs";
 import { initializeHome } from "./seed.mjs";
+import { verifiedSelection } from "./verified-selection.mjs";
 import { shotSelections } from "./shot-selections.mjs";
-import { preprocessingSkill, storyboardSelectionSkill } from "../../skills/registry.mjs";
+import { preprocessingSkill, legacySelectionPrompt, clipSelectionSkill } from "../../skills/registry.mjs";
 import { aiRouteForRequest, deepseekCredential } from "../ad-runtime/ai-settings.mjs";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
@@ -62,7 +63,7 @@ const sessionCommands = new Set([
 ]);
 
 const modelCommands = new Set([
-	"getMediaProfile", "saveMediaProfile", "find_clips", "clip_search",
+	"getMediaProfile", "saveMediaProfile", "find_clips", "select_shot", "verifyAuthorizedTrim",
 	"bindAsset", "asset_bind", "process_footage", "asset_process", "listAffectedAssets", "refreshAffectedAssets",
 ]);
 
@@ -74,6 +75,7 @@ async function aiProfileFor(request) {
 		transport: route.provider === "codex" ? "codex" : "api",
 		modelId: route.mediaModel,
 		aiRevision: route.revision,
+		credentialRef: route.credentialRef,
 		configured: true,
 	};
 }
@@ -128,12 +130,13 @@ async function openLibrary() {
 	if (existsSync(bin) && !process.env.PATH?.split(delimiter).includes(bin))
 		process.env.PATH = bin + delimiter + process.env.PATH;
 	process.env.OPENFILM_AD_LUNA_TRANSPORT ||= "codex";
-	const [{ openCatalog }, { createMediaService }, { inside, kindOf }, { validateSelection }] =
+	const [{ openCatalog }, { createMediaService }, { inside, kindOf }, { validateSelection, validateContinuousRange }, { requestLunaStructured }] =
 		await Promise.all([
 			oldModule("ad/catalog"),
 			oldModule("ad/media"),
 			oldModule("files"),
 			oldModule("ad/selection-rules"),
+			oldModule("ad/media-analysis"),
 		]);
 	const { projectId: id } = await initializeHome(
 		home,
@@ -142,8 +145,8 @@ async function openLibrary() {
 	);
 	const catalog = openCatalog(home);
 	const media = createMediaService(catalog, {
-		preprocessingSkill, selectionSkill: storyboardSelectionSkill, outputKind: "clip_index",
-		resolveDeepSeekKey: async () => (await deepseekCredential()).key,
+		preprocessingSkill, legacySelectionSkill: legacySelectionPrompt, outputKind: "clip_index",
+		resolveDeepSeekKey: async (reference) => (await deepseekCredential(reference)).key,
 	});
 	const library = { id, path: join(home, "media") };
 	const { db } = catalog;
@@ -169,6 +172,13 @@ async function openLibrary() {
 			SELECT 1 FROM opencut_project_asset_exclusion e WHERE e.assetId=a.assetId AND e.projectId=?
 		)
 	`);
+	const factsForSku = db.prepare(`
+		SELECT p.productId, p.name AS productName, p.basicInfo, p.functions, p.sellingPoints,
+			p.revision AS productRevision, s.skuId, s.name AS skuName, s.description AS skuDescription,
+			s.revision AS skuRevision
+		FROM sku s JOIN product p ON p.productId=s.productId
+		WHERE s.skuId=? AND p.status='active'
+	`);
 	const selectionWrites = shotSelections({
 		db,
 		validateSelection,
@@ -176,6 +186,24 @@ async function openLibrary() {
 			command("browseClips", { targetSkuId }, projectId, signal),
 		isCurrent: (projectId, range) =>
 			!!currentSelectionRange.get(id, range.assetId, range.publishRevision, projectId),
+	});
+	const authorizedFrameRead = Symbol("本镜已受理的补抽请求");
+	const verified = verifiedSelection({
+		db, validateContinuousRange, skill: clipSelectionSkill,
+		current: (projectId, clip) => !!currentSelectionRange.get(id, clip.assetId, clip.publishRevision, projectId),
+		browse: (projectId, targetSkuId, signal) => command("clip_search", { targetSkuId }, projectId, signal),
+		model: (args, profile) => requestLunaStructured({ ...args, profile, schemaName: "shot_selection_step",
+			resolveDeepSeekKey: async (credentialRef) => (await deepseekCredential(credentialRef)).key }),
+		getFrames: async ({ asset, times, supplement, window, signal }, projectId, skuId) => {
+			const result = await command("get_frames", { assetId: asset.assetId, publishedRunId: asset.publishedRunId,
+				times, supplement, skuId, window, [authorizedFrameRead]: true }, projectId, signal);
+			if (result.publishedRunId !== asset.publishedRunId) throw error("读帧期间素材索引已更新。", 409);
+			return Promise.all(result.frames.map(async (frame) => {
+				if (!frame.frameRef) return frame;
+				const ref = new URL(frame.frameRef, "http://localhost").searchParams.get("ref");
+				return { ...frame, bytes: await readFile(inside(library.path, ref), { signal }) };
+			}));
+		},
 	});
 	async function purgeCopies(assetIds) {
 		const pending = db.prepare("SELECT paths FROM opencut_asset_cleanup WHERE assetId=?");
@@ -281,12 +309,19 @@ async function openLibrary() {
 	}
 
 	async function command(name, body, editorProject, signal, aiProfile) {
-		if (name === "clip_search")
-			return command(
-				"find_clips",
-				{ ...body, targetSkuId: body.skuId ?? body.targetSkuId },
+		if (name === "select_shot") {
+			const profile = await media.execute(library, "getMediaProfile", {}, { aiProfile });
+			return verified.select(editorProject, body, signal, profile);
+		}
+		if (name === "clip_search") {
+			const targetSkuId = body.skuId ?? body.targetSkuId;
+			const result = await command(
+				"browseClips",
+				{ ...body, targetSkuId },
 				editorProject, signal, aiProfile,
 			);
+			return { ...result, productFacts: factsForSku.get(targetSkuId) ?? null };
+		}
 		if (name === "asset_get") return command("getAsset", body, editorProject);
 		if (name === "asset_list")
 			return command("listAssets", body, editorProject);
@@ -311,7 +346,7 @@ async function openLibrary() {
 			if (legacy && excluded.has(legacy.assetId))
 				throw error("片段不在本项目可用范围内", 404);
 		}
-		if (["bindAsset", "process_footage", "listAffectedAssets", "refreshAffectedAssets"].includes(name))
+		if (!(name === "process_footage" && body.retryOf) && ["bindAsset", "process_footage", "listAffectedAssets", "refreshAffectedAssets"].includes(name))
 			requirePreprocessingSkill();
 		if (name === "job_status" || name === "job_cancel" || name === "job_get") {
 			const job = await media.execute(library, "job_status", body);
@@ -319,8 +354,12 @@ async function openLibrary() {
 				throw error("原片不在本项目可用范围内", 404);
 			return name === "job_cancel" ? media.execute(library, name, body) : job;
 		}
+		if (name === "verifyAuthorizedTrim") {
+			return verified.trim(editorProject, body, signal, aiProfile ?? await media.execute(library, "getMediaProfile", {}));
+		}
 		if (name === "clip_inspect") {
-			const clip = await media.execute(library, name, body);
+			const clip = body.protocol === "v3.1" ? await verified.inspect(editorProject, body, signal)
+				: await media.execute(library, name, body);
 			if (excluded.has(clip.assetId))
 				throw error("片段不在本项目可用范围内", 404);
 			return clip;
@@ -353,8 +392,9 @@ async function openLibrary() {
 					: catalog.setDefaultSku(editorProject, body);
 			}
 			case "get_frames": {
+				if (body.supplement && !body[authorizedFrameRead]) throw error("补抽需由当前镜头的选段或裁剪操作发起。", 422);
 				if (!editorProject.trim()) throw error("需要当前 OpenCut 项目编号", 422);
-				const response = await media.execute(library, name, body);
+				const response = await media.execute(library, name, body, { signal });
 				if (excludedAssets(editorProject).has(response.assetId))
 					throw error("原片不在本项目可用范围内", 404);
 				return {
@@ -527,7 +567,7 @@ async function openLibrary() {
 				`SELECT assetId, 0 AS frame FROM ad_asset WHERE projectId=? AND mediaRef=?
       UNION ALL SELECT a.assetId, 0 FROM ad_segment s JOIN ad_run r ON r.runId=s.runId JOIN ad_asset a ON a.assetId=r.assetId
       WHERE a.projectId=? AND s.previewRef=?
-      UNION ALL SELECT a.assetId, 1 FROM ad_frame f JOIN ad_asset a ON a.publishedRunId=f.runId
+      UNION ALL SELECT a.assetId, 1 FROM ad_frame f JOIN ad_run r ON r.runId=f.runId JOIN ad_asset a ON r.assetId=a.assetId
       WHERE a.projectId=? AND f.ref=? LIMIT 1`,
 			)
 			.get(id, ref, id, ref, id, ref);
@@ -705,7 +745,8 @@ export async function handle(request, parts) {
 				const body = await request.json();
 				if (!body || typeof body !== "object" || Array.isArray(body))
 					throw error("无效的操作参数", 422);
-				const aiProfile = modelCommands.has(sub) ? await aiProfileFor(request) : undefined;
+				const frozenRetry = (sub === "process_footage" || sub === "asset_process") && body.retryOf;
+				const aiProfile = modelCommands.has(sub) && !frozenRetry ? await aiProfileFor(request) : undefined;
 				return Response.json(await lib.command(sub, body, param("projectId"), request.signal, aiProfile));
 			}
 		} else if (action === "catalog") {

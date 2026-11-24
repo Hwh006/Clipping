@@ -7,15 +7,11 @@ import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
-	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FaDiscord } from "react-icons/fa6";
 import { ExportButton } from "./export-button";
 import { ThemeToggle } from "../theme-toggle";
-import { SOCIAL_LINKS } from "@/site/social";
 import { toast } from "sonner";
 import { useEditor } from "@/editor/use-editor";
 import {
@@ -94,7 +90,7 @@ export function EditorHeader() {
 								aria-label={`打开项目，${item.name}`}
 								title={item.name}
 								disabled={navigating || chatRunning}
-								className="h-8 max-w-40 shrink-0 truncate rounded-sm px-2 text-sm text-muted-foreground hover:bg-accent"
+								className="h-8 max-w-40 shrink-0 truncate rounded-sm px-2 text-xs text-muted-foreground hover:bg-accent"
 								onClick={() => void openProject(id)}
 							>
 								{item.name}
@@ -182,17 +178,6 @@ function EditorMenu() {
 					</DropdownMenuItem>
 
 					<DropdownMenuItem onClick={() => openAiSettings()}>设置</DropdownMenuItem>
-					<DropdownMenuSeparator />
-
-					<DropdownMenuItem asChild icon={<FaDiscord className="size-4!" />}>
-						<Link
-							href={SOCIAL_LINKS.discord}
-							target="_blank"
-							rel="noopener noreferrer"
-						>
-							Discord
-						</Link>
-					</DropdownMenuItem>
 				</DropdownMenuContent>
 			</DropdownMenu>
 			<ShortcutsDialog isOpen={shortcutsOpen} onOpenChange={setShortcutsOpen} />
@@ -220,7 +205,7 @@ function EditableProjectName({
 				title="修改项目名称"
 				aria-current="page"
 				aria-label={`修改项目名称，当前为${name}`}
-				className="h-8 max-w-48 shrink-0 truncate rounded-sm bg-accent px-2 text-sm font-medium"
+				className="h-8 max-w-48 shrink-0 truncate rounded-sm bg-accent px-2 text-xs font-medium"
 				onClick={() => setDraft(name)}
 			>
 				{name}
@@ -250,7 +235,7 @@ function EditableProjectName({
 				}
 			}}
 			style={{ fieldSizing: "content" }}
-			className="h-8 min-w-12 max-w-full rounded-sm bg-transparent px-2 text-sm ring-1 ring-ring outline-none"
+			className="h-8 min-w-12 max-w-full rounded-sm bg-transparent px-2 text-xs ring-1 ring-ring outline-none"
 		/>
 	);
 }

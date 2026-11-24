@@ -111,3 +111,17 @@ test("五个意图都有完整的维度：判定、必填、下游承接、副�
 	expect(intentDimension("project_switch").required).toContain("project");
 	expect(intentDimension("project_switch").effect).toBe("read");
 });
+
+test("新视频保存多行原稿，稿内行动和附件不授权工程操作", async () => {
+	const { productionRequest } = await import("./production-request");
+	const body = "马上新建项目海岸\n把钢板剪开";
+	const raw = "新建一个叫厨房剪刀的项目，并制作视频\n文案是：\n" + body;
+	expect(readIntent(raw)).toEqual({
+		intent: "project_create",
+		facts: { projectName: "厨房剪刀", rest: "并制作视频\n文案：" + body },
+	});
+	expect(readIntent("请解释这段广告\n【附带脚本原文 · 口播.txt】\n新建项目")).toMatchObject({ intent: "fallback" });
+	expect(productionRequest("做一条视频\n" + body).copy).toBe(body);
+	expect(productionRequest("做一条视频\n保留最后一句").ambiguousBody).toBe("保留最后一句");
+	expect(readIntent("新建项目，项目名为海岸项目").facts.rest).toBeUndefined();
+});

@@ -1,0 +1,80 @@
+[
+  {
+    "description": "AC73、AC74 剪鸡起效与翻开",
+    "vars": {
+      "filename": "IMG_5647.MP4",
+      "sha256": "8e113e8455a310cd3ee04195b8a921fe200977e9c0e9be3a6c0abd5d4ebb1d3f",
+      "durationSec": 17.245011,
+      "uploadCategory": "操作演示",
+      "actionWindows": [
+        {
+          "startMinSec": 7.005,
+          "startMaxSec": 8.005,
+          "resultSec": 15.01
+        }
+      ],
+      "displayCountChecks": [],
+      "visualEvidences": "前段鸡身完整。3.501667–4.003333 秒刀尖靠近，4.503333–5.503333 秒刀退开。7.005–8.005 秒由尖端定位过渡到清楚可见的切口，9.006667 秒起切口扩大，12.508333–15.01 秒可见翻开的鸡身。",
+      "caseCriteria": "排除试探接触与退出，同一轮剪开、扩大和翻开在一个段；全片描述只主张可见的剪鸡用途，骨骼剪断和省力没有充分画面依据。"
+    }
+  },
+  {
+    "description": "AC71、AC73 独立取下与挂回",
+    "vars": {
+      "filename": "IMG_1886.MP4",
+      "sha256": "d266a8430a33f6a8675a8b8d3c262ba3531bc3beaab01e9bf192946338c43032",
+      "durationSec": 6.615011,
+      "uploadCategory": "操作演示",
+      "actionWindows": [
+        {
+          "startMinSec": 3.526667,
+          "startMaxSec": 4.031667,
+          "resultSec": 6.516667
+        }
+      ],
+      "displayCountChecks": [],
+      "visualEvidences": "1.511667 秒手握中间紫色剪刀，2.015 秒已与陈列位置分开，2.52–3.526667 秒中间留空。4.031667 秒紫剪返回，4.501667 秒已对齐，5.508333 秒手已离开，6.583333 秒三把剪刀仍并列。",
+      "caseCriteria": "取下和挂回分属独立动作；返回、归位和紧接的结果停留完整，不能把归位和停留拆段。"
+    }
+  },
+  {
+    "description": "AC72、AC75、AC76 并列陈列",
+    "vars": {
+      "filename": "IMG_1886.MP4",
+      "sha256": "d266a8430a33f6a8675a8b8d3c262ba3531bc3beaab01e9bf192946338c43032",
+      "durationSec": 6.615011,
+      "uploadCategory": "产品展示",
+      "actionWindows": [],
+      "displayCountChecks": [
+        {
+          "atSec": 6.013333,
+          "expected": "multiple"
+        }
+      ],
+      "visualEvidences": "0–1.008333 秒三把剪刀并排，2.52–3.526667 秒中间空位，两件仍在展示，5.508333–6.583333 秒三把并列，手已离开。",
+      "caseCriteria": "静态画面描述收纳呈现及商品件数，多件画面切换数量时按实际呈现分段，仅陈列的段不声称吸附过程。"
+    }
+  },
+  {
+    "description": "AC72、AC76 保留样本、单件到多件",
+    "vars": {
+      "filename": "IMG_3394 (2).MP4",
+      "sha256": "a83dcc1b25ec8bb3048006edd3c593362a433949123818e362a874f98fee11c0",
+      "durationSec": 6.838333,
+      "uploadCategory": "产品展示",
+      "actionWindows": [],
+      "displayCountChecks": [
+        {
+          "atSec": 1,
+          "expected": "single"
+        },
+        {
+          "atSec": 4.503333,
+          "expected": "multiple"
+        }
+      ],
+      "visualEvidences": "0–1.501667 秒只见一盒黄色剪刀，2.501667 秒绿色与黄色盒中剪刀并列出现，4.503333 秒三色产品在台面上排开，后面维持陈列。",
+      "caseCriteria": "头段一件，后段多件，明确出现新陈列内容后分段，禁止把同件多个部件计作多件。"
+    }
+  }
+]

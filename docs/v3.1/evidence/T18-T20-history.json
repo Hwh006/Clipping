@@ -1,0 +1,22 @@
+{
+  "fixture": "local Chrome, two tasks in one chat",
+  "targetRevision": 4,
+  "sourceRevision": 5,
+  "bothAmbiguitiesWaited": true,
+  "oldSnapshotUnchanged": true,
+  "lateCardReadPreservedNewerPreview": true,
+  "unavailableMedia": "saved subtitle and original source visible, playback error shown",
+  "middleRemovalPreservedIds": [
+    "picture",
+    "tail"
+  ],
+  "issuedVersions": [
+    [
+      1,
+      2
+    ],
+    [
+      1
+    ]
+  ]
+}

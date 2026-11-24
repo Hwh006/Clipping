@@ -49,6 +49,7 @@ import { useEditor } from "@/editor/use-editor";
 import { issueEditorConfirmation, runEditorTool } from "@/lib/ad-runtime/host";
 import { describeScene } from "@/lib/ad-timeline/receipt";
 import { verifyRenderedVideo } from "@/lib/ad-timeline/verify-export";
+import { loadTasks, readStoryboardSnapshot, type AdTask } from "./ad-workbench/task-store";
 import { DEFAULT_EXPORT_OPTIONS } from "@/export/defaults";
 
 function isExportFormat(value: string): value is ExportFormat {
@@ -83,7 +84,7 @@ export function ExportButton() {
 				<button
 					type="button"
 					className={cn(
-						"flex items-center gap-1.5 rounded-md bg-[#38BDF8] px-[0.12rem] py-[0.12rem] text-white",
+						"flex h-8 items-center gap-1.5 rounded-md bg-[#2567EC] px-4 text-xs font-medium text-white",
 						hasProject ? "cursor-pointer" : "cursor-not-allowed opacity-50",
 					)}
 					onClick={hasProject ? () => setIsExportPopoverOpen(true) : undefined}
@@ -95,13 +96,8 @@ export function ExportButton() {
 						}
 					}}
 				>
-					<div className="relative flex items-center gap-1.5 rounded-[0.6rem] bg-linear-270 from-[#2567EC] to-[#37B6F7] px-4 py-1 shadow-[0_1px_3px_0px_rgba(0,0,0,0.65)]">
-						<HugeiconsIcon icon={TransitionTopIcon} className="z-50 size-3.5" />
-						<span className="z-50 text-[0.875rem]">导出</span>
-						<div className="absolute top-0 left-0 z-10 flex size-full items-center justify-center rounded-[0.6rem] bg-linear-to-t from-white/0 to-white/50">
-							<div className="absolute top-[0.08rem] z-50 h-[calc(100%-2px)] w-[calc(100%-2px)] rounded-[0.6rem] bg-linear-270 from-[#2567EC] to-[#37B6F7]"></div>
-						</div>
-					</div>
+					<HugeiconsIcon icon={TransitionTopIcon} className="size-3.5" />
+					导出
 				</button>
 			</PopoverTrigger>
 			{hasProject && isExportPopoverOpen && (
@@ -123,6 +119,8 @@ function ExportPopover({
 	const scene = useEditor((e) => e.scenes.getActiveSceneOrNull());
 	const [job, setJob] = useState<AdExportJob>();
 	const [loaded, setLoaded] = useState(false);
+	const [owner, setOwner] = useState<AdTask>();
+	const [versionNumber, setVersionNumber] = useState(0);
 	const [choosingCurrent, setChoosingCurrent] = useState(false);
 	const [preparing, setPreparing] = useState(false);
 	const busy = useRef(false);
@@ -147,14 +145,16 @@ function ExportPopover({
 		DEFAULT_EXPORT_OPTIONS.includeAudio ?? true,
 	);
 
+	const sceneId = scene?.id;
 	const adScene = Boolean(scene?.tracks.main.adSkuId);
 	const restoreSaved = Boolean(adScene && job && !choosingCurrent);
 	useEffect(() => {
 		let active = true;
-		if (!adScene || !scene) return;
-		getAdExportJob([activeProject.metadata.id, scene.id])
-			.then((saved) => {
+		if (!adScene || !sceneId) return;
+		Promise.all([getAdExportJob([activeProject.metadata.id, sceneId]), loadTasks(activeProject.metadata.id)])
+			.then(([saved, tasks]) => {
 				if (active) {
+					setOwner(tasks.find((t) => t.sceneId === sceneId || t.versions?.some((v) => v.sceneId === sceneId)));
 					setJob(saved);
 					if (saved) {
 						setFormat(saved.options.format);
@@ -170,7 +170,7 @@ function ExportPopover({
 		return () => {
 			active = false;
 		};
-	}, [activeProject.metadata.id, adScene, scene?.id]);
+	}, [activeProject.metadata.id, adScene, sceneId]);
 
 	const handleExport = async () => {
 		if (busy.current || isExporting || (adScene && !loaded)) return;
@@ -190,7 +190,11 @@ function ExportPopover({
 				const scope: [string, string] = [activeProject.metadata.id, scene.id];
 				let confirmed = job;
 				if (!restoreSaved || !confirmed) {
-					const current = captureAdExport(editor);
+					const history = versionNumber && owner
+						? await readStoryboardSnapshot({ kind: "version", projectId: scope[0], taskId: owner.id, revision: versionNumber }) : undefined;
+					if (versionNumber && !history) throw new Error("指定历史版本已不可读取。");
+					if (editor.project.getActiveOrNull()?.metadata.id !== scope[0]) throw new Error("项目已切换。");
+					const current = captureAdExport({ editor, source: history || undefined });
 					if (!current) throw new Error("当前场景已改变，请重新打开导出面板。");
 					try {
 						const clickId = crypto.randomUUID();
@@ -202,7 +206,7 @@ function ExportPopover({
 							input: {
 								projectId: scope[0],
 								sceneId: scope[1],
-								snapshotId: scope[1] + "/" + current.revision,
+								snapshotId: (history ? owner!.id + "/V" + versionNumber : scope[1]) + "/" + current.revision,
 								settings: options,
 							},
 						};
@@ -220,7 +224,7 @@ function ExportPopover({
 								if (
 									editor.project.getActiveOrNull()?.metadata.id !== scope[0] ||
 									active?.id !== scope[1] ||
-									timelineRevision(active.tracks) !== current.revision
+									(!history && timelineRevision(active.tracks) !== current.revision)
 								)
 									return { result: "conflict" as const, value: null };
 							},
@@ -387,6 +391,14 @@ function ExportPopover({
 						</button>
 					)}
 				</div>
+			)}
+			{!restoreSaved && !!owner?.versions?.length && !isExporting && (
+				<label className="flex items-center justify-between gap-2 px-3 pt-3 text-xs">导出时间线
+					<select value={versionNumber} disabled={preparing} onChange={(e) => setVersionNumber(Number(e.target.value))}>
+						<option value={0}>当前时间线</option>
+						{owner.versions.map((v) => <option key={v.number} value={v.number}>分镜脚本 V{v.number}</option>)}
+					</select>
+				</label>
 			)}
 			{gateError && (
 				<p role="alert" className="px-3 py-2 text-xs text-destructive">

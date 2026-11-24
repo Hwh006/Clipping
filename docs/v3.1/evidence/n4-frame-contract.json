@@ -1,0 +1,135 @@
+{
+  "sample": "隔离库中的 IMG_5647.MP4，未使用外部模型",
+  "durationSec": 17.245011,
+  "cases": [
+    {
+      "http": 200,
+      "request": {
+        "times": [
+          1.13,
+          1.14
+        ]
+      },
+      "response": {
+        "assetId": "862608c4-7f19-473f-a920-7eeda3e20188",
+        "publishedRunId": "2676b529-af2a-456b-8003-bf2d9f33eab0",
+        "frames": [
+          {
+            "requestedAtSec": 1.13,
+            "frameAtSec": 1.501667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F862608c4-7f19-473f-a920-7eeda3e20188%2F2676b529-af2a-456b-8003-bf2d9f33eab0%2Fa31f0fd0-4c9d-4371-b09f-928867e48061%2Fpublished%2F3.jpg&projectId=v31-eval"
+          },
+          {
+            "requestedAtSec": 1.14,
+            "frameAtSec": 1.501667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F862608c4-7f19-473f-a920-7eeda3e20188%2F2676b529-af2a-456b-8003-bf2d9f33eab0%2Fa31f0fd0-4c9d-4371-b09f-928867e48061%2Fpublished%2F3.jpg&projectId=v31-eval"
+          }
+        ]
+      }
+    },
+    {
+      "http": 200,
+      "request": {
+        "times": [
+          17.244911000000002
+        ]
+      },
+      "response": {
+        "assetId": "862608c4-7f19-473f-a920-7eeda3e20188",
+        "publishedRunId": "2676b529-af2a-456b-8003-bf2d9f33eab0",
+        "frames": [
+          {
+            "requestedAtSec": 17.244911000000002,
+            "frameAtSec": 17.211667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F862608c4-7f19-473f-a920-7eeda3e20188%2F2676b529-af2a-456b-8003-bf2d9f33eab0%2Fa31f0fd0-4c9d-4371-b09f-928867e48061%2Fpublished%2F35.jpg&projectId=v31-eval"
+          }
+        ]
+      }
+    },
+    {
+      "http": 422,
+      "request": {
+        "times": [
+          -1
+        ]
+      },
+      "response": {
+        "error": "请提供 1–120 个原片范围内的时码。",
+        "code": "INVALID_TIMES"
+      }
+    },
+    {
+      "http": 409,
+      "request": {
+        "times": [
+          0
+        ],
+        "publishedRunId": "stale-run"
+      },
+      "response": {
+        "error": "素材索引已更新，请重新查片。",
+        "code": "QUERY_CHANGED"
+      }
+    },
+    {
+      "http": 409,
+      "request": {
+        "times": [
+          0
+        ],
+        "skuId": "other"
+      },
+      "response": {
+        "error": "取帧时原片绑定规格已改变。",
+        "code": "QUERY_CHANGED"
+      }
+    },
+    {
+      "http": 404,
+      "request": {
+        "times": [
+          0
+        ],
+        "assetId": "03908df4-b781-479c-9afe-421fac6700ff"
+      },
+      "response": {
+        "error": "原片不在本项目可用范围内"
+      }
+    },
+    {
+      "http": 200,
+      "request": {
+        "times": [
+          0
+        ]
+      },
+      "response": {
+        "assetId": "862608c4-7f19-473f-a920-7eeda3e20188",
+        "publishedRunId": "2676b529-af2a-456b-8003-bf2d9f33eab0",
+        "frames": [
+          {
+            "requestedAtSec": 0,
+            "frameAtSec": 0,
+            "frameRef": null
+          }
+        ]
+      }
+    },
+    {
+      "http": 422,
+      "request": {
+        "times": [
+          0.12
+        ],
+        "supplement": true,
+        "window": {
+          "fromSec": 0,
+          "toSec": 0.5
+        }
+      },
+      "response": {
+        "error": "补抽需由当前镜头的选段或裁剪操作发起。"
+      }
+    }
+  ]
+}

@@ -12,3 +12,7 @@ export {
 	developmentLimits,
 } from "../../rust/ad-script/turn-loop";
 export { toolRegistry } from "../../rust/ad-script/tool-registry";
+
+export { readDraftCheckpoint, updateDraftCheckpoint, runtimeDatabase } from "../../apps/web/src/lib/ad-runtime/storage";
+export { pauseTurn, pausedAt, projectOperations } from "../../apps/web/src/lib/ad-runtime/storage";
+export { reconcileSavedTimelineOperations, lastPausedTimelineWrite } from "../../apps/web/src/lib/ad-runtime/host";

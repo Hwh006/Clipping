@@ -1,0 +1,66 @@
+{
+  "type": "object",
+  "properties": {
+    "timeBase": {
+      "type": "string",
+      "enum": [
+        "source_seconds"
+      ]
+    },
+    "description": {
+      "type": "string"
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "segments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "fromSec": {
+            "type": "number"
+          },
+          "toSec": {
+            "type": "number"
+          },
+          "description": {
+            "type": "string"
+          },
+          "usability": {
+            "type": "string",
+            "enum": [
+              "usable",
+              "degraded",
+              "unusable"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "fromSec",
+          "toSec",
+          "description",
+          "usability",
+          "reason"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "timeBase",
+    "description",
+    "tags",
+    "segments"
+  ],
+  "additionalProperties": false
+}

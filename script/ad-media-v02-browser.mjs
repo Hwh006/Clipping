@@ -270,9 +270,11 @@ try {
 	}
 	await mediaCard("display.mp4").click();
 	await detail.getByText(display.segments[0].description, { exact: true }).waitFor();
-	assert.equal(await detail.getByText(display.description, { exact: true }).count(), 0);
-	assert.deepEqual(await detail.locator(":scope > dl dt").allTextContents(),
-		["上传类别", "所属商品", "商品规格"]);
+	await detail.getByText(display.description, { exact: true }).first().waitFor();
+	const detailFields = await detail.locator(":scope > dl dt").allTextContents();
+	for (const name of ["视频类型", "所属商品", "商品规格", "视频描述"]) {
+		assert.ok(detailFields.includes(name));
+	}
 	for (const segment of display.segments) {
 		const card = detail.getByRole("listitem").filter({ hasText: segment.description });
 		assert.ok((await card.textContent()).includes(

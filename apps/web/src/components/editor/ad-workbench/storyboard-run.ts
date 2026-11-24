@@ -7,6 +7,7 @@ export async function storyboardStep<T>({
 	config: {
 		name:
 			| "clip_search"
+			| "select_shot"
 			| "storyboard_draft"
 			| "storyboard_amend"
 			| "storyboard_save";

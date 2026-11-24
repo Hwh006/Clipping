@@ -1,6 +1,6 @@
 # OpenCut Classic V3.1 开发 Plan
 
-2026-11-25 · 待评审。依据 [PRD 评审稿 7](./prd.md)、[Agent Spec 评审稿 8](./spec.md)和[讨论与决策](./讨论与决策.md)。本计划覆盖 PR01–PR08、F01–F11、N01–N05 与 AC01–AC84。具体改动和每项完成条件见 [Task](./task.md)，验收执行与证据登记见 [Checklist](./checklist.md)。
+2026-11-25 · 本计划已用于开发。下文的代码差异描述以开发前勘查为准，交付进度和实测结果见[实施记录](./evidence/implementation.md)。依据 [PRD 评审稿 7](./prd.md)、[Agent Spec 评审稿 8](./spec.md)和[讨论与决策](./讨论与决策.md)。本计划覆盖 PR01–PR08、F01–F11、N01–N05 与 AC01–AC84。具体改动和每项完成条件见 [Task](./task.md)，验收执行与证据登记见 [Checklist](./checklist.md)。
 
 ## 一、开发路线
 

@@ -1,4 +1,5 @@
-import { Fragment, useRef, useState } from "react";
+import { captionTagConflicts } from "../../../../../../rust/ad-script/tag-conflict";
+import { Fragment, useState } from "react";
 import { Plus, X } from "lucide-react";
 import {
 	Dialog,
@@ -8,7 +9,6 @@ import {
 } from "@/components/ui/dialog";
 import {
 	matchShotTags,
-	requiredView,
 	skuClips,
 	type AdCatalog,
 	type AdShot,
@@ -132,7 +132,6 @@ export function StoryboardEdit({
 	const [draft, setDraft] = useState(shots);
 	const [picker, setPicker] = useState<string>();
 	const [error, setError] = useState("");
-	const focusedText = useRef("");
 	const selected = draft.find((shot) => shot.id === picker);
 	const availableTags = (shot: AdShot) =>
 		[
@@ -220,11 +219,10 @@ export function StoryboardEdit({
 						<tr>
 							{[
 								"时间（秒）",
-								"画面",
 								"字幕",
 								"产品规格",
 								"标签",
-								"视频候选",
+								"操作",
 							].map((item) => (
 								<th key={item}>{item}</th>
 							))}
@@ -234,15 +232,12 @@ export function StoryboardEdit({
 						{draft.map((shot, index) => {
 							const start = boundaries[index];
 							const end = boundaries[index + 1];
+							const saved = shots.find((s) => s.id === shot.id);
+							const conflicts = saved?.subtitle === shot.subtitle && JSON.stringify(saved.tags) === JSON.stringify(shot.tags)
+								? saved.tagConflicts ?? captionTagConflicts(shot) : captionTagConflicts(shot);
 							const product = catalog.products.find(
 								(item) => item.id === shot.productId,
 							);
-							const original = shots[index];
-							const changed =
-								shot.skuId !== original.skuId ||
-								shot.visual !== original.visual ||
-								shot.subtitle !== original.subtitle ||
-								JSON.stringify(shot.tags) !== JSON.stringify(original.tags);
 							return (
 								<tr key={shot.id}>
 									<td>
@@ -293,39 +288,10 @@ export function StoryboardEdit({
 									<td>
 										<textarea
 											rows={4}
-											aria-label={`第 ${index + 1} 镜画面`}
-											disabled={locked}
-											value={shot.visual}
-											onFocus={() => {
-												focusedText.current = shot.visual;
-											}}
-											onChange={(event) =>
-												update({ ...shot, visual: event.target.value })
-											}
-											onBlur={() => {
-												if (shot.visual !== focusedText.current)
-													match({
-														...shot,
-														requiredView: requiredView(shot.visual),
-													});
-											}}
-										/>
-									</td>
-									<td>
-										<textarea
-											rows={4}
 											aria-label={`第 ${index + 1} 镜字幕`}
 											disabled={locked}
 											value={shot.subtitle}
-											onFocus={() => {
-												focusedText.current = shot.subtitle;
-											}}
-											onChange={(event) =>
-												update({ ...shot, subtitle: event.target.value })
-											}
-											onBlur={() => {
-												if (shot.subtitle !== focusedText.current) match(shot);
-											}}
+											onChange={(event) => update({ ...shot, subtitle: event.target.value })}
 										/>
 									</td>
 									<td>
@@ -350,7 +316,9 @@ export function StoryboardEdit({
 									<td>
 										<div className="ad-tags">
 											{shot.tags.map((tag) => (
-												<span key={tag} title={tag}>
+												<span key={tag} className={conflicts.some((item) => item.tag === tag) ? "ad-tag-conflict" : undefined}
+													title={conflicts.find((item) => item.tag === tag)?.reason ?? tag}>
+													{conflicts.some((item) => item.tag === tag) && "异常标签 · "}
 													{tagParts(tag)[1]}
 													<button
 														type="button"
@@ -381,11 +349,11 @@ export function StoryboardEdit({
 										</button>
 									</td>
 									<td>
-										<small>
-											{changed
-												? "保存后更新"
-												: `${(shot.selectedIds ?? shot.candidateIds).length} 段候选`}
-										</small>
+										<button type="button" className="ad-link" disabled={locked}
+											aria-label={`删除第 ${index + 1} 镜`}
+											onClick={() => setDraft((items) => items.filter((item) => item.id !== shot.id))}>
+											删除
+										</button>
 									</td>
 								</tr>
 							);

@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const payload = z.discriminatedUnion("action", [
-	z.object({ action: z.literal("operation") }),
+	z.object({ action: z.literal("operation"), operationId: z.string().uuid().optional() }),
 	z.object({ action: z.literal("checkCodex") }),
 	z.object({
 		action: z.literal("save"),
@@ -75,7 +75,7 @@ export async function POST(request: Request) {
 		const input = parsed.data;
 		const result =
 			input.action === "operation"
-				? await settings.beginAiOperation(request)
+				? await settings.beginAiOperation(request, input.operationId)
 				: input.action === "checkCodex"
 					? { status: await settings.codexLoginStatus() }
 					: await settings.updateAiSettings(input, request.signal);

@@ -77,7 +77,20 @@ export interface AssetMatch {
 	score?: number;
 }
 export type SelectionOutcome = "selected" | "index_missing" | "not_selected" | "no_content";
+export interface SelectionFrame {
+	id: number;
+	assetId: string;
+	publishedRunId: string;
+	requestedAtSec: number;
+	frameAtSec: number;
+	frameRef: string;
+}
 export interface AppliedShotSelection {
+	protocol?: "v3.1";
+	evidence?: SelectionFrame[];
+	trim?: { messageId: string; omitted: string; previous: ChosenRange; reason: string };
+	reason?: string;
+	taskId?: string;
 	source: "skill";
 	queryId: string;
 	criteriaRevision: number;
@@ -85,6 +98,8 @@ export interface AppliedShotSelection {
 	decidedAt: number;
 }
 export interface AdShot {
+	conditionsProtocol?: "v3.1";
+	tagConflicts?: import("./tag-conflict").TagConflict[];
 	id: string;
 	productId: string;
 	skuId: string;
@@ -116,7 +131,13 @@ export interface AdShot {
 	/** Used to recognize a changed picture requirement on subsequent searches. */
 	evidenceVisual?: string;
 	timingBasis?: string;
+	explicitVisualRequirements?: string[];
 	search?: {
+		protocol?: "v3.1";
+		trace?: unknown[];
+		frames?: SelectionFrame[];
+		ruleHash?: string;
+		modelId?: string;
 		runId?: string;
 		queryId: string;
 		criteriaRevision: number;

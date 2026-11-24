@@ -44,10 +44,11 @@ export function inspectAdExport({
 
 /** Native commands use immutable tracks, File bytes and replacement settings.
  * Hold private URLs for this job so deleting a live media item cannot revoke the export input. */
-export function captureAdExport(
-	editor: EditorCore,
-): CutExportSnapshot | undefined {
-	const scene = editor.scenes.getActiveScene();
+export function captureAdExport(input: EditorCore | {
+	editor: EditorCore; source?: { scene: TScene; settings: TProjectSettings };
+}): CutExportSnapshot | undefined {
+	const { editor, source } = "editor" in input ? input : { editor: input, source: undefined };
+	const scene = source?.scene ?? editor.scenes.getActiveScene();
 	if (!scene.tracks.main.adSkuId) return;
 	const { shots, revision, referenced } = inspectAdExport({
 		scene,
@@ -58,7 +59,7 @@ export function captureAdExport(
 	const label = shots.some((shot) => shot.gap) ? "初剪" : "成片";
 	return {
 		tracks: scene.tracks,
-		settings: structuredClone(project.settings),
+		settings: structuredClone(source?.settings ?? project.settings),
 		revision,
 		mediaAssets: referenced.map((asset) => ({
 			...asset,

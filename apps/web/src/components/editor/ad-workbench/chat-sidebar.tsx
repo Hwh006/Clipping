@@ -33,17 +33,20 @@ import { Button } from "@/components/ui/button";
 import { useOverlayOpenChange } from "@/components/ui/use-overlay-open-change";
 import { requestsCurrentCut, type AdCatalog, type PendingAdBrief } from "@/lib/ad-script";
 import type { PendingProjectChoice, ProjectReply } from "./project-chat";
-import { runEditorTool } from "@/lib/ad-runtime/host";
+import { suppliedCopyReply } from "../../../../../../rust/ad-script/production-request";
+import { editorTurnOperation, runEditorTool } from "@/lib/ad-runtime/host";
 import { useEditor } from "@/editor/use-editor";
 import { useProjectTabs } from "@/editor/project-tabs";
 import { storageService } from "@/services/storage/service";
 import { fetchCatalog } from "./projection";
-import { loadTasks } from "./task-store";
+import { loadTasks, type AdTask } from "./task-store";
 import {
 	classifyConversation,
 	nameForNewProject,
 	namedProjects,
 	readIntent,
+	productionRequest,
+	requestsSeparateVideo,
 	resumesSlot,
 	type Intent,
 	type IntentFacts,
@@ -52,6 +55,7 @@ import {
 } from "@/lib/ad-script/conversation";
 import { RuntimeEvents } from "./runtime-events";
 import { imageDataUrl } from "@/media/image-data-url";
+import { readDraftCheckpoint, pauseTurn, pausedAt, continueTurn } from "@/lib/ad-runtime/storage";
 import { loadProjectQueue } from "./project-queue";
 import "./chat-sidebar.css";
 
@@ -60,7 +64,9 @@ interface ClipLink {
 	label: string;
 	url: string;
 }
+type ShotReference = { taskId: string; revision: number; shotId: string };
 interface Reply extends ProjectReply {
+	shotReference?: ShotReference;
 	waitingSlot?: WaitingSlot;
 	choices?: SlotChoice[];
 	pendingBrief?: PendingAdBrief;
@@ -75,11 +81,14 @@ type DraftFile =
 	| { kind: "image"; name: string; dataUrl: string }
 	| { kind: "script"; name: string; content: string };
 interface ChatMessage extends Reply {
+	versionNumber?: number;
 	projectId: string;
 	projectName?: string;
 	runId: string;
 	intent: Intent;
 	sourceMessageId?: string;
+	productionId?: string;
+	rawText?: string;
 	images?: ChatImage[];
 	id: string;
 	role: Role;
@@ -99,7 +108,20 @@ interface Binding {
 	pending?: Pending;
 	suspended?: Pending[];
 }
+interface Production {
+	id: string;
+	projectId?: string;
+	draftId?: string;
+	sourceMessageId: string;
+	request: string;
+	copy?: string;
+	messages: string[];
+	pending?: Pending;
+	lastTurn: string;
+}
 interface Chat {
+	productions?: Record<string, Production>;
+	currentProductionId?: string;
 	projectIds: string[];
 	selectedProjectId: string;
 	bindings: Record<string, Binding>;
@@ -116,6 +138,7 @@ export interface ChatTurn {
 	draftId: string;
 	message: string;
 	turns: { role: Role; text: string }[];
+	shotReference?: ShotReference;
 	signal: AbortSignal;
 	chatId: string;
 	linkedTaskId?: string;
@@ -139,7 +162,8 @@ export interface ChatSidebarProps {
 		signal: AbortSignal;
 	}) => Promise<Reply | undefined>;
 	captureFrame?: () => Promise<string>;
-	onOpenTask: (id?: string) => void;
+	versionTasks: AdTask[];
+	onOpenTask: (input: { selected?: string; version?: number }) => void;
 	collapsed: boolean;
 	onFold: (value: boolean) => void;
 	catalog: AdCatalog;
@@ -304,14 +328,18 @@ export function ChatSidebar(props: ChatSidebarProps) {
 
 function QueueRecovery({
 	sourceId,
+	projectId,
 	chatId,
 	disabled,
 	onRecover,
+	automatic,
 }: {
 	sourceId: string;
+	projectId: string;
 	chatId: string;
 	disabled: boolean;
-	onRecover: () => void;
+	onRecover: (explicit: boolean) => void;
+	automatic: boolean;
 }) {
 	const [available, setAvailable] = useState(false);
 	const attempted = useRef(false);
@@ -321,26 +349,26 @@ function QueueRecovery({
 	}, [onRecover]);
 	useEffect(() => {
 		let active = true;
-		void loadProjectQueue(sourceId)
-			.then((queue) => {
-				if (!active || queue?.conversationId !== chatId) return;
+		void Promise.all([loadProjectQueue(sourceId), readDraftCheckpoint(sourceId), pausedAt(sourceId), editorTurnOperation({ projectId, messageId: sourceId })])
+			.then(([queue, checkpoint, paused, native]) => {
+				if (!active || (!native && queue?.conversationId !== chatId && checkpoint?.conversationId !== chatId)) return;
 				setAvailable(true);
-				if (!disabled && !attempted.current) {
+				if (automatic && !paused && !disabled && !attempted.current) {
 					attempted.current = true;
-					callback.current();
+					callback.current(false);
 				}
 			})
 			.catch(() => {});
 		return () => {
 			active = false;
 		};
-	}, [sourceId, chatId, disabled]);
+	}, [sourceId, chatId, projectId, disabled, automatic]);
 	return available ? (
 		<button
 			type="button"
 			className="ad-chat-card"
 			disabled={disabled}
-			onClick={onRecover}
+			onClick={() => onRecover(true)}
 		>
 			恢复项目任务
 		</button>
@@ -358,6 +386,7 @@ function ProjectChat({
 	onResume,
 	onStop,
 	onOpenTask,
+	versionTasks,
 	collapsed,
 	onFold,
 	captureFrame,
@@ -413,6 +442,7 @@ function ProjectChat({
 	const filePicker = useRef<HTMLInputElement>(null);
 	const preparing = useRef(false);
 	const controller = useRef<AbortController | null>(null);
+	const activeMessageId = useRef<string | undefined>(undefined);
 	const channel = useRef<BroadcastChannel | null>(null);
 	const alive = useRef(true);
 	const call = useRef(0);
@@ -484,6 +514,39 @@ function ProjectChat({
 			: foreignCatalog?.projectId === selectedId
 				? foreignCatalog.value
 				: undefined;
+	// Version and scene were committed together. Re-deliver a missing chat card after a reload.
+	useEffect(() => {
+		if (!loaded) return;
+		let active = true;
+		const deliver = async () => {
+			for (const task of versionTasks) {
+				if (!task.versions?.length) continue;
+				const owners = chats.filter((item) => item.messages.some((m) =>
+					m.projectId === task.projectId && m.taskId === task.id && !m.versionNumber));
+				const chat = task.conversationId ? owners.find((item) => item.id === task.conversationId) :
+					owners.length === 1 ? owners[0] : undefined;
+				if (!chat) continue;
+				const missing = task.versions.filter((v) => !chat.messages.some((m) =>
+					m.taskId === task.id && m.versionNumber === v.number));
+				if (!missing.length) continue;
+				await changeChat({ chat, edit: (saved) => {
+					const messages = [...saved.messages];
+					for (const v of missing) {
+						const cardId = "version/" + task.id + "/" + v.number;
+						if (!messages.some((m) => m.id === cardId)) messages.push({
+							id: cardId, role: "assistant", state: "done", intent: "fallback", text: "",
+							projectId: task.projectId, taskId: task.id, runId: v.operationId, versionNumber: v.number,
+						});
+					}
+					return { ...saved, messages };
+				}});
+				if (active) { channel.current?.postMessage("version"); await refresh(); }
+			}
+		};
+		void deliver().catch((cause) => { if (active) setError(String(cause)); });
+		return () => { active = false; };
+	}, [versionTasks, chats, loaded, refresh]);
+
 	const scriptMessage = current?.messages.findLast(
 		(message) =>
 			message.projectId === selectedId &&
@@ -541,6 +604,7 @@ function ProjectChat({
 			edit: (saved) => ({
 				...saved,
 				selectedProjectId: nextId,
+				currentProductionId: Object.values(saved.productions ?? {}).find((task) => task.projectId === nextId)?.id,
 				projectIds: [...new Set([...saved.projectIds, nextId])],
 				bindings: {
 					...saved.bindings,
@@ -673,7 +737,11 @@ function ProjectChat({
 		slotSelection?: SlotChoice;
 	} = {}) {
 		const latestReply = current?.messages.at(-1);
-		const boundWait = current?.bindings[selectedId]?.pending;
+		const activeProduction = current?.currentProductionId
+			? current.productions?.[current.currentProductionId] : undefined;
+		const currentProduction = activeProduction && (!activeProduction.projectId || activeProduction.projectId === selectedId)
+			? activeProduction : undefined;
+		const boundWait = currentProduction ? currentProduction.pending : current?.bindings[selectedId]?.pending;
 		const waiting =
 			boundWait?.project ??
 			(!boundWait &&
@@ -720,7 +788,7 @@ function ProjectChat({
 							"（" +
 							selection.projectId +
 							"）"
-						: [text.trim(), ...scripts].filter(Boolean).join("\n\n") ||
+						: [text.trim() ? text : "", ...scripts].filter(Boolean).join("\n\n") ||
 							(images.length ? "请查看本轮附带的参考图。" : "");
 		if (
 			(selection || slotSelection ? busy || !loaded : !canSend) ||
@@ -739,18 +807,31 @@ function ProjectChat({
 		let runId: string = messageId;
 		let intent: Intent = "fallback";
 		let facts: IntentFacts = {};
+		let productionId: string | undefined;
 		controller.current = runner;
+		activeMessageId.current = messageId;
 		setLive(pendingId);
 		setError("");
 		setReferences(false);
 		let sent = false;
 		try {
+			// Save the source before any catalog, intent, or provider call can fail.
+			await save({ chat, edit: (saved) => ({
+				...saved, title: saved.messages.length ? saved.title : input.slice(0, 48),
+				messages: [...saved.messages, {
+					id: messageId, projectId: selectedId, runId, intent, role: "user", text: input, rawText: text,
+					state: "done", ...(images.length ? { images } : {}),
+				}, { id: pendingId, projectId: selectedId, runId, intent, sourceMessageId,
+					role: "assistant", text: "", state: "running" }],
+			}) });
+			sent = true;
 			const available = await refreshProjects();
 			/* 意图要在拿到项目清单之后再读：切换类意图要和已有项目名对上。 */
-			const reading = readIntent(input, available);
+			const copyReply = boundWait?.slot?.field === "copy" && suppliedCopyReply(input) !== undefined;
+			const reading = copyReply ? { intent: "fallback" as const, facts: {} } : readIntent(input, available);
 			intent = reading.intent;
 			facts = reading.facts;
-			const base = chat.bindings[selectedId]?.pending;
+			const base = boundWait;
 			let slot = base?.slot;
 			if (!slot && base?.brief) {
 				const brief = base.brief;
@@ -784,7 +865,7 @@ function ProjectChat({
 				slot &&
 				(slotSelection && slot.choices?.some((c) => c.id === slotSelection.id)
 					? slotSelection
-					: resumesSlot(slot, input));
+					: copyReply || resumesSlot(slot, input));
 			const scope =
 				!choice && !candidate && intent !== "project_create"
 					? namedProjects(input, available)
@@ -817,12 +898,25 @@ function ProjectChat({
 					isNewProject = true;
 					intent = "project_create";
 					message = slot.request;
+				} else if (slot.field === "historyShot" && slot.historyChoice && typeof candidate !== "boolean") {
+					const saved = slot.historyChoice;
+					const draft = (await loadTasks(targetId)).find((t) => t.id === saved.taskId);
+					if (draft?.revision !== saved.revision)
+						immediate = { text: "目标草稿已更新，请重新指定要修改的镜头。" };
+					else {
+						chosenDraft = draft.id;
+						const from = saved.side === "source" ? candidate.label : saved.source;
+						const to = saved.side === "target" ? candidate.label : saved.target;
+						message = "用V" + saved.version + "的" + from + "替换当前稿的" + to;
+					}
 				} else if (slot.field === "shot" && typeof candidate !== "boolean") {
-					const linked = chat.bindings[targetId]?.draftId;
+					const linked = slot.shotChoiceBase?.taskId ?? chat.bindings[targetId]?.draftId;
 					const task = (await loadTasks(targetId)).find((t) => t.id === linked);
 					const index =
 						task?.shots.findIndex((shot) => shot.id === candidate.id) ?? -1;
-					if (index < 0)
+					if (slot.shotChoiceBase && task?.revision !== slot.shotChoiceBase.revision)
+						immediate = { text: "待选目标的草稿已更新，请核对最新镜头后重试。" };
+					else if (index < 0)
 						immediate = { text: "原目标镜头已移除，请重新指定镜头。" };
 					else message = "第 " + (index + 1) + " 镜，" + slot.request;
 				} else if (!base.brief && typeof candidate !== "boolean") {
@@ -845,6 +939,8 @@ function ProjectChat({
 				};
 			else if (!choice && intent === "project_create") {
 				isNewProject = true;
+				if (!facts.projectName && requestsSeparateVideo(productionRequest(input).instruction))
+					facts.projectName = productionRequest(input).instruction.trim().slice(0, 48);
 				if (!facts.projectName)
 					immediate = {
 						text: "新广告的项目名称是什么？",
@@ -858,36 +954,37 @@ function ProjectChat({
 				immediate = { text: "已把本对话切到「" + name + "」。" };
 			}
 			targetName = available.find((p) => p.id === targetId)?.name ?? targetId;
+			const isProductionRequest = intent === "script_generate" ||
+				(intent === "project_create" && !!facts.rest && /广告|脚本|分镜|视频|短片/.test(input));
+			const linkedProduction = currentProduction?.projectId === targetId ? currentProduction :
+				Object.values(chat.productions ?? {}).find((task) => task.projectId === targetId);
+			productionId = candidate ? currentProduction?.id ?? linkedProduction?.id :
+				isProductionRequest && isNewProject ? runId :
+				(isProductionRequest || intent === "script_adjust") ? linkedProduction?.id ?? runId : undefined;
+			const startsProduction = productionId && !chat.productions?.[productionId];
+			const parsed = productionRequest(input);
 			await save({
 				chat,
 				edit: (c) => ({
 					...c,
+					...(productionId ? {
+						currentProductionId: productionId,
+						productions: {
+							...c.productions,
+							[productionId]: {
+								...(c.productions?.[productionId] ?? {
+									id: productionId, projectId: isNewProject ? undefined : targetId,
+									sourceMessageId: messageId, request: input, copy: parsed.copy,
+								}),
+								lastTurn: messageId,
+								messages: [...(c.productions?.[productionId]?.messages ?? []), messageId],
+							},
+						},
+					} : {}),
 					title: c.messages.length ? c.title : input.slice(0, 48),
-					messages: [
-						...c.messages,
-						{
-							id: messageId,
-							projectId: targetId,
-							projectName: targetName,
-							runId,
-							intent,
-							role: "user",
-							text: input,
-							state: "done",
-							...(images.length ? { images } : {}),
-						},
-						{
-							id: pendingId,
-							projectId: targetId,
-							projectName: targetName,
-							runId,
-							intent,
-							sourceMessageId,
-							role: "assistant",
-							text: "",
-							state: "running",
-						},
-					],
+					messages: c.messages.map((m) => (m.id === messageId || m.id === pendingId)
+						? { ...m, productionId, projectId: targetId, projectName: targetName, runId, intent }
+						: m),
 				}),
 			});
 			sent = true;
@@ -897,8 +994,8 @@ function ProjectChat({
 			}
 			setPreference({ key: pref + ":active", value: chat.id });
 			runner.signal.throwIfAborted();
-			if (isNewProject) {
-				const name = nameForNewProject(input, true)!;
+			if (isNewProject && !immediate) {
+				const name = facts.projectName ?? nameForNewProject(input, true)!;
 				const id = runId;
 				/* 空工作台时还没有当前项目，工具校验会拿 projectId 和入参比对；
 				   新建动作本身就是新项目的第一个操作，归属记到新 id 上。 */
@@ -963,6 +1060,11 @@ function ProjectChat({
 					chat,
 					edit: (c) => ({
 						...c,
+						...(productionId && c.productions?.[productionId] ? {
+							productions: { ...c.productions, [productionId]: {
+								...c.productions[productionId], projectId: targetId,
+							} },
+						} : {}),
 						selectedProjectId: c.selectedProjectId === selectedId ? targetId : c.selectedProjectId,
 						projectIds: [...new Set([...c.projectIds, targetId])],
 						bindings: {
@@ -978,36 +1080,40 @@ function ProjectChat({
 					}),
 				});
 				setPreference({ key: "opencut-ad-chat:" + targetId + ":active", value: chat.id });
-				if (!/广告|脚本|分镜|剪辑需求|(?:做|制作|剪|起草|生成).{0,40}视频/.test(message))
+				if (!readIntent(message).facts.rest)
 					immediate = { text: "已创建项目「" + name + "」。" };
 			}
 			const binding = chat.bindings[targetId];
 			const result =
 				immediate ??
-				(await onSend({
+				(await navigator.locks.request("ad-chat-turn:" + messageId, () => onSend({
 					message,
+					shotReference: chat.messages.findLast((m) => m.role === "assistant" && m.state === "done" && m.projectId === targetId &&
+						(!productionId || m.productionId === productionId || (!m.productionId && m.shotReference?.taskId === binding?.draftId)))?.shotReference,
 					turns: chat.messages
-						.filter((m) => m.state === "done" && m.projectId === targetId)
+						.filter((m) => m.state === "done" && m.projectId === targetId && (!m.productionId || !productionId || m.productionId === productionId))
 						.map(({ role, text }) => ({ role, text })),
 					targetProjectId: targetId,
 					targetProjectName: targetName,
 					runId,
 					draftId:
 						chosenDraft ??
-						binding?.draftId ??
+						(startsProduction ? undefined : binding?.draftId) ?? productionId ??
 						(targetId === chat.projectId ? chat.id : chat.id + ":" + targetId),
 					signal: runner.signal,
 					chatId: chat.id,
 					messageId,
 					choice,
-					linkedTaskId: chosenDraft ?? binding?.draftId,
+					linkedTaskId: chosenDraft ?? (startsProduction ? undefined : binding?.draftId),
 					images: images.map(({ dataUrl }) => ({ dataUrl })),
 					pendingBrief: candidate && base?.brief ? base.brief : undefined,
-				}));
+				})));
 			runner.signal.throwIfAborted();
 			const draft = result.taskId
 				? (await loadTasks(targetId)).find((item) => item.id === result.taskId)
 				: undefined;
+			const resolvedProductionId = productionId ?? (result.taskId && Object.values(chat.productions ?? {})
+				.find((p) => p.projectId === targetId && p.draftId === result.taskId)?.id);
 			const finishSlot =
 				result.waitingSlot ??
 				(result.pendingProject
@@ -1033,6 +1139,8 @@ function ProjectChat({
 				chat,
 				edit: (c) => {
 					const prior = c.bindings[targetId] ?? { projectId: targetId };
+					const record = productionId ? c.productions?.[productionId] : undefined;
+					const latest = !record || record.lastTurn === messageId;
 					const independent =
 						!candidate &&
 						!choice &&
@@ -1046,10 +1154,10 @@ function ProjectChat({
 						...c.bindings,
 						[targetId]: {
 							...prior,
-							draftId: draft?.id ?? prior.draftId,
+							draftId: (latest ? draft?.id : undefined) ?? prior.draftId,
 							sceneId: draft?.sceneId ?? prior.sceneId,
 							suspended,
-							pending:
+							pending: !latest ? prior.pending :
 								pending ??
 								(candidate || choice || independent
 									? undefined
@@ -1062,12 +1170,19 @@ function ProjectChat({
 							pending: undefined,
 						};
 					const alsoSelect =
+						latest && (!record || c.currentProductionId === record.id) &&
 						c.selectedProjectId === selectedId &&
 						(isNewProject ||
 							scope.length === 1 ||
 							(candidate && slot?.field === "project"));
 					return {
 						...c,
+						...(record && latest ? {
+							productions: { ...c.productions, [record.id]: {
+								...record, pending, draftId: draft?.id ?? record.draftId,
+								copy: record.copy ?? result.pendingBrief?.copy ?? draft?.adoptedCopy?.text,
+							} },
+						} : {}),
 						bindings,
 						selectedProjectId: alsoSelect ? targetId : c.selectedProjectId,
 						projectIds: [...new Set([...c.projectIds, targetId])],
@@ -1076,6 +1191,7 @@ function ProjectChat({
 								? {
 										...m,
 										...result,
+										...(resolvedProductionId && { productionId: resolvedProductionId }),
 										waitingSlot: finishSlot,
 										state: "done",
 										projectId: targetId,
@@ -1086,6 +1202,7 @@ function ProjectChat({
 								: m.id === messageId
 									? {
 											...m,
+											...(resolvedProductionId && { productionId: resolvedProductionId }),
 											projectId: targetId,
 											projectName: targetName,
 											runId,
@@ -1114,7 +1231,8 @@ function ProjectChat({
 				// Keep that reply recoverable under its original user message.
 				if (
 					!alive.current &&
-					(await loadProjectQueue(sourceMessageId).catch(() => undefined))
+					((await readDraftCheckpoint(sourceMessageId).catch(() => undefined)) ||
+						(await loadProjectQueue(sourceMessageId).catch(() => undefined)))
 				)
 					return;
 				try {
@@ -1143,23 +1261,30 @@ function ProjectChat({
 	}
 	async function recover({
 		chat,
-		message,
+		message, explicit,
 	}: {
 		chat: Chat;
-		message: ChatMessage;
+		message: ChatMessage; explicit: boolean;
 	}) {
 		if (controller.current || busy || !message.sourceMessageId) return;
 		const runner = new AbortController();
 		controller.current = runner;
+		activeMessageId.current = message.sourceMessageId;
 		setLive(message.id);
 		setError("");
 		try {
-			const reply = await onResume({
-				sourceId: message.sourceMessageId,
+			const sourceId = message.sourceMessageId;
+			const reply = await navigator.locks.request("ad-chat-turn:" + sourceId, { ifAvailable: true }, async (lock) => {
+				if (!lock) return null;
+				if (explicit) await continueTurn(sourceId);
+				return onResume({
+				sourceId,
 				sourceProjectId: message.projectId,
 				chatId: chat.id,
 				signal: runner.signal,
+				});
 			});
+			if (reply === null) return;
 			if (!reply) throw new Error("未找到本对话的任务记录。");
 			await save({
 				chat,
@@ -1174,28 +1299,19 @@ function ProjectChat({
 					const pending = reply.pendingProject
 						? { runId: message.runId, slot, project: reply.pendingProject }
 						: undefined;
-					const archived =
-						binding?.pending && binding.pending.runId !== message.runId;
+					const archived = binding?.pending && binding.pending.runId !== message.runId;
+					const production = message.productionId && saved.productions?.[message.productionId];
+					const latest = !production || production.lastTurn === sourceId;
 					return {
 						...saved,
-						bindings:
-							pending && binding
-								? {
-										...saved.bindings,
-										[message.projectId]: {
-											...binding,
-											pending: archived ? binding.pending : pending,
-											suspended: archived
-												? [
-														...(binding.suspended ?? []).filter(
-															(p) => p.runId !== pending.runId,
-														),
-														pending,
-													]
-												: binding.suspended,
-										},
-									}
-								: saved.bindings,
+						...(production && latest ? { productions: { ...saved.productions, [production.id]: {
+							...production, draftId: reply.taskId ?? production.draftId, pending,
+						} } } : {}),
+						bindings: binding && latest ? { ...saved.bindings, [message.projectId]: {
+							...binding, draftId: reply.taskId ?? binding.draftId,
+							pending: archived ? binding.pending : pending,
+							suspended: archived && pending ? [...(binding.suspended ?? []).filter((p) => p.runId !== pending.runId), pending] : binding.suspended,
+						} } : saved.bindings,
 						messages: saved.messages.map((item) =>
 							item.id === message.id
 								? { ...item, ...reply, waitingSlot: slot, state: "done" }
@@ -1213,6 +1329,7 @@ function ProjectChat({
 		}
 	}
 	function stop() {
+		if (activeMessageId.current) void pauseTurn(activeMessageId.current).catch((e) => setError(String(e)));
 		controller.current?.abort();
 		onStop();
 	}
@@ -1260,6 +1377,23 @@ function ProjectChat({
 									<option key={entry.id} value={entry.id}>
 										{entry.name}
 									</option>
+								))}
+							</select>
+						)}
+						{current && Object.keys(current.productions ?? {}).length > 1 && (
+							<select aria-label="当前制作任务" value={current.currentProductionId ?? ""}
+								onChange={(event) => {
+									const id = event.target.value;
+									void save({ chat: current, edit: (saved) => {
+										const task = saved.productions?.[id];
+										if (!task) return saved;
+										return { ...saved, currentProductionId: id, selectedProjectId: task.projectId ?? saved.projectId };
+									} }).catch((e) => setError(String(e)));
+								}}
+								className="min-w-0 max-w-36 truncate bg-transparent text-xs">
+								<option value="">选择制作任务</option>
+								{Object.values(current.productions ?? {}).map((task) => (
+									<option key={task.id} value={task.id}>{task.request.split("\n")[0].slice(0, 32)}{task.pending ? " · 待补充" : ""}</option>
 								))}
 							</select>
 						)}
@@ -1371,15 +1505,17 @@ function ProjectChat({
 											</p>
 										)}
 										{m.sourceMessageId &&
-											(m.state === "running" || m.state === "error") &&
+											(m.state === "running" || m.state === "error" || m.state === "stopped") &&
 											m.id !== live &&
 											current && (
 												<QueueRecovery
+													projectId={m.projectId}
+													automatic={m.state === "running"}
 													sourceId={m.sourceMessageId}
 													chatId={current.id}
 													disabled={working}
-													onRecover={() =>
-														void recover({ chat: current, message: m })
+													onRecover={(explicit) =>
+														void recover({ chat: current, message: m, explicit })
 													}
 												/>
 											)}
@@ -1434,7 +1570,7 @@ function ProjectChat({
 												</button>
 											)}
 										{m.waitingSlot?.choices &&
-											current?.bindings[selectedId]?.pending?.slot?.field ===
+											(current?.productions?.[current.currentProductionId ?? ""]?.pending ?? current?.bindings[selectedId]?.pending)?.slot?.field ===
 												m.waitingSlot.field &&
 											current?.bindings[selectedId]?.pending?.runId ===
 												m.runId &&
@@ -1506,16 +1642,16 @@ function ProjectChat({
 											</figure>
 										))}
 										{m.taskId &&
-											current?.messages.findLast(
+											(m.versionNumber || current?.messages.findLast(
 												(item) =>
-													item.projectId === m.projectId &&
+													item.projectId === m.projectId && !item.versionNumber &&
 													item.taskId &&
 													item.state === "done",
-											)?.id === m.id && (
+											)?.id === m.id) && (
 												<button
 													className="ad-chat-card"
 													onClick={() => {
-														if (m.projectId === projectId) onOpenTask(m.taskId);
+														if (m.projectId === projectId) onOpenTask({ selected: m.taskId, version: m.versionNumber });
 														else {
 															setPreference({
 																key:
@@ -1526,13 +1662,13 @@ function ProjectChat({
 																"/editor/" +
 																	encodeURIComponent(m.projectId) +
 																	"?storyboard=" +
-																	encodeURIComponent(m.taskId!),
+																	encodeURIComponent(m.taskId!) + (m.versionNumber ? "&version=" + m.versionNumber : ""),
 															);
 														}
 													}}
 												>
 													<FileText />
-													<span>查看分镜脚本</span>
+													<span>查看分镜脚本{m.versionNumber ? " V" + m.versionNumber : ""}</span>
 													<ChevronRight />
 												</button>
 											)}

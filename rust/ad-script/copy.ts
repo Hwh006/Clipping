@@ -1,3 +1,4 @@
+import { productionRequest } from "./production-request";
 import type { AdShot } from "./types";
 
 export interface CopyRequest {
@@ -50,7 +51,7 @@ export function copyFromMessage(message: string) {
 	const cued = message.match(
 		new RegExp(COPY_MARKER + "\\s*(?:内容)?\\s*(?:是|为|如下)\\s*\\n([\\s\\S]+?)" + COPY_STOP),
 	);
-	return quoted?.[1] ?? plain?.[1]?.trim() ?? cued?.[1]?.trim();
+	return productionRequest(message).copy ?? quoted?.[1] ?? plain?.[1]?.trim() ?? cued?.[1]?.trim();
 }
 export function retainedLines(message: string) {
 	return [
@@ -109,7 +110,7 @@ export function checkedCopy(
 	const result = value as { text?: unknown; evidenceGap?: unknown; visualNeeds?: unknown } | null;
 	const text = result?.text;
 	if (typeof result?.evidenceGap === "string" && result.evidenceGap.trim()) {
-		throw new Error("核心画面证据待补充。" + result.evidenceGap.trim().slice(0, 500));
+		throw new Error("核心主张的依据待补充。" + result.evidenceGap.trim().slice(0, 500));
 	}
 	if (
 		typeof text !== "string" ||
@@ -118,6 +119,17 @@ export function checkedCopy(
 		input.retain.some((v) => !text.includes(v))
 	)
 		throw new Error("采用稿缺少指定保留句或内容无效，请重新起草。");
+	if (input.mode === "optimize" && input.request) {
+		const originals = input.original.split(/\r?\n/);
+		const revised = text.split(/\r?\n/);
+		const first = /只(?:改|优化|润色|重写)(?:开头|第一(?:句|行))/.test(input.request);
+		const last = /只(?:改|优化|润色|重写)(?:结尾|最后一(?:句|行))/.test(input.request);
+		if (originals.length > 1 && (first || last)) {
+			const unchanged = first ? originals.slice(1) : originals.slice(0, -1);
+			const actual = first ? revised.slice(-unchanged.length) : revised.slice(0, unchanged.length);
+			if (JSON.stringify(actual) !== JSON.stringify(unchanged)) throw new Error("改稿超出了本次授权的原文范围。");
+		}
+	}
 	const evidence = [input.goal, input.primarySellingPoint, input.original, ...input.retain, context?.sellingPoints].join("\n");
 	const facts =
 		text.match(/(?:[¥￥]\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*(?:元|折|%))/g) || [];
@@ -223,7 +235,7 @@ export function lineShot(
 		action: "",
 		shotSize: "近景",
 		camera: "固定机位",
-		subtitle: "",
+		subtitle: line,
 		voiceover: line,
 		keywords: [],
 		tags: [],
@@ -250,6 +262,7 @@ function reline(shot: AdShot, line: string): AdShot {
 	const duration = lineDuration(line);
 	return {
 		...shot,
+		subtitle: line,
 		voiceover: line,
 		duration,
 		transition: shot.transition >= duration ? 0 : shot.transition,

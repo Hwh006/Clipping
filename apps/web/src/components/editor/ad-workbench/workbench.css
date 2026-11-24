@@ -474,3 +474,5 @@
 	height: 65px;
 	background: #151515;
 }
+
+.ad-tags .ad-tag-conflict { color: var(--destructive); outline: 1px solid currentColor; }

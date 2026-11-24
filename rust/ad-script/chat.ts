@@ -1,9 +1,11 @@
+import { productionRequest } from "./production-request";
 import type { AdEngine, AdFocus, AdShot } from "./types";
 /** Stored with the assistant's clarification so the next reply survives reloads. */
 export interface PendingAdBrief {
 	query: string;
 	existingScript?: string;
 	awaitingCopy?: boolean;
+	ambiguousBody?: string;
 	awaitingGoal?: boolean;
 	operationId?: string;
 	copy?: string;
@@ -37,7 +39,7 @@ const discussion =
 // Quoted copy, pasted script lines and examples describe content. Only the
 // surrounding request can authorize a change to the current editing session.
 export function requestText(message: string) {
-	return message
+	return productionRequest(message).instruction
 		.split(/\n(?=\s*(?:\d+\s*[-–—]|第.{1,4}镜[：:]))/, 1)[0]
 		.replace(/「[^」]*」|“[^”]*”|‘[^’]*’|"[^"\n]*"/g, (literal) =>
 			"…".repeat(literal.length),

@@ -8,17 +8,18 @@ export type AiRoute = {
 	chatModel?: string;
 	mediaModel: string;
 	legacyMedia: boolean;
+	credentialRef?: string;
 };
 
 type LocalSettings = {
 	aiRouteForRequest(request: Request): Promise<AiRoute>;
 	readAiSettings(): Promise<AiSettings>;
-	beginAiOperation(request: Request): Promise<{ token: string }>;
+	beginAiOperation(request: Request, operationId?: string): Promise<{ token: string }>;
 	updateAiSettings(
 		input: { provider?: AiProvider; deepseekKey?: string; revision?: string },
 		signal: AbortSignal,
 	): Promise<AiSettings>;
-	deepseekCredential(): Promise<{ key: string }>;
+	deepseekCredential(credentialRef?: string): Promise<{ key: string }>;
 	codexLoginStatus(): Promise<
 		"ready" | "signed-out" | "missing" | "unavailable"
 	>;

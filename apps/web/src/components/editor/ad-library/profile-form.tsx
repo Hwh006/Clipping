@@ -85,7 +85,7 @@ export function ProfileForm({
 				</p>
 				{textOnlyModels.has(model) ? (
 					<p role="alert">
-						该模型只读文字：可以选段，但解析素材画面会被拒绝，请另选能读画面的模型再解析。
+						素材解析与选段需要读取原片画面。请选择支持图像的模型。
 					</p>
 				) : null}
 				</>}

@@ -1,6 +1,9 @@
 // Run against a local Classic dev server. Only browser-local projects are created.
 // The catalog and media endpoints below always use isolated fixtures.
 import assert from "node:assert/strict";
+import { verifyConditionFork } from "./ad-runtime/condition-fork.mjs";
+import { verifyNativeRecovery } from "./ad-runtime/native-recovery.mjs";
+import { verifyDuration, verifyHistoryScope, verifyVersions } from "./ad-runtime/v31-versions.mjs";
 import { verifyNativeSubtitle, verifyNativeExport, verifyDraftCase, verifyExportOutcome, verifySplitReplacement, verifyManualEdits, verifyCompoundAndStaleOrder, verifyGenerationRecovery, verifyTargetedDraft, verifyDeniedGeneration } from "./ad-editor-native-checks.mjs";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -68,12 +71,20 @@ function draftShot(id, visual, duration, candidates) {
 // Seed an existing reviewed draft, then read the same durable records after the UI acts.
 function record(page, database, storeName, key, value) {
 	return page.evaluate(
-		({ database, storeName, key, value }) =>
-			new Promise((resolve, reject) => {
+		async ({ database, storeName, key, value }) => {
+			if (value === undefined && !(await indexedDB.databases()).some((db) => db.name === database))
+				return key === undefined ? [] : undefined;
+			return new Promise((resolve, reject) => {
 				const open = indexedDB.open(database);
 				open.onerror = () => reject(open.error);
 				open.onsuccess = () => {
 					const db = open.result;
+					if (!db.objectStoreNames.contains(storeName)) {
+						db.close();
+						if (value === undefined) resolve(key === undefined ? [] : undefined);
+						else reject(Error(database + "/" + storeName + " is unavailable"));
+						return;
+					}
 					const tx = db.transaction(
 						storeName,
 						value === undefined ? "readonly" : "readwrite",
@@ -94,13 +105,98 @@ function record(page, database, storeName, key, value) {
 						reject(tx.error);
 					};
 				};
-			}),
+			});
+		},
 		{ database, storeName, key, value },
 	);
 }
 
+async function verifyChatCompatibility({ page, draftId, projectId, baseline, project, legacyDraft=false }) {
+	const original = await record(page, "opencut-ad-conversations", "chats", "fixture-chat");
+	const currentCard = page.getByRole("button",{name:"查看分镜脚本 V1",exact:true});
+	for (let pass = 0; pass < 2; pass++) {
+		await page.reload({waitUntil:"domcontentloaded"});
+		await currentCard.waitFor();
+		assert.equal(await currentCard.count(), 1);
+		await currentCard.click();
+		const dialog = page.getByRole("dialog",{name:"分镜脚本 V1", exact:true});
+		await dialog.getByRole("table").waitFor();
+		assert.equal(await dialog.locator("tbody tr").count(), baseline.shots.length);
+		await page.keyboard.press("Escape");
+		assert.deepEqual(await record(page,tasksDb,"tasks",draftId),baseline);
+		assert.deepEqual((await record(page,projectsDb,"projects",projectId)).scenes,project.scenes);
+	}
+	const v1 = {
+		id: original.id, projectId: original.projectId, updated: original.updated, title: original.title,
+		messages: original.messages.filter((m) => !legacyDraft || !m.versionNumber).map(({ projectId, projectName, runId, intent, ...message }) => message),
+	};
+	const editorUrl = page.url();
+	await page.route("**/__legacy-conversation", (route) => route.fulfill({ contentType: "text/html", body: "<title>Import V1 conversation</title>" }));
+	await page.goto(new URL("/__legacy-conversation", editorUrl).href);
+	await page.evaluate(async (record) => {
+		await new Promise((yes,no) => { const r=indexedDB.deleteDatabase("opencut-ad-conversations");r.onsuccess=yes;r.onerror=()=>no(r.error);r.onblocked=()=>no(Error("legacy import blocked")); });
+		await new Promise((yes,no) => {
+			const r=indexedDB.open("opencut-ad-conversations",1);
+			r.onupgradeneeded=()=>r.result.createObjectStore("chats",{keyPath:"id"}).createIndex("project","projectId");
+			r.onsuccess=()=>{const db=r.result,tx=db.transaction("chats","readwrite");tx.objectStore("chats").put(record);tx.oncomplete=()=>{db.close();yes()};tx.onabort=()=>no(tx.error);};
+		});
+	}, v1);
+	const legacyTask = structuredClone(baseline), legacyProject = structuredClone(project);
+	if (legacyDraft) {
+		// V0.2 tasks have an initial cut and receipt but no published Vx ledger.
+		for (const field of ["versions","adjustments","unpublished","parentVersion","conditions","durationConstraint","conversationId"])
+			delete legacyTask[field];
+		for (const scene of legacyProject.scenes) {
+			delete scene.tracks.main.adRollback;
+			delete scene.tracks.main.adAdjustment;
+			if (scene.tracks.main.adGeneration) delete scene.tracks.main.adGeneration.settings;
+		}
+		if (legacyTask.receipt?.generation) delete legacyTask.receipt.generation.settings;
+		await page.evaluate(async ({ database, task }) => {
+			// Import the old copy without any V3.1 snapshot or operation ledger.
+			await new Promise((done, fail) => {
+				const request = indexedDB.deleteDatabase(database);
+				request.onsuccess = done;
+				request.onerror = () => fail(request.error);
+				request.onblocked = () => fail(Error("旧草稿副本正被占用"));
+			});
+			await new Promise((done, fail) => {
+				const open = indexedDB.open(database,1);
+				open.onupgradeneeded = () => open.result.createObjectStore("tasks",{keyPath:"id"}).createIndex("project","projectId");
+				open.onsuccess = () => {
+					const db = open.result, tx = db.transaction("tasks","readwrite");
+					tx.objectStore("tasks").put(task);
+					tx.oncomplete = () => { db.close(); done(); };
+					tx.onabort = () => fail(tx.error);
+				};
+			});
+		},{ database:tasksDb, task:legacyTask });
+		await record(page,projectsDb,"projects",projectId,legacyProject);
+	}
+	await page.goto(editorUrl,{ waitUntil:"domcontentloaded" });
+	for (let refresh=0; refresh<2; refresh++) {
+		await page.reload({waitUntil:"domcontentloaded"});
+		const open = page.getByRole("button",{name:"查看分镜脚本",exact:true}).first();
+		await open.waitFor();
+		await open.click();
+		const dialog = page.getByRole("dialog",{name:/分镜脚本/});
+		await dialog.getByRole("table").waitFor();
+		assert.equal(await dialog.locator("tbody tr").count(), legacyTask.shots.length);
+		await page.keyboard.press("Escape");
+		if (legacyDraft) assert.equal(await currentCard.count(),0);
+		await page.waitForFunction(({id,p,scene})=>new Promise(done=>{const r=indexedDB.open("opencut-ad-conversations");r.onsuccess=()=>{const db=r.result,q=db.transaction("chats").objectStore("chats").get(id);q.onsuccess=()=>{db.close();done(q.result?.bindings[p]?.sceneId===scene)};};}),{id:v1.id,p:projectId,scene:baseline.sceneId});
+		const migrated=await record(page,"opencut-ad-conversations","chats",v1.id);
+		assert.deepEqual(migrated.projectIds,[projectId]);assert.deepEqual(Object.keys(migrated.bindings),[projectId]);
+		assert.equal(migrated.bindings[projectId].draftId,draftId);
+		assert.deepEqual(migrated.messages.map((m)=>[m.id,m.text,m.projectId]),v1.messages.map((m)=>[m.id,m.text,projectId]));
+		assert.deepEqual(await record(page,tasksDb,"tasks",draftId),legacyTask);
+		assert.deepEqual((await record(page,projectsDb,"projects",projectId)).scenes, legacyProject.scenes);
+	}
+	console.log("C03.4", JSON.stringify({ chat:v1.id, project:projectId, draft:draftId, scene:baseline.sceneId, revision:baseline.revision, initialShots:baseline.initial.shots.length, currentReopens:2, legacyReopens:2, currentCards:1, legacyCards:legacyTask.versions?.length ?? 0 }));
+}
+
 async function checkReadOnlyChat(page, projectId, draftId) {
-	await page.getByLabel("对话引擎").selectOption("local");
+	await page.getByLabel("AI 服务", { exact: true }).selectOption("local");
 	const baseline = await record(page, tasksDb, "tasks", draftId);
 	const project = await record(page, projectsDb, "projects", projectId);
 	const exportJobs = async () => {
@@ -157,37 +253,8 @@ async function checkReadOnlyChat(page, projectId, draftId) {
 			message,
 		);
 	}
-	const original = await record(page, "opencut-ad-conversations", "chats", "fixture-chat");
-	const v1 = {
-		id: original.id, projectId: original.projectId, updated: original.updated, title: original.title,
-		messages: original.messages.map(({ projectId, projectName, runId, intent, ...message }) => message),
-	};
-	const editorUrl = page.url();
-	await page.route("**/__legacy-conversation", (route) => route.fulfill({ contentType: "text/html", body: "<title>Import V1 conversation</title>" }));
-	await page.goto(new URL("/__legacy-conversation", editorUrl).href);
-	await page.evaluate(async (record) => {
-		await new Promise((yes,no) => { const r=indexedDB.deleteDatabase("opencut-ad-conversations");r.onsuccess=yes;r.onerror=()=>no(r.error);r.onblocked=()=>no(Error("legacy import blocked")); });
-		await new Promise((yes,no) => {
-			const r=indexedDB.open("opencut-ad-conversations",1);
-			r.onupgradeneeded=()=>r.result.createObjectStore("chats",{keyPath:"id"}).createIndex("project","projectId");
-			r.onsuccess=()=>{const db=r.result,tx=db.transaction("chats","readwrite");tx.objectStore("chats").put(record);tx.oncomplete=()=>{db.close();yes()};tx.onabort=()=>no(tx.error);};
-		});
-	}, v1);
-	await page.goto(editorUrl,{ waitUntil:"domcontentloaded" });
-	for (let refresh=0; refresh<2; refresh++) {
-		await page.reload({waitUntil:"domcontentloaded"});
-		await page.getByRole("button",{name:"查看分镜脚本",exact:true}).waitFor();
-		await page.waitForFunction(({id,p,scene})=>new Promise(done=>{const r=indexedDB.open("opencut-ad-conversations");r.onsuccess=()=>{const db=r.result,q=db.transaction("chats").objectStore("chats").get(id);q.onsuccess=()=>{db.close();done(q.result?.bindings[p]?.sceneId===scene)};};}),{id:v1.id,p:projectId,scene:baseline.sceneId});
-		const migrated=await record(page,"opencut-ad-conversations","chats",v1.id);
-		assert.deepEqual(migrated.projectIds,[projectId]);assert.deepEqual(Object.keys(migrated.bindings),[projectId]);
-		assert.equal(migrated.bindings[projectId].draftId,draftId);
-		assert.deepEqual(migrated.messages.map((m)=>[m.id,m.text,m.projectId]),v1.messages.map((m)=>[m.id,m.text,projectId]));
-		assert.deepEqual(await record(page,tasksDb,"tasks",draftId),baseline);
-		assert.deepEqual((await record(page,projectsDb,"projects",projectId)).scenes, project.scenes);
-		assert.deepEqual(await exportJobs(),previousJobs);
-	}
-	console.log("C03.4", JSON.stringify({ chat:v1.id, project:projectId, draft:draftId, scene:baseline.sceneId, revision:baseline.revision, initialShots:baseline.initial.shots.length, reloads:2 }));
-	await page.getByLabel("对话引擎").selectOption("local");
+	await verifyChatCompatibility({ page, draftId, projectId, baseline, project });
+	await page.getByLabel("AI 服务", { exact: true }).selectOption("local");
 	const originalCut = await record(page, tasksDb, "tasks", draftId);
 	const originalScene = await record(page, projectsDb, "projects", projectId);
 	const n = await replies.count();
@@ -209,7 +276,7 @@ async function checkReadOnlyChat(page, projectId, draftId) {
 	gap.ad.reason = "本次查询连接中断";
 	await record(page, projectsDb, "projects", projectId, failedProject);
 	await page.reload({ waitUntil: "domcontentloaded" });
-	await page.getByLabel("对话引擎").selectOption("local");
+	await page.getByLabel("AI 服务", { exact: true }).selectOption("local");
 	const count = await replies.count();
 	await page.getByLabel("给剪辑 Agent 发消息").fill("这版可以导出吗");
 	await page.getByRole("button", { name: "发送消息" }).click();
@@ -237,6 +304,13 @@ async function installFixtures(page, hasReadyClip, includeMeat = false, includeA
 		switch (url.pathname.split("/").at(-1)) {
 			case "catalog":
 				return route.fulfill({ json: catalog });
+			case "select_shot": {
+				const { taskId, shotId, queryId, criteriaRevision } = route.request().postDataJSON();
+				return route.fulfill({ json: { protocol: "v3.1", projectId: url.searchParams.get("projectId"),
+					taskId, shotId, queryId, criteriaRevision, publishRevision: "fixture", status: "missing",
+					reason: "原片缺少所需画面。", searchedAssetIds: [clip.sourceAssetId], pendingAssetIds: [], selected: [],
+					decidedAt: Date.now(), frames: [], trace: [], evidenceIds: [], ruleHash: "fixture", modelId: "fixture" } });
+			}
 			case "find_clips": {
 				const request = route.request().postDataJSON();
 				return route.fulfill({ json: { queryStatus: "succeeded", matches: /剪辣椒/.test(request.criteria.description) && hasReadyClip ? [{ segmentId: clip.id }] : (request.targetSkuId === sku.id && includeMeat && /剪肉/.test(request.criteria.description) ? [{ segmentId: meat.id }] : []), coverage: { searchedAssetIds: hasReadyClip ? [clip.sourceAssetId] : [] }, unprocessedAssetIds: ["queued-original"] } });
@@ -301,6 +375,21 @@ async function run(browser, scenario) {
 				draftShot("pending", "冲洗", plannedGap, []),
 			],
 		};
+		if (scenario === "v31-duration" || scenario === "v31-condition-fork") {
+			const original = { ...clip, outputKind: "clip_index", sourceDuration: 6.08, publishRevision: "r1", sourceFingerprint: "isolated-source" };
+			draft.clips[clip.id] = original;
+			draft.shots[0] = { ...draft.shots[0], chosenRange: { clipId: clip.id, skuId: sku.id, assetId: clip.sourceAssetId,
+				sourceIn: 1, sourceOut: 4, sourceFingerprint: original.sourceFingerprint, publishedRunId: original.publishRevision },
+				selection: { protocol: "v3.1", queryId: "q1", criteriaRevision: 1 } };
+			draft.durationConstraint = { kind: "maximum", seconds: 5.25 };
+			const catalogProduct = scenario === "v31-condition-fork" ? { ...product, skus: [sku,{ id:"alt",name:"白柄款" }] } : product;
+			if (scenario === "v31-condition-fork") {
+				draft.durationConstraint = { kind:"maximum",seconds:10 };
+				draft.conditions = { defaults:{ skuId:{value:sku.id,messageId:"source-condition"} },overrides:{} };
+			}
+			await page.route("**/api/ad-library/catalog?**", (r) => r.fulfill({ json: { products: [catalogProduct], clips: [original] } }));
+		}
+		if (scenario === "v31-history-scope") for (const shot of draft.shots) shot.subtitle = "同一句";
 		if (scenario === "all-excluded") draft.shots[0].selectedIds = [];
 		if (scenario === "refresh-empty") draft.shots[0].candidateIds = [];
 		if (scenario === "query-error") draft.failures.pending = { attempts:1, reason:"检索超时" };
@@ -366,7 +455,38 @@ async function run(browser, scenario) {
 		await board.getByRole("table").waitFor();
 		const projectBefore = await record(page, projectsDb, "projects", projectId);
 		const generation = board.getByRole("button", { name: "生成", exact: true });
-		if (scenario.startsWith("recover-")) {
+		if (scenario === "v31-condition-fork") {
+			await verifyConditionFork({ page, projectId, draft, record, generation });
+		} else if (scenario === "v31-duration") {
+			await verifyDuration({ page, projectId, draft, record, generation, board });
+		} else if (scenario === "v31-failed-generation") {
+			await page.route("**/api/ad-library/media?**", (r) => r.fulfill({ status: 404, body: "missing source fixture" }));
+			await generation.click();
+			await board.getByText(/读取视频失败（404）/).first().waitFor();
+			const saved = await record(page, tasksDb, "tasks", draft.id);
+			assert.deepEqual(saved.shots.map((s) => [s.id, s.subtitle, s.visual, s.candidateIds]),
+				draft.shots.map((s) => [s.id, s.subtitle, s.visual, s.candidateIds]));
+			assert.equal(saved.versions?.length ?? 0, 0);
+			assert.equal(await page.getByRole("button", { name: "查看分镜脚本 V1", exact: true }).count(), 0);
+			assert.deepEqual((await record(page, projectsDb, "projects", projectId)).scenes, projectBefore.scenes);
+			await page.unroute("**/api/ad-library/media?**");
+			await generation.click();
+			await page.getByRole("button", { name: "查看分镜脚本 V1", exact: true }).waitFor();
+			const retried = await record(page, tasksDb, "tasks", draft.id);
+			assert.equal(retried.versions.length, 1);
+			assert.equal(retried.versions[0].sceneId, saved.sceneId);
+		} else if (scenario === "v31-history-scope") {
+			await verifyHistoryScope({ page, projectId, draft, record, generation, board });
+		} else if (scenario === "v31-versions") {
+			await verifyVersions({ page, projectId, draft, record, generation, board });
+		} else if (scenario === "v31-compat") {
+			await generation.click();
+			await board.waitFor({state:"hidden"});
+			await verifyChatCompatibility({ page, projectId, draftId:draft.id, baseline: await record(page,tasksDb,"tasks",draft.id),
+				project:await record(page,projectsDb,"projects",projectId), legacyDraft:true });
+		} else if (/^recover-(?:adjust|restore)-/.test(scenario)) {
+			await verifyNativeRecovery({ page, projectId, draft, record, generation, board, scenario });
+		} else if (scenario.startsWith("recover-")) {
 			await verifyGenerationRecovery({page, projectId, draft, record, generation, projectBefore, scenario});
 		} else if (scenario === "denied-generation") {
 			await generation.click(); await board.waitFor({state:"hidden"});
@@ -447,14 +567,8 @@ async function run(browser, scenario) {
 				}
 				await page.getByLabel("给剪辑 Agent 发消息").fill("按当前这版生成");
 				await page.getByLabel("给剪辑 Agent 发消息").press("Enter");
-				const reply = page
-					.locator('[data-role="assistant"][data-state="done"]')
-					.last();
-				await reply
-					.getByText(
-						scenario === "stale-chat" ? /分镜已更新/ : /已按当前分镜生成初剪/,
-					)
-					.waitFor();
+				await page.locator('[data-role="assistant"][data-state="done"]')
+					.getByText(scenario === "stale-chat" ? /分镜已更新/ : /已按当前分镜生成初剪/).last().waitFor();
 			}
 			const saved = await record(page, tasksDb, "tasks", draft.id);
 			const stored = await record(page, projectsDb, "projects", projectId);

@@ -28,9 +28,7 @@ export function ScriptTable({
 	onCandidates: (s: AdShot) => void;
 	onRetry: (s: AdShot) => void;
 }) {
-	const receipt: AdTimelineReceipt | undefined = historical
-		? undefined
-		: task.receipt;
+	const receipt: AdTimelineReceipt | undefined = task.receipt;
 	const times: { start: number; end: number }[] = [];
 	for (const [index, shot] of shots.entries()) {
 		const actual = receipt?.shots.find((item) => item.id === shot.id);
@@ -45,7 +43,7 @@ export function ScriptTable({
 			<caption className="sr-only">分镜脚本</caption>
 			<thead>
 				<tr>
-					{["时间 / 节奏", "画面", "字幕", "产品规格", "标签", "视频候选"].map(
+					{["时间 / 节奏", "字幕", "产品规格", "标签", "片段"].map(
 						(s) => (
 							<th key={s}>{s}</th>
 						),
@@ -58,7 +56,7 @@ export function ScriptTable({
 				const product = catalog.products.find((item) => item.id === shot.productId);
 					const actual = receipt?.shots.find((s) => s.id === shot.id);
 					const { start, end } = times[index];
-					const failed = !historical && task.failures[shot.id];
+					const failed = task.failures[shot.id];
 					const manualSegments =
 						actual?.segments.filter((segment) => !segment.clipId) ?? [];
 					const manualSources = [
@@ -89,9 +87,6 @@ export function ScriptTable({
 								</code>
 							</td>
 							<td>
-								<p className="whitespace-pre-wrap">{shot.visual}</p>
-							</td>
-							<td>
 								<p className="ad-subtitle">{shot.subtitle || "—"}</p>
 							</td>
 							<td>
@@ -103,9 +98,12 @@ export function ScriptTable({
 							<td>
 								<div className="ad-tags">
 									{!tags.length && <small className="ad-muted">暂无匹配标签</small>}
-									{tags.map((tag) => (
-										<span key={tag}>{tag}</span>
-									))}
+									{tags.map((tag) => {
+										const conflict = shot.tagConflicts?.find((item) => item.tag === tag);
+										return <span key={tag} className={conflict ? "ad-tag-conflict" : undefined} title={conflict?.reason}>
+											{conflict && "异常标签 · "}{tag}
+										</span>;
+									})}
 								</div>
 							</td>
 							<td>
@@ -114,7 +112,7 @@ export function ScriptTable({
 									onClick={() => onCandidates(shot)}
 								>
 									<Film size={14} />
-									{selectedCandidateCount(shot)} 段候选
+									{shot.chosenRange ? "查看片段" : selectedCandidateCount(shot) ? "查看候选" : "查看查片结果"}
 									<ChevronRight size={13} />
 								</button>
 								{note && <p className="ad-note">{note}</p>}

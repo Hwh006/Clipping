@@ -1,3 +1,6 @@
+import { adjustedPictures, type TimelineAdjustment } from "./adjustments";
+import { inspectAdExport } from "./export";
+import type { TProjectSettings, TCanvasSize } from "@/project/types";
 import type { EditorCore } from "@/core";
 import { requireReadyFootage } from "../../../../../rust/ad-script/generation";
 import type { MediaAsset } from "@/media/types";
@@ -180,7 +183,7 @@ async function generateScene({
 		const revision = timelineRevision(scene.tracks);
 		scene.tracks = {
 			...scene.tracks,
-			main: { ...scene.tracks.main, adGeneration: { ...generation, revision } },
+			main: { ...scene.tracks.main, adGeneration: { ...generation, revision, settings: structuredClone(editor.project.getActive().settings) } },
 		};
 	}
 	return publish({ editor, scene, seek: 0 });
@@ -417,4 +420,101 @@ export async function reorderAdTimeline({
 			}),
 		});
 	return saved;
+}
+
+export function canvasSceneIds({ editor, sceneId }: { editor: EditorCore; sceneId: string }) {
+	return editor.scenes.getScenes().filter((scene) => scene.id === sceneId ||
+		[scene.tracks.main, ...scene.tracks.audio, ...scene.tracks.overlay].some((track) => track.elements.length > 0))
+		.map((scene) => scene.id).sort();
+}
+
+export function validCanvasSize(value: unknown): value is TCanvasSize {
+	if (!value || typeof value !== "object" || !("width" in value) || !("height" in value)) return false;
+	return typeof value.width === "number" && Number.isSafeInteger(value.width) && value.width > 0 &&
+		typeof value.height === "number" && Number.isSafeInteger(value.height) && value.height > 0;
+}
+
+export async function adjustAdTimeline(input: {
+	editor: EditorCore; sceneId: string; expectedRevision: string; operationId: string;
+	message: string; field: "scale" | "speed" | "canvas"; value?: number; rowId?: string; restore?: TimelineAdjustment;
+	canvasSize?: TCanvasSize; expectedCanvas?: TCanvasSize; sceneIds?: string[];
+}) {
+	const scene = sceneForEdit(input);
+	if (input.field === "canvas") {
+		const { editor, restore } = input;
+		const project = editor.project.getActive();
+		const before = project.settings.canvasSize;
+		const expected = restore?.canvas?.after ?? input.expectedCanvas;
+		if (!expected || expected.width !== before.width || expected.height !== before.height)
+			throw Error("工程画布已改变，请核对当前尺寸后重新确认。");
+		const after = restore?.canvas?.before ?? input.canvasSize;
+		if (!validCanvasSize(after)) throw Error("画布宽高必须为正整数像素。");
+		const ids = canvasSceneIds({ editor, sceneId: scene.id });
+		const authorized = input.sceneIds ?? restore?.canvas?.sceneIds;
+		if (!authorized || ids.some((id) => !authorized.includes(id)))
+			throw Error("工程画布会影响其他场景，请明确整项目的调整范围。");
+		const tracks = { ...scene.tracks, main: { ...scene.tracks.main, adCanvasSize: after } };
+		const adjustment: TimelineAdjustment = { operationId: input.operationId, field: "canvas", message: input.message,
+			sceneId: scene.id, beforeRevision: input.expectedRevision, afterRevision: timelineRevision(tracks),
+			canvas: { before, after, sceneIds: ids }, changes: [] };
+		editor.project.updateSettings({ settings: { canvasSize: after }, pushHistory: false });
+		try {
+			return await publish({ editor, scene: { ...scene, tracks: { ...tracks, main: { ...tracks.main, adAdjustment: adjustment } } } });
+		} catch (error) {
+			const current = editor.project.getActiveOrNull();
+			if (current?.metadata.id === project.metadata.id && current.settings.canvasSize === after)
+				editor.project.updateSettings({ settings: { canvasSize: before }, pushHistory: false });
+			throw error;
+		}
+	}
+	const { tracks, changes } = adjustedPictures({ ...input, field: input.field, tracks: scene.tracks });
+	const adjustment: TimelineAdjustment = {
+		operationId: input.operationId, message: input.message, field: input.field, sceneId: scene.id,
+		beforeRevision: input.expectedRevision, afterRevision: timelineRevision(tracks), changes,
+	};
+	return publish({ editor: input.editor, scene: { ...scene, tracks: { ...tracks,
+		main: { ...tracks.main, adAdjustment: adjustment } } } });
+}
+
+export function sameRenderSettings({ left, right }: { left: TProjectSettings; right: unknown }) {
+	if (!right || typeof right !== "object" || !("canvasSize" in right) || !validCanvasSize(right.canvasSize) ||
+		!("background" in right) || !("fps" in right)) return false;
+	return left.canvasSize.width === right.canvasSize.width && left.canvasSize.height === right.canvasSize.height &&
+		JSON.stringify(left.background) === JSON.stringify(right.background) && JSON.stringify(left.fps) === JSON.stringify(right.fps);
+}
+
+export async function restoreAdTimeline(input: {
+	editor: EditorCore; source: TScene; settings: TProjectSettings; sceneId: string;
+	operationId: string; storyboardRevision: number; baselineSceneId: string;
+	expectedSettings?: unknown; authorizedSettingsScenes?: string[];
+}) {
+	const { editor } = input;
+	const liveSettings = editor.project.getActive().settings;
+	if (input.expectedSettings && !sameRenderSettings({ left: liveSettings, right: input.expectedSettings }))
+		throw Error("工程渲染设置在确认后已有改动，请按当前状态重新确认。");
+	if (!sameRenderSettings({ left: liveSettings, right: input.settings })) {
+		const allowed = input.authorizedSettingsScenes ?? [input.baselineSceneId];
+		if (canvasSceneIds({ editor, sceneId: input.baselineSceneId }).some((id) => !allowed.includes(id)))
+			throw Error("恢复旧版的画布、帧率或背景会影响其他场景，请确认是否同步整个项目的设置。");
+	}
+	inspectAdExport({ scene: input.source, assets: editor.media.getAssets() });
+	const scene = structuredClone(input.source);
+	scene.id = input.sceneId;
+	scene.isMain = false;
+	scene.createdAt = scene.updatedAt = new Date();
+	delete scene.tracks.main.adAdjustment;
+	delete scene.tracks.main.adRollback;
+	const prior = editor.project.getActive().settings;
+	const projectId = editor.project.getActive().metadata.id;
+	// Render properties belong to the project; preserve unrelated native editor preferences.
+	editor.project.updateSettings({ settings: { canvasSize: input.settings.canvasSize, fps: input.settings.fps, background: input.settings.background }, pushHistory: false });
+	scene.tracks.main.adGeneration = { operationId: input.operationId, storyboardRevision: input.storyboardRevision,
+		revision: timelineRevision(scene.tracks), settings: structuredClone(editor.project.getActive().settings) };
+	try {
+		return await publish({ editor, scene, seek: 0 });
+	} catch (error) {
+		if (editor.project.getActiveOrNull()?.metadata.id === projectId)
+			editor.project.updateSettings({ settings: prior, pushHistory: false });
+		throw error;
+	}
 }

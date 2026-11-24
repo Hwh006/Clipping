@@ -6,6 +6,7 @@ import {
 	requestText,
 	statedFocus,
 } from "./chat";
+import { productionRequest, requestsSeparateVideo } from "./production-request";
 import { parseProjectRequests, type ProjectChoice } from "./project-requests";
 
 export type Intent =
@@ -59,6 +60,7 @@ export interface SlotChoice {
 export interface WaitingSlot {
 	field:
 		| "detail"
+		| "historyShot"
 		| "multiProject"
 		| "storyboard"
 		| "projectName"
@@ -69,6 +71,8 @@ export interface WaitingSlot {
 		| "focus"
 		| "copy";
 	request: string;
+	shotChoiceBase?: { taskId: string; revision: number };
+	historyChoice?: { taskId: string; revision: number; version: number; source: string; target: string; side: "source" | "target" };
 	modelField?: string;
 	choices?: SlotChoice[];
 }
@@ -84,6 +88,7 @@ const NEW_PROJECT_VERB =
 const NEW_PROJECT_GAP = "[^，。；！？\\n]{0,16}?";
 const NEW_PROJECT_NOUN = "(?:一个|个)?(?:全新的?|新的?)?" + NEW_PROJECT_GAP + "项目";
 export function anotherAdvertisement(message: string) {
+	message = productionRequest(message).instruction;
 	const request = requestText(message);
 	if (asksForExplanation(request) || /(?:不要|不用|别|无需|如何|怎么)(?:再)?(?:新建|创建)/.test(request))
 		return false;
@@ -145,14 +150,16 @@ export function readIntent(
 	projects: ProjectChoice[] = [],
 ): IntentReading {
 	if (asksForExplanation(message)) return { intent: "fallback", facts: {} };
-	if (anotherAdvertisement(message))
+	const { instruction } = productionRequest(message);
+	if (anotherAdvertisement(instruction) || requestsSeparateVideo(instruction))
 		return {
 			intent: "project_create",
 			facts: {
-				projectName: nameForNewProject(message),
+				projectName: nameForNewProject(instruction),
 				rest: restAfterProject(message, []),
 			},
 		};
+	message = instruction;
 	const switching = switchProject(message, projects);
 	if (switching.length)
 		return {
@@ -193,21 +200,15 @@ export function classifyConversation(
  * 只有本身带广告/视频/脚本字样才把原句交回去（「再做一个广告」整句就是需求，
  * 而「新建项目2」交回去只会被当成需求瞎起草）。
  */
-function restAfterProject(message: string, names: string[]) {
-	const clauses = message
-		.split(/[，,。；;\n]+/)
-		.map((clause) => clause.trim())
-		.filter(Boolean);
-	const kept = clauses.filter(
-		(clause) =>
-			!names.some((name) => clause.includes(name)) &&
-			!anotherAdvertisement(clause),
-	);
-	const rest = kept.join("，");
-	if (rest) return rest;
-	return /广告|脚本|分镜|视频|剪辑|短片/.test(message)
-		? message.trim()
-		: undefined;
+function restAfterProject(message: string, names: string[]): string | undefined {
+	const { instruction, copy, ambiguousBody } = productionRequest(message);
+	const clauses = instruction.split(/[，,。；;\n]+/).map((part) => part.trim()).filter(Boolean);
+	const kept = clauses.filter((clause) => !names.some((name) => clause.includes(name)) &&
+		!anotherAdvertisement(clause) && !/^(?:项目名(?:称)?|名字|名称|命名)(?:为|是|叫|[：:])/.test(clause));
+	const video = requestsSeparateVideo(instruction) || /(?:再|另|起草|剪|生成|制作|做|撰写).{0,20}(?:广告|脚本|分镜|视频|短片)/.test(instruction);
+	const action = kept.join("，") || (video ? instruction.trim() : "");
+	const material = copy !== undefined ? "文案：" + copy : ambiguousBody;
+	return [action, material].filter(Boolean).join("\n") || undefined;
 }
 /** 切换项目的引导词：「切换到项目2」「打开项目2」「在项目2下继续」。 */
 const PROJECT_SWITCH_LEAD =

@@ -38,6 +38,7 @@ function SourceTimeline({
 	const player = useRef<HTMLVideoElement>(null);
 	const [frames, setFrames] = useState<FrameResult["frames"]>([]);
 	const [notice, setNotice] = useState("");
+	const [mediaError, setMediaError] = useState(false);
 	const duration = clip.sourceDuration ?? clip.sourceOut;
 	const { sourceAssetId, publishRevision, representativeAtSec } = clip;
 	useEffect(() => {
@@ -124,7 +125,10 @@ function SourceTimeline({
 				controls
 				playsInline
 				preload="metadata"
-				onLoadedMetadata={() => seek(bounds.sourceIn)}
+				onLoadedMetadata={(event) => {
+					setMediaError(false);
+					event.currentTarget.currentTime = bounds.sourceIn;
+				}}
 				onPlay={(event) => {
 					if (
 						event.currentTarget.currentTime < bounds.sourceIn ||
@@ -139,7 +143,7 @@ function SourceTimeline({
 					)
 						seek(bounds.sourceOut);
 				}}
-				onError={() => setNotice("原片无法播放。")}
+				onError={() => setMediaError(true)}
 			>
 				<track
 					kind="captions"
@@ -207,7 +211,7 @@ function SourceTimeline({
 						</span>
 						<input
 							type="range"
-							step={0.5}
+							step={0.01}
 							min={clip.sourceIn}
 							max={clip.sourceOut}
 							value={bounds[edge]}
@@ -219,6 +223,7 @@ function SourceTimeline({
 						/>
 					</label>
 				))}
+				{mediaError && <p role="alert" className="ad-note">原片无法播放。</p>}
 				{notice && (
 					<p role="status" className="ad-note">
 						{notice}
@@ -315,6 +320,7 @@ export function Candidates({
 					publishedRunId: clip.publishRevision,
 				}
 			: undefined;
+	const single = shot.selection?.protocol === "v3.1";
 	const assets = [
 		...new Set(candidates.map((candidate) => candidate.sourceAssetId)),
 	];
@@ -337,7 +343,7 @@ export function Candidates({
 		>
 			<DialogContent className="ad-ui ad-inspector ad-candidates">
 				<div className="ad-heading">
-					<DialogTitle>第 {number} 镜的视频候选</DialogTitle>
+					<DialogTitle>第 {number} 镜{single ? "的已选片段" : "的视频候选"}</DialogTitle>
 					<DialogDescription>{shot.visual}</DialogDescription>
 					{shot.search?.selectionOutcome === "not_selected" && shot.gap && (
 						<p className="ad-note">{shot.gap}</p>
@@ -348,7 +354,7 @@ export function Candidates({
 						{clip && indexed && bounds ? (
 							<SourceTimeline
 								key={clip.id}
-								clip={
+								clip={single ? { ...clip, sourceIn: 0, sourceOut: clip.sourceDuration ?? clip.sourceOut } :
 									suggested
 										? {
 												...clip,
@@ -421,7 +427,7 @@ export function Candidates({
 							</p>
 						)}
 					</div>
-					<div className="ad-candidate-list">
+					{single ? <p className="ad-note">{clip?.sourceName} · {suggested?.reason || shot.gap}</p> : <div className="ad-candidate-list">
 						{assets.length > 1 &&
 							candidates.some(
 								(candidate) => candidate.outputKind === "clip_index",
@@ -489,7 +495,7 @@ export function Candidates({
 								</div>
 							);
 						})}
-					</div>
+					</div>}
 				</div>
 				{!readOnly && (
 					<div className="ad-footer justify-end">
