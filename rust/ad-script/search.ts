@@ -445,7 +445,10 @@ export function refreshShot(shot: AdShot, catalog: AdCatalog): AdShot {
 	const refreshed = { ...shot, candidateIds };
 	return { ...refreshed, gap: candidateGap(refreshed, catalog) };
 }
+/** 文案已改，选段虽保留但不再自动套用到时间线，等人工确认或重新选段。 */
+export const STALE_SELECTION = "文案已变更，选段待确认";
 export function candidateGap(shot: AdShot, catalog: AdCatalog): string {
+	if (shot.stale) return STALE_SELECTION;
 	if (shot.chosenRange)
 		return chosenClip(shot, catalog) ? "" : "已保存区间的原片已不可用，请重新选段。";
 	const outcome = shot.search?.selectionOutcome;
@@ -508,6 +511,8 @@ export function pickClip(
 	catalog: AdCatalog,
 	usedIds: string[] = [],
 ): AdClip | undefined {
+	// 文案变更后旧选段不再自动入选，避免新口播配旧画面。
+	if (shot.stale) return undefined;
 	if (shot.chosenRange) return chosenClip(shot, catalog);
 	if (!Number.isFinite(shot.duration) || shot.duration <= 0) return undefined;
 	const byId = new Map(

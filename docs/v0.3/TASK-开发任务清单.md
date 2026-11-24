@@ -3,7 +3,7 @@
 > **上游**：`工作文档-资产级索引与选段改造.md`（为什么这么做）、`开发计划-四批次.md`（分批与顺序）
 > **下游**：`CHECKLIST-验证清单.md`（每个任务怎么算做完）
 > **与 `task.md`（T30–T39）的关系**：本清单是**修订补充**，不是另起一套。T32/T33/T35 已完成的部分仍有效，被覆盖的只有 T33 的「确定性词硬过滤」策略与 T31 的片段级打标契约，详见 `开发计划-四批次.md` §0。
-> **状态**：用户确认 A 的回放结果后已进入 B。B、C 的代码与本地验证已完成。B 的真实模型选段质量待验收，D 等待 B、C 人工确认。证据见 [实测记录](./CHECKLIST-验证清单.md#batch-results)。
+> **状态**：用户确认 A 的回放结果后已进入 B。A/B/C 的代码与本地验证已完成，D 的代码与单元测试已完成（TD-01~TD-08），真实模型补画面与 19 镜端到端待人工验收。B 的真实模型选段质量仍待验收。证据见 [实测记录](./CHECKLIST-验证清单.md#batch-results)。
 > **路径约定**：`server/` = `OpenFilm-Ads/packages/openfilm/studio/server/`；`web/` = `OpenFilm-Ads/apps/web/`；`rust/` = `OpenCut-classic/rust/`
 
 ---
@@ -107,7 +107,7 @@
 | ID | 任务 | 位置 | 改动要点 | 依赖 |
 | --- | --- | --- | --- | --- |
 | **TB-06** | 资产卡装配 | `server/ad/media.mjs` · `search()` | 取同 SKU 全部已发布资产的索引行，装配成 `{assetId, summary, tags, contentType, durationSec}`。**上限 5 条交给模型后的截断在这里做**（模型返回 >5 时截前 5，按模型给的顺序） | TA-13 |
-| **TB-07** | 兜底排序公式 | 同文件 | 模型不可用时：按 `tagRequirements` 的维度在资产 tags 中的命中个数降序取前 5；资产总数 >40 时先用同一公式预截断到 40。**不做条件过滤**（不因零命中而丢弃），回执标 `fallback: true` | TB-06 |
+| **TB-07** | 兜底排序公式 | 同文件 | **2026-11-23 23:0x 修正**：原公式只比「维度名」，实测 27 个原片里 15 个并列满分，等于不筛。现按三级计分——完整标签命中 `操作阶段/收纳归位` 记 3 分；仅同维度（`操作阶段/剪断`）记 1 分；资产 summary 命中 `criteria.terms` 的词每条记 2 分（封顶 3 条）。预截断上限由 40 降到 **12**。仍**不做条件过滤**（零分不丢弃），回执标 `fallback: true` | TB-06 |
 | **TB-08** | 第二段输入构造 | 装配在 `server/ad/media.mjs`；纯构造与校验逻辑放新文件 `server/ad/selection-rules.mjs` | 入参：文案全文、`shot`/`total`、`voiceover`/`subtitle`/`visual`/`durationSec`/`tagRequirements`、选中资产的全部片段（`rangeId`/`fromSec`/`toSec`/`description`/`usability`）。`rangeId` 格式 `<runId>:<ordinal>` | TB-06 |
 
 ### B-4 输出校验
@@ -160,20 +160,25 @@
 
 ---
 
-## 暂缓 · DeepSeek 接入（8 项，不在本轮）
+## 已实施 · DeepSeek 接入（8 项，2026-11-23 23:0x 完成）
 
-> 触发条件：拿到 model ID 与 key。编号与工作文档 §5.1 的 C-01~C-08 **一一对应**。**插入后必须重跑 TA-22（A-8 验证）**。
+> 原为「暂缓」，触发条件是拿到 model ID 与 key。2026-11-23 用户提供 key，八项全部落地。
+> **关键结论：DeepSeek 的对话模型读不了画面，只能做选段，不能解析素材。** 解析仍需视觉模型（OpenAI Luna 系列）。
 
-| ID | = 工作文档 | 任务 | 位置 |
+| ID | 任务 | 落点 | 实际做法 |
 | --- | --- | --- | --- |
-| **TE-01** | C-01 | 新增 deepseek provider | `server/providers/deepseek.mjs`（新文件） |
-| **TE-02** | C-02 | 凭据槽 | `server/keys.mjs` |
-| **TE-03** | C-03 | 模型表按 provider 分组 | `server/ad/media-analysis.mjs:15` |
-| **TE-04** | C-04 | 放宽 provider 校验 | `server/ad/media-analysis.mjs:336` |
-| **TE-05** | C-05 | `analyzeWithApi` 参数化 | `server/ad/media-analysis.mjs:279` |
-| **TE-06** | C-06 | deepseek 强制走 api | `server/ad/media-analysis.mjs:389` |
-| **TE-07** | C-07 | transport 由 profile 决定 | `script/ad-library/local-library.mjs:111` |
-| **TE-08** | C-08 | 前端模型下拉按 provider 分组 | `web/.../ad-library/types.ts:90` + `profile-form.tsx` |
+| **TE-01** | 新增 deepseek provider | `server/providers/deepseek.mjs`（新文件） | verbs 仅 `translate`；`chat/completions` + `response_format: json_object` |
+| **TE-02** | 凭据槽 | `server/keys.mjs` | 走既有机制：`env = DEEPSEEK_API_KEY`，无需改 keys.mjs |
+| **TE-03** | 模型表按 provider 分组 | `server/ad/media-analysis.mjs` | `lunaModels` / `deepseekModels` + `modelsByProvider` |
+| **TE-04** | 放宽 provider 校验 | `checkLunaProfile()` | 由 `modelsByProvider[providerRef]` 判定，不再硬编码 `openai` |
+| **TE-05** | `analyzeWithApi` 参数化 | `media-analysis.mjs` | **没有参数化同一个函数**：新增 `analyzeWithChat()`。两者协议不同（`/v1/responses` + `json_schema` vs `/v1/chat/completions` + `json_object`），合写会比分开更难读 |
+| **TE-06** | deepseek 强制走 api | `lunaConnection()` | `provider.id === 'deepseek'` 时忽略 `OPENFILM_AD_LUNA_TRANSPORT`（codex 是 OpenAI 登录态，与它无关） |
+| **TE-07** | transport 由 profile 决定 | `lunaConnection()` · `shownProfile()` | 同上；`shownProfile` 的 `credentialAvailable` 也按 provider 查 |
+| **TE-08** | 前端下拉按 provider 分组 | `types.ts` + `profile-form.tsx` | `modelChoices` 带 `optgroup`；`Profile.modelId` 放开为 `string` |
+
+**额外修的两处（不在原 8 项内）**：
+- `analyzeWithChat` 遇 `frames.length > 0` 直接报 `MEDIA_UNSUPPORTED`，不静默丢帧后瞎猜。
+- 第二段 `validateSelection` 失败时保留 `rejection`（code / reason / rejectedReasons）写入回执，并据此**自动重问一次**（同 `analyzeFrames` 的 attempt 机制）。
 
 ---
 

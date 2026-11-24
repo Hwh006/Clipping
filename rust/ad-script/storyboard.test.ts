@@ -7,9 +7,11 @@ import {
 	planLocalChat,
 	parsePlan,
 } from "./chat";
+import { buildLineShots, planCopy } from "./copy";
 import { buildPrompt, materializeModel } from "./model";
 import {
 	applyShotEdit,
+	candidateGap,
 	groundShotTags,
 	sharpnessDemo,
 	matchShotTags,
@@ -17,6 +19,7 @@ import {
 	refreshShot,
 	resolveScope,
 	shotIssues,
+	STALE_SELECTION,
 } from "./search";
 import type { AdCatalog, AdClip, DraftInput } from "./types";
 
@@ -92,6 +95,58 @@ test("unknown product never falls back to sole available product; task SKU overr
 		resolveScope({ query: "厨房剪刀白柄款", catalog: task.catalog }).sku,
 	).toBeUndefined();
 	expect(task.catalog.products[0].defaultSkuId).toBe("black");
+});
+test("文案变更后的镜头保留选段但不自动填入时间线", () => {
+	const row = { ...shot(), candidateIds: ["cut"], selectedIds: ["cut"] };
+	expect(pickClip(row, task.catalog)?.id).toBe("cut");
+	expect(pickClip({ ...row, stale: true }, task.catalog)).toBeUndefined();
+	expect(candidateGap({ ...row, stale: true }, task.catalog)).toBe(
+		STALE_SELECTION,
+	);
+	// 重新选段后清除 stale，恢复默认填入。
+	expect(pickClip({ ...row, stale: false }, task.catalog)?.id).toBe("cut");
+});
+test("分行骨架可由模型补画面，镜序与长度由宿主锁定", () => {
+	const lines = ["厨房台面总是乱", "剪刀随手一放就找不到"];
+	const skeleton = buildLineShots(lines, {
+		productId: "shears",
+		skuId: "red",
+	});
+	expect(skeleton.every((row) => !row.visual)).toBe(true);
+	const rows = skeleton.map((row, index) => ({
+		shotId: row.id,
+		section: "",
+		subject: "厨房剪刀",
+		action: index ? "收纳" : "摆放",
+		shotSize: "近景",
+		camera: "固定机位",
+		visual: index ? "手持剪刀放回刀套" : "台面上散放的三把剪刀",
+		subtitle: "",
+		voiceover: "",
+		requiredView: "",
+		duration: row.duration,
+		transition: 0,
+		tags: ["展示对象/厨房剪刀"],
+		keywords: [],
+	}));
+	const filled = materializeModel(
+		{ focus: "使用演示", rows },
+		{ ...task, shots: skeleton },
+		true,
+	);
+	expect(filled.shots.map((row) => row.id)).toEqual(
+		skeleton.map((row) => row.id),
+	);
+	expect(filled.shots[1].visual).toBe("手持剪刀放回刀套");
+	// 模型可能顺手改口播，宿主按行重新锁定。
+	const locked = planCopy(filled.shots, {
+		text: lines.join("\n"),
+		source: "user",
+		retain: [],
+		layout: "lines",
+	});
+	expect(locked.shots.map((row) => row.voiceover)).toEqual(lines);
+	expect(locked.shots[1].visual).toBe("手持剪刀放回刀套");
 });
 test("a single ready segment must contain the action and result, and still be allowed when picked", () => {
 	const row = shot();

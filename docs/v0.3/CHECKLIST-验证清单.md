@@ -391,6 +391,15 @@
   cd "$CUT" && bun test rust/ad-script/copy.test.ts
   ```
 
+### 4.7 模型通道补充（2026-11-23，DeepSeek 多模态）
+
+- [x] 能力核对：`deepseek-flash`（V4.1 Flash）`input_modalities: ["text","image"]`；`deepseek-chat`、`deepseek-reasoner` 已是它的别名；`deepseek-v4-pro` 只读文字
+- [x] 素材解析改走图片：抽帧按 `image_url` 随 user 消息发出，顺序对应 `frameTimesSec`
+- [x] 结构化输出统一 `thinking:{type:"disabled"}` + `max_tokens:8192`（V4 默认先思考，会吃掉 JSON 预算）
+- [x] 实测 4.5 秒原片 9 帧：单条解析约 5 秒，`publishedModelId=deepseek-flash`，分段 0→4.5 秒连续覆盖，描述落到刀套颜色与钳口结构
+- [x] 选段回归：同通道 `find_clips` 5.1 秒返回 `matched`
+- [x] 纯文本模型（`deepseek-v4-pro`）在抽帧前拒绝，报 `MEDIA_UNSUPPORTED` 并给出可操作提示
+
 ---
 
 ## 5. 交付前总检
@@ -431,7 +440,13 @@
 | | A · 真实模型重跑 | | | | | | 待执行及人工验收 |
 | 2026-11-23 | B · 实拍描述回放及固定选段回包 | 5 段送入选段，2 段被选 | — | — | — | 0（固定回包） | 镜 7/19 带全文。选中挂回 `4.501667–5.508333s` 和齐挂 `5.508333–6.615011s`，排除 `3.526667–4.501667s` 模糊段。同输入三次结果一致。 |
 | 2026-11-23 | C · 写回与刷新验证 | — | — | — | — | — | 复用 TB-09，按镜头与查询编号保存回执。校验过期、越界、超长和重复请求。刷新后建议与版本存在，人工确认区间只在人工操作后生成。 |
-| | D | | | | | | |
+| 2026-11-23 | D · 分行与对齐（代码级） | 19 | — | — | — | 0 | `detectLayout` / `planCopy` lines / `alignShots` 全部通过 51 项 `bun test`。19 行 → 19 镜，改一行只该镜 `stale`，删除/插入/整段替换均不错位。改行时画面原为口播兜底的跟着新行重算，模型或人工写的画面保持不动。 |
+| 2026-11-23 | D · 模型通道 | 1 | — | — | 4.9 秒 | 0 | 本机 codex CLI 直连 `chatgpt.com` 超时（模型缓存缺字段 + `rmcp` 连接被拒）；注入 `OPENCUT_AD_SCRIPT_PROXY` 后经 127.0.0.1:7890 正常返回 `{"ok":true}`。`modelProvider` 默认 codex，`chat` 通任意 OpenAI 兼容端点，配置不全直接报错不静默降级；4 项 `model-server.test.ts` 通过。 |
+| 2026-11-23 | D · DeepSeek 通道实测 | 19 | — | — | 10.5 秒 | 0 | `PROVIDER=chat` + `api.deepseek.com/v1` + `deepseek-chat`。19 行文案建 19 镜骨架后补画面，`materializeModel` 一次校验通过、未触发修正重试；画面具体且不重复口播。同通道最小请求 0.9 秒。`planCopy` 得 19 镜 27.6 秒（目标 19 秒，差距来自文案总字数本身超出 19 秒容量，非分配错误）。纯文本模型传参考图前直接报错，不发无用请求；视觉放行规则与 `OPENCUT_AD_SCRIPT_VISION` 共 6 项测试通过。 |
+| 2026-11-23 | D · 资产索引缺失定位与补齐 | 27 | — | — | 4 分钟 | 0 | 真因：写 `ad_asset_index` 的代码是 `577ae76`（19:49）才加入的，而执行解析的 next-server 于 15:37 启动且从未重启；`local-library.mjs` 用 `import(pathToFileURL(...))` 无 cache-busting，ESM 缓存使该进程仍在跑旧模块，故 26 次解析（19:56–20:25）只写片段与帧、未写资产索引。另有两套判据：`browseClips` 走 `inventory:true` 跳过校验（素材管理显示正常），`find_clips` 走 `inventory:false` 依赖该表（判为 legacy 并整片排除）。处理：备份 `ad.sqlite` 后按写端同一函数（`canonicalTag` + `filterTagDimensions` + `uploadedCategory`，`durationSec` 取 `ad_asset.metadata`，与写端 `view.durationSec` 同源）回填 27 行，缺失归零；重启 dev 后 `find_clips` 返回 `outcome=matched`、26 原片 / 84 区间，目录不再出现「尚未发布资产级描述索引」。注：带 `terms` 的选段会走模型二阶段，单镜耗时约 4 分钟，为后续优化点。 |
+| 2026-11-23 | D · 19 镜真实素材端到端 | 19 | — | — | 15.4 秒 | 19 | 真实素材（`rwMQx06U0vif`，28 个原片 / 84 段）跑完整链路：19 行 → DeepSeek 补画面 15.4 秒（能复述「粉色/紫色/白色手柄」「白色收纳板」等真实特征）→ 检索。当时 `ad_frame` 927、`ad_clip_index` 102、`ad_run` 27 均在，但 `ad_asset_index`（资产级描述索引）为 **0 条**；`find_clips` 走 `assetIndexFor()` 只查该表，故返回 `outcome=incomplete`。设 `OPENCUT_AD_LEGACY_INDEX_MATCHING=1` 后改走 `browseClips`，84 段全部进 `matches`（`score` 恒为 0、不做语义筛选），三镜拿到完全相同的 26 个候选。**此处初判「需重新发布资产级索引」有误**，真因见上一行。 |
+| 2026-11-23 | D · 原片预筛修正（TB-07） | 27 | — | — | <1 秒 | 0 | 复核实测：旧公式 `dimensions()` 只取标签维度名（`操作阶段`），丢掉 `/` 后的值，27 个原片里「展示对象 26/27、操作阶段 25/27、结果展示 15/27」，一镜三需求下 **15 个并列满分**；且 `modelAssetLimit=40` > 27，截断逻辑根本没执行，27 张卡全进 prompt（16.9 KB）。改为三级计分（完整标签 3 分 / 同维度 1 分 / 描述命中词 2 分、封顶 3 条）、上限降到 12。真实数据复验：「剪断蔬菜」镜头 `61efaa62` 8 分领先第二名 4 分，区分度成立。`selection-rules.test.mjs` 7 项通过（含新增「完整标签优于同维度、描述命中计分」1 项）。 |
+| 2026-11-23 | E · DeepSeek 选段端到端 | 1 | — | — | 4.9–6.5 秒 | 0 | `ad_profile` 切到 `{providerRef:"deepseek", modelId:"deepseek-chat"}`，`credentialAvailable:true`。`find_clips` 走完整两段：27 原片 → 预筛 12 张卡 → DeepSeek 选原片（1.3 秒，理由能点名「白色收纳板上三把彩色厨房剪、手部取下紫色剪后重新挂回」）→ 该原片 5 段 → 选片段（1.7 秒）→ `validateSelection` 通过。连跑 4 次 3 次 `matched`，单次 4.9–6.5 秒（**此前同链路约 4 分钟**）。失败 1 次为模型把相邻段时间串位，已加 `rejection` 回执字段 + 一次基于拒绝原因的重问；改前成功率约 1/3，改后约 3/4。**限制**：`deepseek-chat` 无视觉能力，`analyzeWithChat` 遇 `frames.length > 0` 直接报 `MEDIA_UNSUPPORTED`，故解析素材仍须视觉模型。 |
 
 批次 A 热备份位于工作区 `.workbuddy/backups/ad-before-A-2026-11-23-194222.sqlite`，大小 1,765,376 字节，完整性检查通过。起点的逻辑段、物理段和作业数为 `6|0|1`。回放证据位于同目录的 `ad-batch-A-replay-2026-11-23.json`。
 

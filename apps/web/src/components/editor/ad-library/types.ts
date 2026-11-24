@@ -99,13 +99,38 @@ export type Asset = {
 	publishedRunId: string | null;
 };
 export const lunaModels = ["gpt-6-luna", "gpt-5.6-luna"] as const;
+export const deepseekModels = [
+	"deepseek-flash",
+	"deepseek-chat",
+	"deepseek-reasoner",
+	"deepseek-v4-pro",
+] as const;
+/** 只读文字的模型：选段不受影响，解析素材画面会被拒绝。 */
+export const textOnlyModels: ReadonlySet<string> = new Set(["deepseek-v4-pro"]);
+/** 一组服务就是一个协议：OpenAI 走 Responses API，DeepSeek 走 chat/completions。 */
+export const modelChoices = [
+	{
+		providerRef: "openai",
+		label: "OpenAI",
+		models: lunaModels,
+		hint: "能读画面，可解析素材与选段。",
+	},
+	{
+		providerRef: "deepseek",
+		models: deepseekModels,
+		label: "DeepSeek",
+		hint: "Flash 能读画面，可解析素材与选段；Chat / Reasoner 现指向 Flash；V4 Pro 只读文字，仅可选段。",
+	},
+] as const;
+export type ProfileProvider = (typeof modelChoices)[number]["providerRef"];
 export type Profile = {
-	providerRef: "openai";
-	modelId: (typeof lunaModels)[number];
+	providerRef: ProfileProvider;
+	modelId: string;
 	acceptedMediaTypes: string[];
 	configured: boolean;
 	credentialAvailable: boolean;
 	transport: "api" | "codex";
+	aiRevision?: string;
 };
 export type QueryResult = {
 	projectId?: string;
@@ -123,6 +148,7 @@ export type QueryResult = {
 		missing: string | null;
 	} | null;
 	selected?: CandidateRange[];
+	rejection?: { reason?: string };
 	fallback?: boolean;
 	publishRevision?: string;
 	candidates?: {

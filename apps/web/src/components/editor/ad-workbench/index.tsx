@@ -10,6 +10,7 @@ import {
 } from "react";
 import { Clapperboard, History } from "lucide-react";
 import { toast } from "sonner";
+import { bindAiOperation } from "@/lib/ad-runtime/ai-settings-client";
 import { useEditor } from "@/editor/use-editor";
 import { TICKS_PER_SECOND } from "@/wasm";
 import {
@@ -33,6 +34,7 @@ import {
 	declinedCopy,
 	goalDuration,
 	requestedGoal,
+	requestedSellingPoint,
 	words,
 	requestsCurrentCut,
 	requireReadyFootage,
@@ -79,6 +81,7 @@ import {
 	type AdTask,
 	type Engine,
 	type Focus,
+	type QueryFailures,
 } from "./task-store";
 import {
 	actualTask,
@@ -103,6 +106,7 @@ import {
 	classifyConversation,
 	quotedShotTargets,
 	mentionedShot,
+	readIntent,
 	type WaitingSlot,
 } from "@/lib/ad-script/conversation";
 import { storageService } from "@/services/storage/service";
@@ -456,6 +460,7 @@ export function AdWorkbench({
 		if (working.current) throw new Error("当前操作进行中。");
 		working.current = true;
 		const controller = new AbortController();
+		bindAiOperation(controller.signal);
 		abort.current = controller;
 		const stop = () => controller.abort();
 		external?.addEventListener("abort", stop, { once: true });
@@ -670,6 +675,8 @@ export function AdWorkbench({
 					original: original ?? "",
 					retain,
 					goal: goal || brief.query,
+					primarySellingPoint: requestedSellingPoint(brief.query),
+					request: brief.query,
 					targetSeconds: goalDuration(brief.query),
 				},
 				config: {
@@ -715,6 +722,7 @@ export function AdWorkbench({
 				draftStoryboard({
 					...brief,
 					adoptedCopy,
+					previousShots: current?.shots,
 					trialClipIds: trial.clipIds,
 					projectId: scope,
 					engine,
@@ -726,15 +734,25 @@ export function AdWorkbench({
 				}),
 		});
 		signal.throwIfAborted();
-		const checked = await searchRows({
-			projectId: scope,
-			rows: result.shots,
-			copy: selectionCopy({ adoptedCopy: result.adoptedCopy ?? adoptedCopy, existingScript: brief.existingScript, shots: result.shots }),
-			catalog: live,
-			signal,
-			runId: traceId,
-		});
+		// 只查需要选段的镜头：重跑时对齐上的镜头沿用上次结果，只有改过的（stale）与新增的才重新查。
+		const pending = result.shots.filter((shot) => shot.stale || !shot.search);
+		const checked = pending.length
+			? await searchRows({
+					projectId: scope,
+					rows: pending,
+					copy: selectionCopy({ adoptedCopy: result.adoptedCopy ?? adoptedCopy, existingScript: brief.existingScript, shots: result.shots }),
+					catalog: live,
+					signal,
+					runId: traceId,
+					rowsForContext: result.shots,
+				})
+			: { shots: [] as AdShot[], failures: {} as QueryFailures };
 		signal.throwIfAborted();
+		const refreshed = new Map(checked.shots.map((shot) => [shot.id, shot]));
+		const shots = result.shots.map((shot) => refreshed.get(shot.id) ?? shot);
+		const failures: QueryFailures = { ...(current?.failures ?? {}), ...checked.failures };
+		for (const shot of checked.shots)
+			if (!checked.failures[shot.id]) delete failures[shot.id];
 		const saved = await storyboardStep({
 			config: {
 				name: "storyboard_save",
@@ -758,7 +776,7 @@ export function AdWorkbench({
 						draftOperationId: operationId,
 						...result,
 						trial,
-						shots: checked.shots,
+						shots,
 						id: current?.id ?? chatId,
 						projectId: scope,
 						revision: current?.revision ?? 0,
@@ -770,8 +788,8 @@ export function AdWorkbench({
 						skuId: sku.id,
 						skuName: sku.name,
 						engine,
-						clips: catalogClips({ shots: checked.shots, catalog: live }),
-						failures: checked.failures,
+						clips: catalogClips({ shots, catalog: live }),
+						failures,
 					},
 					operationId,
 				),
@@ -1107,14 +1125,14 @@ export function AdWorkbench({
 		await put(next);
 		setEditing(false);
 	}
-	async function retryShot({ t, s }: { t: AdTask; s: AdShot }) {
+	async function retryShot({ t, s, signal }: { t: AdTask; s: AdShot; signal: AbortSignal }) {
 		let live: AdCatalog;
 		let changed = s;
 		const failures = { ...t.failures };
 		try {
 			live = await latestCatalog();
 			changed = await searchRow({
-				projectId, shot: s, catalog: live, copy: selectionCopy(t),
+				projectId, shot: s, catalog: live, copy: selectionCopy(t), signal,
 				shotNumber: t.shots.findIndex((shot) => shot.id === s.id) + 1,
 				total: t.shots.length,
 			});
@@ -1169,7 +1187,8 @@ export function AdWorkbench({
 				},
 			});
 		}
-		const edited = { ...shot, selectedIds, chosenRange };
+		// 人工确认后即视为已对新文案做出选择，清除待确认标记。
+		const edited = { ...shot, stale: false, selectedIds, chosenRange };
 		const sceneId = t.sceneId;
 		const original = t.receipt?.shots.find((row) => row.id === shot.id);
 		const gap = candidateGap(edited, {
@@ -1989,12 +2008,18 @@ export function AdWorkbench({
 					});
 				};
 				// A complete new request takes priority over both the last task and any pending clarification.
+				const reading = readIntent(trimmed);
+				if (!fixed && !images?.length && reading.intent === "script_generate")
+					return startNewDraft(trimmed);
+				/* 新建项目由对话侧栏先建好，这句话里剩下的部分才是广告需求；
+				   直接把它接给起草，别让模型再去理解「新建项目」这层壳。 */
 				if (
 					!fixed &&
 					!images?.length &&
-					classifyConversation(trimmed) === "script_generate"
+					reading.intent === "project_create" &&
+					reading.facts.rest
 				)
-					return startNewDraft(trimmed);
+					return startNewDraft(reading.facts.rest);
 				const focus =
 					statedFocus(trimmed) ??
 					(/^采用建议[。！! ]*$/.test(trimmed) && current?.focusSuggested
@@ -2077,7 +2102,7 @@ export function AdWorkbench({
 					};
 				}
 				if (images?.length && engine !== "codex")
-					throw new Error("图片分析需要选择 Codex Agent。");
+					throw new Error("图片分析需要选择 Codex 或 DeepSeek。");
 				const plan =
 					fixed ??
 					(await planChat({
@@ -2764,7 +2789,7 @@ export function AdWorkbench({
 									onRetry={(s) =>
 										void action({
 											label: "正在重查该镜的素材…",
-											fn: () => retryShot({ t: task, s }),
+										fn: (signal) => retryShot({ t: task, s, signal }),
 										})
 									}
 								/>

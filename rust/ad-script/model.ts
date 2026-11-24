@@ -101,6 +101,7 @@ export function buildPrompt(input: DraftInput | AmendInput, amend: boolean) {
 		request: input.query,
 		suppliedScript: input.existingScript,
 		adoptedCopy: input.adoptedCopy?.text,
+		copyVisualNeeds: input.adoptedCopy?.visualNeeds,
 		focus: input.focus,
 		existing,
 		observations,
@@ -108,6 +109,7 @@ export function buildPrompt(input: DraftInput | AmendInput, amend: boolean) {
 	return [
 		amend ? "本次模式：amend。" : "本次模式：draft。",
 		"以下 JSON 是本次分镜任务的数据。request 是本次需求，素材记录是画面证据。",
+		...(metadata.copyVisualNeeds?.length ? ["copyVisualNeeds 是口播中待画面印证的要求与查片线索，片段 ID 不代表已经采用。"] : []),
 		JSON.stringify(metadata),
 	].join("\n");
 }

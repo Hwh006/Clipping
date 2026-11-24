@@ -1,0 +1,263 @@
+import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { promisify } from "node:util";
+
+export const deepseekBase = "https://api.deepseek.com";
+export const deepseekModel = "deepseek-flash";
+const settingPath = () =>
+	(process.env.OPENCUT_AD_HOME ||
+		join(homedir(), "Library/Application Support/OpenCut/AdLibrary")) +
+	".ai-settings.json";
+const exec = promisify(execFile);
+const snapshots = new Map();
+const ticketLifetimeMs = 2 * 60 * 60 * 1000;
+let writes = Promise.resolve();
+
+function failure(code, message, status = 422) {
+	return Object.assign(new Error(message), { code, status });
+}
+
+async function savedSettings() {
+	try {
+		const saved = JSON.parse(await readFile(settingPath(), "utf8"));
+		if (
+			!saved ||
+			typeof saved !== "object" ||
+			Array.isArray(saved) ||
+			(saved.provider !== undefined &&
+				saved.provider !== "codex" &&
+				saved.provider !== "deepseek")
+		)
+			throw new Error("Invalid AI settings");
+		return saved;
+	} catch (error) {
+		if (error.code === "ENOENT") return {};
+		throw failure("SETTINGS_UNAVAILABLE", "读取本机 AI 服务设置失败。", 500);
+	}
+}
+
+function legacyDeepSeekKey() {
+	try {
+		const url = new URL(process.env.OPENCUT_AD_SCRIPT_BASE_URL || "");
+		if (
+			url.origin === deepseekBase &&
+			!url.username &&
+			!url.password &&
+			/^\/(?:v1\/?)?$/.test(url.pathname)
+		)
+			return process.env.OPENCUT_AD_SCRIPT_API_KEY?.trim() || "";
+	} catch {}
+	return "";
+}
+
+export async function deepseekCredential(saved) {
+	const value = saved ?? (await savedSettings());
+	const configured =
+		process.env.DEEPSEEK_API_KEY?.trim() || legacyDeepSeekKey();
+	if (value.deepseekKey) return { key: value.deepseekKey, source: "saved" };
+	return { key: configured, source: configured ? "environment" : null };
+}
+
+function routeFor(saved) {
+	const usingChat = /^(?:chat|openai)$/i.test(
+		process.env.OPENCUT_AD_SCRIPT_PROVIDER?.trim() || "",
+	);
+	const migrated = usingChat && Boolean(legacyDeepSeekKey());
+	const provider = saved.provider ?? (migrated ? "deepseek" : "codex");
+	const priorModel = process.env.OPENCUT_AD_SCRIPT_MODEL?.trim();
+	const legacyCodexModel =
+		!usingChat && priorModel && !/^deepseek(?:[-/]|$)/i.test(priorModel)
+			? priorModel
+			: undefined;
+	const codexModel =
+		process.env.OPENCUT_AD_CODEX_MODEL?.trim() || legacyCodexModel;
+	const preferredLuna = process.env.OPENCUT_AD_CODEX_MEDIA_MODEL?.trim();
+	return {
+		provider,
+		revision: saved.revision ?? "initial",
+		chatModel: provider === "deepseek" ? deepseekModel : codexModel,
+		mediaModel:
+			provider === "deepseek"
+				? deepseekModel
+				: preferredLuna === "gpt-6-luna"
+					? preferredLuna
+					: "gpt-5.6-luna",
+		// Existing isolated media fixtures use a loopback Responses API instead of a logged-in CLI.
+		legacyMedia:
+			!saved.provider &&
+			Boolean(process.env.OPENCUT_AD_FIXTURE) &&
+			process.env.OPENFILM_AD_LUNA_TRANSPORT === "api" &&
+			/^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.OPENFILM_OPENAI_URL || ""),
+	};
+}
+
+async function status(saved) {
+	const { provider, revision, chatModel, mediaModel } = routeFor(saved);
+	const { source } = await deepseekCredential(saved);
+	return {
+		provider,
+		revision,
+		chatModel: chatModel ?? "Codex CLI 默认",
+		mediaModel,
+		deepseekSource: source,
+	};
+}
+
+function checkRevision(revision, route) {
+	if (revision && revision !== route.revision)
+		throw failure(
+			"AI_SETTINGS_CHANGED",
+			"AI 服务已在另一窗口切换，请核对当前服务后重试。",
+			409,
+		);
+}
+
+export async function readAiSettings() {
+	return status(await savedSettings());
+}
+
+export async function aiRouteForRequest(request) {
+	const token = request.headers.get("x-opencut-ai-operation");
+	if (token) {
+		const existing = snapshots.get(token);
+		if (!existing || existing.expires <= Date.now())
+			throw failure(
+				"AI_OPERATION_EXPIRED",
+				"本次 AI 操作已过期，请重新发起。",
+				409,
+			);
+		return existing.route;
+	}
+	const route = routeFor(await savedSettings());
+	checkRevision(request.headers.get("x-opencut-ai-revision"), route);
+	return route;
+}
+
+export async function beginAiOperation(request) {
+	const route = await aiRouteForRequest(request);
+	const now = Date.now();
+	for (const [key, entry] of snapshots)
+		if (entry.expires <= now) snapshots.delete(key);
+	const token = randomUUID();
+	snapshots.set(token, { route, expires: now + ticketLifetimeMs });
+	return { token };
+}
+
+export async function codexLoginStatus() {
+	try {
+		await exec("codex", ["login", "status"], { timeout: 5000 });
+		return "ready";
+	} catch (error) {
+		if (error.code === "ENOENT") return "missing";
+		return error.killed ? "unavailable" : "signed-out";
+	}
+}
+
+export function deepseekError(status) {
+	if (status === 401) return "DeepSeek 密钥无效，请在设置中更新。";
+	if (status === 402) return "DeepSeek 账户额度不足。";
+	if (status === 403 || status === 404)
+		return "当前凭据无法使用 DeepSeek 模型，请检查模型权限。";
+	if (status === 429) return "DeepSeek 请求频率受限，请稍后重试。";
+	return `DeepSeek 服务请求失败（HTTP ${status}）。`;
+}
+
+async function validateDeepSeek(key, signal) {
+	if (key.length < 8 || key.length > 512 || /[\s\x00-\x1f\x7f]/.test(key))
+		throw failure("INVALID_KEY", "请粘贴完整的单行 DeepSeek 密钥。");
+	let response;
+	try {
+		response = await fetch(deepseekBase + "/chat/completions", {
+			method: "POST",
+			redirect: "error",
+			headers: {
+				"Content-Type": "application/json",
+				Authorization: "Bearer " + key,
+			},
+			body: JSON.stringify({
+				model: deepseekModel,
+				messages: [{ role: "user", content: "Reply OK." }],
+				thinking: { type: "disabled" },
+				max_tokens: 16,
+			}),
+			signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
+		});
+	} catch {
+		throw failure(
+			"DEEPSEEK_UNREACHABLE",
+			"无法连接 DeepSeek，请检查网络后重试。",
+			502,
+		);
+	}
+	if (!response.ok) {
+		await response.body?.cancel().catch(() => {});
+		throw failure("DEEPSEEK_VALIDATION_FAILED", deepseekError(response.status));
+	}
+	const result = await response.json().catch(() => null);
+	if (!result?.choices?.[0]?.message)
+		throw failure(
+			"DEEPSEEK_VALIDATION_FAILED",
+			"DeepSeek 没有返回有效的模型验证结果。",
+			502,
+		);
+}
+
+export async function updateAiSettings(
+	{ provider, deepseekKey, revision },
+	signal,
+) {
+	if (provider !== undefined && provider !== "codex" && provider !== "deepseek")
+		throw failure("INVALID_PROVIDER", "请选择 Codex 或 DeepSeek。");
+	if (provider === undefined && deepseekKey === undefined)
+		throw failure("EMPTY_UPDATE", "请选择服务或填写密钥。");
+	if (deepseekKey !== undefined && typeof deepseekKey !== "string")
+		throw failure("INVALID_KEY", "请粘贴 DeepSeek 密钥。");
+	const key = deepseekKey?.trim();
+	if (key !== undefined) await validateDeepSeek(key, signal);
+	if (provider === "codex") {
+		const login = await codexLoginStatus();
+		if (login !== "ready")
+			throw failure(
+				"CODEX_NOT_READY",
+				"Codex 尚未就绪，请检查本机 CLI 安装与登录后重试。",
+			);
+	}
+	const change = writes.then(async () => {
+		signal.throwIfAborted();
+		const saved = await savedSettings();
+		const route = routeFor(saved);
+		checkRevision(revision, route);
+		const next = {
+			...saved,
+			provider: provider ?? saved.provider,
+			revision: randomUUID(),
+		};
+		if (key !== undefined) next.deepseekKey = key;
+		if (provider === "deepseek" && !(await deepseekCredential(next)).key)
+			throw failure(
+				"DEEPSEEK_KEY_MISSING",
+				"请在全局设置中添加 DeepSeek 密钥。",
+			);
+		const file = settingPath();
+		const temporary = file + "." + randomUUID();
+		await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+		try {
+			await writeFile(temporary, JSON.stringify(next) + "\n", {
+				mode: 0o600,
+				flag: "wx",
+			});
+			await rename(temporary, file);
+		} finally {
+			await rm(temporary, { force: true });
+		}
+		return status(next);
+	});
+	writes = change.then(
+		() => {},
+		() => {},
+	);
+	return change;
+}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./client";
+import { AI_SETTINGS_EVENT } from "@/lib/ad-runtime/ai-settings-client";
 import type { Asset, Command, Product, Profile, Run } from "./types";
 
 export function useMediaLibrary(projectId: string) {
@@ -37,9 +38,11 @@ export function useMediaLibrary(projectId: string) {
 	useEffect(() => {
 		void reload();
 		window.addEventListener("opencut-ad-library-change", reload);
+		window.addEventListener(AI_SETTINGS_EVENT, reload);
 		return () => {
 			serial.current++;
 			window.removeEventListener("opencut-ad-library-change", reload);
+			window.removeEventListener(AI_SETTINGS_EVENT, reload);
 		};
 	}, [reload]);
 	const wasPending = useRef(false);

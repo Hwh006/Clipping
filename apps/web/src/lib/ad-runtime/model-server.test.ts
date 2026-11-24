@@ -1,0 +1,123 @@
+import { afterEach, expect, test } from "bun:test";
+import { z } from "zod";
+import { modelProvider, runModel } from "./model-server";
+
+const schema = { type: "object", properties: { rows: { type: "array" } } };
+const original = { ...process.env };
+const requestBody = z.object({
+	messages: z.array(z.object({ role: z.string(), content: z.unknown() })),
+	response_format: z.unknown().optional(),
+});
+afterEach(() => {
+	process.env = { ...original };
+});
+
+function configure(provider?: string) {
+	process.env.OPENCUT_AD_SCRIPT_PROVIDER = provider ?? "";
+	process.env.OPENCUT_AD_SCRIPT_BASE_URL = "https://example.test/v1/";
+	process.env.OPENCUT_AD_SCRIPT_API_KEY = "test-key";
+	process.env.OPENCUT_AD_SCRIPT_MODEL = "test-model";
+}
+function reply(content: string) {
+	return new Response(JSON.stringify({ choices: [{ message: { content } }] }), {
+		status: 200,
+	});
+}
+/** 只替换请求函数本身；`fetch` 还带 `preconnect`，补齐即可满足类型。 */
+function stubFetch(handler: (...args: Parameters<typeof fetch>) => Promise<Response>) {
+	globalThis.fetch = Object.assign(handler, { preconnect: () => {} });
+}
+
+test("默认走 codex，显式 chat/openai 才切换", () => {
+	process.env.OPENCUT_AD_SCRIPT_PROVIDER = "";
+	expect(modelProvider()).toBe("codex");
+	process.env.OPENCUT_AD_SCRIPT_PROVIDER = "codex";
+	expect(modelProvider()).toBe("codex");
+	process.env.OPENCUT_AD_SCRIPT_PROVIDER = "chat";
+	expect(modelProvider()).toBe("chat");
+	process.env.OPENCUT_AD_SCRIPT_PROVIDER = "OpenAI";
+	expect(modelProvider()).toBe("chat");
+});
+
+test("兼容端点：去掉结尾斜杠后请求 chat/completions，并剥掉 ```json 包裹", async () => {
+	configure("chat");
+	const calls: { url: string; body: z.infer<typeof requestBody> }[] = [];
+	stubFetch(async (...args: Parameters<typeof fetch>) => {
+		const [input, init] = args;
+		calls.push({
+			url: String(input),
+			body: requestBody.parse(JSON.parse(String(init?.body ?? "{}"))),
+		});
+		return reply('```json\n{"rows":[]}\n```');
+	});
+	const result = await runModel({
+		prompt: "测试提示",
+		signal: new AbortController().signal,
+		outputSchema: schema,
+	});
+	expect(result).toEqual({ rows: [] });
+	expect(calls).toHaveLength(1);
+	expect(calls[0].url).toBe("https://example.test/v1/chat/completions");
+	expect(calls[0].body.messages[0].role).toBe("system");
+	expect(String(calls[0].body.messages[0].content)).toContain('"rows"');
+	expect(calls[0].body.response_format).toEqual({ type: "json_object" });
+});
+
+test("兼容端点：配置不全时直接报错，不静默回落本地", async () => {
+	configure("chat");
+	delete process.env.OPENCUT_AD_SCRIPT_API_KEY;
+	await expect(
+		runModel({
+			prompt: "测试提示",
+			signal: new AbortController().signal,
+			outputSchema: schema,
+		}),
+	).rejects.toThrow("缺少 OPENCUT_AD_SCRIPT_BASE_URL");
+});
+
+test("兼容端点：模型返回非 JSON 内容时报可读错误", async () => {
+	configure("chat");
+	stubFetch(async () => reply("好的，我来帮你分镜"));
+	await expect(
+		runModel({
+			prompt: "测试提示",
+			signal: new AbortController().signal,
+			outputSchema: schema,
+		}),
+	).rejects.toThrow("不是有效 JSON");
+});
+
+test("兼容端点：纯文本模型收到参考图时直接报错，不发请求", async () => {
+	configure("chat");
+	let calls = 0;
+	stubFetch(async () => {
+		calls += 1;
+		return reply('{"rows":[]}');
+	});
+	await expect(
+		runModel({
+			prompt: "测试提示",
+			signal: new AbortController().signal,
+			outputSchema: schema,
+			images: [{ dataUrl: "data:image/png;base64,AA" }],
+		}),
+	).rejects.toThrow("不支持参考图");
+	expect(calls).toBe(0);
+});
+
+test("兼容端点：视觉模型把图片放进消息体", async () => {
+	configure("chat");
+	process.env.OPENCUT_AD_SCRIPT_MODEL = "test-vision-model";
+	let sent = "";
+	stubFetch(async (...args: Parameters<typeof fetch>) => {
+		sent = String(args[1]?.body ?? "");
+		return reply('{"rows":[]}');
+	});
+	await runModel({
+		prompt: "测试提示",
+		signal: new AbortController().signal,
+		outputSchema: schema,
+		images: [{ dataUrl: "data:image/png;base64,AA" }],
+	});
+	expect(sent).toContain("image_url");
+});

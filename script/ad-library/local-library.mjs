@@ -17,6 +17,7 @@ import { firstFrame } from "./thumbnail.mjs";
 import { initializeHome } from "./seed.mjs";
 import { shotSelections } from "./shot-selections.mjs";
 import { preprocessingSkill, storyboardSelectionSkill } from "../../skills/registry.mjs";
+import { aiRouteForRequest, deepseekCredential } from "../ad-runtime/ai-settings.mjs";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
 const toolkit = resolve(
@@ -59,6 +60,23 @@ const sessionCommands = new Set([
 	"job_status",
 	"job_cancel",
 ]);
+
+const modelCommands = new Set([
+	"getMediaProfile", "saveMediaProfile", "find_clips", "clip_search",
+	"bindAsset", "asset_bind", "process_footage", "asset_process", "listAffectedAssets", "refreshAffectedAssets",
+]);
+
+async function aiProfileFor(request) {
+	const route = await aiRouteForRequest(request);
+	if (route.legacyMedia) return undefined;
+	return {
+		providerRef: route.provider === "codex" ? "openai" : "deepseek",
+		transport: route.provider === "codex" ? "codex" : "api",
+		modelId: route.mediaModel,
+		aiRevision: route.revision,
+		configured: true,
+	};
+}
 
 function filterCoverage(coverage, excluded) {
 	if (!excluded.size) return coverage;
@@ -125,6 +143,7 @@ async function openLibrary() {
 	const catalog = openCatalog(home);
 	const media = createMediaService(catalog, {
 		preprocessingSkill, selectionSkill: storyboardSelectionSkill, outputKind: "clip_index",
+		resolveDeepSeekKey: async () => (await deepseekCredential()).key,
 	});
 	const library = { id, path: join(home, "media") };
 	const { db } = catalog;
@@ -261,12 +280,12 @@ async function openLibrary() {
 		return { assetIds, excluded: body.excluded };
 	}
 
-	async function command(name, body, editorProject, signal) {
+	async function command(name, body, editorProject, signal, aiProfile) {
 		if (name === "clip_search")
 			return command(
 				"find_clips",
 				{ ...body, targetSkuId: body.skuId ?? body.targetSkuId },
-				editorProject, signal,
+				editorProject, signal, aiProfile,
 			);
 		if (name === "asset_get") return command("getAsset", body, editorProject);
 		if (name === "asset_list")
@@ -280,7 +299,7 @@ async function openLibrary() {
 						body.expectedBindingRevision ?? body.bindingRevision,
 					requestId: body.requestId ?? body.operationId,
 				},
-				editorProject,
+				editorProject, signal, aiProfile,
 			);
 		const excluded = excludedAssets(editorProject);
 		if (body.assetId && excluded.has(body.assetId))
@@ -307,13 +326,13 @@ async function openLibrary() {
 			return clip;
 		}
 		if (name === "listAffectedAssets") {
-			const result = await media.execute(library, name, body);
+			const result = await media.execute(library, name, body, { aiProfile });
 			return { assets: result.assets.filter((a) => !excluded.has(a.assetId)) };
 		}
 		if (name === "refreshAffectedAssets") {
 			if (body.assets?.some((a) => excluded.has(a.assetId)))
 				throw error("原片不在本项目可用范围内", 404);
-			return media.execute(library, name, body);
+			return media.execute(library, name, body, { aiProfile });
 		}
 		switch (name) {
 			case "deleteLibraryAssets":
@@ -376,7 +395,7 @@ async function openLibrary() {
 				};
 				const query = name === "find_clips" ? selectionWrites.begin(editorProject, input) : null;
 				const result = await media.execute(library, name, input, {
-					excludedAssetIds: [...excluded], signal,
+				excludedAssetIds: [...excluded], signal, aiProfile,
 				});
 				const after = excludedAssets(editorProject);
 				if (after.size !== excluded.size || [...after].some((id) => !excluded.has(id)))
@@ -402,7 +421,7 @@ async function openLibrary() {
 				return selectionWrites.apply(editorProject, body, signal);
 			default:
 				if (!sessionCommands.has(name)) throw error("未知素材操作", 404);
-				return media.execute(library, name, body);
+			return media.execute(library, name, aiProfile && name === "saveMediaProfile" ? { ...body, ...aiProfile } : body, { aiProfile });
 		}
 	}
 	async function snapshot(editorProject, legacyIds = []) {
@@ -558,6 +577,7 @@ async function openLibrary() {
 			if (!skuId && !uploadCategory && skus.length === 1) skuId = skus[0].skuId;
 		}
 		if (skuId && !attachment) requirePreprocessingSkill();
+		const aiProfile = skuId && !attachment ? await aiProfileFor(request) : undefined;
 		const folder = attachment
 			? join(home, "ad-attachments")
 			: join(library.path, "assets", "uploads", randomUUID());
@@ -591,7 +611,7 @@ async function openLibrary() {
 				skuId,
 				expectedBindingRevision: asset.bindingRevision,
 				requestId: randomUUID(),
-			});
+			}, { aiProfile });
 			return media.execute(library, "getAsset", { assetId: asset.assetId });
 		} finally {
 			// registerAsset has retained a verified managed source before this cleanup.
@@ -685,7 +705,8 @@ export async function handle(request, parts) {
 				const body = await request.json();
 				if (!body || typeof body !== "object" || Array.isArray(body))
 					throw error("无效的操作参数", 422);
-				return Response.json(await lib.command(sub, body, param("projectId"), request.signal));
+				const aiProfile = modelCommands.has(sub) ? await aiProfileFor(request) : undefined;
+				return Response.json(await lib.command(sub, body, param("projectId"), request.signal, aiProfile));
 			}
 		} else if (action === "catalog") {
 			return Response.json(await lib.snapshot(param("projectId"), url.searchParams.getAll("legacyId").slice(0, 180)), {
@@ -716,6 +737,6 @@ export async function handle(request, parts) {
 		throw error("素材库接口不存在", 404);
 	} catch (cause) {
 		const status = cause.status || 500;
-		return Response.json({ error: cause.message, ...cause.extra }, { status });
+		return Response.json({ error: cause.message, ...(cause.code?.startsWith("AI_") && { code: cause.code }), ...cause.extra }, { status });
 	}
 }

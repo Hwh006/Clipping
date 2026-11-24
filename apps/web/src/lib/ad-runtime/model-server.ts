@@ -2,6 +2,11 @@ import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { z } from "zod";
+import { localAiSettings, type AiRoute } from "./ai-settings-server";
+const chatReply = z.object({
+	choices: z.array(z.object({ message: z.object({ content: z.string().optional() }) })),
+});
 export const maxImageBytes = 3 * 1024 * 1024;
 export async function readJson(request: Request) {
 	const limit = 5 * 1024 * 1024;
@@ -54,11 +59,165 @@ export async function runModel({
 	signal,
 	outputSchema,
 	images = [],
+	route,
 }: {
 	prompt: string;
 	signal: AbortSignal;
 	outputSchema: object;
 	images?: { dataUrl: string }[];
+	route?: AiRoute;
+}) {
+	if (route) {
+		if (route.provider === "codex")
+			return runCodex({ prompt, signal, outputSchema, images, model: route.chatModel ?? null });
+		const settings = localAiSettings();
+		const { key } = await settings.deepseekCredential();
+		if (!key) throw new Error("请在全局设置中添加 DeepSeek 密钥。");
+		return runChat({
+			prompt, signal, outputSchema, images,
+			config: { baseUrl: settings.deepseekBase, apiKey: key, model: route.chatModel! },
+			serviceError: settings.deepseekError,
+		});
+	}
+	const provider = modelProvider();
+	if (provider === "chat" && !chatConfig())
+		throw new Error(
+			"已选择兼容端点通道，但缺少 OPENCUT_AD_SCRIPT_BASE_URL / OPENCUT_AD_SCRIPT_API_KEY / OPENCUT_AD_SCRIPT_MODEL。",
+		);
+	try {
+		return provider === "chat"
+			? await runChat({ prompt, signal, outputSchema, images })
+			: await runCodex({ prompt, signal, outputSchema, images });
+	} catch (error) {
+		// Codex 未登录或额度用尽时，只要配了兼容端点就自动接过去，不打断工作台。
+		// 用户主动取消的情况不重试，否则会白跑一次请求。
+		if (provider === "codex" && !signal.aborted && chatConfig()) {
+			console.warn("[ad] Codex 调用失败，改用兼容端点重试", error);
+			return runChat({ prompt, signal, outputSchema, images });
+		}
+		throw error;
+	}
+}
+/** `codex` 走本地 CLI（默认），`chat` 走任意 OpenAI 兼容的 chat/completions 端点。 */
+export function modelProvider(): "codex" | "chat" {
+	const value = (process.env.OPENCUT_AD_SCRIPT_PROVIDER || "").trim().toLowerCase();
+	return value === "chat" || value === "openai" ? "chat" : "codex";
+}
+function chatConfig() {
+	const baseUrl = (process.env.OPENCUT_AD_SCRIPT_BASE_URL || "").trim();
+	const apiKey = (process.env.OPENCUT_AD_SCRIPT_API_KEY || "").trim();
+	const model = (process.env.OPENCUT_AD_SCRIPT_MODEL || "").trim();
+	if (!baseUrl || !apiKey || !model) return undefined;
+	return { baseUrl: baseUrl.replace(/\/+$/, ""), apiKey, model };
+}
+/** 已知支持图像输入的模型名特征；拿不准时由 `OPENCUT_AD_SCRIPT_VISION=1` 显式开启。 */
+const VISION_MODEL = /(vl|vision|gpt-4o|gpt-4\.1|claude|gemini|deepseek-(flash|chat|reasoner))/i;
+function supportsImages(model: string) {
+	if (process.env.OPENCUT_AD_SCRIPT_VISION === "1") return true;
+	return VISION_MODEL.test(model);
+}
+/**
+ * 兼容端点没有 `--output-schema` 那种硬约束，所以把 schema 写进系统提示，
+ * 再由调用方的 `materializeModel` 逐字段校验；不合法就整体报错，不做猜测性修补。
+ */
+async function runChat({
+	prompt,
+	signal,
+	outputSchema,
+	images,
+	config = chatConfig(),
+	serviceError,
+}: {
+	prompt: string;
+	signal: AbortSignal;
+	outputSchema: object;
+	images: { dataUrl: string }[];
+	config?: ReturnType<typeof chatConfig>;
+	serviceError?: (status: number) => string;
+}) {
+	if (!config) throw new Error("兼容端点配置不完整。");
+	// 纯文本模型收到 image_url 会被端点直接拒绝，先给出能照着做的提示。
+	if (images.length && !supportsImages(config.model))
+		throw new Error(
+			"当前模型通道（" +
+				config.model +
+				"）不支持参考图。请改用支持视觉的模型，或先切回本地规则。",
+		);
+	const content: (
+		| { type: "text"; text: string }
+		| { type: "image_url"; image_url: { url: string } }
+	)[] = [{ type: "text", text: prompt }];
+	for (const image of images)
+		content.push({ type: "image_url", image_url: { url: image.dataUrl } });
+	const deadline = AbortSignal.any([signal, AbortSignal.timeout(180000)]);
+	deadline.throwIfAborted();
+	const response = await fetch(config.baseUrl + "/chat/completions", {
+		method: "POST",
+		signal: deadline,
+		...(serviceError && { redirect: "error" }),
+		headers: {
+			"Content-Type": "application/json",
+			Authorization: "Bearer " + config.apiKey,
+		},
+		body: JSON.stringify({
+			model: config.model,
+			response_format: { type: "json_object" },
+			// DeepSeek V4 默认先思考：思考 token 会先吃掉输出预算，长分镜容易只剩半段 JSON。
+			...(config.model.startsWith("deepseek")
+				? { thinking: { type: "disabled" }, max_tokens: 8192 }
+				: {}),
+			messages: [
+				{
+					role: "system",
+					content:
+						"你是广告分镜规划器。只输出一个 JSON 对象，不要解释、不要 Markdown 代码块。输出的 JSON 必须严格符合以下 JSON Schema：\n" +
+						JSON.stringify(outputSchema),
+				},
+				{ role: "user", content },
+			],
+		}),
+	}).catch((error: unknown) => {
+		if (serviceError && !signal.aborted) throw new Error("DeepSeek 连接失败或超时，请检查网络后重试。");
+		throw error;
+	});
+	if (!response.ok && serviceError) {
+		await response.body?.cancel().catch(() => {});
+		throw new Error(serviceError(response.status));
+	}
+	const text = await response.text();
+	if (!response.ok)
+		throw new Error(
+			"模型端点返回 " + response.status + "：" + text.slice(0, 300),
+		);
+	let answer: unknown;
+	try {
+		answer = JSON.parse(text);
+	} catch {
+		throw new Error("模型端点返回了非 JSON 响应。");
+	}
+	const reply = chatReply.safeParse(answer);
+	if (!reply.success) throw new Error("模型端点返回的结构不可用。");
+	const message = reply.data.choices[0]?.message.content;
+	if (!message?.trim()) throw new Error("模型没有返回内容。");
+	const body = message.replace(/^\s*```(?:json)?\s*/, "").replace(/```\s*$/, "");
+	try {
+		return JSON.parse(body);
+	} catch {
+		throw new Error("模型返回的内容不是有效 JSON。");
+	}
+}
+async function runCodex({
+	prompt,
+	signal,
+	outputSchema,
+	images = [],
+	model = process.env.OPENCUT_AD_SCRIPT_MODEL,
+}: {
+	prompt: string;
+	signal: AbortSignal;
+	outputSchema: object;
+	images?: { dataUrl: string }[];
+	model?: string | null;
 }) {
 	const dir = await mkdtemp(join(tmpdir(), "opencut-storyboard-"));
 	try {
@@ -87,7 +246,6 @@ export async function runModel({
 			"memories",
 		])
 			args.push("--disable", feature);
-		const model = process.env.OPENCUT_AD_SCRIPT_MODEL;
 		if (model) args.push("--model", model);
 		for (const [i, image] of decodeImages(images).entries()) {
 			const path = join(dir, "frame-" + i + "." + image.ext);
@@ -102,6 +260,7 @@ export async function runModel({
 				cwd: dir,
 				stdio: ["pipe", "ignore", "ignore"],
 				signal: deadline,
+				env: codexEnv(),
 			});
 			proc.once("error", () =>
 				reject(
@@ -116,7 +275,9 @@ export async function runModel({
 				code === 0
 					? resolve()
 					: reject(
-							new Error("Codex 分镜调用失败，请检查登录状态与所选模型后重试。"),
+							new Error(
+								"Codex 分镜调用失败，请检查登录状态、网络代理与所选模型后重试。",
+							),
 						),
 			);
 			proc.stdin.on("error", () => {});
@@ -126,6 +287,21 @@ export async function runModel({
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}
+}
+/**
+ * Codex 要访问 chatgpt.com；开发机常靠本地代理出网，而子进程不会自动继承，
+ * 不显式注入就会一直挂着直到超时。`OPENCUT_AD_SCRIPT_PROXY` 用于补这一环。
+ */
+function codexEnv() {
+	const proxy = (process.env.OPENCUT_AD_SCRIPT_PROXY || "").trim();
+	if (!proxy) return process.env;
+	return {
+		...process.env,
+		HTTP_PROXY: proxy,
+		HTTPS_PROXY: proxy,
+		ALL_PROXY: proxy,
+		NO_PROXY: process.env.NO_PROXY ?? "localhost,127.0.0.1",
+	};
 }
 export function rejectsRemoteRequest(request: Request) {
 	const url = new URL(request.url);

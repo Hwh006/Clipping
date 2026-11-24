@@ -1,5 +1,13 @@
 import { useState } from "react";
-import { lunaModels, type Profile, type Command, type Run } from "./types";
+import { openAiSettings } from "@/lib/ad-runtime/ai-settings-client";
+import {
+	modelChoices,
+	textOnlyModels,
+	type Profile,
+	type ProfileProvider,
+	type Command,
+	type Run,
+} from "./types";
 
 export function ProfileForm({
 	profile,
@@ -14,8 +22,12 @@ export function ProfileForm({
 	busy: boolean;
 	onSaved: (p: Profile) => void;
 }) {
+	const [provider, setProvider] = useState<ProfileProvider>(profile.providerRef);
 	const [model, setModel] = useState(profile.modelId);
 	const [types, setTypes] = useState(profile.acceptedMediaTypes);
+	const managed = profile.aiRevision !== undefined;
+	const group =
+		modelChoices.find((item) => item.providerRef === provider) ?? modelChoices[0];
 	return (
 		<form
 			className="ad-detail"
@@ -24,7 +36,7 @@ export function ProfileForm({
 				run(async () => {
 					onSaved(
 						await command<Profile>("saveMediaProfile", {
-							providerRef: "openai",
+							providerRef: provider,
 							modelId: model,
 							acceptedMediaTypes: types,
 						}),
@@ -33,27 +45,51 @@ export function ProfileForm({
 			}}
 		>
 			<fieldset disabled={busy}>
+				{managed ? (
+					<div className="ad-actions">
+						<p>素材解析与选段 · {profile.providerRef === "deepseek" ? "DeepSeek" : "Codex"} · {profile.modelId}</p>
+						<button type="button" className="ad-secondary" onClick={() => openAiSettings()}>打开 AI 服务设置</button>
+					</div>
+				) : <>
 				<label>
-					素材解析模型
+					素材解析与选段模型
 					<select
-						value={model}
+						value={provider + ":" + model}
 						onChange={(e) => {
-							const selected = lunaModels.find(
-								(item) => item === e.currentTarget.value,
+							const [nextProvider, nextModel] = e.currentTarget.value.split(":");
+							const next = modelChoices.find(
+								(item) => item.providerRef === nextProvider,
 							);
-							if (selected) setModel(selected);
+							if (!next || !(next.models as readonly string[]).includes(nextModel))
+								return;
+							setProvider(next.providerRef);
+							setModel(nextModel);
 						}}
 					>
-						{lunaModels.map((m) => (
-							<option key={m}>{m}</option>
+						{modelChoices.map((item) => (
+							<optgroup key={item.providerRef} label={item.label}>
+								{item.models.map((m) => (
+									<option key={m} value={item.providerRef + ":" + m}>
+										{m}
+									</option>
+								))}
+							</optgroup>
 						))}
 					</select>
 				</label>
 				<p>
-					{profile.transport === "codex"
-						? "使用本机已登录的 Codex 解析素材。"
-						: "使用已配置的 OpenAI API 连接解析素材。"}
+					{group.hint}
+					{provider === profile.providerRef && !profile.credentialAvailable
+						? " 当前未检测到该服务的密钥。"
+						: ""}
 				</p>
+				{textOnlyModels.has(model) ? (
+					<p role="alert">
+						该模型只读文字：可以选段，但解析素材画面会被拒绝，请另选能读画面的模型再解析。
+					</p>
+				) : null}
+				</>}
+				{managed && !profile.credentialAvailable && <p role="alert">请在 AI 服务设置中完成凭据配置。</p>}
 				<div className="ad-actions">
 					{["video", "image"].map((t) => (
 						<label key={t}>
@@ -76,7 +112,7 @@ export function ProfileForm({
 				</button>
 				<p role="status">
 					{profile.configured
-						? "已保存 · " + profile.modelId
+						? "已保存 · " + profile.providerRef + " / " + profile.modelId
 						: "尚未保存解析设置"}
 				</p>
 			</fieldset>

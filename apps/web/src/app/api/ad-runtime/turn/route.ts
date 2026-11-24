@@ -16,6 +16,7 @@ import {
 } from "../../../../../../../rust/ad-script/chat";
 import { declarations } from "../../../../../../../rust/ad-script/planner-tools";
 import { skillRegistry } from "@/lib/ad-runtime/skills-server";
+import { localAiSettings } from "@/lib/ad-runtime/ai-settings-server";
 
 export const runtime = "nodejs";
 function limits() {
@@ -47,6 +48,7 @@ export function GET(request: Request) {
 export async function POST(request: Request) {
 	if (rejectsRemoteRequest(request)) return denied();
 	try {
+		const route = await localAiSettings().aiRouteForRequest(request);
 		const body = z
 			.object({
 				message: z.string().min(1).max(12000),
@@ -106,7 +108,10 @@ export async function POST(request: Request) {
 			signal: request.signal,
 			outputSchema: turnSchema,
 			images: body.images,
+			route,
 		});
+		const model = route.chatModel || "codex-cli-default";
+		const headers = { "X-OpenCut-AI-Provider": route.provider, "X-OpenCut-AI-Model": model };
 		if (request.headers.get("accept") === "application/x-ndjson") {
 			const frames = decisionFrames(decision, crypto.randomUUID());
 			let next = 0;
@@ -125,6 +130,7 @@ export async function POST(request: Request) {
 					headers: {
 						"Content-Type": "application/x-ndjson",
 						"Cache-Control": "no-store",
+					...headers,
 					},
 				},
 			);
@@ -132,8 +138,8 @@ export async function POST(request: Request) {
 		return Response.json({
 			decision,
 			tools: offered.map((tool) => tool.name),
-			model: process.env.OPENCUT_AD_SCRIPT_MODEL || "codex-cli-default",
-		});
+			model,
+		}, { headers });
 	} catch (error) {
 		return Response.json(
 			{

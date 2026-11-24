@@ -129,10 +129,19 @@ export function goalDuration(query: string) {
 		) || undefined
 	);
 }
+export function requestedSellingPoint(query: string) {
+	const request = query.replace(
+		/(?:不要|不用|无需|不必|别|不)\s*(?:主推|主打|突出|强调)[^，,。；;\n]*/g,
+		"",
+	);
+	const primary = request.match(/(?:主推|主打)(?:卖点)?\s*(?:是|为)?\s*[：:]?\s*([^，,。；;\n]+)/)?.[1];
+	const emphasis = request.match(/(?:突出|强调|卖点\s*(?=[是为：:]))\s*(?:是|为)?\s*[：:]?\s*([^，,。；;\n]+)/)?.[1];
+	return (primary || emphasis)?.trim().replace(/^[「『“"]|[」』”"]$/g, "") || undefined;
+}
 export function requestedGoal(query: string) {
 	const topic = query.match(/关于([^，,。；;\n]+?)(?:展示)?(?:的)?\s*\d+(?:\.\d+)?\s*(?:秒|s)(?:钟)?(?:的)?(?:短视频|广告|视频|成片)/i)?.[1];
-	const stated = query.match(/(?:主推(?:卖点)?|主旨|主题|卖点|主打|突出|展示|强调)(?:是|为|[：:])?\s*([^，,。；;\n]+)/)?.[1];
-	return topic?.trim() || stated?.trim();
+	const stated = query.match(/(?:主旨|主题|展示)(?:是|为|[：:])?\s*([^，,。；;\n]+)/)?.[1];
+	return requestedSellingPoint(query) || topic?.trim() || stated?.trim();
 }
 export function goalsFrom(input: DraftInput) {
 	const product = input.catalog.products.find((p) => p.id === input.productId);

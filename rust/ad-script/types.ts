@@ -2,7 +2,7 @@ import type { AdoptedCopy } from "./copy";
 
 export type AdFocus = "使用演示" | "外观展示";
 export type AdEngine = "local" | "codex";
-export type AdSku = { id: string; name: string };
+export type AdSku = { id: string; name: string; description?: string };
 export interface AdProduct {
 	id: string;
 	name: string;
@@ -108,6 +108,8 @@ export interface AdShot {
 	candidateRanges?: CandidateRange[];
 	selectedIds: string[] | null;
 	selection?: AppliedShotSelection;
+	/** 文案变更后选段待确认：保留既有选段，但不自动套用到时间线。 */
+	stale?: boolean;
 	chosenRange?: ChosenRange;
 	gap: string;
 	requiredView?: string;
@@ -137,6 +139,8 @@ export interface DraftInput {
 	focus?: AdFocus;
 	existingScript?: string;
 	adoptedCopy?: AdoptedCopy;
+	/** 同一工作稿重新生成时传入既有镜头，用于按行对齐并保留已选段。 */
+	previousShots?: AdShot[];
 	trialClipIds?: string[];
 	engine?: AdEngine;
 	signal?: AbortSignal;

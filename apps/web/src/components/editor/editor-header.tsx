@@ -26,6 +26,8 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ShortcutsDialog } from "@/actions/components/shortcuts-dialog";
+import { openAiSettings } from "@/lib/ad-runtime/ai-settings-client";
+import { AiSettingsDialog } from "./ai-settings";
 
 export function EditorHeader() {
 	const editor = useEditor();
@@ -179,6 +181,7 @@ function EditorMenu() {
 						快捷键
 					</DropdownMenuItem>
 
+					<DropdownMenuItem onClick={() => openAiSettings()}>设置</DropdownMenuItem>
 					<DropdownMenuSeparator />
 
 					<DropdownMenuItem asChild icon={<FaDiscord className="size-4!" />}>
@@ -193,6 +196,7 @@ function EditorMenu() {
 				</DropdownMenuContent>
 			</DropdownMenu>
 			<ShortcutsDialog isOpen={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+			<AiSettingsDialog />
 		</>
 	);
 }

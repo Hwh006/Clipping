@@ -1,7 +1,9 @@
 import { imageDataUrl } from "@/media/image-data-url";
+import { aiRequestHeaders, loadAiSettings } from "@/lib/ad-runtime/ai-settings-client";
 
 const base = "/api/ad-library";
 const MEDIA_CHUNK_SIZE = 8 * 1024 * 1024;
+const modelCommands = new Set(["find_clips", "clip_search", "bindAsset", "asset_bind", "process_footage", "asset_process", "refreshAffectedAssets"]);
 
 export class ApiError extends Error {
 	constructor(public body: { error?: string; code?: string; field?: string }) {
@@ -10,7 +12,11 @@ export class ApiError extends Error {
 }
 
 async function checked<T>(response: Response): Promise<T> {
-	if (!response.ok) throw new ApiError(await response.json());
+	if (!response.ok) {
+		const error = new ApiError(await response.json());
+		if (error.body.code === "AI_SETTINGS_CHANGED") await loadAiSettings().catch(() => {});
+		throw error;
+	}
 	return response.json();
 }
 
@@ -35,7 +41,7 @@ export const api = {
 					encodeURIComponent(projectId),
 				{
 					method: "POST",
-					headers: { "Content-Type": "application/json" },
+					headers: modelCommands.has(name) ? await aiRequestHeaders(signal) : { "Content-Type": "application/json" },
 					body: JSON.stringify(input),
 					signal,
 				},
@@ -88,7 +94,7 @@ export const api = {
 		return checked<{ description: string }>(
 			await fetch("/api/ad-script", {
 				method: "POST",
-				headers: { "Content-Type": "application/json" },
+				headers: await aiRequestHeaders(),
 				body: JSON.stringify({ action: "describe_product_images", images }),
 			}),
 		);
@@ -104,9 +110,12 @@ export const api = {
 		if (options.uploadCategory)
 			params.set("uploadCategory", options.uploadCategory);
 		if (options.skuId) params.set("skuId", options.skuId);
+		const headers = new Headers(await aiRequestHeaders());
+		headers.delete("Content-Type");
 		return checked<T>(
 			await fetch(base + "/upload?" + params, {
 				method: "POST",
+				headers,
 				body: file,
 			}),
 		);

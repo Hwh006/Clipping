@@ -80,6 +80,9 @@ export function ScriptTable({
 							<td>
 								<div className="ad-shot-mark">
 									镜 {String(index + 1).padStart(2, "0")}
+									{shot.stale && (
+										<span className="ad-stale-flag">选段待确认</span>
+									)}
 								</div>
 								<code>
 									{seconds(start)}–{seconds(end)}s
@@ -115,9 +118,9 @@ export function ScriptTable({
 									<ChevronRight size={13} />
 								</button>
 								{note && <p className="ad-note">{note}</p>}
-								{!historical && (failed || (!receipt && !shot.candidateIds.length)) && (
+								{!historical && (failed || shot.stale || (!receipt && !shot.candidateIds.length)) && (
 									<button className="ad-link" onClick={() => onRetry(shot)}>
-									{failed ? "重试查询" : "重新查片"}
+									{failed ? "重试查询" : shot.stale ? "重新选段" : "重新查片"}
 									</button>
 								)}
 								{actual?.gap && !actual.segments.length && row.clip && (

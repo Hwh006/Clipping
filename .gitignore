@@ -9,6 +9,7 @@ node_modules
 
 .env*
 !*.env.example
+*.ai-settings.json*
 
 # cursor
 bun.lockb

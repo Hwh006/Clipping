@@ -1,0 +1,34 @@
+import type { Module } from "node:module";
+import { resolve } from "node:path";
+import type { AiProvider, AiSettings } from "./ai-settings-client";
+
+export type AiRoute = {
+	provider: AiProvider;
+	revision: string;
+	chatModel?: string;
+	mediaModel: string;
+	legacyMedia: boolean;
+};
+
+type LocalSettings = {
+	aiRouteForRequest(request: Request): Promise<AiRoute>;
+	readAiSettings(): Promise<AiSettings>;
+	beginAiOperation(request: Request): Promise<{ token: string }>;
+	updateAiSettings(
+		input: { provider?: AiProvider; deepseekKey?: string; revision?: string },
+		signal: AbortSignal,
+	): Promise<AiSettings>;
+	deepseekCredential(): Promise<{ key: string }>;
+	codexLoginStatus(): Promise<
+		"ready" | "signed-out" | "missing" | "unavailable"
+	>;
+	deepseekBase: string;
+	deepseekError(status: number): string;
+};
+
+export function localAiSettings(): LocalSettings {
+	const nodeModule = process.getBuiltinModule("node:module") as typeof Module;
+	return nodeModule.createRequire(resolve(process.cwd(), "package.json"))(
+		"../../script/ad-runtime/ai-settings.mjs",
+	);
+}

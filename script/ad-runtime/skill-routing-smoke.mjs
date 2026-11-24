@@ -20,6 +20,8 @@ fs.appendFileSync(${JSON.stringify(prompts)}, JSON.stringify(fs.readFileSync(0, 
 fs.writeFileSync(output, fs.readFileSync(${JSON.stringify(response)}));
 `, { mode: 0o700 });
 	process.env.PATH = temporary + delimiter + process.env.PATH;
+	process.env.OPENCUT_AD_HOME = join(temporary, "library");
+	writeFileSync(process.env.OPENCUT_AD_HOME + ".ai-settings.json", '{"provider":"codex"}');
 	const request = (path, data) =>
 		new Request("http://127.0.0.1:3101/api/" + path, data
 			? { method: "POST", body: JSON.stringify(data) }
@@ -55,26 +57,61 @@ fs.writeFileSync(output, fs.readFileSync(${JSON.stringify(response)}));
 	const clip = {
 		id: "s1", productId: "shears", skuId: "red", sourceIn: 0, sourceOut: 5,
 		sourceUrl: "/source", previewUrl: "/preview",
+		sourceName: "chili.mp4",
 		label: "厨房剪刀剪辣椒", tags: ["操作演示/剪辣椒", "展示对象/红辣椒"],
 	};
 	const scope = { productId: "shears", skuId: "red", query: "展示厨房剪刀" };
 	globalThis.fetch = async (url) => {
 		assert.equal(new URL(url).pathname, "/api/ad-library/catalog");
 		return Response.json({
-			products: [{ id: "shears", name: "厨房剪刀", skus: [{ id: "red", name: "红色" }] }],
+			products: [
+				{ id: "shears", name: "厨房剪刀", sellingPoints: "一剪多用，活动价 29元", skus: [{ id: "red", name: "红色" }] },
+				{ id: "other", name: "其他商品", sellingPoints: "深蓝色手柄", skus: [{ id: "blue", name: "蓝色" }] },
+			],
 			clips: [clip],
 		});
 	};
+	let composed;
 	for (const mode of ["optimize", "compose"]) {
 		const retain = mode === "optimize" ? ["一剪成段"] : [];
 		const input = { ...scope, action: "copy", trialClipIds: ["s1"], copy: {
 			mode, original: retain[0] ?? "", retain, goal: "展示厨房剪刀",
+			primarySellingPoint: "一剪多用",
+			request: mode === "optimize" ? "请优化文案，只改开头" : "请拟写一段广告口播",
 		} };
-		const result = await call(script, "ad-script", input, { text: "一剪成段" });
-		assert.match(result.prompt, /本次启用的 Skill：ad-copy/);
+		const result = await call(script, "ad-script", input, {
+			text: "一剪成段",
+			evidenceGap: "",
+			visualNeeds: [
+				{ line: "一剪成段", requirement: "剪开辣椒", clipId: "s1" },
+				{ line: "一剪成段", requirement: "确认切口", clipId: "未返回的片段" },
+				{ line: "正文中没有的句子", requirement: "确认切口", clipId: "s1" },
+			],
+		});
+		assert.match(result.prompt, /本次启用的 Skill：ad-copy（版本 4）/);
+		assert.match(result.prompt, /选择开头：让观众认出自己的问题/);
+		assert.match(result.prompt, /组织中段：把卖点变成能核对的证明/);
+		assert.match(result.prompt, /已有标题、字幕和行动引导时的协同检查/);
 		assert.doesNotMatch(result.prompt, /## 改稿|# 视频预处理/);
 		assert.match(result.prompt, /厨房剪刀剪辣椒/);
+		const task = JSON.parse(result.prompt.slice(result.prompt.lastIndexOf("\n") + 1));
+		assert.equal(task.request, input.copy.request);
+		assert.equal(task.primarySellingPoint, "一剪多用");
+		assert.equal(task.product.sellingPoints, "一剪多用，活动价 29元");
+		assert.equal(task.product.sku, "红色");
+		assert.deepEqual(task.observations, [{
+			clipId: "s1", sourceName: "chili.mp4", fromSec: 0, toSec: 5, description: "厨房剪刀剪辣椒",
+		}]);
+		assert.doesNotMatch(result.prompt, /深蓝色手柄/);
 		assert.equal(result.value.source, mode);
+		assert.deepEqual(result.value.visualNeeds, [
+			{ line: "一剪成段", requirement: "剪开辣椒", clipId: "s1" },
+			{ line: "一剪成段", requirement: "确认切口", clipId: "" },
+		]);
+		if (mode === "compose") composed = result.value;
+		await call(script, "ad-script", input, { text: "一剪成段。活动价29元。", evidenceGap: "" });
+		const blocked = await call(script, "ad-script", input, { text: "", evidenceGap: "缺少刀刃实际剪断鸡骨的画面" }, 422);
+		assert.match(blocked.value.error, /缺少刀刃实际剪断鸡骨的画面/);
 		if (mode === "optimize")
 			await call(script, "ad-script", input, { text: "另一句" }, 422);
 	}
@@ -100,10 +137,16 @@ fs.writeFileSync(output, fs.readFileSync(${JSON.stringify(response)}));
 	}, { focus: "使用演示", rows: [row, missing] });
 	assert.match(draft.prompt, /本次启用的 Skill：storyboard/);
 	assert.match(draft.prompt, /本次模式：draft/);
-	assert.doesNotMatch(draft.prompt, /# 文案生成与优化/);
+	assert.doesNotMatch(draft.prompt, /本次启用的 Skill：ad-copy/);
 	assert.match(draft.prompt, /"adoptedCopy":"一剪成段"/);
 	const shots = draft.value.shots;
 	assert.deepEqual(shots.map((shot) => shot.candidateIds), [["s1"], []]);
+
+	const fromCopy = await call(script, "ad-script", {
+		...scope, action: "draft", trialClipIds: ["s1"], focus: "使用演示", adoptedCopy: composed,
+	}, { focus: "使用演示", rows: [{ ...row, voiceover: "一剪成段" }] });
+	assert.match(fromCopy.prompt, /"copyVisualNeeds":\[\{"line":"一剪成段","requirement":"剪开辣椒","clipId":"s1"\}/);
+	assert.equal(fromCopy.value.shots[0].voiceover, "一剪成段");
 
 	const amended = await call(script, "ad-script", {
 		...scope, action: "amend", query: "第二镜字幕改为细节清楚", shots,

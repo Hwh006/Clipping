@@ -378,9 +378,10 @@ export async function searchRow({
 								  !search.searchedAssetIds.length
 								? "index_missing"
 								: "not_selected";
-			return groundShotTags(
+			const refreshed = groundShotTags(
 				{
 					...shot,
+					stale: false,
 					candidateIds,
 					candidateRanges,
 					selectedIds: written?.selectedIds ?? [],
@@ -402,6 +403,9 @@ export async function searchRow({
 				},
 				catalog,
 			);
+			return result.outcome === "unavailable" && result.rejection?.reason
+				? { ...refreshed, gap: result.rejection.reason }
+				: refreshed;
 		}
 		const lexicalShot =
 			catalog.legacyIndexMatching && shot.search?.selectionOutcome
@@ -419,6 +423,7 @@ export async function searchRow({
 		});
 		return {
 			...next,
+			stale: false,
 			search: {
 				...search,
 				status: next.candidateIds.length

@@ -18,6 +18,7 @@ import { storageService } from "@/services/storage/service";
 import { loadTasks } from "@/components/editor/ad-workbench/task-store";
 import { appendRunEvent } from "./events";
 import { runEditorTool, type ToolOutcome } from "./host";
+import { aiRequestHeaders } from "./ai-settings-client";
 
 async function readPlannerTool({
 	projectId,
@@ -124,6 +125,7 @@ export async function planWithTools(input: PlanChatInput) {
 	});
 	if (!config.ok) throw new Error("未能读取模型运行配置。");
 	const { limits }: { limits: Limits } = await config.json();
+	const modelHeaders = await aiRequestHeaders(input.signal);
 	const outcome = await runTurns({
 		limits,
 		signal: input.signal,
@@ -131,7 +133,7 @@ export async function planWithTools(input: PlanChatInput) {
 			const res = await fetch(endpoint, {
 				method: "POST",
 				headers: {
-					"Content-Type": "application/json",
+					...modelHeaders,
 					accept: "application/x-ndjson",
 				},
 				signal,

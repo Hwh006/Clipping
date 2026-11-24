@@ -1,7 +1,9 @@
 "use client";
 
 import { previewCaptionUrl } from "@/lib/ad-script/preview-caption";
+import { AI_PROVIDER_EVENT, openAiSettings, saveAiSettings, useAiSettings, type AiProvider } from "@/lib/ad-runtime/ai-settings-client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
 	ArrowUp,
 	AtSign,
@@ -38,12 +40,13 @@ import { storageService } from "@/services/storage/service";
 import { fetchCatalog } from "./projection";
 import { loadTasks } from "./task-store";
 import {
-	anotherAdvertisement,
 	classifyConversation,
 	nameForNewProject,
 	namedProjects,
+	readIntent,
 	resumesSlot,
 	type Intent,
+	type IntentFacts,
 	type SlotChoice,
 	type WaitingSlot,
 } from "@/lib/ad-script/conversation";
@@ -360,6 +363,14 @@ function ProjectChat({
 	captureFrame,
 }: ChatSidebarProps) {
 	const editor = useEditor();
+	const router = useRouter();
+	const aiSettings = useAiSettings((state) => state.settings);
+	const [switchingService, setSwitchingService] = useState(false);
+	useEffect(() => {
+		const useModel = () => onEngine("codex");
+		window.addEventListener(AI_PROVIDER_EVENT, useModel);
+		return () => window.removeEventListener(AI_PROVIDER_EVENT, useModel);
+	}, [onEngine]);
 	const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
 	const refreshProjects = useCallback(
 		() =>
@@ -628,10 +639,27 @@ function ProjectChat({
 		}
 	}
 	const hasImages = files.some((f) => f.kind === "image");
+	async function chooseAiService(provider: AiProvider | "local") {
+		if (provider === "local") return onEngine("local");
+		if (provider === aiSettings?.provider) return onEngine("codex");
+		if (provider === "deepseek" && !aiSettings?.deepseekSource) return openAiSettings(true);
+		setSwitchingService(true);
+		setError("");
+		try {
+			await saveAiSettings({ provider });
+			onEngine("codex");
+		} catch (cause) {
+			setError(cause instanceof Error ? cause.message : "切换 AI 服务失败。");
+		} finally {
+			setSwitchingService(false);
+		}
+	}
 	const canSend =
 		!busy &&
+		!switchingService &&
 		!loadingFiles &&
 		loaded &&
+		(engine === "local" || Boolean(aiSettings)) &&
 		(!!text.trim() || files.length > 0) &&
 		(!hasImages || engine === "codex");
 	async function send({
@@ -709,7 +737,8 @@ function ProjectChat({
 		let targetId = selectedId;
 		let targetName = projects.find((p) => p.id === targetId)?.name ?? targetId;
 		let runId: string = messageId;
-		let intent = classifyConversation(input);
+		let intent: Intent = "fallback";
+		let facts: IntentFacts = {};
 		controller.current = runner;
 		setLive(pendingId);
 		setError("");
@@ -717,6 +746,10 @@ function ProjectChat({
 		let sent = false;
 		try {
 			const available = await refreshProjects();
+			/* 意图要在拿到项目清单之后再读：切换类意图要和已有项目名对上。 */
+			const reading = readIntent(input, available);
+			intent = reading.intent;
+			facts = reading.facts;
 			const base = chat.bindings[selectedId]?.pending;
 			let slot = base?.slot;
 			if (!slot && base?.brief) {
@@ -742,13 +775,18 @@ function ProjectChat({
 				}
 				slot = { field, request: brief.query, choices };
 			}
+			/* 项目类意图不该被待填槽位吃掉：等文案时顺手说「切换到项目2」，
+			   仍然要按切项目处理，而不是当成对上一个问题的回答。 */
+			const projectIntent =
+				intent === "project_create" || intent === "project_switch";
 			const candidate =
+				!projectIntent &&
 				slot &&
 				(slotSelection && slot.choices?.some((c) => c.id === slotSelection.id)
 					? slotSelection
 					: resumesSlot(slot, input));
 			const scope =
-				!choice && !candidate && !anotherAdvertisement(input)
+				!choice && !candidate && intent !== "project_create"
 					? namedProjects(input, available)
 					: [];
 			let immediate: Reply | undefined;
@@ -758,6 +796,7 @@ function ProjectChat({
 			}
 			let message = input;
 			let isNewProject = false;
+			let createdId: string | undefined;
 			let chosenDraft: string | undefined;
 			if (candidate && slot && base) {
 				runId = base.runId;
@@ -776,6 +815,7 @@ function ProjectChat({
 					}
 				} else if (slot.field === "projectName") {
 					isNewProject = true;
+					intent = "project_create";
 					message = slot.request;
 				} else if (slot.field === "shot" && typeof candidate !== "boolean") {
 					const linked = chat.bindings[targetId]?.draftId;
@@ -803,13 +843,19 @@ function ProjectChat({
 						})),
 					},
 				};
-			else if (!choice && anotherAdvertisement(input)) {
-				isNewProject = !!nameForNewProject(input);
-				if (!isNewProject)
+			else if (!choice && intent === "project_create") {
+				isNewProject = true;
+				if (!facts.projectName)
 					immediate = {
 						text: "新广告的项目名称是什么？",
 						waitingSlot: { field: "projectName", request: input },
 					};
+			}
+			/* 单纯切项目：认出了目标项目，句子里也没有别的动作，切完就回执，
+			   不要把「切换到项目2」再丢给模型答一遍。 */
+			if (intent === "project_switch" && scope.length === 1 && !immediate) {
+				const name = available.find((p) => p.id === targetId)?.name ?? targetId;
+				immediate = { text: "已把本对话切到「" + name + "」。" };
 			}
 			targetName = available.find((p) => p.id === targetId)?.name ?? targetId;
 			await save({
@@ -854,6 +900,9 @@ function ProjectChat({
 			if (isNewProject) {
 				const name = nameForNewProject(input, true)!;
 				const id = runId;
+				/* 空工作台时还没有当前项目，工具校验会拿 projectId 和入参比对；
+				   新建动作本身就是新项目的第一个操作，归属记到新 id 上。 */
+				const ownerId = selectedId || id;
 				const recoverCreated = async () => {
 					const prior = await storageService.loadProject({ id });
 					if (!prior) return;
@@ -868,8 +917,8 @@ function ProjectChat({
 					runId,
 					callId: messageId + "/create",
 					operationId: runId + "/create",
-					projectId: selectedId,
-					input: { projectId: selectedId, name, newProjectId: id },
+					projectId: ownerId,
+					input: { projectId: ownerId, name, newProjectId: id },
 					execute: async () => {
 						const existing = await recoverCreated();
 						if (existing) return existing;
@@ -905,6 +954,7 @@ function ProjectChat({
 						created.value?.error || created.message || "未能创建项目。",
 					);
 				targetId = created.value.id;
+				createdId = targetId;
 				targetName = name;
 				useProjectTabs.getState().open(targetId);
 				await refreshProjects();
@@ -1046,6 +1096,12 @@ function ProjectChat({
 					};
 				},
 			});
+			/* 建完必须真的切过去：open 只是登记标签页，不会换掉当前编辑的项目，
+			   否则页面看上去和没建一样。prepareExit 先把未保存的改动落盘再跳。 */
+			if (createdId && createdId !== selectedId) {
+				await editor.project.prepareExit().catch(() => {});
+				router.push("/editor/" + createdId);
+			}
 		} catch (e) {
 			const stopped = runner.signal.aborted;
 			const detail = stopped
@@ -1625,7 +1681,7 @@ function ProjectChat({
 										className="ad-chat-switch"
 										onClick={() => onEngine("codex")}
 									>
-										切换到 Codex Agent 发送参考图
+										切换到模型助手发送参考图
 									</button>
 								)}
 								<textarea
@@ -1682,17 +1738,18 @@ function ProjectChat({
 										<AtSign />
 									</Button>
 									<select
-										aria-label="对话引擎"
-										value={engine}
-										disabled={working}
-										onChange={(e) =>
-											onEngine(
-												e.currentTarget.value === "local" ? "local" : "codex",
-											)
-										}
+									aria-label="AI 服务"
+									value={engine === "local" ? "local" : aiSettings?.provider ?? ""}
+									disabled={working || switchingService || !aiSettings}
+									onChange={(event) => {
+										const value = event.currentTarget.value;
+										if (value === "codex" || value === "deepseek" || value === "local") void chooseAiService(value);
+									}}
 									>
-										<option value="codex">Codex 助手</option>
-										<option value="local">本地规则</option>
+									{!aiSettings && <option value="">正在读取 AI 服务…</option>}
+									<option value="codex">Codex</option>
+									<option value="deepseek">DeepSeek</option>
+									<optgroup label="本地对话"><option value="local">本地规则</option></optgroup>
 									</select>
 									{live ? (
 										<Button

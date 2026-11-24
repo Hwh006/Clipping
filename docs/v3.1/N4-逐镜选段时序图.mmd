@@ -1,0 +1,44 @@
+sequenceDiagram
+    autonumber
+    participant W as 工作台
+    participant S as clip-selection Skill
+    participant A as 主 Agent（N4）
+    participant T as 素材工具
+    participant P as 选段保存
+
+    Note over W,A: 起点：N3 已交付单镜字幕、商品规格、标签和预计时长
+    rect rgb(235, 245, 255)
+        W->>S: 本次逐镜选段，加载规则
+        S-->>W: 查片、补证、取边界和停止规则
+        W->>A: 镜头及修订、原字幕、规格、标签、时长约束和规则
+        Note over S,A: 规则随本镜保留，供 Agent 判断画面与下一步动作
+    end
+
+    A->>T: 按 SKU、字幕和标签查原片与可能时段
+    T-->>A: 候选原片 ID、索引版本、描述和逻辑段时码
+
+    loop 有候选且画面或边界仍需核对
+        A->>T: 按原片 ID、索引版本和时码取帧
+        T-->>A: 真实帧及其实际时码，或读取异常
+        A->>A: 核对画面，决定定区间、补看相邻帧或换候选
+        Note over A,T: Skill 影响证据判定、补看范围和起止点<br/>同原片可跨索引段；优先保留完整动作
+    end
+
+    alt 证据充分，区间覆盖动作起点到结果
+        A-->>W: 一条连续源区间、选段依据、实际时长（长于预计时附超出量）
+        W->>P: 保存本镜结果，校验修订、素材和源时码
+        P-->>W: 保存成功回执，或拒绝原因
+        alt 保存成功
+            W->>W: 「查看片段」按已保存入出点播放和微调
+            Note over W: 累加各镜实际时长，与硬性成片总时长比对
+            opt 累加后超出硬性总时长
+                W->>W: 提示两项要求冲突，等用户取舍后再生成受影响结果
+            end
+        else 保存被拒绝
+            W->>W: 保留已有结果，反馈原因
+        end
+    else 查完仍缺画面
+        A-->>W: 返回本镜待补及缺少的画面
+    else 素材待解析、工具失败、跨段校验未扩展或执行中止
+        A-->>W: 返回实际状态及原因
+    end

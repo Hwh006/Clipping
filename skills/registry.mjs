@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 
 const definitions = {
 	"ad-copy": new URL("./ad-copy/SKILL.md", import.meta.url),
+	"clip-selection": new URL("./clip-selection/SKILL.md", import.meta.url),
 	storyboard: new URL("./storyboard/SKILL.md", import.meta.url),
 	"video-preprocessing": new URL("./video-preprocessing/SKILL.md", import.meta.url),
 };
@@ -47,14 +48,35 @@ export function modelSkillPrompt(skill) {
 	return `本次启用的 Skill：${skill.name}（版本 ${skill.version}）\n${skill.body}`;
 }
 
-export function storyboardSelectionSkill() {
-	const skill = activateSkill("storyboard");
-	const body = readPackageFile(
-		new URL("./storyboard/references/selection.md", import.meta.url),
-		"storyboard/references/selection.md",
+export function adCopySkill() {
+	const skill = activateSkill("ad-copy");
+	const guide = readPackageFile(
+		new URL("./ad-copy/references/writing-guide.md", import.meta.url),
+		"ad-copy/references/writing-guide.md",
 	).trim();
-	if (!body) throw new Error("分镜素材选段规则为空。");
-	return modelSkillPrompt({ ...skill, body });
+	if (!guide) throw new Error("广告口播写作手册为空。");
+	return modelSkillPrompt({ ...skill, body: skill.body + "\n\n" + guide });
+}
+
+export function storyboardSkill() {
+	const skill = activateSkill("storyboard");
+	const conditions = readPackageFile(
+		new URL("./storyboard/references/conditions.md", import.meta.url),
+		"storyboard/references/conditions.md",
+	).trim();
+	if (!conditions) throw new Error("查片条件规则为空。");
+	return modelSkillPrompt({ ...skill, body: skill.body + "\n\n" + conditions });
+}
+
+export function clipSelectionSkill() {
+	const skill = activateSkill("clip-selection");
+	const packageRoot = new URL("./clip-selection/", import.meta.url);
+	const readRule = (relative) =>
+		readPackageFile(new URL(relative, packageRoot), "clip-selection/" + relative).trim();
+	const search = readRule("references/search.md");
+	const boundaries = readRule("references/boundaries.md");
+	if (!search || !boundaries) throw new Error("选段规则为空。");
+	return modelSkillPrompt({ ...skill, body: [skill.body, search, boundaries].join("\n\n") });
 }
 
 export function preprocessingSkill() {

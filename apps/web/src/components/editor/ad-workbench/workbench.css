@@ -284,6 +284,14 @@
 	color: var(--ad-dim);
 	margin-bottom: 3px;
 }
+.ad-stale-flag {
+	margin-left: 6px;
+	padding: 0 4px;
+	border-radius: 4px;
+	border: 1px solid currentColor;
+	font-style: normal;
+	color: light-dark(#8f4217, #f9b97e);
+}
 .ad-table .ad-link {
 	margin: 4px 8px 0 0;
 }
