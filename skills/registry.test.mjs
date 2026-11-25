@@ -149,7 +149,8 @@ test("video preprocessing exposes stable versioned instructions for both categor
 	const first = preprocessingSkill();
 	assert.deepEqual(preprocessingSkill(), first);
 	assert.match(first.revision, /^\d+:[a-f0-9]{64}$/);
-	assert.match(first.rules.segmentation.操作演示, /共同达成同一个结果/);
+	assert.match(first.rules.segmentation.操作演示, /每次独立操作只建立一条段/);
+	assert.match(first.rules.segmentation.操作演示, /同一次操作后紧接的结果停留/);
 	assert.match(first.rules.segmentation.产品展示, /产品全貌/);
 	assert.match(first.rules.tagging, /同义表达/);
 	assert.match(first.rules.descriptionEvidence.outcomeEvidence, /结果形态/);

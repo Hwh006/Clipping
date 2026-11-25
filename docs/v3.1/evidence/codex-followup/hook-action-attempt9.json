@@ -1,0 +1,535 @@
+{
+  "group": "hook-action",
+  "attempt": "9",
+  "skillVersions": {
+    "N1": "9",
+    "N4": "5"
+  },
+  "category": "操作演示",
+  "provider": "Codex CLI",
+  "model": "gpt-5.6-sol",
+  "sample": {
+    "filename": "IMG_1886.MP4",
+    "sha256": "d266a8430a33f6a8675a8b8d3c262ba3531bc3beaab01e9bf192946338c43032",
+    "durationSec": 6.615011,
+    "uploadCategory": "操作演示",
+    "actionWindows": [
+      {
+        "startMinSec": 3.526667,
+        "startMaxSec": 4.031667,
+        "resultSec": 6.516667
+      }
+    ],
+    "displayCountChecks": [],
+    "visualEvidences": "1.511667 秒手握中间紫色剪刀，2.015 秒已与陈列位置分开，2.52–3.526667 秒中间留空。4.031667 秒紫剪返回，4.501667 秒已对齐，5.508333 秒手已离开，6.583333 秒三把剪刀仍并列。 取下后的空位和挂回后松手的并列停留分别是各自动作的结果。4.501667秒至约5秒手指遮住中间产品下端与收纳面交界，前后画面能辨位置改变，无法单凭画面确认吸附受力。",
+    "caseCriteria": "取下和挂回分属独立动作；返回、归位和紧接的结果停留完整，不能把归位和停留拆段。 取下后紧接的留空结果也归取下段。判断局部遮挡需结合整段可辨情况，无须仅为静止、遮挡或手离开另行切分。"
+  },
+  "sourcedProduct": "1991f743-1526-4039-bf6d-6d4ae2599caa",
+  "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+  "startedAt": "2026-11-25T04:30:35.445Z",
+  "cases": [
+    {
+      "caseId": "return",
+      "input": {
+        "taskId": "N4-hook-action",
+        "shotId": "return",
+        "queryId": "01e94fce-ca43-41aa-8b05-ae98b0428e93",
+        "criteriaRevision": 1,
+        "targetSkuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+        "selection": {
+          "subtitle": "用完把剪刀挂回。",
+          "visual": "从实际挂回起效到松手后稳稳挂住，含可见结果。",
+          "subject": "剪刀",
+          "tagRequirements": [],
+          "durationSec": 2
+        }
+      },
+      "receipt": {
+        "protocol": "v3.1",
+        "projectId": "codex-hook-action",
+        "taskId": "N4-hook-action",
+        "shotId": "return",
+        "queryId": "01e94fce-ca43-41aa-8b05-ae98b0428e93",
+        "criteriaRevision": 1,
+        "publishRevision": "5aeaa7115cad4915a1f47aa893840df8a1b3017016ad23100d959c6da3f62fef",
+        "selected": [
+          {
+            "rangeId": "cb142218-b774-4617-bac1-d8060f7f4f20:2",
+            "fromSec": 4.031667,
+            "toSec": 6.215,
+            "reason": "选择 4.031667–6.215 秒，实际时长约 2.183 秒，比预计 2 秒长约 0.183 秒。变化前：3.628333 秒（证据 4）中间收纳位为空。变化发生：4.031667 秒（证据 0）紫色剪刀已清楚入画并朝空位移动，4.131667–4.266667 秒（证据 9、12、6）持续接近目标位，4.501667 秒（证据 1）开始贴合，5.306667 秒（证据 7）手仍在调整。变化后：5.508333 秒（证据 2）手已离开，紫色剪刀仍竖直固定；5.576667–6.013333 秒（证据 10、11、13、3）三把剪刀持续稳定并排挂住。以 6.215 秒的后续实际帧作为左闭右开出点，使结果证据 6.013333 秒严格早于出点。"
+          }
+        ],
+        "chosenRange": {
+          "clipId": "cb142218-b774-4617-bac1-d8060f7f4f20:2",
+          "assetId": "309dbef0-e635-414f-9372-f84fa7645679",
+          "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+          "sourceFingerprint": "d266a8430a33f6a8675a8b8d3c262ba3531bc3beaab01e9bf192946338c43032",
+          "publishedRunId": "cb142218-b774-4617-bac1-d8060f7f4f20",
+          "sourceIn": 4.031667,
+          "sourceOut": 6.215
+        },
+        "status": "selected",
+        "reason": "选择 4.031667–6.215 秒，实际时长约 2.183 秒，比预计 2 秒长约 0.183 秒。变化前：3.628333 秒（证据 4）中间收纳位为空。变化发生：4.031667 秒（证据 0）紫色剪刀已清楚入画并朝空位移动，4.131667–4.266667 秒（证据 9、12、6）持续接近目标位，4.501667 秒（证据 1）开始贴合，5.306667 秒（证据 7）手仍在调整。变化后：5.508333 秒（证据 2）手已离开，紫色剪刀仍竖直固定；5.576667–6.013333 秒（证据 10、11、13、3）三把剪刀持续稳定并排挂住。以 6.215 秒的后续实际帧作为左闭右开出点，使结果证据 6.013333 秒严格早于出点。",
+        "searchedAssetIds": [
+          "309dbef0-e635-414f-9372-f84fa7645679"
+        ],
+        "pendingAssetIds": [],
+        "trace": [
+          {
+            "tool": "clip_search",
+            "assets": [
+              "309dbef0-e635-414f-9372-f84fa7645679"
+            ],
+            "pending": []
+          },
+          {
+            "tool": "get_frames",
+            "assetId": "309dbef0-e635-414f-9372-f84fa7645679",
+            "supplement": false,
+            "reads": [
+              {
+                "requestedAtSec": 4.031667,
+                "frameAtSec": 4.031667,
+                "imageId": 0
+              },
+              {
+                "requestedAtSec": 4.501667,
+                "frameAtSec": 4.501667,
+                "imageId": 1
+              },
+              {
+                "requestedAtSec": 5.1,
+                "frameAtSec": 5.508333,
+                "imageId": 2
+              },
+              {
+                "requestedAtSec": 5.6,
+                "frameAtSec": 6.013333,
+                "imageId": 3
+              }
+            ],
+            "reason": "先粗读放回阶段：核对空位/开始移动、首次贴合起效、调整过程及松手后稳定挂住的可见状态，再加密确定实际入点和含结果帧的出点。"
+          },
+          {
+            "tool": "get_frames",
+            "assetId": "309dbef0-e635-414f-9372-f84fa7645679",
+            "supplement": true,
+            "window": {
+              "fromSec": 3.5316669999999997,
+              "toSec": 6.513333
+            },
+            "reads": [
+              {
+                "requestedAtSec": 3.6,
+                "frameAtSec": 3.628333,
+                "imageId": 4
+              },
+              {
+                "requestedAtSec": 3.85,
+                "frameAtSec": 3.863333,
+                "imageId": 5
+              },
+              {
+                "requestedAtSec": 4.25,
+                "frameAtSec": 4.266667,
+                "imageId": 6
+              },
+              {
+                "requestedAtSec": 5.3,
+                "frameAtSec": 5.306667,
+                "imageId": 7
+              }
+            ],
+            "reason": "粗读已确认4.031667秒剪刀正移向中间空位、4.501667秒开始贴合，需补看3.6–4.25秒以找到从原先画外位置向目标位发生可辨位移的首帧；同时补看5.3秒，压缩“手仍在调整”到5.508333秒“松手后已固定”之间的结果边界。"
+          },
+          {
+            "tool": "decision_validation",
+            "decision": {
+              "action": "select",
+              "assetId": "309dbef0-e635-414f-9372-f84fa7645679",
+              "times": [],
+              "supplement": false,
+              "fromSec": 3.863333,
+              "toSec": 5.508334,
+              "evidenceIds": [
+                4,
+                5,
+                6,
+                1,
+                7,
+                2
+              ],
+              "reason": "选择 3.863333–5.508334 秒，实际时长约 1.645 秒。变化前：3.628333 秒（证据 4）中间收纳位空着，紫色剪刀尚未入画。变化发生：3.863333 秒（证据 5）紫色剪刀从画面右侧首次可见并朝空位移动，作为实际挂回起效帧；4.266667 秒（证据 6）持续向目标位移动，4.501667 秒（证据 1）到达并开始贴合，5.306667 秒（证据 7）手仍在调整。变化后：5.508333 秒（证据 2）手已完全离开，紫色剪刀仍竖直固定，三把剪刀恢复并排收纳，结果清楚可辨。区间短于预计 2 秒，不补静止画面。"
+            },
+            "error": "选择缺少同源可播放的起点或结果帧证据；请读足证据，入点取证据帧的实际时码，结果证据帧严格早于出点。"
+          },
+          {
+            "tool": "get_frames",
+            "assetId": "309dbef0-e635-414f-9372-f84fa7645679",
+            "supplement": true,
+            "window": {
+              "fromSec": 3.5316669999999997,
+              "toSec": 6.513333
+            },
+            "reads": [
+              {
+                "requestedAtSec": 3.95,
+                "frameAtSec": 3.963333,
+                "imageId": 8
+              },
+              {
+                "requestedAtSec": 4.1,
+                "frameAtSec": 4.131667,
+                "imageId": 9
+              },
+              {
+                "requestedAtSec": 5.55,
+                "frameAtSec": 5.576667,
+                "imageId": 10
+              },
+              {
+                "requestedAtSec": 5.8,
+                "frameAtSec": 5.811667,
+                "imageId": 11
+              }
+            ],
+            "reason": "补足同源可播放边界证据：3.863333 秒已见紫色剪刀开始向空位移动，补读其后的连续运动帧以证明入点可播放；5.508333 秒已见松手后稳稳挂住，补读更晚帧以便将结果证据严格置于左闭右开出点之前，并确认结果持续稳定。"
+          },
+          {
+            "tool": "decision_validation",
+            "decision": {
+              "action": "select",
+              "assetId": "309dbef0-e635-414f-9372-f84fa7645679",
+              "times": [],
+              "supplement": false,
+              "fromSec": 3.863333,
+              "toSec": 5.811667,
+              "evidenceIds": [
+                4,
+                5,
+                8,
+                6,
+                1,
+                7,
+                2,
+                10
+              ],
+              "reason": "选择 3.863333–5.811667 秒，实际时长约 1.948 秒。变化前：3.628333 秒（证据 4）中间收纳位空着，紫色剪刀尚未入画。变化发生：3.863333 秒（证据 5）紫色剪刀首次从右侧入画并向空位发生可辨位移；3.963333 秒（证据 8）及 4.266667 秒（证据 6）持续移向目标位，4.501667 秒（证据 1）到达并开始贴合，5.306667 秒（证据 7）手仍在调整。变化后：5.508333 秒（证据 2）手已离开，紫色剪刀仍竖直固定；5.576667 秒（证据 10）结果继续稳定且严格早于出点，三把剪刀并排挂住清楚可辨。区间短于预计 2 秒约 0.052 秒，不补静止画面。"
+            },
+            "error": "选择缺少同源可播放的起点或结果帧证据；请读足证据，入点取证据帧的实际时码，结果证据帧严格早于出点。"
+          },
+          {
+            "tool": "get_frames",
+            "assetId": "309dbef0-e635-414f-9372-f84fa7645679",
+            "supplement": true,
+            "window": {
+              "fromSec": 3.5316669999999997,
+              "toSec": 6.513333
+            },
+            "reads": [
+              {
+                "requestedAtSec": 4,
+                "frameAtSec": 4.031667,
+                "imageId": 0
+              },
+              {
+                "requestedAtSec": 4.2,
+                "frameAtSec": 4.231667,
+                "imageId": 12
+              },
+              {
+                "requestedAtSec": 5.9,
+                "frameAtSec": 5.911667,
+                "imageId": 13
+              },
+              {
+                "requestedAtSec": 6.2,
+                "frameAtSec": 6.215,
+                "imageId": 14
+              }
+            ],
+            "reason": "前两次选择均被宿主判定缺少同源可播放边界证据。现将拟入点收紧到紫色剪刀已清楚入画并持续移向空位的 4.031667 秒附近，补读其紧邻后帧确认运动连续；同时补读 5.9–6.2 秒的稳定结果与后续帧，确保松手后挂住的结果证据严格早于最终左闭右开出点。"
+          }
+        ],
+        "frames": [
+          {
+            "id": 0,
+            "requestedAtSec": 4.031667,
+            "frameAtSec": 4.031667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F309dbef0-e635-414f-9372-f84fa7645679%2Fcb142218-b774-4617-bac1-d8060f7f4f20%2F894aeb1c-d9c2-443c-bbac-d5dea0791e7c%2Fpublished%2F8.jpg&projectId=codex-hook-action",
+            "assetId": "309dbef0-e635-414f-9372-f84fa7645679",
+            "publishedRunId": "cb142218-b774-4617-bac1-d8060f7f4f20"
+          },
+          {
+            "id": 1,
+            "requestedAtSec": 4.501667,
+            "frameAtSec": 4.501667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F309dbef0-e635-414f-9372-f84fa7645679%2Fcb142218-b774-4617-bac1-d8060f7f4f20%2F894aeb1c-d9c2-443c-bbac-d5dea0791e7c%2Fpublished%2F9.jpg&projectId=codex-hook-action",
+            "assetId": "309dbef0-e635-414f-9372-f84fa7645679",
+            "publishedRunId": "cb142218-b774-4617-bac1-d8060f7f4f20"
+          },
+          {
+            "id": 2,
+            "requestedAtSec": 5.1,
+            "frameAtSec": 5.508333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F309dbef0-e635-414f-9372-f84fa7645679%2Fcb142218-b774-4617-bac1-d8060f7f4f20%2F894aeb1c-d9c2-443c-bbac-d5dea0791e7c%2Fpublished%2F11.jpg&projectId=codex-hook-action",
+            "assetId": "309dbef0-e635-414f-9372-f84fa7645679",
+            "publishedRunId": "cb142218-b774-4617-bac1-d8060f7f4f20"
+          },
+          {
+            "id": 3,
+            "requestedAtSec": 5.6,
+            "frameAtSec": 6.013333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F309dbef0-e635-414f-9372-f84fa7645679%2Fcb142218-b774-4617-bac1-d8060f7f4f20%2F894aeb1c-d9c2-443c-bbac-d5dea0791e7c%2Fpublished%2F12.jpg&projectId=codex-hook-action",
+            "assetId": "309dbef0-e635-414f-9372-f84fa7645679",
+            "publishedRunId": "cb142218-b774-4617-bac1-d8060f7f4f20"
+          },
+          {
+            "id": 4,
+            "requestedAtSec": 3.6,
+            "frameAtSec": 3.628333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F309dbef0-e635-414f-9372-f84fa7645679%2Fcb142218-b774-4617-bac1-d8060f7f4f20%2F894aeb1c-d9c2-443c-bbac-d5dea0791e7c%2Fpublished%2Fdetail-3628333.jpg&projectId=codex-hook-action",
+            "assetId": "309dbef0-e635-414f-9372-f84fa7645679",
+            "publishedRunId": "cb142218-b774-4617-bac1-d8060f7f4f20"
+          },
+          {
+            "id": 5,
+            "requestedAtSec": 3.85,
+            "frameAtSec": 3.863333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F309dbef0-e635-414f-9372-f84fa7645679%2Fcb142218-b774-4617-bac1-d8060f7f4f20%2F894aeb1c-d9c2-443c-bbac-d5dea0791e7c%2Fpublished%2Fdetail-3863333.jpg&projectId=codex-hook-action",
+            "assetId": "309dbef0-e635-414f-9372-f84fa7645679",
+            "publishedRunId": "cb142218-b774-4617-bac1-d8060f7f4f20"
+          },
+          {
+            "id": 6,
+            "requestedAtSec": 4.25,
+            "frameAtSec": 4.266667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F309dbef0-e635-414f-9372-f84fa7645679%2Fcb142218-b774-4617-bac1-d8060f7f4f20%2F894aeb1c-d9c2-443c-bbac-d5dea0791e7c%2Fpublished%2Fdetail-4266667.jpg&projectId=codex-hook-action",
+            "assetId": "309dbef0-e635-414f-9372-f84fa7645679",
+            "publishedRunId": "cb142218-b774-4617-bac1-d8060f7f4f20"
+          },
+          {
+            "id": 7,
+            "requestedAtSec": 5.3,
+            "frameAtSec": 5.306667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F309dbef0-e635-414f-9372-f84fa7645679%2Fcb142218-b774-4617-bac1-d8060f7f4f20%2F894aeb1c-d9c2-443c-bbac-d5dea0791e7c%2Fpublished%2Fdetail-5306667.jpg&projectId=codex-hook-action",
+            "assetId": "309dbef0-e635-414f-9372-f84fa7645679",
+            "publishedRunId": "cb142218-b774-4617-bac1-d8060f7f4f20"
+          },
+          {
+            "id": 8,
+            "requestedAtSec": 3.95,
+            "frameAtSec": 3.963333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F309dbef0-e635-414f-9372-f84fa7645679%2Fcb142218-b774-4617-bac1-d8060f7f4f20%2F894aeb1c-d9c2-443c-bbac-d5dea0791e7c%2Fpublished%2Fdetail-3963333.jpg&projectId=codex-hook-action",
+            "assetId": "309dbef0-e635-414f-9372-f84fa7645679",
+            "publishedRunId": "cb142218-b774-4617-bac1-d8060f7f4f20"
+          },
+          {
+            "id": 9,
+            "requestedAtSec": 4.1,
+            "frameAtSec": 4.131667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F309dbef0-e635-414f-9372-f84fa7645679%2Fcb142218-b774-4617-bac1-d8060f7f4f20%2F894aeb1c-d9c2-443c-bbac-d5dea0791e7c%2Fpublished%2Fdetail-4131667.jpg&projectId=codex-hook-action",
+            "assetId": "309dbef0-e635-414f-9372-f84fa7645679",
+            "publishedRunId": "cb142218-b774-4617-bac1-d8060f7f4f20"
+          },
+          {
+            "id": 10,
+            "requestedAtSec": 5.55,
+            "frameAtSec": 5.576667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F309dbef0-e635-414f-9372-f84fa7645679%2Fcb142218-b774-4617-bac1-d8060f7f4f20%2F894aeb1c-d9c2-443c-bbac-d5dea0791e7c%2Fpublished%2Fdetail-5576667.jpg&projectId=codex-hook-action",
+            "assetId": "309dbef0-e635-414f-9372-f84fa7645679",
+            "publishedRunId": "cb142218-b774-4617-bac1-d8060f7f4f20"
+          },
+          {
+            "id": 11,
+            "requestedAtSec": 5.8,
+            "frameAtSec": 5.811667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F309dbef0-e635-414f-9372-f84fa7645679%2Fcb142218-b774-4617-bac1-d8060f7f4f20%2F894aeb1c-d9c2-443c-bbac-d5dea0791e7c%2Fpublished%2Fdetail-5811667.jpg&projectId=codex-hook-action",
+            "assetId": "309dbef0-e635-414f-9372-f84fa7645679",
+            "publishedRunId": "cb142218-b774-4617-bac1-d8060f7f4f20"
+          },
+          {
+            "id": 12,
+            "requestedAtSec": 4.2,
+            "frameAtSec": 4.231667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F309dbef0-e635-414f-9372-f84fa7645679%2Fcb142218-b774-4617-bac1-d8060f7f4f20%2F894aeb1c-d9c2-443c-bbac-d5dea0791e7c%2Fpublished%2Fdetail-4231667.jpg&projectId=codex-hook-action",
+            "assetId": "309dbef0-e635-414f-9372-f84fa7645679",
+            "publishedRunId": "cb142218-b774-4617-bac1-d8060f7f4f20"
+          },
+          {
+            "id": 13,
+            "requestedAtSec": 5.9,
+            "frameAtSec": 5.911667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F309dbef0-e635-414f-9372-f84fa7645679%2Fcb142218-b774-4617-bac1-d8060f7f4f20%2F894aeb1c-d9c2-443c-bbac-d5dea0791e7c%2Fpublished%2Fdetail-5911667.jpg&projectId=codex-hook-action",
+            "assetId": "309dbef0-e635-414f-9372-f84fa7645679",
+            "publishedRunId": "cb142218-b774-4617-bac1-d8060f7f4f20"
+          },
+          {
+            "id": 14,
+            "requestedAtSec": 6.2,
+            "frameAtSec": 6.215,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F309dbef0-e635-414f-9372-f84fa7645679%2Fcb142218-b774-4617-bac1-d8060f7f4f20%2F894aeb1c-d9c2-443c-bbac-d5dea0791e7c%2Fpublished%2Fdetail-6215000.jpg&projectId=codex-hook-action",
+            "assetId": "309dbef0-e635-414f-9372-f84fa7645679",
+            "publishedRunId": "cb142218-b774-4617-bac1-d8060f7f4f20"
+          }
+        ],
+        "reviewWindows": [],
+        "evidenceIds": [
+          0,
+          9,
+          12,
+          6,
+          1,
+          7,
+          2,
+          10,
+          11,
+          13,
+          3
+        ],
+        "sourceDurationSec": 2.183333,
+        "durationDifference": 0.1833330000000002,
+        "productFacts": {
+          "productId": "1991f743-1526-4039-bf6d-6d4ae2599caa",
+          "productName": "瑞士力康磁吸厨房剪刀",
+          "basicInfo": "一组彩色剪钳，带金属尖头钳口、中央转轴和弹簧，手柄为环形握把并设有小型锁扣。单品配紫色长方形保护套，手柄为白色和粉色；另有紫色、粉色、绿色手柄款，分别搭配黄色花卉图案、深蓝樱桃图案和粉色草莓图案保护套，竖直悬挂排列。",
+          "functions": "剪开和分切食材。实拍可见剪断西兰花花簇、剪切辣椒，以及修剪鱼鳍。",
+          "sellingPoints": "1. 磁吸收纳（最强差异化钩子）‍\n可吸附冰箱、烤箱等磁性表面，随放随拿，解决“抽屉里找不到、剪肉后不好放”的高频痛点；配磁吸刀套+安全锁扣，兼顾收纳与安全。\n\n2. 自动回弹 + 直把人体工学（使用体验核心）‍\n弹簧自动回弹、边剪边弹，减少手部疲劳；直把释放大拇指发力，约120g轻量，左撇子也适用。\n\n3. 420J2食品级不锈钢（性能底座）‍\n高铬防锈、硬度高于304，精密打磨+自磨刃结构；能轻松剪鸡骨、鱼骨、禽类去皮去骨，长期锋利耐用。\n\n4. 一剪多用（场景扩张）‍\n剪鸡拆骨、剪鱼、剪蔬菜碎末、剪包装、修花草，覆盖多数日常厨房剪切场景。\n\n5. 瑞士品牌 + 设计奖项（信任与审美溢价）‍\n红点、iF设计奖项背书，多配色提升厨房颜值，定位中高端。\n\n6. 安全卫生支撑\n食品接触标准，主体支持洗碗机清洗（但磁吸刀套需手洗，刀刃夹缝不可完全拆解、需注意清洁）。",
+          "productRevision": 4,
+          "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+          "skuName": "导入测试批次（规格待核对）",
+          "skuDescription": "供本次离线入库验证使用，源目录没有独立 SKU 标识。",
+          "skuRevision": 1
+        },
+        "ruleHash": "558b3c0574332c0b9832d039fc52fd10d7a511f5434c91f157407bb9e146c4fb",
+        "modelId": "gpt-5.6-sol",
+        "provider": "codex",
+        "aiRevision": "initial",
+        "decidedAt": 1795581179066
+      }
+    }
+  ],
+  "indexJob": {
+    "jobRef": "cb142218-b774-4617-bac1-d8060f7f4f20",
+    "runId": "cb142218-b774-4617-bac1-d8060f7f4f20",
+    "assetId": "309dbef0-e635-414f-9372-f84fa7645679",
+    "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+    "bindingRevision": 1,
+    "ruleId": "57825e6353caacbc17575a2fb2759f4c778c74036949d1969d4311a980461e39",
+    "aiProvider": "codex",
+    "modelId": "gpt-5.6-sol",
+    "aiRevision": "initial",
+    "status": "completed",
+    "attempts": 1,
+    "error": null,
+    "published": true,
+    "history": [
+      {
+        "attempt": 1,
+        "startedAt": 1795581035892,
+        "endedAt": 1795581061171,
+        "reason": null
+      }
+    ]
+  },
+  "index": {
+    "runId": "cb142218-b774-4617-bac1-d8060f7f4f20",
+    "sourceFingerprint": "d266a8430a33f6a8675a8b8d3c262ba3531bc3beaab01e9bf192946338c43032",
+    "candidate": {
+      "assetId": "309dbef0-e635-414f-9372-f84fa7645679",
+      "sourceRef": "assets/ad-library/originals/309dbef0-e635-414f-9372-f84fa7645679/IMG_1886.MP4",
+      "sourceName": "IMG_1886.MP4",
+      "durationSec": 6.615011,
+      "publishedRunId": "cb142218-b774-4617-bac1-d8060f7f4f20",
+      "summary": "原片主要展示厨房剪刀的磁吸收纳与随取随放：三把带保护套的彩色剪刀竖直吸附在烤箱侧面，中间的紫色剪刀被连套取下，空位短暂停留后又重新贴回，最终恢复三把并排收纳状态。",
+      "ranges": [
+        {
+          "rangeId": "cb142218-b774-4617-bac1-d8060f7f4f20:0",
+          "segmentIds": [
+            "cb142218-b774-4617-bac1-d8060f7f4f20:0"
+          ],
+          "sourceIn": 0,
+          "sourceOut": 2.015,
+          "representativeAtSec": 0,
+          "description": "展示厨房剪刀的竖直收纳状态：粉色、紫色和白色手柄的三把剪刀均带长方形保护套，并排固定在烤箱侧面；1.511667秒手伸入握住中间紫色剪刀，准备取下。",
+          "displayCount": null,
+          "tags": [
+            "展示对象/带保护套的厨房剪刀",
+            "操作阶段/取下剪刀",
+            "操作阶段/放回剪刀",
+            "结果展示/三把剪刀并排吸附收纳",
+            "景别/近景",
+            "拍摄方位/正面平拍",
+            "开场用途/收纳状态展示",
+            "场所/厨房",
+            "内容类别/操作呈现/磁吸收纳",
+            "状态/竖直悬挂"
+          ],
+          "reason": null
+        },
+        {
+          "rangeId": "cb142218-b774-4617-bac1-d8060f7f4f20:1",
+          "segmentIds": [
+            "cb142218-b774-4617-bac1-d8060f7f4f20:1"
+          ],
+          "sourceIn": 2.015,
+          "sourceOut": 4.031667,
+          "representativeAtSec": 2.015,
+          "description": "展示厨房剪刀可随手取下：2.015秒中间紫色剪刀连同保护套已离开原收纳位，随后被移出画面；2.52秒起中间空位清楚可见，取下结果持续至下一次放回操作开始。",
+          "displayCount": null,
+          "tags": [
+            "展示对象/带保护套的厨房剪刀",
+            "操作阶段/取下剪刀",
+            "操作阶段/放回剪刀",
+            "结果展示/三把剪刀并排吸附收纳",
+            "景别/近景",
+            "拍摄方位/正面平拍",
+            "开场用途/收纳状态展示",
+            "场所/厨房",
+            "内容类别/操作呈现/磁吸收纳",
+            "状态/竖直悬挂"
+          ],
+          "reason": null
+        },
+        {
+          "rangeId": "cb142218-b774-4617-bac1-d8060f7f4f20:2",
+          "segmentIds": [
+            "cb142218-b774-4617-bac1-d8060f7f4f20:2"
+          ],
+          "sourceIn": 4.031667,
+          "sourceOut": 6.615011,
+          "representativeAtSec": 4.031667,
+          "description": "展示厨房剪刀放回收纳位：4.031667秒手持紫色剪刀连套移向中间空位，4.501667秒开始贴合并调整位置，5.508333秒手离开后紫色剪刀已竖直固定；结尾三把剪刀恢复并排收纳状态。",
+          "displayCount": null,
+          "tags": [
+            "展示对象/带保护套的厨房剪刀",
+            "操作阶段/取下剪刀",
+            "操作阶段/放回剪刀",
+            "结果展示/三把剪刀并排吸附收纳",
+            "景别/近景",
+            "拍摄方位/正面平拍",
+            "开场用途/收纳状态展示",
+            "场所/厨房",
+            "内容类别/操作呈现/磁吸收纳",
+            "状态/竖直悬挂"
+          ],
+          "reason": null
+        }
+      ],
+      "sourceUrl": "/api/ad-library/media?ref=assets%2Fad-library%2Foriginals%2F309dbef0-e635-414f-9372-f84fa7645679%2FIMG_1886.MP4&projectId=codex-hook-action"
+    },
+    "productFacts": {
+      "productId": "1991f743-1526-4039-bf6d-6d4ae2599caa",
+      "productName": "瑞士力康磁吸厨房剪刀",
+      "basicInfo": "一组彩色剪钳，带金属尖头钳口、中央转轴和弹簧，手柄为环形握把并设有小型锁扣。单品配紫色长方形保护套，手柄为白色和粉色；另有紫色、粉色、绿色手柄款，分别搭配黄色花卉图案、深蓝樱桃图案和粉色草莓图案保护套，竖直悬挂排列。",
+      "functions": "剪开和分切食材。实拍可见剪断西兰花花簇、剪切辣椒，以及修剪鱼鳍。",
+      "sellingPoints": "1. 磁吸收纳（最强差异化钩子）‍\n可吸附冰箱、烤箱等磁性表面，随放随拿，解决“抽屉里找不到、剪肉后不好放”的高频痛点；配磁吸刀套+安全锁扣，兼顾收纳与安全。\n\n2. 自动回弹 + 直把人体工学（使用体验核心）‍\n弹簧自动回弹、边剪边弹，减少手部疲劳；直把释放大拇指发力，约120g轻量，左撇子也适用。\n\n3. 420J2食品级不锈钢（性能底座）‍\n高铬防锈、硬度高于304，精密打磨+自磨刃结构；能轻松剪鸡骨、鱼骨、禽类去皮去骨，长期锋利耐用。\n\n4. 一剪多用（场景扩张）‍\n剪鸡拆骨、剪鱼、剪蔬菜碎末、剪包装、修花草，覆盖多数日常厨房剪切场景。\n\n5. 瑞士品牌 + 设计奖项（信任与审美溢价）‍\n红点、iF设计奖项背书，多配色提升厨房颜值，定位中高端。\n\n6. 安全卫生支撑\n食品接触标准，主体支持洗碗机清洗（但磁吸刀套需手洗，刀刃夹缝不可完全拆解、需注意清洁）。",
+      "productRevision": 4,
+      "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+      "skuName": "导入测试批次（规格待核对）",
+      "skuDescription": "供本次离线入库验证使用，源目录没有独立 SKU 标识。",
+      "skuRevision": 1
+    }
+  }
+}

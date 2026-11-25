@@ -1,4 +1,4 @@
-// node script/evals/n4-codex-real.mjs chicken|hook-action|hook-display|count|static [--attempt=4] [--cases=case1,case2]
+// node script/evals/n4-codex-real.mjs chicken|hook-action|hook-display|count|static|part [--attempt=4] [--cases=case1,case2] [--model=gpt-5.6-sol]
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -16,6 +16,7 @@ const group = process.argv[2],
 		"hook-display": [2, "产品展示"],
 		count: [3, "产品展示"],
 		static: [2, "产品展示"],
+		part: [null, "产品展示"],
 	};
 assert.ok(Object.hasOwn(targets, group));
 const attempt =
@@ -24,7 +25,10 @@ assert.match(attempt, /^[1-9][0-9]*$/);
 const runName = attempt === "1" ? group : group + "-attempt" + attempt;
 const filterArg = process.argv.find((a) => a.startsWith("--cases="))?.slice(8);
 const selectedCases = filterArg?.split(",");
-const out = fileURLToPath(
+const indexOnly = process.argv.includes("--index-only");
+const model = process.argv.find((a) => a.startsWith("--model="))?.slice(8) ?? "gpt-5.6-luna";
+assert.ok(["gpt-5.6-luna", "gpt-5.6-sol"].includes(model));
+const out = process.env.N4_EVIDENCE_DIR || fileURLToPath(
 	new URL("../../docs/v3.1/evidence/n4-codex/", import.meta.url),
 );
 const toolkit = fileURLToPath(
@@ -38,7 +42,12 @@ const scratch = await mkdtemp(join(tmpdir(), "codex-n4-" + group + "-")),
 const rawDir = join(out, "raw");
 await mkdir(rawDir, { recursive: true });
 const [sampleIndex, category] = targets[group];
-const sample = JSON.parse(
+const sample = sampleIndex === null ? {
+	filename: "IMG_8372.MOV",
+	sha256: "387b3d1787d72cdf9fc516fd13fa37946b0822db6f2380b114ba036377885f49",
+	durationSec: 11.028345,
+	uploadCategory: category,
+} : JSON.parse(
 	await readFile(new URL("./n1/samples.json", import.meta.url)),
 )[sampleIndex].vars;
 const { product, sku } = JSON.parse(
@@ -60,7 +69,7 @@ const trace = {
 	skillVersions,
 	category,
 	provider: "Codex CLI",
-	model: "gpt-5.6-luna",
+	model,
 	sample,
 	sourcedProduct: product.productId,
 	skuId: sku.skuId,
@@ -117,6 +126,9 @@ const bodies = {
 			"把剪刀挂回去。",
 			"必须看到拿起、向挂位移动、归位及松手的动作。",
 		],
+	],
+	part: [
+		["exposed-blades", "看露出后的剪刃。", "剪刀和粉色刀套已分开，清楚展示展开的两支金属剪刃及转轴，不能用刀套仍挡住剪刃的画面。"],
 	],
 };
 try {
@@ -201,7 +213,7 @@ const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
 const args=process.argv.slice(2);if(args[0]!=='exec'||!args.includes('--ignore-user-config')||!args.includes('--output-last-message'))process.exit(91);
 const stdin=fs.readFileSync(0),p=stdin.toString(),context=JSON.parse(p.slice(p.lastIndexOf('\\n')+1));
 const files=args.flatMap((a,i)=>a==='--image'?[args[i+1]]:[]);const raw={model:args[args.indexOf('--model')+1],at:new Date().toISOString(),instructionsSha256:hash(p.slice(0,p.lastIndexOf('\\n'))),context,images:files.map(f=>({sha256:hash(fs.readFileSync(f)),bytes:fs.statSync(f).size}))};
-if(raw.model!=='gpt-5.6-luna')process.exit(92);
+if(raw.model!==process.env.OPENCUT_AD_CODEX_MEDIA_MODEL)process.exit(92);
 const target=path.join(process.env.N4_RAW_DIR,process.env.N4_CASE+'-'+Date.now()+'.json');
 try {cp.execFileSync(process.env.N4_REAL_CLI,args,{input:stdin,stdio:['pipe','ignore','pipe'],timeout:178000,maxBuffer:8<<20});raw.response=fs.readFileSync(args[args.indexOf('--output-last-message')+1],'utf8');}
 catch(e){raw.error='Codex exit '+(e.status??e.code);process.exitCode=e.status||1;}
@@ -213,7 +225,7 @@ fs.writeFileSync(target,JSON.stringify(raw,null,2)+'\\n');\n`,
 	process.env.N4_RAW_DIR = rawDir;
 	process.env.N4_CASE = runName + "-n1";
 	process.env.PATH = bin + delimiter + process.env.PATH;
-	process.env.OPENCUT_AD_CODEX_MEDIA_MODEL = "gpt-5.6-luna";
+	process.env.OPENCUT_AD_CODEX_MEDIA_MODEL = model;
 	await writeFile(home + ".ai-settings.json", '{"provider":"codex"}');
 	const { handle } = await import("../ad-library/local-library.mjs");
 	const projectId = "codex-" + group;
@@ -271,8 +283,8 @@ fs.writeFileSync(target,JSON.stringify(raw,null,2)+'\\n');\n`,
 		productFacts: index.productFacts,
 	};
 	await save();
-	const cases = [...bodies[group]];
-	if (group === "static") {
+	const cases = indexOnly ? [] : [...bodies[group]];
+	if (group === "static" && !indexOnly) {
 		const upstream = JSON.parse(
 			await readFile(join(out, "ac78-upstream.json"), "utf8"),
 		);

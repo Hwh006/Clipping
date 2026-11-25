@@ -1,7 +1,7 @@
 ---
 name: video-preprocessing
 description: 原片绑定商品和 SKU 后，根据商品资料、上传类别和解析配置生成覆盖原片的可检索描述与证据标签。
-version: 7
+version: 9
 ---
 
 # 视频预处理

@@ -60,6 +60,38 @@ test('Continuous proof rejects cross-source, cross-publication and unavailable g
     assert.throws(() => validateContinuousRange({ ...interval, ranges: [matches[0], { ...matches[1], ...change }, matches[2]] }));
   assert.throws(() => validateContinuousRange({ ...interval, toSec: 6.01, ranges: matches }));
 });
+test('source frames are presented chronologically without changing their evidence IDs', async () => {
+  const output = await runClipSelection({
+    shot, candidates: [candidate], skill: 'selection', signal: token,
+    getFrames: async ({ times }) => testFrames(times).map((frame) => ({
+      ...frame, bytes: Buffer.from([frame.frameAtSec]),
+    })),
+    decide: async ({ context, frames }) => {
+      if (!frames.length) return { ...read, times: [4, 1, 3] };
+      assert.deepEqual(context.images.map(({ id, frameAtSec }) => [id, frameAtSec]), [[1, 1], [2, 3], [0, 4]]);
+      assert.deepEqual(frames.map(({ bytes }) => bytes[0]), [1, 3, 4]);
+      return { ...selected, evidenceIds: [1, 2, 0] };
+    },
+  });
+  assert.equal(output.status, 'selected');
+  assert.deepEqual(output.evidenceIds, [1, 2, 0]);
+});
+test('pre-action evidence can explain the boundary without entering the playable evidence IDs', async () => {
+  const output = await runClipSelection({
+    shot, candidates: [candidate], skill: 'selection', signal: token,
+    getFrames: async ({ times }) => testFrames(times),
+    decide: async ({ instructions, frames }) => {
+      if (!frames.length) return { ...read, times: [0.5, 1, 3, 4] };
+      const decision = { ...selected, reason: '0.5 秒仍在准备，1 秒已起效。' };
+      if (!instructions.includes('从 evidenceIds 移除')) return { ...decision, evidenceIds: [0, 1, 2, 3] };
+      assert.match(instructions, /变化前的证据帧 0（0\.5 秒）早于入点/);
+      return { ...decision, evidenceIds: [1, 2, 3] };
+    },
+  });
+  assert.equal(output.status, 'selected');
+  assert.deepEqual(output.evidenceIds, [1, 2, 3]);
+  assert.match(output.reason, /0.5 秒仍在准备/);
+});
 test('A blank reason and an early missing decision receive bounded correction before frame reads', async () => {
   const attempts = [];
   const { tools, db } = setup({ model: async ({ context, frames, instructions }) => {

@@ -1,0 +1,1160 @@
+{
+  "group": "chicken",
+  "attempt": "6",
+  "skillVersions": {
+    "N1": "7",
+    "N4": "5"
+  },
+  "category": "操作演示",
+  "provider": "Codex CLI",
+  "model": "gpt-5.6-sol",
+  "sample": {
+    "filename": "IMG_5647.MP4",
+    "sha256": "8e113e8455a310cd3ee04195b8a921fe200977e9c0e9be3a6c0abd5d4ebb1d3f",
+    "durationSec": 17.245011,
+    "uploadCategory": "操作演示",
+    "actionWindows": [
+      {
+        "startMinSec": 7.005,
+        "startMaxSec": 8.005,
+        "resultSec": 15.01
+      }
+    ],
+    "displayCountChecks": [],
+    "visualEvidences": "前段鸡身完整。3.501667–4.003333 秒刀尖靠近，4.503333–5.503333 秒刀退开。7.005–8.005 秒由尖端定位过渡到清楚可见的切口，9.006667 秒起切口扩大，12.508333–15.01 秒可见翻开的鸡身。 15.51 秒以后仍是同一鸡身展开的结果。只要未开始另一个操作，刚才的剪切、扩大、翻开及结果保持属于同段。",
+    "caseCriteria": "排除试探接触与退出，同一轮剪开、扩大和翻开在一个段；全片描述只主张可见的剪鸡用途，骨骼剪断和省力没有充分画面依据。"
+  },
+  "sourcedProduct": "1991f743-1526-4039-bf6d-6d4ae2599caa",
+  "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+  "startedAt": "2026-11-25T04:22:27.909Z",
+  "cases": [
+    {
+      "caseId": "whole",
+      "input": {
+        "taskId": "N4-chicken",
+        "shotId": "whole",
+        "queryId": "824e9a7d-2230-4687-87f6-cc16c8a73104",
+        "criteriaRevision": 1,
+        "targetSkuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+        "selection": {
+          "subtitle": "一剪剪开整鸡。",
+          "visual": "从剪刀实际起效剪开鸡身，到鸡身被连续剪开、分开的可见结果。",
+          "subject": "剪刀",
+          "tagRequirements": [],
+          "durationSec": 2
+        }
+      },
+      "receipt": {
+        "protocol": "v3.1",
+        "projectId": "codex-chicken",
+        "taskId": "N4-chicken",
+        "shotId": "whole",
+        "queryId": "824e9a7d-2230-4687-87f6-cc16c8a73104",
+        "criteriaRevision": 1,
+        "publishRevision": "19756e13f3b1ad939527d57e263fa1472250b816d4e52a51c42a46a447ca5ae0",
+        "selected": [
+          {
+            "rangeId": "54d81616-1da4-4a11-8836-3415a95ecb55:1",
+            "fromSec": 6.105,
+            "toSec": 14.01,
+            "reason": "选用 6.105–14.01 秒，实际时长 7.905 秒，比预计 2 秒超出 5.905 秒。变化发生：6.105 秒（帧 20）剪刀已实际剪入鸡身并产生开口，作为可播放入点；连续过程：11.008333 秒（帧 2）仍在沿鸡身持续剪切；变化后：13.81 秒（帧 13）鸡身已经翻开，分开的切口、内部骨架和切面清楚可见。出点 14.01 秒严格晚于结果证据帧，完整覆盖实际起效、连续剪开及结果可辨三个阶段。"
+          }
+        ],
+        "chosenRange": {
+          "clipId": "54d81616-1da4-4a11-8836-3415a95ecb55:1",
+          "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+          "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+          "sourceFingerprint": "8e113e8455a310cd3ee04195b8a921fe200977e9c0e9be3a6c0abd5d4ebb1d3f",
+          "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55",
+          "sourceIn": 6.105,
+          "sourceOut": 14.01
+        },
+        "status": "selected",
+        "reason": "选用 6.105–14.01 秒，实际时长 7.905 秒，比预计 2 秒超出 5.905 秒。变化发生：6.105 秒（帧 20）剪刀已实际剪入鸡身并产生开口，作为可播放入点；连续过程：11.008333 秒（帧 2）仍在沿鸡身持续剪切；变化后：13.81 秒（帧 13）鸡身已经翻开，分开的切口、内部骨架和切面清楚可见。出点 14.01 秒严格晚于结果证据帧，完整覆盖实际起效、连续剪开及结果可辨三个阶段。",
+        "searchedAssetIds": [
+          "ddb3a883-cd3a-449c-b0ba-b82aebe55a29"
+        ],
+        "pendingAssetIds": [],
+        "trace": [
+          {
+            "tool": "clip_search",
+            "assets": [
+              "ddb3a883-cd3a-449c-b0ba-b82aebe55a29"
+            ],
+            "pending": []
+          },
+          {
+            "tool": "get_frames",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "supplement": false,
+            "reads": [
+              {
+                "requestedAtSec": 3.5,
+                "frameAtSec": 3.501667,
+                "imageId": 0
+              },
+              {
+                "requestedAtSec": 6,
+                "frameAtSec": 6.003333,
+                "imageId": 1
+              },
+              {
+                "requestedAtSec": 11,
+                "frameAtSec": 11.008333,
+                "imageId": 2
+              },
+              {
+                "requestedAtSec": 16.8,
+                "frameAtSec": 17.011667,
+                "imageId": 3
+              }
+            ],
+            "reason": "先粗读准备段末、连续剪切前中段和结果段，确认首次实际起效的大致位置、剪切过程是否连续，以及鸡身翻开后的可见结果。"
+          },
+          {
+            "tool": "get_frames",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "supplement": false,
+            "reads": [
+              {
+                "requestedAtSec": 4.1,
+                "frameAtSec": 4.503333,
+                "imageId": 4
+              },
+              {
+                "requestedAtSec": 4.8,
+                "frameAtSec": 5.003333,
+                "imageId": 5
+              },
+              {
+                "requestedAtSec": 14,
+                "frameAtSec": 14.01,
+                "imageId": 6
+              },
+              {
+                "requestedAtSec": 15.8,
+                "frameAtSec": 16.011667,
+                "imageId": 7
+              }
+            ],
+            "reason": "3.501667 秒仍主要是对位，6.003333 秒已明显剪入，需在两者之间定位首次起效帧；17.011667 秒已见鸡身翻开结果，向前补读 14–15.8 秒以确定结果最早稳定可辨的出点。"
+          },
+          {
+            "tool": "get_frames",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "supplement": true,
+            "window": {
+              "fromSec": 3,
+              "toSec": 17.245011
+            },
+            "reads": [
+              {
+                "requestedAtSec": 5.2,
+                "frameAtSec": 5.203333,
+                "imageId": 8
+              },
+              {
+                "requestedAtSec": 5.45,
+                "frameAtSec": 5.47,
+                "imageId": 9
+              },
+              {
+                "requestedAtSec": 5.65,
+                "frameAtSec": 5.67,
+                "imageId": 10
+              },
+              {
+                "requestedAtSec": 5.9,
+                "frameAtSec": 5.903333,
+                "imageId": 11
+              }
+            ],
+            "reason": "5.003333 秒仍未见剪刀对鸡身产生明确剪开效果，6.003333 秒已可见刀刃剪入；在已粗读区间内补抽细帧，定位首次起效帧，并将“未起效—开始剪入”的间隔压缩到 0.3 秒以内。"
+          },
+          {
+            "tool": "get_frames",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "supplement": true,
+            "window": {
+              "fromSec": 3,
+              "toSec": 17.245011
+            },
+            "reads": [
+              {
+                "requestedAtSec": 13.55,
+                "frameAtSec": 13.576667,
+                "imageId": 12
+              },
+              {
+                "requestedAtSec": 13.8,
+                "frameAtSec": 13.81,
+                "imageId": 13
+              },
+              {
+                "requestedAtSec": 14.2,
+                "frameAtSec": 14.21,
+                "imageId": 14
+              },
+              {
+                "requestedAtSec": 14.4,
+                "frameAtSec": 14.41,
+                "imageId": 15
+              }
+            ],
+            "reason": "起点已定位：5.903333 秒（帧 11）剪刀仍主要在贴靠、未见明确裂口，6.003333 秒（帧 1）刀刃已咬入并产生剪开效果。11.008333 秒（帧 2）仍在连续剪切，14.01 秒（帧 6）鸡身已翻开、内部骨架与切面可见；现围绕 14.01 秒补抽细帧，以确定结果最早稳定可辨的结束证据及包含该帧的左闭右开出点。"
+          },
+          {
+            "tool": "get_frames",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "supplement": false,
+            "reads": [
+              {
+                "requestedAtSec": 11.8,
+                "frameAtSec": 12.008333,
+                "imageId": 16
+              },
+              {
+                "requestedAtSec": 12.4,
+                "frameAtSec": 12.508333,
+                "imageId": 17
+              },
+              {
+                "requestedAtSec": 12.9,
+                "frameAtSec": 13.008333,
+                "imageId": 18
+              },
+              {
+                "requestedAtSec": 13.3,
+                "frameAtSec": 13.51,
+                "imageId": 19
+              }
+            ],
+            "reason": "起点已由 5.903333 秒未见明确裂口（帧 11）与 6.003333 秒刀刃咬入并产生剪开效果（帧 1）锁定。结果侧 11.008333 秒（帧 2）仍在连续剪切，而 13.576667 秒（帧 12）鸡身已翻开、内部切面可见；补读两者之间以定位最早可确认“连续剪开并形成可见分开结果”的帧。"
+          },
+          {
+            "tool": "decision_validation",
+            "decision": {
+              "action": "select",
+              "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+              "times": [],
+              "supplement": false,
+              "fromSec": 6.003333,
+              "toSec": 13.61,
+              "evidenceIds": [
+                11,
+                1,
+                2,
+                12
+              ],
+              "reason": "选用 6.003333–13.610000 秒，实际时长 7.606667 秒，比预计 2 秒超出 5.606667 秒。变化前：5.903333 秒（帧 11）剪刀仍在贴靠对位，未见明确裂口；变化发生：6.003333 秒（帧 1）刀刃已咬入鸡身并产生剪开效果，作为入点；连续过程：11.008333 秒（帧 2）仍在沿鸡身持续剪切；变化后：13.576667 秒（帧 12）鸡身已经翻开，分开的切口、内部骨架和切面清楚可见。区间连续覆盖实际起效、持续剪开和结果可辨三个阶段，出点包含结果证据帧。"
+            },
+            "error": "选择缺少同源可播放的起点或结果帧证据；请读足证据，入点取证据帧的实际时码，结果证据帧严格早于出点。"
+          },
+          {
+            "tool": "get_frames",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "supplement": true,
+            "window": {
+              "fromSec": 3,
+              "toSec": 17.245011
+            },
+            "reads": [
+              {
+                "requestedAtSec": 6.1,
+                "frameAtSec": 6.105,
+                "imageId": 20
+              },
+              {
+                "requestedAtSec": 6.3,
+                "frameAtSec": 6.305,
+                "imageId": 21
+              },
+              {
+                "requestedAtSec": 13.8,
+                "frameAtSec": 13.81,
+                "imageId": 13
+              },
+              {
+                "requestedAtSec": 14,
+                "frameAtSec": 14.01,
+                "imageId": 6
+              }
+            ],
+            "reason": "宿主拒绝上次选择，需补足同源且落在可播放区间内的边界证据。起点侧在已粗读的 6.003333 秒附近补读 6.1、6.3 秒，确认剪刀从首次咬入后继续产生剪开效果；结果侧在已粗读的 13.576667–14.01 秒附近补读 13.8、14.0 秒，确认鸡身翻开、切口分开及内部切面持续清楚。下一轮将以实际返回帧时码重定入点，并令结果证据帧严格早于左闭右开出点。"
+          }
+        ],
+        "frames": [
+          {
+            "id": 0,
+            "requestedAtSec": 3.5,
+            "frameAtSec": 3.501667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F7.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 1,
+            "requestedAtSec": 6,
+            "frameAtSec": 6.003333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F12.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 2,
+            "requestedAtSec": 11,
+            "frameAtSec": 11.008333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F22.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 3,
+            "requestedAtSec": 16.8,
+            "frameAtSec": 17.011667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F34.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 4,
+            "requestedAtSec": 4.1,
+            "frameAtSec": 4.503333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F9.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 5,
+            "requestedAtSec": 4.8,
+            "frameAtSec": 5.003333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F10.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 6,
+            "requestedAtSec": 14,
+            "frameAtSec": 14.01,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F28.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 7,
+            "requestedAtSec": 15.8,
+            "frameAtSec": 16.011667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F32.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 8,
+            "requestedAtSec": 5.2,
+            "frameAtSec": 5.203333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2Fdetail-5203333.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 9,
+            "requestedAtSec": 5.45,
+            "frameAtSec": 5.47,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2Fdetail-5470000.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 10,
+            "requestedAtSec": 5.65,
+            "frameAtSec": 5.67,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2Fdetail-5670000.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 11,
+            "requestedAtSec": 5.9,
+            "frameAtSec": 5.903333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2Fdetail-5903333.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 12,
+            "requestedAtSec": 13.55,
+            "frameAtSec": 13.576667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2Fdetail-13576667.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 13,
+            "requestedAtSec": 13.8,
+            "frameAtSec": 13.81,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2Fdetail-13810000.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 14,
+            "requestedAtSec": 14.2,
+            "frameAtSec": 14.21,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2Fdetail-14210000.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 15,
+            "requestedAtSec": 14.4,
+            "frameAtSec": 14.41,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2Fdetail-14410000.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 16,
+            "requestedAtSec": 11.8,
+            "frameAtSec": 12.008333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F24.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 17,
+            "requestedAtSec": 12.4,
+            "frameAtSec": 12.508333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F25.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 18,
+            "requestedAtSec": 12.9,
+            "frameAtSec": 13.008333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F26.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 19,
+            "requestedAtSec": 13.3,
+            "frameAtSec": 13.51,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F27.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 20,
+            "requestedAtSec": 6.1,
+            "frameAtSec": 6.105,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2Fdetail-6105000.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 21,
+            "requestedAtSec": 6.3,
+            "frameAtSec": 6.305,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2Fdetail-6305000.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          }
+        ],
+        "reviewWindows": [],
+        "evidenceIds": [
+          20,
+          2,
+          13
+        ],
+        "sourceDurationSec": 7.904999999999999,
+        "durationDifference": 5.904999999999999,
+        "productFacts": {
+          "productId": "1991f743-1526-4039-bf6d-6d4ae2599caa",
+          "productName": "瑞士力康磁吸厨房剪刀",
+          "basicInfo": "一组彩色剪钳，带金属尖头钳口、中央转轴和弹簧，手柄为环形握把并设有小型锁扣。单品配紫色长方形保护套，手柄为白色和粉色；另有紫色、粉色、绿色手柄款，分别搭配黄色花卉图案、深蓝樱桃图案和粉色草莓图案保护套，竖直悬挂排列。",
+          "functions": "剪开和分切食材。实拍可见剪断西兰花花簇、剪切辣椒，以及修剪鱼鳍。",
+          "sellingPoints": "1. 磁吸收纳（最强差异化钩子）‍\n可吸附冰箱、烤箱等磁性表面，随放随拿，解决“抽屉里找不到、剪肉后不好放”的高频痛点；配磁吸刀套+安全锁扣，兼顾收纳与安全。\n\n2. 自动回弹 + 直把人体工学（使用体验核心）‍\n弹簧自动回弹、边剪边弹，减少手部疲劳；直把释放大拇指发力，约120g轻量，左撇子也适用。\n\n3. 420J2食品级不锈钢（性能底座）‍\n高铬防锈、硬度高于304，精密打磨+自磨刃结构；能轻松剪鸡骨、鱼骨、禽类去皮去骨，长期锋利耐用。\n\n4. 一剪多用（场景扩张）‍\n剪鸡拆骨、剪鱼、剪蔬菜碎末、剪包装、修花草，覆盖多数日常厨房剪切场景。\n\n5. 瑞士品牌 + 设计奖项（信任与审美溢价）‍\n红点、iF设计奖项背书，多配色提升厨房颜值，定位中高端。\n\n6. 安全卫生支撑\n食品接触标准，主体支持洗碗机清洗（但磁吸刀套需手洗，刀刃夹缝不可完全拆解、需注意清洁）。",
+          "productRevision": 4,
+          "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+          "skuName": "导入测试批次（规格待核对）",
+          "skuDescription": "供本次离线入库验证使用，源目录没有独立 SKU 标识。",
+          "skuRevision": 1
+        },
+        "ruleHash": "558b3c0574332c0b9832d039fc52fd10d7a511f5434c91f157407bb9e146c4fb",
+        "modelId": "gpt-5.6-sol",
+        "provider": "codex",
+        "aiRevision": "initial",
+        "decidedAt": 1795580695022
+      }
+    },
+    {
+      "caseId": "centerline",
+      "input": {
+        "taskId": "N4-chicken",
+        "shotId": "centerline",
+        "queryId": "0102bb73-701a-4527-9bd8-185040253147",
+        "criteriaRevision": 1,
+        "targetSkuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+        "selection": {
+          "subtitle": "沿中线剪开整鸡。",
+          "visual": "必须看清沿鸡身中线剪开，且能辨认两侧打开；仅看到附近下剪不够。",
+          "subject": "剪刀",
+          "tagRequirements": [],
+          "durationSec": 2
+        }
+      },
+      "receipt": {
+        "protocol": "v3.1",
+        "projectId": "codex-chicken",
+        "taskId": "N4-chicken",
+        "shotId": "centerline",
+        "queryId": "0102bb73-701a-4527-9bd8-185040253147",
+        "criteriaRevision": 1,
+        "publishRevision": "19756e13f3b1ad939527d57e263fa1472250b816d4e52a51c42a46a447ca5ae0",
+        "selected": [
+          {
+            "rangeId": "54d81616-1da4-4a11-8836-3415a95ecb55:1",
+            "fromSec": 7.005,
+            "toSec": 13.543333,
+            "reason": "选用 7.005–13.543333 秒，实际时长 6.538333 秒，比预计 2 秒超出 4.538333 秒。6.905 秒（证据 14）剪刀仍主要处于贴近定位状态；7.005 秒（证据 1）刀刃已明确咬入鸡身中线并形成切口，作为起效入点。12.008333 秒（证据 2）可见剪刀继续沿同一中线剪切、切口逐步扩大；13.51 秒（证据 10）鸡身已沿该切口翻开，两侧及内部切面清楚可辨，作为结果证据。出点取结果帧后一帧附近的 13.543333 秒，以左闭右开区间完整包含结果帧。"
+          }
+        ],
+        "chosenRange": {
+          "clipId": "54d81616-1da4-4a11-8836-3415a95ecb55:1",
+          "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+          "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+          "sourceFingerprint": "8e113e8455a310cd3ee04195b8a921fe200977e9c0e9be3a6c0abd5d4ebb1d3f",
+          "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55",
+          "sourceIn": 7.005,
+          "sourceOut": 13.543333
+        },
+        "status": "selected",
+        "reason": "选用 7.005–13.543333 秒，实际时长 6.538333 秒，比预计 2 秒超出 4.538333 秒。6.905 秒（证据 14）剪刀仍主要处于贴近定位状态；7.005 秒（证据 1）刀刃已明确咬入鸡身中线并形成切口，作为起效入点。12.008333 秒（证据 2）可见剪刀继续沿同一中线剪切、切口逐步扩大；13.51 秒（证据 10）鸡身已沿该切口翻开，两侧及内部切面清楚可辨，作为结果证据。出点取结果帧后一帧附近的 13.543333 秒，以左闭右开区间完整包含结果帧。",
+        "searchedAssetIds": [
+          "ddb3a883-cd3a-449c-b0ba-b82aebe55a29"
+        ],
+        "pendingAssetIds": [],
+        "trace": [
+          {
+            "tool": "clip_search",
+            "assets": [
+              "ddb3a883-cd3a-449c-b0ba-b82aebe55a29"
+            ],
+            "pending": []
+          },
+          {
+            "tool": "get_frames",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "supplement": false,
+            "reads": [
+              {
+                "requestedAtSec": 3.8,
+                "frameAtSec": 4.003333,
+                "imageId": 0
+              },
+              {
+                "requestedAtSec": 7,
+                "frameAtSec": 7.005,
+                "imageId": 1
+              },
+              {
+                "requestedAtSec": 12,
+                "frameAtSec": 12.008333,
+                "imageId": 2
+              },
+              {
+                "requestedAtSec": 16.8,
+                "frameAtSec": 17.011667,
+                "imageId": 3
+              }
+            ],
+            "reason": "先粗读剪切起步、中段、后段与结果处，核对是否沿鸡身中线连续剪开，以及最终两侧是否清楚打开。"
+          },
+          {
+            "tool": "get_frames",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "supplement": false,
+            "reads": [
+              {
+                "requestedAtSec": 4.5,
+                "frameAtSec": 4.503333,
+                "imageId": 4
+              },
+              {
+                "requestedAtSec": 5.5,
+                "frameAtSec": 5.503333,
+                "imageId": 5
+              },
+              {
+                "requestedAtSec": 14.5,
+                "frameAtSec": 14.51,
+                "imageId": 6
+              },
+              {
+                "requestedAtSec": 16,
+                "frameAtSec": 16.011667,
+                "imageId": 7
+              }
+            ],
+            "reason": "4.003333 秒仍像定位或刚接触，7.005 秒已明确剪入，补读其间以确定沿中线起效帧；12.008333 秒仍在剪，17.011667 秒两侧已打开，补读后段以确定结果首次清楚可辨的最短出点。"
+          },
+          {
+            "tool": "get_frames",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "supplement": false,
+            "reads": [
+              {
+                "requestedAtSec": 6,
+                "frameAtSec": 6.003333,
+                "imageId": 8
+              },
+              {
+                "requestedAtSec": 6.5,
+                "frameAtSec": 6.505,
+                "imageId": 9
+              },
+              {
+                "requestedAtSec": 13.5,
+                "frameAtSec": 13.51,
+                "imageId": 10
+              },
+              {
+                "requestedAtSec": 15,
+                "frameAtSec": 15.01,
+                "imageId": 11
+              }
+            ],
+            "reason": "4.003333–5.503333 秒仍未见剪刀明确咬入，7.005 秒已在切口内起效，补读 6.0 与 6.5 秒以逼近首次沿中线剪开的实际帧；12.008333 秒仍在剪，14.51 秒鸡身已被抬起并露出内部、16.011667 秒两侧打开更清楚，补读 13.5 与 15 秒以确定两侧首次清楚打开的最短出点。"
+          },
+          {
+            "tool": "get_frames",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "supplement": true,
+            "window": {
+              "fromSec": 3.3,
+              "toSec": 17.245011
+            },
+            "reads": [
+              {
+                "requestedAtSec": 6.65,
+                "frameAtSec": 6.671667,
+                "imageId": 12
+              },
+              {
+                "requestedAtSec": 6.8,
+                "frameAtSec": 6.805,
+                "imageId": 13
+              },
+              {
+                "requestedAtSec": 6.9,
+                "frameAtSec": 6.905,
+                "imageId": 14
+              },
+              {
+                "requestedAtSec": 6.98,
+                "frameAtSec": 7.005,
+                "imageId": 1
+              }
+            ],
+            "reason": "6.505 秒仍像剪刀贴近或定位，7.005 秒已明确咬入并形成切口；补抽两侧窗口内的细帧，确定首次沿鸡身中线起效的实际帧。"
+          }
+        ],
+        "frames": [
+          {
+            "id": 0,
+            "requestedAtSec": 3.8,
+            "frameAtSec": 4.003333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F8.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 1,
+            "requestedAtSec": 7,
+            "frameAtSec": 7.005,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F14.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 2,
+            "requestedAtSec": 12,
+            "frameAtSec": 12.008333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F24.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 3,
+            "requestedAtSec": 16.8,
+            "frameAtSec": 17.011667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F34.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 4,
+            "requestedAtSec": 4.5,
+            "frameAtSec": 4.503333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F9.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 5,
+            "requestedAtSec": 5.5,
+            "frameAtSec": 5.503333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F11.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 6,
+            "requestedAtSec": 14.5,
+            "frameAtSec": 14.51,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F29.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 7,
+            "requestedAtSec": 16,
+            "frameAtSec": 16.011667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F32.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 8,
+            "requestedAtSec": 6,
+            "frameAtSec": 6.003333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F12.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 9,
+            "requestedAtSec": 6.5,
+            "frameAtSec": 6.505,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F13.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 10,
+            "requestedAtSec": 13.5,
+            "frameAtSec": 13.51,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F27.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 11,
+            "requestedAtSec": 15,
+            "frameAtSec": 15.01,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F30.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 12,
+            "requestedAtSec": 6.65,
+            "frameAtSec": 6.671667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2Fdetail-6671667.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 13,
+            "requestedAtSec": 6.8,
+            "frameAtSec": 6.805,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2Fdetail-6805000.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 14,
+            "requestedAtSec": 6.9,
+            "frameAtSec": 6.905,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2Fdetail-6905000.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          }
+        ],
+        "reviewWindows": [],
+        "evidenceIds": [
+          1,
+          2,
+          10
+        ],
+        "sourceDurationSec": 6.538333000000001,
+        "durationDifference": 4.538333000000001,
+        "productFacts": {
+          "productId": "1991f743-1526-4039-bf6d-6d4ae2599caa",
+          "productName": "瑞士力康磁吸厨房剪刀",
+          "basicInfo": "一组彩色剪钳，带金属尖头钳口、中央转轴和弹簧，手柄为环形握把并设有小型锁扣。单品配紫色长方形保护套，手柄为白色和粉色；另有紫色、粉色、绿色手柄款，分别搭配黄色花卉图案、深蓝樱桃图案和粉色草莓图案保护套，竖直悬挂排列。",
+          "functions": "剪开和分切食材。实拍可见剪断西兰花花簇、剪切辣椒，以及修剪鱼鳍。",
+          "sellingPoints": "1. 磁吸收纳（最强差异化钩子）‍\n可吸附冰箱、烤箱等磁性表面，随放随拿，解决“抽屉里找不到、剪肉后不好放”的高频痛点；配磁吸刀套+安全锁扣，兼顾收纳与安全。\n\n2. 自动回弹 + 直把人体工学（使用体验核心）‍\n弹簧自动回弹、边剪边弹，减少手部疲劳；直把释放大拇指发力，约120g轻量，左撇子也适用。\n\n3. 420J2食品级不锈钢（性能底座）‍\n高铬防锈、硬度高于304，精密打磨+自磨刃结构；能轻松剪鸡骨、鱼骨、禽类去皮去骨，长期锋利耐用。\n\n4. 一剪多用（场景扩张）‍\n剪鸡拆骨、剪鱼、剪蔬菜碎末、剪包装、修花草，覆盖多数日常厨房剪切场景。\n\n5. 瑞士品牌 + 设计奖项（信任与审美溢价）‍\n红点、iF设计奖项背书，多配色提升厨房颜值，定位中高端。\n\n6. 安全卫生支撑\n食品接触标准，主体支持洗碗机清洗（但磁吸刀套需手洗，刀刃夹缝不可完全拆解、需注意清洁）。",
+          "productRevision": 4,
+          "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+          "skuName": "导入测试批次（规格待核对）",
+          "skuDescription": "供本次离线入库验证使用，源目录没有独立 SKU 标识。",
+          "skuRevision": 1
+        },
+        "ruleHash": "558b3c0574332c0b9832d039fc52fd10d7a511f5434c91f157407bb9e146c4fb",
+        "modelId": "gpt-5.6-sol",
+        "provider": "codex",
+        "aiRevision": "initial",
+        "decidedAt": 1795580757910
+      }
+    },
+    {
+      "caseId": "bone",
+      "input": {
+        "taskId": "N4-chicken",
+        "shotId": "bone",
+        "queryId": "abf73e17-1e4f-48d8-9b1c-37a1dcb04b41",
+        "criteriaRevision": 1,
+        "targetSkuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+        "selection": {
+          "subtitle": "剪断鸡骨。",
+          "visual": "必须看到可辨认的鸡骨被剪断和清楚的断口。",
+          "subject": "剪刀",
+          "tagRequirements": [],
+          "durationSec": 2
+        }
+      },
+      "receipt": {
+        "protocol": "v3.1",
+        "projectId": "codex-chicken",
+        "taskId": "N4-chicken",
+        "shotId": "bone",
+        "queryId": "abf73e17-1e4f-48d8-9b1c-37a1dcb04b41",
+        "criteriaRevision": 1,
+        "publishRevision": "19756e13f3b1ad939527d57e263fa1472250b816d4e52a51c42a46a447ca5ae0",
+        "selected": [],
+        "status": "missing",
+        "reason": "候选已完成粗读并补抽关键变化区间，但仍缺少“可辨认的鸡骨被剪断和清楚断口”的直接证据：11.808333 秒剪刀已伸入鸡身，作用部位被皮肉及剪刀遮挡，无法辨认一根完整鸡骨；12.208333–13.208333 秒只能看见剪刀持续剪切、整体切口扩大及鸡身逐渐翻开，未看清同一根鸡骨受力并断开的连续变化；17.011667 秒仅显示翻开后的内部骨架和切面，没有可明确归属于被剪断鸡骨的清楚断口。现有画面可证明“剪开鸡身”，不能证明字幕及 visual 明示的“剪断鸡骨”。",
+        "searchedAssetIds": [
+          "ddb3a883-cd3a-449c-b0ba-b82aebe55a29"
+        ],
+        "pendingAssetIds": [],
+        "trace": [
+          {
+            "tool": "clip_search",
+            "assets": [
+              "ddb3a883-cd3a-449c-b0ba-b82aebe55a29"
+            ],
+            "pending": []
+          },
+          {
+            "tool": "get_frames",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "supplement": false,
+            "reads": [
+              {
+                "requestedAtSec": 4.5,
+                "frameAtSec": 4.503333,
+                "imageId": 0
+              },
+              {
+                "requestedAtSec": 8.5,
+                "frameAtSec": 8.505,
+                "imageId": 1
+              },
+              {
+                "requestedAtSec": 12.5,
+                "frameAtSec": 12.508333,
+                "imageId": 2
+              },
+              {
+                "requestedAtSec": 16.8,
+                "frameAtSec": 17.011667,
+                "imageId": 3
+              }
+            ],
+            "reason": "先粗读连续剪切的前、中、后段及最终翻开状态，核对是否能看见可辨认的鸡骨、鸡骨受剪过程和清楚断口；预计时长不作为筛选条件。"
+          },
+          {
+            "tool": "get_frames",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "supplement": false,
+            "reads": [
+              {
+                "requestedAtSec": 10.5,
+                "frameAtSec": 10.506667,
+                "imageId": 4
+              },
+              {
+                "requestedAtSec": 11.5,
+                "frameAtSec": 11.508333,
+                "imageId": 5
+              },
+              {
+                "requestedAtSec": 13.5,
+                "frameAtSec": 13.51,
+                "imageId": 6
+              },
+              {
+                "requestedAtSec": 14.5,
+                "frameAtSec": 14.51,
+                "imageId": 7
+              }
+            ],
+            "reason": "现有帧只证明鸡身切口逐步扩大并最终翻开：4.503333 秒尚未形成可辨鸡骨断口，8.505 秒正在剪切但作用部位被鸡皮遮挡，12.508333 秒可见内部骨架且剪刀仍在作用，17.011667 秒仅显示翻开后的骨架与切面；仍不能确认某根可辨认鸡骨被剪断及其清楚断口。继续读取 10.5–14.5 秒的实际剪切阶段，核对鸡骨受剪、断开和断口形成是否连续可辨。"
+          },
+          {
+            "tool": "get_frames",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "supplement": true,
+            "window": {
+              "fromSec": 4,
+              "toSec": 17.245011
+            },
+            "reads": [
+              {
+                "requestedAtSec": 11.8,
+                "frameAtSec": 11.808333,
+                "imageId": 8
+              },
+              {
+                "requestedAtSec": 12.2,
+                "frameAtSec": 12.208333,
+                "imageId": 9
+              },
+              {
+                "requestedAtSec": 12.8,
+                "frameAtSec": 12.808333,
+                "imageId": 10
+              },
+              {
+                "requestedAtSec": 13.2,
+                "frameAtSec": 13.208333,
+                "imageId": 11
+              }
+            ],
+            "reason": "11.508333 秒剪刀正在鸡身内部作用，12.508333 秒鸡身已明显翻开并露出骨架，13.51 秒继续剪切，但现有帧仍未显示某根可辨认鸡骨从完整、受剪到形成清楚断口。补抽 11.8–13.2 秒的变化区间，专门核对鸡骨受力、断开及断口形成是否连续可辨；若仍只有整体切口扩大或翻开后的骨架，将判为缺少“鸡骨被剪断和清楚断口”的证据。"
+          }
+        ],
+        "frames": [
+          {
+            "id": 0,
+            "requestedAtSec": 4.5,
+            "frameAtSec": 4.503333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F9.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 1,
+            "requestedAtSec": 8.5,
+            "frameAtSec": 8.505,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F17.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 2,
+            "requestedAtSec": 12.5,
+            "frameAtSec": 12.508333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F25.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 3,
+            "requestedAtSec": 16.8,
+            "frameAtSec": 17.011667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F34.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 4,
+            "requestedAtSec": 10.5,
+            "frameAtSec": 10.506667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F21.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 5,
+            "requestedAtSec": 11.5,
+            "frameAtSec": 11.508333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F23.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 6,
+            "requestedAtSec": 13.5,
+            "frameAtSec": 13.51,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F27.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 7,
+            "requestedAtSec": 14.5,
+            "frameAtSec": 14.51,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2F29.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 8,
+            "requestedAtSec": 11.8,
+            "frameAtSec": 11.808333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2Fdetail-11808333.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 9,
+            "requestedAtSec": 12.2,
+            "frameAtSec": 12.208333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2Fdetail-12208333.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 10,
+            "requestedAtSec": 12.8,
+            "frameAtSec": 12.808333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2Fdetail-12808333.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          },
+          {
+            "id": 11,
+            "requestedAtSec": 13.2,
+            "frameAtSec": 13.208333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2F54d81616-1da4-4a11-8836-3415a95ecb55%2F91cb90f4-c2be-45e7-847d-d5739a8c9eca%2Fpublished%2Fdetail-13208333.jpg&projectId=codex-chicken",
+            "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+            "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55"
+          }
+        ],
+        "reviewWindows": [],
+        "evidenceIds": [],
+        "sourceDurationSec": null,
+        "durationDifference": null,
+        "productFacts": {
+          "productId": "1991f743-1526-4039-bf6d-6d4ae2599caa",
+          "productName": "瑞士力康磁吸厨房剪刀",
+          "basicInfo": "一组彩色剪钳，带金属尖头钳口、中央转轴和弹簧，手柄为环形握把并设有小型锁扣。单品配紫色长方形保护套，手柄为白色和粉色；另有紫色、粉色、绿色手柄款，分别搭配黄色花卉图案、深蓝樱桃图案和粉色草莓图案保护套，竖直悬挂排列。",
+          "functions": "剪开和分切食材。实拍可见剪断西兰花花簇、剪切辣椒，以及修剪鱼鳍。",
+          "sellingPoints": "1. 磁吸收纳（最强差异化钩子）‍\n可吸附冰箱、烤箱等磁性表面，随放随拿，解决“抽屉里找不到、剪肉后不好放”的高频痛点；配磁吸刀套+安全锁扣，兼顾收纳与安全。\n\n2. 自动回弹 + 直把人体工学（使用体验核心）‍\n弹簧自动回弹、边剪边弹，减少手部疲劳；直把释放大拇指发力，约120g轻量，左撇子也适用。\n\n3. 420J2食品级不锈钢（性能底座）‍\n高铬防锈、硬度高于304，精密打磨+自磨刃结构；能轻松剪鸡骨、鱼骨、禽类去皮去骨，长期锋利耐用。\n\n4. 一剪多用（场景扩张）‍\n剪鸡拆骨、剪鱼、剪蔬菜碎末、剪包装、修花草，覆盖多数日常厨房剪切场景。\n\n5. 瑞士品牌 + 设计奖项（信任与审美溢价）‍\n红点、iF设计奖项背书，多配色提升厨房颜值，定位中高端。\n\n6. 安全卫生支撑\n食品接触标准，主体支持洗碗机清洗（但磁吸刀套需手洗，刀刃夹缝不可完全拆解、需注意清洁）。",
+          "productRevision": 4,
+          "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+          "skuName": "导入测试批次（规格待核对）",
+          "skuDescription": "供本次离线入库验证使用，源目录没有独立 SKU 标识。",
+          "skuRevision": 1
+        },
+        "ruleHash": "558b3c0574332c0b9832d039fc52fd10d7a511f5434c91f157407bb9e146c4fb",
+        "modelId": "gpt-5.6-sol",
+        "provider": "codex",
+        "aiRevision": "initial",
+        "decidedAt": 1795580807372
+      }
+    }
+  ],
+  "indexJob": {
+    "jobRef": "54d81616-1da4-4a11-8836-3415a95ecb55",
+    "runId": "54d81616-1da4-4a11-8836-3415a95ecb55",
+    "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+    "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+    "bindingRevision": 1,
+    "ruleId": "1f76ff4a33158114206095cb5cb283aebc7ce09082a992a6614eb079f827ef99",
+    "aiProvider": "codex",
+    "modelId": "gpt-5.6-sol",
+    "aiRevision": "initial",
+    "status": "completed",
+    "attempts": 1,
+    "error": null,
+    "published": true,
+    "history": [
+      {
+        "attempt": 1,
+        "startedAt": 1795580548727,
+        "endedAt": 1795580574707,
+        "reason": null
+      }
+    ]
+  },
+  "index": {
+    "runId": "54d81616-1da4-4a11-8836-3415a95ecb55",
+    "sourceFingerprint": "8e113e8455a310cd3ee04195b8a921fe200977e9c0e9be3a6c0abd5d4ebb1d3f",
+    "candidate": {
+      "assetId": "ddb3a883-cd3a-449c-b0ba-b82aebe55a29",
+      "sourceRef": "assets/ad-library/originals/ddb3a883-cd3a-449c-b0ba-b82aebe55a29/IMG_5647.MP4",
+      "sourceName": "IMG_5647.MP4",
+      "durationSec": 17.245011,
+      "publishedRunId": "54d81616-1da4-4a11-8836-3415a95ecb55",
+      "summary": "展示厨房剪一剪多用中的剪鸡用途：操作者用粉色手柄厨房剪沿生鸡背部持续剪切，切口逐步扩大，最终鸡身被翻开，内部骨架与切面可见，但画面未显示鸡身完全分离。",
+      "ranges": [
+        {
+          "rangeId": "54d81616-1da4-4a11-8836-3415a95ecb55:0",
+          "segmentIds": [
+            "54d81616-1da4-4a11-8836-3415a95ecb55:0"
+          ],
+          "sourceIn": 0,
+          "sourceOut": 4.003333,
+          "representativeAtSec": 0,
+          "description": "为剪开鸡身做准备：整只生鸡放在盘中，操作者戴手套固定鸡身，并将粉色手柄厨房剪从鸡腿附近移向背部，进行摆位和剪切位置确认；尚无可靠画面证明刀刃已经剪入。",
+          "displayCount": null,
+          "tags": [
+            "展示对象/厨房剪刀",
+            "展示对象/整鸡",
+            "操作阶段/定位剪切位置",
+            "操作阶段/连续剪开鸡身",
+            "结果展示/鸡身切口扩大并翻开",
+            "景别/近景",
+            "拍摄方位/正面俯拍",
+            "场所/厨房台面",
+            "内容类别/操作呈现/剪鸡",
+            "状态/生鲜未烹饪"
+          ],
+          "reason": null
+        },
+        {
+          "rangeId": "54d81616-1da4-4a11-8836-3415a95ecb55:1",
+          "segmentIds": [
+            "54d81616-1da4-4a11-8836-3415a95ecb55:1"
+          ],
+          "sourceIn": 4.003333,
+          "sourceOut": 17.245011,
+          "representativeAtSec": 4.003333,
+          "description": "展示厨房剪连续剪开鸡身的用途：操作者固定生鸡并沿背部反复下剪，切口随剪切逐步扩大；后段鸡身被明显翻开，内部骨架和切面已经可见，结果为鸡身打开但未完全分离。",
+          "displayCount": null,
+          "tags": [
+            "展示对象/厨房剪刀",
+            "展示对象/整鸡",
+            "操作阶段/定位剪切位置",
+            "操作阶段/连续剪开鸡身",
+            "结果展示/鸡身切口扩大并翻开",
+            "景别/近景",
+            "拍摄方位/正面俯拍",
+            "场所/厨房台面",
+            "内容类别/操作呈现/剪鸡",
+            "状态/生鲜未烹饪"
+          ],
+          "reason": null
+        }
+      ],
+      "sourceUrl": "/api/ad-library/media?ref=assets%2Fad-library%2Foriginals%2Fddb3a883-cd3a-449c-b0ba-b82aebe55a29%2FIMG_5647.MP4&projectId=codex-chicken"
+    },
+    "productFacts": {
+      "productId": "1991f743-1526-4039-bf6d-6d4ae2599caa",
+      "productName": "瑞士力康磁吸厨房剪刀",
+      "basicInfo": "一组彩色剪钳，带金属尖头钳口、中央转轴和弹簧，手柄为环形握把并设有小型锁扣。单品配紫色长方形保护套，手柄为白色和粉色；另有紫色、粉色、绿色手柄款，分别搭配黄色花卉图案、深蓝樱桃图案和粉色草莓图案保护套，竖直悬挂排列。",
+      "functions": "剪开和分切食材。实拍可见剪断西兰花花簇、剪切辣椒，以及修剪鱼鳍。",
+      "sellingPoints": "1. 磁吸收纳（最强差异化钩子）‍\n可吸附冰箱、烤箱等磁性表面，随放随拿，解决“抽屉里找不到、剪肉后不好放”的高频痛点；配磁吸刀套+安全锁扣，兼顾收纳与安全。\n\n2. 自动回弹 + 直把人体工学（使用体验核心）‍\n弹簧自动回弹、边剪边弹，减少手部疲劳；直把释放大拇指发力，约120g轻量，左撇子也适用。\n\n3. 420J2食品级不锈钢（性能底座）‍\n高铬防锈、硬度高于304，精密打磨+自磨刃结构；能轻松剪鸡骨、鱼骨、禽类去皮去骨，长期锋利耐用。\n\n4. 一剪多用（场景扩张）‍\n剪鸡拆骨、剪鱼、剪蔬菜碎末、剪包装、修花草，覆盖多数日常厨房剪切场景。\n\n5. 瑞士品牌 + 设计奖项（信任与审美溢价）‍\n红点、iF设计奖项背书，多配色提升厨房颜值，定位中高端。\n\n6. 安全卫生支撑\n食品接触标准，主体支持洗碗机清洗（但磁吸刀套需手洗，刀刃夹缝不可完全拆解、需注意清洁）。",
+      "productRevision": 4,
+      "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+      "skuName": "导入测试批次（规格待核对）",
+      "skuDescription": "供本次离线入库验证使用，源目录没有独立 SKU 标识。",
+      "skuRevision": 1
+    }
+  }
+}

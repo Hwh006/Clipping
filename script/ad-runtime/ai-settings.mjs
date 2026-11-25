@@ -74,7 +74,7 @@ function routeFor(saved) {
 			: undefined;
 	const codexModel =
 		process.env.OPENCUT_AD_CODEX_MODEL?.trim() || legacyCodexModel;
-	const preferredLuna = process.env.OPENCUT_AD_CODEX_MEDIA_MODEL?.trim();
+	const preferredMediaModel = process.env.OPENCUT_AD_CODEX_MEDIA_MODEL?.trim();
 	return {
 		provider,
 		revision: saved.revision ?? "initial",
@@ -82,8 +82,8 @@ function routeFor(saved) {
 		mediaModel:
 			provider === "deepseek"
 				? deepseekModel
-				: preferredLuna === "gpt-6-luna"
-					? preferredLuna
+				: ["gpt-6-luna", "gpt-5.6-sol"].includes(preferredMediaModel)
+					? preferredMediaModel
 					: "gpt-5.6-luna",
 		// Existing isolated media fixtures use a loopback Responses API instead of a logged-in CLI.
 		legacyMedia:

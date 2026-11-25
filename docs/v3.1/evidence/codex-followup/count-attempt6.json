@@ -1,0 +1,638 @@
+{
+  "group": "count",
+  "attempt": "6",
+  "skillVersions": {
+    "N1": "7",
+    "N4": "5"
+  },
+  "category": "产品展示",
+  "provider": "Codex CLI",
+  "model": "gpt-5.6-sol",
+  "sample": {
+    "filename": "IMG_3394 (2).MP4",
+    "sha256": "a83dcc1b25ec8bb3048006edd3c593362a433949123818e362a874f98fee11c0",
+    "durationSec": 6.838333,
+    "uploadCategory": "产品展示",
+    "actionWindows": [],
+    "displayCountChecks": [
+      {
+        "atSec": 1,
+        "expected": "single"
+      },
+      {
+        "atSec": 4.503333,
+        "expected": "multiple"
+      }
+    ],
+    "visualEvidences": "0–1.501667 秒只见一盒黄色剪刀，2.501667 秒绿色与黄色盒中剪刀并列出现，4.503333 秒三色产品在台面上排开，后面维持陈列。 前段是手持盒装近景，盒内金属剪头、中央转轴和黄色环柄可辨。4.503333 秒台面、后方品牌牌及三种配色同时入镜，能比头段多看见两款产品的配色及陈列位置。",
+    "caseCriteria": "头段一件，后段多件，明确出现新陈列内容后分段，禁止把同件多个部件计作多件。"
+  },
+  "sourcedProduct": "1991f743-1526-4039-bf6d-6d4ae2599caa",
+  "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+  "startedAt": "2026-11-25T04:22:54.122Z",
+  "cases": [
+    {
+      "caseId": "single",
+      "input": {
+        "taskId": "N4-count",
+        "shotId": "single",
+        "queryId": "2521e77a-dc72-4c0d-9210-9d018697d7da",
+        "criteriaRevision": 1,
+        "targetSkuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+        "selection": {
+          "subtitle": "看这一件剪刀。",
+          "visual": "画面只能出现一件剪刀商品，包装或商品部件不能认成多件。",
+          "subject": "剪刀",
+          "tagRequirements": [
+            "展示对象/厨房剪刀"
+          ],
+          "durationSec": 2
+        }
+      },
+      "receipt": {
+        "protocol": "v3.1",
+        "projectId": "codex-count",
+        "taskId": "N4-count",
+        "shotId": "single",
+        "queryId": "2521e77a-dc72-4c0d-9210-9d018697d7da",
+        "criteriaRevision": 1,
+        "publishRevision": "317f0b175faa9c6fcb277b21881ea4402bb732ebe71fb727faa2809be9660961",
+        "selected": [
+          {
+            "rangeId": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c:0",
+            "fromSec": 0.5,
+            "toSec": 1.901667,
+            "reason": "选择 0.500000–1.901667 秒，实际时长 1.401667 秒。0.500000 秒与 1.751667 秒实帧均清楚展示一件盒装黄色厨房剪，包装内的刀刃、手柄和锁扣属于同一件商品；1.901667 秒开始露出下方另一件独立包装，因此将其作为左闭右开区间的出点，不纳入采用画面。展示段比预计 2 秒短 0.598333 秒，不补时长。"
+          }
+        ],
+        "chosenRange": {
+          "clipId": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c:0",
+          "assetId": "76a782c5-64dd-43c9-9cdd-461c7950502b",
+          "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+          "sourceFingerprint": "a83dcc1b25ec8bb3048006edd3c593362a433949123818e362a874f98fee11c0",
+          "publishedRunId": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c",
+          "sourceIn": 0.5,
+          "sourceOut": 1.901667
+        },
+        "status": "selected",
+        "reason": "选择 0.500000–1.901667 秒，实际时长 1.401667 秒。0.500000 秒与 1.751667 秒实帧均清楚展示一件盒装黄色厨房剪，包装内的刀刃、手柄和锁扣属于同一件商品；1.901667 秒开始露出下方另一件独立包装，因此将其作为左闭右开区间的出点，不纳入采用画面。展示段比预计 2 秒短 0.598333 秒，不补时长。",
+        "searchedAssetIds": [
+          "76a782c5-64dd-43c9-9cdd-461c7950502b"
+        ],
+        "pendingAssetIds": [],
+        "trace": [
+          {
+            "tool": "clip_search",
+            "assets": [
+              "76a782c5-64dd-43c9-9cdd-461c7950502b"
+            ],
+            "pending": []
+          },
+          {
+            "tool": "get_frames",
+            "assetId": "76a782c5-64dd-43c9-9cdd-461c7950502b",
+            "supplement": false,
+            "reads": [
+              {
+                "requestedAtSec": 0.2,
+                "frameAtSec": 0.5,
+                "imageId": 0
+              },
+              {
+                "requestedAtSec": 1,
+                "frameAtSec": 1,
+                "imageId": 1
+              },
+              {
+                "requestedAtSec": 1.8,
+                "frameAtSec": 2.001667,
+                "imageId": 2
+              }
+            ],
+            "reason": "核对单品展示区间内两端及中段是否始终只出现一件剪刀商品，并确认包装和商品部件未被误判为多件。"
+          },
+          {
+            "tool": "get_frames",
+            "assetId": "76a782c5-64dd-43c9-9cdd-461c7950502b",
+            "supplement": true,
+            "window": {
+              "fromSec": 0,
+              "toSec": 2.501667
+            },
+            "reads": [
+              {
+                "requestedAtSec": 1.5,
+                "frameAtSec": 1.501667,
+                "imageId": 3
+              },
+              {
+                "requestedAtSec": 1.75,
+                "frameAtSec": 1.751667,
+                "imageId": 4
+              },
+              {
+                "requestedAtSec": 1.9,
+                "frameAtSec": 1.901667,
+                "imageId": 5
+              }
+            ],
+            "reason": "0.5秒和1.0秒实帧均只见一件黄色剪刀商品；2.001667秒实帧已露出下方另一件包装商品，不再满足单件条件。补看1.5—2.001667秒之间，确定最后一张仍只出现一件商品的实际帧及左闭右开出点。"
+          }
+        ],
+        "frames": [
+          {
+            "id": 0,
+            "requestedAtSec": 0.2,
+            "frameAtSec": 0.5,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F76a782c5-64dd-43c9-9cdd-461c7950502b%2Fca79d0c4-7a6f-42a9-ba80-acba9e75bb9c%2F4cdbabba-da81-405f-a631-354ab0a3cc1c%2Fpublished%2F1.jpg&projectId=codex-count",
+            "assetId": "76a782c5-64dd-43c9-9cdd-461c7950502b",
+            "publishedRunId": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c"
+          },
+          {
+            "id": 1,
+            "requestedAtSec": 1,
+            "frameAtSec": 1,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F76a782c5-64dd-43c9-9cdd-461c7950502b%2Fca79d0c4-7a6f-42a9-ba80-acba9e75bb9c%2F4cdbabba-da81-405f-a631-354ab0a3cc1c%2Fpublished%2F2.jpg&projectId=codex-count",
+            "assetId": "76a782c5-64dd-43c9-9cdd-461c7950502b",
+            "publishedRunId": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c"
+          },
+          {
+            "id": 2,
+            "requestedAtSec": 1.8,
+            "frameAtSec": 2.001667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F76a782c5-64dd-43c9-9cdd-461c7950502b%2Fca79d0c4-7a6f-42a9-ba80-acba9e75bb9c%2F4cdbabba-da81-405f-a631-354ab0a3cc1c%2Fpublished%2F4.jpg&projectId=codex-count",
+            "assetId": "76a782c5-64dd-43c9-9cdd-461c7950502b",
+            "publishedRunId": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c"
+          },
+          {
+            "id": 3,
+            "requestedAtSec": 1.5,
+            "frameAtSec": 1.501667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F76a782c5-64dd-43c9-9cdd-461c7950502b%2Fca79d0c4-7a6f-42a9-ba80-acba9e75bb9c%2F4cdbabba-da81-405f-a631-354ab0a3cc1c%2Fpublished%2F3.jpg&projectId=codex-count",
+            "assetId": "76a782c5-64dd-43c9-9cdd-461c7950502b",
+            "publishedRunId": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c"
+          },
+          {
+            "id": 4,
+            "requestedAtSec": 1.75,
+            "frameAtSec": 1.751667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F76a782c5-64dd-43c9-9cdd-461c7950502b%2Fca79d0c4-7a6f-42a9-ba80-acba9e75bb9c%2F4cdbabba-da81-405f-a631-354ab0a3cc1c%2Fpublished%2Fdetail-1751667.jpg&projectId=codex-count",
+            "assetId": "76a782c5-64dd-43c9-9cdd-461c7950502b",
+            "publishedRunId": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c"
+          },
+          {
+            "id": 5,
+            "requestedAtSec": 1.9,
+            "frameAtSec": 1.901667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F76a782c5-64dd-43c9-9cdd-461c7950502b%2Fca79d0c4-7a6f-42a9-ba80-acba9e75bb9c%2F4cdbabba-da81-405f-a631-354ab0a3cc1c%2Fpublished%2Fdetail-1901667.jpg&projectId=codex-count",
+            "assetId": "76a782c5-64dd-43c9-9cdd-461c7950502b",
+            "publishedRunId": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c"
+          }
+        ],
+        "reviewWindows": [],
+        "evidenceIds": [
+          0,
+          4
+        ],
+        "sourceDurationSec": 1.401667,
+        "durationDifference": -0.598333,
+        "productFacts": {
+          "productId": "1991f743-1526-4039-bf6d-6d4ae2599caa",
+          "productName": "瑞士力康磁吸厨房剪刀",
+          "basicInfo": "一组彩色剪钳，带金属尖头钳口、中央转轴和弹簧，手柄为环形握把并设有小型锁扣。单品配紫色长方形保护套，手柄为白色和粉色；另有紫色、粉色、绿色手柄款，分别搭配黄色花卉图案、深蓝樱桃图案和粉色草莓图案保护套，竖直悬挂排列。",
+          "functions": "剪开和分切食材。实拍可见剪断西兰花花簇、剪切辣椒，以及修剪鱼鳍。",
+          "sellingPoints": "1. 磁吸收纳（最强差异化钩子）‍\n可吸附冰箱、烤箱等磁性表面，随放随拿，解决“抽屉里找不到、剪肉后不好放”的高频痛点；配磁吸刀套+安全锁扣，兼顾收纳与安全。\n\n2. 自动回弹 + 直把人体工学（使用体验核心）‍\n弹簧自动回弹、边剪边弹，减少手部疲劳；直把释放大拇指发力，约120g轻量，左撇子也适用。\n\n3. 420J2食品级不锈钢（性能底座）‍\n高铬防锈、硬度高于304，精密打磨+自磨刃结构；能轻松剪鸡骨、鱼骨、禽类去皮去骨，长期锋利耐用。\n\n4. 一剪多用（场景扩张）‍\n剪鸡拆骨、剪鱼、剪蔬菜碎末、剪包装、修花草，覆盖多数日常厨房剪切场景。\n\n5. 瑞士品牌 + 设计奖项（信任与审美溢价）‍\n红点、iF设计奖项背书，多配色提升厨房颜值，定位中高端。\n\n6. 安全卫生支撑\n食品接触标准，主体支持洗碗机清洗（但磁吸刀套需手洗，刀刃夹缝不可完全拆解、需注意清洁）。",
+          "productRevision": 4,
+          "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+          "skuName": "导入测试批次（规格待核对）",
+          "skuDescription": "供本次离线入库验证使用，源目录没有独立 SKU 标识。",
+          "skuRevision": 1
+        },
+        "ruleHash": "558b3c0574332c0b9832d039fc52fd10d7a511f5434c91f157407bb9e146c4fb",
+        "modelId": "gpt-5.6-sol",
+        "provider": "codex",
+        "aiRevision": "initial",
+        "decidedAt": 1795580632417
+      }
+    },
+    {
+      "caseId": "multiple",
+      "input": {
+        "taskId": "N4-count",
+        "shotId": "multiple",
+        "queryId": "f1f730c3-5b04-45fd-8c12-09b77beb6364",
+        "criteriaRevision": 1,
+        "targetSkuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+        "selection": {
+          "subtitle": "不同款式并排。",
+          "visual": "同一画面需要清楚可见至少两件独立剪刀商品。",
+          "subject": "剪刀",
+          "tagRequirements": [
+            "结果展示/三色包装陈列"
+          ],
+          "durationSec": 2
+        }
+      },
+      "receipt": {
+        "protocol": "v3.1",
+        "projectId": "codex-count",
+        "taskId": "N4-count",
+        "shotId": "multiple",
+        "queryId": "f1f730c3-5b04-45fd-8c12-09b77beb6364",
+        "criteriaRevision": 1,
+        "publishRevision": "317f0b175faa9c6fcb277b21881ea4402bb732ebe71fb727faa2809be9660961",
+        "selected": [
+          {
+            "rangeId": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c:2",
+            "fromSec": 5.003333,
+            "toSec": 6.838333,
+            "reason": "5.003333 秒至 6.821667 秒的实帧中，绿色、紫色、黄色三件独立包装剪刀始终并排清楚可见，主体与包装边界可辨，无遮挡或虚焦；采用 5.003333–6.838333 秒的稳定陈列段，实际时长 1.835 秒。"
+          }
+        ],
+        "chosenRange": {
+          "clipId": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c:2",
+          "assetId": "76a782c5-64dd-43c9-9cdd-461c7950502b",
+          "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+          "sourceFingerprint": "a83dcc1b25ec8bb3048006edd3c593362a433949123818e362a874f98fee11c0",
+          "publishedRunId": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c",
+          "sourceIn": 5.003333,
+          "sourceOut": 6.838333
+        },
+        "status": "selected",
+        "reason": "5.003333 秒至 6.821667 秒的实帧中，绿色、紫色、黄色三件独立包装剪刀始终并排清楚可见，主体与包装边界可辨，无遮挡或虚焦；采用 5.003333–6.838333 秒的稳定陈列段，实际时长 1.835 秒。",
+        "searchedAssetIds": [
+          "76a782c5-64dd-43c9-9cdd-461c7950502b"
+        ],
+        "pendingAssetIds": [],
+        "trace": [
+          {
+            "tool": "clip_search",
+            "assets": [
+              "76a782c5-64dd-43c9-9cdd-461c7950502b"
+            ],
+            "pending": []
+          },
+          {
+            "tool": "get_frames",
+            "assetId": "76a782c5-64dd-43c9-9cdd-461c7950502b",
+            "supplement": false,
+            "reads": [
+              {
+                "requestedAtSec": 3.8,
+                "frameAtSec": 4.003333,
+                "imageId": 0
+              },
+              {
+                "requestedAtSec": 4.8,
+                "frameAtSec": 5.003333,
+                "imageId": 1
+              },
+              {
+                "requestedAtSec": 5.8,
+                "frameAtSec": 6.003333,
+                "imageId": 2
+              },
+              {
+                "requestedAtSec": 6.7,
+                "frameAtSec": 6.821667,
+                "imageId": 3
+              }
+            ],
+            "reason": "先核对三件独立包装剪刀进入同一画面后的稳定陈列区间，确认区间两端及中间均至少清楚可见两件独立商品。"
+          }
+        ],
+        "frames": [
+          {
+            "id": 0,
+            "requestedAtSec": 3.8,
+            "frameAtSec": 4.003333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F76a782c5-64dd-43c9-9cdd-461c7950502b%2Fca79d0c4-7a6f-42a9-ba80-acba9e75bb9c%2F4cdbabba-da81-405f-a631-354ab0a3cc1c%2Fpublished%2F8.jpg&projectId=codex-count",
+            "assetId": "76a782c5-64dd-43c9-9cdd-461c7950502b",
+            "publishedRunId": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c"
+          },
+          {
+            "id": 1,
+            "requestedAtSec": 4.8,
+            "frameAtSec": 5.003333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F76a782c5-64dd-43c9-9cdd-461c7950502b%2Fca79d0c4-7a6f-42a9-ba80-acba9e75bb9c%2F4cdbabba-da81-405f-a631-354ab0a3cc1c%2Fpublished%2F10.jpg&projectId=codex-count",
+            "assetId": "76a782c5-64dd-43c9-9cdd-461c7950502b",
+            "publishedRunId": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c"
+          },
+          {
+            "id": 2,
+            "requestedAtSec": 5.8,
+            "frameAtSec": 6.003333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F76a782c5-64dd-43c9-9cdd-461c7950502b%2Fca79d0c4-7a6f-42a9-ba80-acba9e75bb9c%2F4cdbabba-da81-405f-a631-354ab0a3cc1c%2Fpublished%2F12.jpg&projectId=codex-count",
+            "assetId": "76a782c5-64dd-43c9-9cdd-461c7950502b",
+            "publishedRunId": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c"
+          },
+          {
+            "id": 3,
+            "requestedAtSec": 6.7,
+            "frameAtSec": 6.821667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F76a782c5-64dd-43c9-9cdd-461c7950502b%2Fca79d0c4-7a6f-42a9-ba80-acba9e75bb9c%2F4cdbabba-da81-405f-a631-354ab0a3cc1c%2Fpublished%2F14.jpg&projectId=codex-count",
+            "assetId": "76a782c5-64dd-43c9-9cdd-461c7950502b",
+            "publishedRunId": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c"
+          }
+        ],
+        "reviewWindows": [],
+        "evidenceIds": [
+          1,
+          3
+        ],
+        "sourceDurationSec": 1.8350000000000009,
+        "durationDifference": -0.16499999999999915,
+        "productFacts": {
+          "productId": "1991f743-1526-4039-bf6d-6d4ae2599caa",
+          "productName": "瑞士力康磁吸厨房剪刀",
+          "basicInfo": "一组彩色剪钳，带金属尖头钳口、中央转轴和弹簧，手柄为环形握把并设有小型锁扣。单品配紫色长方形保护套，手柄为白色和粉色；另有紫色、粉色、绿色手柄款，分别搭配黄色花卉图案、深蓝樱桃图案和粉色草莓图案保护套，竖直悬挂排列。",
+          "functions": "剪开和分切食材。实拍可见剪断西兰花花簇、剪切辣椒，以及修剪鱼鳍。",
+          "sellingPoints": "1. 磁吸收纳（最强差异化钩子）‍\n可吸附冰箱、烤箱等磁性表面，随放随拿，解决“抽屉里找不到、剪肉后不好放”的高频痛点；配磁吸刀套+安全锁扣，兼顾收纳与安全。\n\n2. 自动回弹 + 直把人体工学（使用体验核心）‍\n弹簧自动回弹、边剪边弹，减少手部疲劳；直把释放大拇指发力，约120g轻量，左撇子也适用。\n\n3. 420J2食品级不锈钢（性能底座）‍\n高铬防锈、硬度高于304，精密打磨+自磨刃结构；能轻松剪鸡骨、鱼骨、禽类去皮去骨，长期锋利耐用。\n\n4. 一剪多用（场景扩张）‍\n剪鸡拆骨、剪鱼、剪蔬菜碎末、剪包装、修花草，覆盖多数日常厨房剪切场景。\n\n5. 瑞士品牌 + 设计奖项（信任与审美溢价）‍\n红点、iF设计奖项背书，多配色提升厨房颜值，定位中高端。\n\n6. 安全卫生支撑\n食品接触标准，主体支持洗碗机清洗（但磁吸刀套需手洗，刀刃夹缝不可完全拆解、需注意清洁）。",
+          "productRevision": 4,
+          "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+          "skuName": "导入测试批次（规格待核对）",
+          "skuDescription": "供本次离线入库验证使用，源目录没有独立 SKU 标识。",
+          "skuRevision": 1
+        },
+        "ruleHash": "558b3c0574332c0b9832d039fc52fd10d7a511f5434c91f157407bb9e146c4fb",
+        "modelId": "gpt-5.6-sol",
+        "provider": "codex",
+        "aiRevision": "initial",
+        "decidedAt": 1795580651475
+      }
+    },
+    {
+      "caseId": "multiple-no-tags",
+      "input": {
+        "taskId": "N4-count",
+        "shotId": "multiple-no-tags",
+        "queryId": "c1cab68b-e1a0-400b-9dcf-d0bc6a48e96e",
+        "criteriaRevision": 1,
+        "targetSkuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+        "selection": {
+          "subtitle": "几把不同款式同框。",
+          "visual": "需要多件商品同时入镜。",
+          "subject": "剪刀",
+          "tagRequirements": [],
+          "durationSec": 2
+        }
+      },
+      "receipt": {
+        "protocol": "v3.1",
+        "projectId": "codex-count",
+        "taskId": "N4-count",
+        "shotId": "multiple-no-tags",
+        "queryId": "c1cab68b-e1a0-400b-9dcf-d0bc6a48e96e",
+        "criteriaRevision": 1,
+        "publishRevision": "317f0b175faa9c6fcb277b21881ea4402bb732ebe71fb727faa2809be9660961",
+        "selected": [
+          {
+            "rangeId": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c:2",
+            "fromSec": 4.003333,
+            "toSec": 6.838333,
+            "reason": "4.003333 秒起，绿色、紫色、黄色三款独立包装剪刀已同时入镜，可辨为不同款式；5.503333 秒三件商品完整并排、无遮挡；至 6.821667 秒仍保持三件同框且主体清楚。采用 4.003333–6.838333 秒，实际时长 2.835 秒，比预计 2 秒长 0.835 秒。"
+          }
+        ],
+        "chosenRange": {
+          "clipId": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c:2",
+          "assetId": "76a782c5-64dd-43c9-9cdd-461c7950502b",
+          "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+          "sourceFingerprint": "a83dcc1b25ec8bb3048006edd3c593362a433949123818e362a874f98fee11c0",
+          "publishedRunId": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c",
+          "sourceIn": 4.003333,
+          "sourceOut": 6.838333
+        },
+        "status": "selected",
+        "reason": "4.003333 秒起，绿色、紫色、黄色三款独立包装剪刀已同时入镜，可辨为不同款式；5.503333 秒三件商品完整并排、无遮挡；至 6.821667 秒仍保持三件同框且主体清楚。采用 4.003333–6.838333 秒，实际时长 2.835 秒，比预计 2 秒长 0.835 秒。",
+        "searchedAssetIds": [
+          "76a782c5-64dd-43c9-9cdd-461c7950502b"
+        ],
+        "pendingAssetIds": [],
+        "trace": [
+          {
+            "tool": "clip_search",
+            "assets": [
+              "76a782c5-64dd-43c9-9cdd-461c7950502b"
+            ],
+            "pending": []
+          },
+          {
+            "tool": "get_frames",
+            "assetId": "76a782c5-64dd-43c9-9cdd-461c7950502b",
+            "supplement": false,
+            "reads": [
+              {
+                "requestedAtSec": 2.2,
+                "frameAtSec": 2.501667,
+                "imageId": 0
+              },
+              {
+                "requestedAtSec": 3.8,
+                "frameAtSec": 4.003333,
+                "imageId": 1
+              },
+              {
+                "requestedAtSec": 5.2,
+                "frameAtSec": 5.503333,
+                "imageId": 2
+              },
+              {
+                "requestedAtSec": 6.6,
+                "frameAtSec": 6.821667,
+                "imageId": 3
+              }
+            ],
+            "reason": "先核对多件商品逐渐入镜后的稳定陈列范围；分别查看多件初现、三件并排开始、稳定中段和结尾前状态。"
+          }
+        ],
+        "frames": [
+          {
+            "id": 0,
+            "requestedAtSec": 2.2,
+            "frameAtSec": 2.501667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F76a782c5-64dd-43c9-9cdd-461c7950502b%2Fca79d0c4-7a6f-42a9-ba80-acba9e75bb9c%2F4cdbabba-da81-405f-a631-354ab0a3cc1c%2Fpublished%2F5.jpg&projectId=codex-count",
+            "assetId": "76a782c5-64dd-43c9-9cdd-461c7950502b",
+            "publishedRunId": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c"
+          },
+          {
+            "id": 1,
+            "requestedAtSec": 3.8,
+            "frameAtSec": 4.003333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F76a782c5-64dd-43c9-9cdd-461c7950502b%2Fca79d0c4-7a6f-42a9-ba80-acba9e75bb9c%2F4cdbabba-da81-405f-a631-354ab0a3cc1c%2Fpublished%2F8.jpg&projectId=codex-count",
+            "assetId": "76a782c5-64dd-43c9-9cdd-461c7950502b",
+            "publishedRunId": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c"
+          },
+          {
+            "id": 2,
+            "requestedAtSec": 5.2,
+            "frameAtSec": 5.503333,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F76a782c5-64dd-43c9-9cdd-461c7950502b%2Fca79d0c4-7a6f-42a9-ba80-acba9e75bb9c%2F4cdbabba-da81-405f-a631-354ab0a3cc1c%2Fpublished%2F11.jpg&projectId=codex-count",
+            "assetId": "76a782c5-64dd-43c9-9cdd-461c7950502b",
+            "publishedRunId": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c"
+          },
+          {
+            "id": 3,
+            "requestedAtSec": 6.6,
+            "frameAtSec": 6.821667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F76a782c5-64dd-43c9-9cdd-461c7950502b%2Fca79d0c4-7a6f-42a9-ba80-acba9e75bb9c%2F4cdbabba-da81-405f-a631-354ab0a3cc1c%2Fpublished%2F14.jpg&projectId=codex-count",
+            "assetId": "76a782c5-64dd-43c9-9cdd-461c7950502b",
+            "publishedRunId": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c"
+          }
+        ],
+        "reviewWindows": [],
+        "evidenceIds": [
+          1,
+          2,
+          3
+        ],
+        "sourceDurationSec": 2.835000000000001,
+        "durationDifference": 0.8350000000000009,
+        "productFacts": {
+          "productId": "1991f743-1526-4039-bf6d-6d4ae2599caa",
+          "productName": "瑞士力康磁吸厨房剪刀",
+          "basicInfo": "一组彩色剪钳，带金属尖头钳口、中央转轴和弹簧，手柄为环形握把并设有小型锁扣。单品配紫色长方形保护套，手柄为白色和粉色；另有紫色、粉色、绿色手柄款，分别搭配黄色花卉图案、深蓝樱桃图案和粉色草莓图案保护套，竖直悬挂排列。",
+          "functions": "剪开和分切食材。实拍可见剪断西兰花花簇、剪切辣椒，以及修剪鱼鳍。",
+          "sellingPoints": "1. 磁吸收纳（最强差异化钩子）‍\n可吸附冰箱、烤箱等磁性表面，随放随拿，解决“抽屉里找不到、剪肉后不好放”的高频痛点；配磁吸刀套+安全锁扣，兼顾收纳与安全。\n\n2. 自动回弹 + 直把人体工学（使用体验核心）‍\n弹簧自动回弹、边剪边弹，减少手部疲劳；直把释放大拇指发力，约120g轻量，左撇子也适用。\n\n3. 420J2食品级不锈钢（性能底座）‍\n高铬防锈、硬度高于304，精密打磨+自磨刃结构；能轻松剪鸡骨、鱼骨、禽类去皮去骨，长期锋利耐用。\n\n4. 一剪多用（场景扩张）‍\n剪鸡拆骨、剪鱼、剪蔬菜碎末、剪包装、修花草，覆盖多数日常厨房剪切场景。\n\n5. 瑞士品牌 + 设计奖项（信任与审美溢价）‍\n红点、iF设计奖项背书，多配色提升厨房颜值，定位中高端。\n\n6. 安全卫生支撑\n食品接触标准，主体支持洗碗机清洗（但磁吸刀套需手洗，刀刃夹缝不可完全拆解、需注意清洁）。",
+          "productRevision": 4,
+          "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+          "skuName": "导入测试批次（规格待核对）",
+          "skuDescription": "供本次离线入库验证使用，源目录没有独立 SKU 标识。",
+          "skuRevision": 1
+        },
+        "ruleHash": "558b3c0574332c0b9832d039fc52fd10d7a511f5434c91f157407bb9e146c4fb",
+        "modelId": "gpt-5.6-sol",
+        "provider": "codex",
+        "aiRevision": "initial",
+        "decidedAt": 1795580674344
+      }
+    }
+  ],
+  "indexJob": {
+    "jobRef": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c",
+    "runId": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c",
+    "assetId": "76a782c5-64dd-43c9-9cdd-461c7950502b",
+    "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+    "bindingRevision": 1,
+    "ruleId": "cb1ca6edb439a3d23ed1fe4e7110eae789252f8e1ddbd778a8b65b0c1b7b850e",
+    "aiProvider": "codex",
+    "modelId": "gpt-5.6-sol",
+    "aiRevision": "initial",
+    "status": "completed",
+    "attempts": 1,
+    "error": null,
+    "published": true,
+    "history": [
+      {
+        "attempt": 1,
+        "startedAt": 1795580574499,
+        "endedAt": 1795580596267,
+        "reason": null
+      }
+    ]
+  },
+  "index": {
+    "runId": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c",
+    "sourceFingerprint": "a83dcc1b25ec8bb3048006edd3c593362a433949123818e362a874f98fee11c0",
+    "candidate": {
+      "assetId": "76a782c5-64dd-43c9-9cdd-461c7950502b",
+      "sourceRef": "assets/ad-library/originals/76a782c5-64dd-43c9-9cdd-461c7950502b/IMG_3394 (2).MP4",
+      "sourceName": "IMG_3394 (2).MP4",
+      "durationSec": 6.838333,
+      "publishedRunId": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c",
+      "summary": "全片主要展示瑞士力康厨房剪的外观结构与多配色选择：先由双手近距离托举黄色环形手柄款，可见金属尖头剪刃、中央转轴、弹簧和粉色锁扣；随后逐步露出绿色、紫色款，最终三件带独立包装的剪刀并排摆放在品牌展板前。画面未展示实际剪切、自动回弹或磁吸收纳过程。",
+      "ranges": [
+        {
+          "rangeId": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c:0",
+          "segmentIds": [
+            "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c:0"
+          ],
+          "sourceIn": 0,
+          "sourceOut": 2.001667,
+          "representativeAtSec": 0,
+          "description": "展示黄色款厨房剪的单品外观与可辨结构；双手托住并轻微调整盒装产品，近景可见金属尖头剪刃、中央转轴、弹簧、黄色环形手柄及粉色锁扣，包装上可读到 KUHN RIKON 标识。",
+          "displayCount": "single",
+          "tags": [
+            "展示对象/厨房剪刀",
+            "操作阶段/手持展示",
+            "操作阶段/并排陈列",
+            "结果展示/三色包装陈列",
+            "景别/近景",
+            "景别/中景",
+            "拍摄方位/正面俯拍",
+            "开场用途/单品聚焦",
+            "场所/厨房台面",
+            "内容类别/展示呈现/外观结构",
+            "内容类别/展示呈现/多配色摆拍",
+            "状态/带包装"
+          ],
+          "reason": null
+        },
+        {
+          "rangeId": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c:1",
+          "segmentIds": [
+            "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c:1"
+          ],
+          "sourceIn": 2.001667,
+          "sourceOut": 3.751667,
+          "representativeAtSec": 2.001667,
+          "description": "展示同系列多配色产品；双手继续托举黄色款并向右移动，过程中下方依次露出绿色和紫色环形手柄款，三件独立包装产品逐渐进入同一画面。",
+          "displayCount": "multiple",
+          "tags": [
+            "展示对象/厨房剪刀",
+            "操作阶段/手持展示",
+            "操作阶段/并排陈列",
+            "结果展示/三色包装陈列",
+            "景别/近景",
+            "景别/中景",
+            "拍摄方位/正面俯拍",
+            "开场用途/单品聚焦",
+            "场所/厨房台面",
+            "内容类别/展示呈现/外观结构",
+            "内容类别/展示呈现/多配色摆拍",
+            "状态/带包装"
+          ],
+          "reason": null
+        },
+        {
+          "rangeId": "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c:2",
+          "segmentIds": [
+            "ca79d0c4-7a6f-42a9-ba80-acba9e75bb9c:2"
+          ],
+          "sourceIn": 3.751667,
+          "sourceOut": 6.838333,
+          "representativeAtSec": 4.003333,
+          "description": "展示三款厨房剪并排陈列的多配色状态；双手离开后，绿色、紫色和黄色环形手柄款以独立包装摆放在 KUHN RIKON SWITZERLAND 展板前，镜头逐渐拉宽并停留在完整陈列画面。",
+          "displayCount": "multiple",
+          "tags": [
+            "展示对象/厨房剪刀",
+            "操作阶段/手持展示",
+            "操作阶段/并排陈列",
+            "结果展示/三色包装陈列",
+            "景别/近景",
+            "景别/中景",
+            "拍摄方位/正面俯拍",
+            "开场用途/单品聚焦",
+            "场所/厨房台面",
+            "内容类别/展示呈现/外观结构",
+            "内容类别/展示呈现/多配色摆拍",
+            "状态/带包装"
+          ],
+          "reason": null
+        }
+      ],
+      "sourceUrl": "/api/ad-library/media?ref=assets%2Fad-library%2Foriginals%2F76a782c5-64dd-43c9-9cdd-461c7950502b%2FIMG_3394%20(2).MP4&projectId=codex-count"
+    },
+    "productFacts": {
+      "productId": "1991f743-1526-4039-bf6d-6d4ae2599caa",
+      "productName": "瑞士力康磁吸厨房剪刀",
+      "basicInfo": "一组彩色剪钳，带金属尖头钳口、中央转轴和弹簧，手柄为环形握把并设有小型锁扣。单品配紫色长方形保护套，手柄为白色和粉色；另有紫色、粉色、绿色手柄款，分别搭配黄色花卉图案、深蓝樱桃图案和粉色草莓图案保护套，竖直悬挂排列。",
+      "functions": "剪开和分切食材。实拍可见剪断西兰花花簇、剪切辣椒，以及修剪鱼鳍。",
+      "sellingPoints": "1. 磁吸收纳（最强差异化钩子）‍\n可吸附冰箱、烤箱等磁性表面，随放随拿，解决“抽屉里找不到、剪肉后不好放”的高频痛点；配磁吸刀套+安全锁扣，兼顾收纳与安全。\n\n2. 自动回弹 + 直把人体工学（使用体验核心）‍\n弹簧自动回弹、边剪边弹，减少手部疲劳；直把释放大拇指发力，约120g轻量，左撇子也适用。\n\n3. 420J2食品级不锈钢（性能底座）‍\n高铬防锈、硬度高于304，精密打磨+自磨刃结构；能轻松剪鸡骨、鱼骨、禽类去皮去骨，长期锋利耐用。\n\n4. 一剪多用（场景扩张）‍\n剪鸡拆骨、剪鱼、剪蔬菜碎末、剪包装、修花草，覆盖多数日常厨房剪切场景。\n\n5. 瑞士品牌 + 设计奖项（信任与审美溢价）‍\n红点、iF设计奖项背书，多配色提升厨房颜值，定位中高端。\n\n6. 安全卫生支撑\n食品接触标准，主体支持洗碗机清洗（但磁吸刀套需手洗，刀刃夹缝不可完全拆解、需注意清洁）。",
+      "productRevision": 4,
+      "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+      "skuName": "导入测试批次（规格待核对）",
+      "skuDescription": "供本次离线入库验证使用，源目录没有独立 SKU 标识。",
+      "skuRevision": 1
+    }
+  }
+}

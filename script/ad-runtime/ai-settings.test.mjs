@@ -18,6 +18,7 @@ test("global settings validate a key, keep it server-side, and pin an accepted o
 	for (const [name, value] of Object.entries({
 		OPENCUT_AD_HOME: home,
 		OPENCUT_AD_SCRIPT_PROVIDER: "codex",
+		OPENCUT_AD_CODEX_MEDIA_MODEL: "gpt-5.6-sol",
 		OPENCUT_AD_SCRIPT_BASE_URL: "https://ignored.test",
 		DEEPSEEK_API_KEY: "",
 	})) {
@@ -32,6 +33,7 @@ test("global settings validate a key, keep it server-side, and pin an accepted o
 		new Request("http://localhost/api/ai-settings", { headers });
 	const initial = await readAiSettings();
 	assert.equal(initial.provider, "codex");
+	assert.equal(initial.mediaModel, "gpt-5.6-sol");
 	const signal = new AbortController().signal;
 	await assert.rejects(
 		updateAiSettings(
@@ -63,11 +65,9 @@ test("global settings validate a key, keep it server-side, and pin an accepted o
 	assert.equal(current.deepseekSource, "saved");
 	assert.doesNotMatch(JSON.stringify(current), /fixture-valid/);
 	assert.equal((await stat(home + ".ai-settings.json")).mode & 0o777, 0o600);
-	assert.equal(
-		(await aiRouteForRequest(request({ "x-opencut-ai-operation": token })))
-			.provider,
-		"codex",
-	);
+	const accepted = await aiRouteForRequest(request({ "x-opencut-ai-operation": token }));
+	assert.equal(accepted.provider, "codex");
+	assert.equal(accepted.mediaModel, "gpt-5.6-sol");
 	assert.equal((await aiRouteForRequest(request())).provider, "deepseek");
 	await assert.rejects(
 		beginAiOperation(request({ "x-opencut-ai-revision": initial.revision })),
