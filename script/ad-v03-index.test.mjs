@@ -415,7 +415,7 @@ test(
 				targets: [{ id: "structure", level: "must", tags: [], description: "看见结构" },
 					{ id: "handle", level: "support", tags: [], description: "看见握柄" }] } };
 			const verified = await command("select_semantic_segment", selectionInput);
-			assert.equal(verified.skillVersion, "11");
+			assert.equal(verified.skillVersion, "12");
 			assert.deepEqual(verified.selection.coverage.map(({ status }) => status), ["covered", "covered"]);
 			assert.deepEqual(verified.selection.pictures.map(({ source }) => source.sourceName), ["structure.mp4", "handle.mp4"]);
 			assert.deepEqual(verified.selection.pictureOffsets.map(({ startSec }) => startSec), [0, 1.25]);
