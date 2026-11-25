@@ -166,7 +166,7 @@ function reviewPicture({ source, frames, inspect }) {
 			)
 		)
 			throw problem(
-				`采用区间与索引段 [${range.sourceIn}, ${range.sourceOut}) 的交集缺少实帧。请在交集内补读或调整采用区间。`,
+				`采用区间内 [${Math.max(source.sourceIn, range.sourceIn)}, ${Math.min(source.sourceOut, range.sourceOut)}) 缺少该索引段的实帧。请在此范围补读并引用实帧，或根据目标调整采用区间。`,
 			);
 	}
 	return {
@@ -453,31 +453,26 @@ export async function selectSemanticSegment({
 							remaining = 0;
 							break;
 						}
+						const coarse = coarseReads.get(asset.assetId) ?? [];
+						if (step.supplement && !coarse.length)
+							throw problem("补帧前请先用 supplement=false 粗读同一候选。");
+						const frameWindow = {
+							fromSec: Math.max(0, Math.min(...coarse) - 0.5),
+							toSec: Math.min(asset.durationSec, Math.max(...coarse) + 0.5),
+						};
+						const supplement = !!step.supplement && step.times.every(
+							(time) => inRange(time, frameWindow.fromSec, frameWindow.toSec),
+						);
+						const expanded = step.supplement && !supplement;
 						const key = JSON.stringify([
 							asset.assetId,
 							asset.publishedRunId,
-							!!step.supplement,
+							supplement,
 							[...step.times].sort((a, b) => a - b),
 						]);
 						if (attempts.has(key))
 							throw problem(
 								"该候选的相同时码已核对，请调整时码或复用已有实帧。",
-							);
-						const coarse = coarseReads.get(asset.assetId) ?? [];
-						const frameWindow = {
-							fromSec: Math.max(0, Math.min(...coarse) - 0.5),
-							toSec: Math.min(asset.durationSec, Math.max(...coarse) + 0.5),
-						};
-						if (
-							step.supplement &&
-							(!coarse.length ||
-								step.times.some(
-									(time) =>
-										!inRange(time, frameWindow.fromSec, frameWindow.toSec),
-								))
-						)
-							throw problem(
-								"补帧须在同一候选已粗读的窗口内。扩大范围时先用 supplement=false 读取边界附近的原片帧。",
 							);
 						attempts.add(key);
 						remaining -= step.times.length;
@@ -485,8 +480,8 @@ export async function selectSemanticSegment({
 							const result = await readFrames({
 								asset,
 								times: step.times,
-								supplement: !!step.supplement,
-								window: step.supplement ? frameWindow : undefined,
+								supplement,
+								window: supplement ? frameWindow : undefined,
 								signal,
 							});
 							const accepted = new Set();
@@ -519,9 +514,9 @@ export async function selectSemanticSegment({
 										mimeType: "image/jpeg",
 									});
 								accepted.add(requestedAtSec);
-								if (!step.supplement) coarse.push(requestedAtSec, frameAtSec);
+								if (!supplement) coarse.push(requestedAtSec, frameAtSec);
 							}
-							if (!step.supplement) coarseReads.set(asset.assetId, coarse);
+							if (!supplement) coarseReads.set(asset.assetId, coarse);
 							feedback =
 								accepted.size === step.times.length
 									? ""
@@ -533,10 +528,13 @@ export async function selectSemanticSegment({
 								tool: "get_frames",
 								assetId: asset.assetId,
 								publishedRunId: asset.publishedRunId,
-								supplement: !!step.supplement,
+								supplement,
+								...(expanded && { requestedSupplement: true }),
 								frames: result.map(withoutPixels),
 								...(feedback && { error: feedback }),
 							});
+							if (expanded && !feedback)
+								feedback = "该请求超出已粗读窗口，已按同一原片时码先粗读。请以实际帧时码为准，必要时再补帧。";
 						} catch (failure) {
 							signal.throwIfAborted();
 							if (

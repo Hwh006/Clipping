@@ -239,15 +239,15 @@ test("N4 从命中段向前后读帧，再用采用区间内的帧跨索引重�
 		tags: [],
 	});
 	const recut = {
-		...pick(chicken, [0, 3, 4], 0),
+		...pick(chicken, [0, 2, 4], 0),
 		sourceIn: 1.5,
 		sourceOut: 4.6,
 	};
 	const steps = [
 		[null, read(chicken, [2.4, 3.5])],
 		[null, { ...read(chicken, [1.75]), supplement: true }],
-		[/扩大范围时先用 supplement=false/, read(chicken, [0.75, 1.75, 4.25, 5])],
-		[null, cover({ ...recut, evidenceIds: [0, 3, 4, 5] })],
+		[/已按同一原片时码先粗读/, read(chicken, [0.75, 4.25, 5])],
+		[null, cover({ ...recut, evidenceIds: [0, 2, 4, 5] })],
 		[/实帧 #5 的实际时码 5 秒超出采用区间/, cover(recut)],
 	];
 	const result = await run({
@@ -269,13 +269,16 @@ test("N4 从命中段向前后读帧，再用采用区间内的帧跨索引重�
 	assert.deepEqual(result.selection.pictureOffsets, [
 		{ pictureId: picture.id, startSec: 0 },
 	]);
+	const expanded = result.trace.find(({ requestedSupplement }) => requestedSupplement);
+	assert.equal(expanded.supplement, false);
+	assert.equal(expanded.frames[0].frameAtSec, 1.75);
 	const rejected = result.trace.find(({ proposedRanges }) => proposedRanges);
 	assert.deepEqual(rejected.proposedRanges, [{
 		assetId: chicken.assetId,
 		publishedRunId: chicken.publishedRunId,
 		sourceIn: 1.5,
 		sourceOut: 4.6,
-		evidenceIds: [0, 3, 4, 5],
+		evidenceIds: [0, 2, 4, 5],
 	}]);
 });
 
