@@ -18,6 +18,7 @@ import {
 	type SemanticCopyRevision,
 } from "../../../../../../rust/ad-script/semantic-copy-edit";
 import {
+	historicalPictureSelection,
 	locateSemanticPictureEdit,
 	planSemanticPictureEdit,
 	semanticPictureEditSearch,
@@ -218,11 +219,13 @@ async function prepareCopyEdit({
 async function preparePictureEdit({
 	run,
 	baseline,
+	reference,
 	signal,
 	status,
 }: {
 	run: SemanticRun;
 	baseline: SavedSemanticVersion;
+	reference?: SavedSemanticVersion;
 	signal: AbortSignal;
 	status: (message: string) => void;
 }) {
@@ -231,7 +234,6 @@ async function preparePictureEdit({
 	if (
 		command.kind === "fill" ||
 		command.kind === "restore" ||
-		command.kind === "reference" ||
 		command.kind === "copy" ||
 		!edit.target
 	)
@@ -247,23 +249,46 @@ async function preparePictureEdit({
 		"requestedSeconds" in command ? command.requestedSeconds : undefined;
 	const editInput = { version: baseline, target, requestedSeconds };
 	const { segment, window } = semanticPictureEditSearch(editInput);
-	status("正在查找原窗口内能放下的替换画面…");
-	const replaced =
-		target.kind === "replace"
-			? baseline.arrangement.segments
-					.find(({ id }) => id === target.segmentId)
-					?.selection.pictures.find(({ id }) => id === target.pictureId)
-			: undefined;
-	const selection = await scopedSelection({
-		run,
-		segment,
-		window,
-		manuscript: baseline.arrangement.copy.text,
-		copyRevision: baseline.arrangement.copy.revision,
-		signal,
-		replaceSource:
-			requestedSeconds === undefined ? replaced?.source : undefined,
-	});
+	let selection: SegmentSelection;
+	if (command.kind === "reference") {
+		if (!reference || !edit.sourceElementId)
+			throw new Error("找不到选定历史版本的原片区间。");
+		const [sourceTarget] = locateSemanticPictureEdit({
+			version: reference,
+			kind: "replace",
+			elementId: edit.sourceElementId,
+		});
+		if (
+			!sourceTarget ||
+			sourceTarget.kind !== "replace" ||
+			target.kind !== "replace"
+		)
+			throw new Error("历史画面的来源身份待核对。");
+		selection = historicalPictureSelection({
+			current: baseline,
+			target,
+			source: reference,
+			sourceTarget,
+		});
+	} else {
+		status("正在查找原窗口内能放下的替换画面…");
+		const replaced =
+			target.kind === "replace"
+				? baseline.arrangement.segments
+						.find(({ id }) => id === target.segmentId)
+						?.selection.pictures.find(({ id }) => id === target.pictureId)
+				: undefined;
+		selection = await scopedSelection({
+			run,
+			segment,
+			window,
+			manuscript: baseline.arrangement.copy.text,
+			copyRevision: baseline.arrangement.copy.revision,
+			signal,
+			replaceSource:
+				requestedSeconds === undefined ? replaced?.source : undefined,
+		});
+	}
 	const result = planSemanticPictureEdit({ ...editInput, selection });
 	const revised = result.arrangement.segments.find(
 		({ id }) => id === target.segmentId,
@@ -349,7 +374,7 @@ export async function executeSemanticRevision({
 			edit.summary = `已按 V${edit.request.sourceVersion} 的画面、字幕与原文恢复。`;
 		} else if (edit.request.kind === "copy")
 			await prepareCopyEdit({ run, baseline, signal, status });
-		else await preparePictureEdit({ run, baseline, signal, status });
+		else await preparePictureEdit({ run, baseline, reference, signal, status });
 		await saveSemanticRun(run);
 	}
 	const arrangement = run.arrangement!;

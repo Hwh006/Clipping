@@ -113,7 +113,7 @@ export function semanticEditRequest(
 	if (/^(?:怎么看|怎么|怎样|如何|能否|能不能|可不可以|为什么)/u.test(text))
 		return;
 	if (
-		/^(?:查询|查看|看一下|告诉我|说一下)?(?:这段|这里|当前|第.{1,8}段|[Vv]\s*\d+).{0,24}(?:用了哪|用的哪|用的是哪|画面来源|原片(?:来源|时码)|用了什么原片)/u.test(
+		/^(?:查询|查看|看一下|告诉我|说一下)?\s*(?:这段|这里|当前|第.{1,8}段|[Vv]\s*\d+).{0,24}(?:用了哪|用的哪|用的是哪|画面来源|原片(?:来源|时码)|用了什么原片)/u.test(
 			text,
 		)
 	) {
@@ -122,11 +122,33 @@ export function semanticEditRequest(
 		)[0];
 		return {
 			kind: "sources",
-			target: location(before.replace(version, "")),
+			target: location(
+				before
+					.replace(/^(?:查询|查看|看一下|告诉我|说一下)\s*/u, "")
+					.replace(version, "")
+					.trim(),
+			),
 			sourceVersion,
 		};
 	}
 	if (/[？?]/u.test(text.replace(quote, "…"))) return;
+	if (
+		sourceVersion &&
+		/^(?:回到|恢复到?|还原到?|退回到?|用).{0,12}[VvＶｖ]\s*\d+(?:\s*重新生成|的版本|版)?$/u.test(
+			text,
+		)
+	)
+		return { kind: "restore", sourceVersion, preview };
+	const reference =
+		/^(?:把|将)?(.+?)换(?:成|为)\s*[VvＶｖ]\s*\d+\s*(?:的)?(.+)$/u.exec(text);
+	if (sourceVersion && reference)
+		return {
+			kind: "reference",
+			target: location(reference[1]),
+			source: location(reference[2]),
+			sourceVersion,
+			preview,
+		};
 	const copy =
 		/^(?:把|将)?(?:文案(?:里|中的)?\s*)?[「『“‘"']([^」』”’"']+)[」』”’"']\s*(?:改成|改为|替换为|换成)\s*[「『“‘"']([^」』”’"']*)[」』”’"']$/u.exec(
 			text,

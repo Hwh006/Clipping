@@ -77,3 +77,23 @@ test("局部改稿保持用户引用和替换文字的精确边界", () => {
 	});
 	expect(semanticEditRequest("如何把「蟹」改成「鱼」")).toBeUndefined();
 });
+
+test("历史来源和当前目标分别解析，整版恢复使用指定版本", () => {
+	expect(semanticEditRequest("把开场弹簧那段换成 V1 的开合画面")).toEqual({
+		kind: "reference",
+		target: { query: "弹簧", segmentNumber: 1 },
+		source: { query: "开合" },
+		sourceVersion: 1,
+		preview: false,
+	});
+	expect(semanticEditRequest("回到 V1")).toEqual({
+		kind: "restore",
+		sourceVersion: 1,
+		preview: false,
+	});
+	expect(semanticEditRequest("查看 V1 画面来源")).toEqual({
+		kind: "sources",
+		target: {},
+		sourceVersion: 1,
+	});
+});
