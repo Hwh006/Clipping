@@ -105,6 +105,21 @@
 | AC02–AC05、AC18、V07–V09 · T07/T08 | 工作台，固定模型回包 | 在独立 Chrome 存储与本地开发服务运行 `node script/evals/v32-workbench.mjs`。先只发稿验证仅保存，后明确要求生成。八段写入 8 个画面和 19 个字幕元素，剪鱼缺片的食材段保留两条画面，整段缺画面的磁吸段保留 3 张可编辑字幕。实际场景修订 `c4c7c51f`，V1 只有一张卡，重开后可再次读到实际画面来源和两个时间基准。 | [工作台执行夹具](../../script/evals/v32-workbench.mjs) | 固定浏览器流程通过。实拍整稿播放、导出和两客户端写入待验收。 |
 | T01、T03–T08 固定回归 | Bun、Node、实际 WASM | `bun test rust/ad-script apps/web/src/lib/ad-runtime` 100 项通过。`node --test skills/registry.test.mjs script/ad-library/semantic-selection.test.mjs script/ad-library/verified-selection.test.mjs script/ad-v03-index.test.mjs` 22 项通过。`apps/web` 中运行 `bun test --preload ../../script/opencut-wasm-test-preload.mjs src/lib/ad-timeline/semantic.test.ts` 2 项通过，确认同一次调用只保存一次、停止和过期版本拒绝写入、保存失败回滚。 | [原生时间线夹具](../../apps/web/src/lib/ad-timeline/semantic.test.ts) · [查片回执夹具](../../script/ad-library/semantic-selection.test.mjs) | 固定回归通过。 |
 
+### 第三批实际执行
+
+2026-11-25，Classic `691131b` 上的 T09、T10、T13、T14，OpenFilm-Ads `a26a0a6`。在隔离开发服务和 Chrome 浏览器上下文运行 `node script/evals/v32-workbench.mjs`，使用同一份 13 行厨房剪刀采用稿、固定模型及素材回执、可解码的测试视频和实际 IndexedDB。保存版本和场景的结果由工作台读回。
+
+| 用例 | 执行与证据 | 状态 |
+| --- | --- | --- |
+| AC06、AC07、AC12、SK08、V02、V03 · T09 | 从 V1 只看换蟹方案。方案只跑一次目标查片，项目场景和版本记录不变。确认后 V2 修订 `2f91338a`，只有剪蟹换成新片段，剪鸡的源区间和位置保留。领域用例验证歧义位置、两秒与原窗冲突。原生用例验证取材时人工改动目标会拒绝写入。 | 固定工作台及异常夹具通过，实拍、手工改动后的交互和两客户端竞争待测。 |
+| AC08、SK02、SK04、SK11 · T10 | 从 V4 删除原文中的「蟹」。V5 修订 `27f213a2`，剪蟹元素移除，剪鸡和剪鱼的原片区间、成片位置及元素均保留。只请求食材段字幕，N4 查片次数未增加。领域用例分别验证相邻段指代改变及保持的处理。 | 固定工作台通过，真实模型改稿与语义复核待测。 |
+| AC09、AC10、V04、V05 · T13 | V4 修订 `96fee0aa`，来源字段为 V1，只更新蟹片段。V6 记录来源 V1，修订 `af3a2d84` 与 V1 一致，原片、字幕、实际元素和设置与原快照相同。原生夹具注入缺原片时读取历史并返回具体位置，未保存新场景。 | 固定工作台、历史快照和缺原片夹具通过。实拍及导出待测。 |
+| V11 · T14 | 从 V2 的「把缺的剪鱼补上」生成 V3 修订 `afe2c590`。鱼片段写入预留原窗，剪鸡和剪蟹的位置不动，对应缺项清除。原窗无空位、失败和停止另走领域或原生夹具。 | 固定工作台及异常夹具通过，上传真实补片素材联验待测。 |
+
+- 工作台最终读回 6 个成功版本和 5 个新增调整场景。V1 原快照及来源关联留存。[浏览器验收脚本](../../script/evals/v32-workbench.mjs)
+- `bun test rust/ad-script apps/web/src/lib/ad-runtime` 通过 113 项。Classic 素材与 Skill Node 回归通过 22 项。使用 `bun test --preload ./script/opencut-wasm-test-preload.mjs ./apps/web/src/lib/ad-timeline/semantic.test.ts` 的原生时间线测试通过 6 项。V3.1 Skill 路由烟测通过。 [换片与补片领域用例](../../rust/ad-script/semantic-picture-edit.test.ts) · [局部改稿领域用例](../../rust/ad-script/semantic-copy-edit.test.ts) · [原生写入和恢复用例](../../apps/web/src/lib/ad-timeline/semantic.test.ts)
+- 真实反向测试需要可保存的真实基线。第二批同一原稿中，食材段的真实区间比约 5.67 秒估时长，活动优惠段有技术回包阻断。前次实拍证据仍可用于复核 Q01、Q02，当前没有真实版本可用于反向联验。Q03 的扩窗仍待定。[此前实拍回执](evidence/kitchen-shears-n4-real.json)
+
 - 固定测试用于验证程序和工具契约。工作台回放用于验证入口、写入和实际工程。语义与画面质量用真实模型和实拍判定。结论按执行方式登记，缺实际证据的部分保留对应状态。
 - 验收交付至少留成功版号、真实时间线与来源回执，以及改动前后对照。生成失败或范围冲突时留状态、原因和版本数。实际性能指标按 PRD §4.5 留存，由试跑数据确定发布阈值。
 - Q01 的无段时码配音及窗口余量、Q02 的技术中断是否发布部分版、Q03 的扩窗执行规则仍待定。已明确行为照表验收。三个未定分支由 T12 补齐选择、输入、预期和证据，随后再登记其实施结果。

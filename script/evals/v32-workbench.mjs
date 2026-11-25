@@ -87,12 +87,12 @@ const asset = {
 	clipId: "fixture-clip",
 	sourceName: "fixture-scissors.mp4",
 };
-const selection = ({ projectId, taskId, copyRevision, segment }) => {
+const selection = ({ projectId, taskId, copyRevision, segment, window }) => {
 	const index = Number(segment.id.split("-")[1]) - 1;
 	const coverage = [];
 	const pictures = [];
 	for (const [position, target] of segment.targets.entries()) {
-		if (target.description === "剪鱼" || index === 4) {
+		if (!window && (target.description === "剪鱼" || index === 4)) {
 			coverage.push({
 				targetId: target.id,
 				status: "missing",
@@ -100,19 +100,33 @@ const selection = ({ projectId, taskId, copyRevision, segment }) => {
 			});
 			continue;
 		}
-		const sourceIn = 0.5 * position;
+		const sourceIn = window
+			? target.description === "剪鱼"
+				? 3.5
+				: 2.5
+			: 0.5 * position;
+		const picked = window
+			? {
+					...asset,
+					assetId: `source-edit-${target.id}`,
+					sourceName:
+						target.description === "剪鱼"
+							? "fixture-fish.mp4"
+							: "fixture-alt-crab.mp4",
+				}
+			: asset;
 		const id = target.id + ":picture";
 		pictures.push({
 			id,
-			source: { ...asset, sourceIn, sourceOut: sourceIn + 0.5 },
-			description: target.description + "（夹具）",
+			source: { ...picked, sourceIn, sourceOut: sourceIn + 0.5 },
+			description: target.description + (window ? "（调整夹具）" : "（夹具）"),
 			reason: "固定回包证据",
 			targetIds: [target.id],
 			evidence: [
 				{
 					id: position + 1,
-					assetId: asset.assetId,
-					publishedRunId: asset.publishedRunId,
+					assetId: picked.assetId,
+					publishedRunId: picked.publishedRunId,
 					requestedAtSec: sourceIn + 0.25,
 					frameAtSec: sourceIn + 0.25,
 					frameRef: "fixture-frame",
@@ -129,6 +143,13 @@ const selection = ({ projectId, taskId, copyRevision, segment }) => {
 		criteriaRevision: segment.criteriaRevision,
 		publishRevision: "fixture-publication",
 		pictures,
+		...(!window &&
+			index === 2 && {
+				pictureOffsets: pictures.map(({ id }, index) => ({
+					pictureId: id,
+					startSec: index,
+				})),
+			}),
 		coverage,
 	};
 };
@@ -171,11 +192,67 @@ await page.route("**/api/ad-runtime/semantic", async (route) => {
 			},
 		});
 	}
+	if (input.action === "reanalyze") {
+		const { baseline, range, replacement, copyRevision, criteriaRevision } =
+			input;
+		assert.equal(baseline.copy.text.slice(range.start, range.end), "蟹");
+		assert.equal(replacement, "");
+		const next = {
+			...baseline.copy,
+			text:
+				baseline.copy.text.slice(0, range.start) +
+				replacement +
+				baseline.copy.text.slice(range.end),
+			revision: copyRevision,
+		};
+		const delta = replacement.length - (range.end - range.start);
+		const segments = baseline.segments.map(
+			({
+				id,
+				range: original,
+				meaning,
+				targets,
+				criteriaRevision: priorRevision,
+				contextSegmentIds,
+			}) => {
+				const changed = id === "seg-3";
+				const shifted = original.start >= range.end;
+				const from = shifted ? original.start + delta : original.start;
+				const to = changed || shifted ? original.end + delta : original.end;
+				return {
+					id,
+					meaning,
+					contextSegmentIds,
+					range: { start: from, end: to },
+					text: next.text.slice(from, to),
+					criteriaRevision: changed ? criteriaRevision : priorRevision,
+					targets: changed
+						? targets.filter(({ description }) => description !== "剪蟹")
+						: targets,
+				};
+			},
+		);
+		return route.fulfill({
+			json: {
+				copy: next,
+				segments,
+				affectedSegmentIds: ["seg-3"],
+				changedTextSegmentIds: ["seg-3"],
+			},
+		});
+	}
 	assert.equal(input.action, "captions");
 	assert.equal(input.selections.length, 8);
+	if (input.captionSegmentIds)
+		assert.deepEqual(input.captionSegmentIds, ["seg-3"]);
 	return route.fulfill({
 		json: {
-			captions: captions(input.segments),
+			captions: captions(
+				input.segments.filter(
+					({ id }) =>
+						!input.captionSegmentIds || input.captionSegmentIds.includes(id),
+				),
+			),
 			skill: { name: "clip-selection", version: "11" },
 		},
 	});
@@ -194,7 +271,11 @@ await page.route("**/api/ad-library/**", async (route) => {
 			json: { taskId: input.taskId, status: "resolved", targetSkuId: skuId },
 		});
 	if (action === "select_semantic_segment") {
-		calls.push(action);
+		if (input.window) {
+			assert.equal(input.segment.id, "seg-3");
+			assert.equal(input.segment.targets.length, 1);
+			calls.push(`${action}:${input.segment.targets[0].description}`);
+		} else calls.push(action);
 		return route.fulfill({
 			json: {
 				selection: selection({
@@ -219,7 +300,8 @@ await page.route("**/api/ad-library/**", async (route) => {
 					sourceOut: source.sourceOut,
 					sourceAssetId: source.assetId,
 					sourceName: source.sourceName,
-					sourceUrl: "/api/ad-library/media?ref=fixture",
+					sourceUrl:
+						"/api/ad-library/media?ref=" + encodeURIComponent(source.assetId),
 					previewUrl: "",
 					outputKind: "clip_index",
 					label: "夹具画面",
@@ -230,10 +312,54 @@ await page.route("**/api/ad-library/**", async (route) => {
 	}
 	return route.fulfill({ json: { assets: [] } });
 });
+
+async function savedState(projectId) {
+	return page.evaluate(async (projectId) => {
+		const read = ({ name, store, key }) =>
+			new Promise((resolve, reject) => {
+				const open = indexedDB.open(name);
+				open.onerror = () => reject(open.error);
+				open.onsuccess = () => {
+					const db = open.result;
+					const rows = db.transaction(store).objectStore(store);
+					const request = key ? rows.get(key) : rows.getAll();
+					request.onsuccess = () => {
+						db.close();
+						resolve(request.result);
+					};
+					request.onerror = () => {
+						db.close();
+						reject(request.error);
+					};
+				};
+			});
+		const [records, project] = await Promise.all([
+			read({ name: "opencut-ad-storyboards", store: "storyboardWrites" }),
+			read({
+				name: "video-editor-projects",
+				store: "projects",
+				key: projectId,
+			}),
+		]);
+		return {
+			versions: records.filter((row) => row?.format === "semantic-cut-v1"),
+			scenes: project.scenes,
+		};
+	}, projectId);
+}
+
+const food = (version) =>
+	version.arrangement.segments.find(({ id }) => id === "seg-3");
+const sourceFor = (version, description) =>
+	food(version).selection.pictures.find((item) =>
+		item.description.startsWith(description),
+	)?.source;
+
 try {
 	await page.goto(origin + "/projects", { waitUntil: "domcontentloaded" });
 	await page.getByRole("button", { name: "创建第一个项目" }).click();
 	await page.waitForURL("**/editor/**");
+	const projectId = new URL(page.url()).pathname.split("/").at(-1);
 	const ai = page.getByLabel("AI 服务", { exact: true });
 	await ai.selectOption("codex");
 	const field = page.getByLabel("给剪辑 Agent 发消息");
@@ -271,27 +397,8 @@ try {
 	const dialog = page.getByRole("dialog", { name: /视频 V1/ });
 	await dialog.waitFor();
 	assert.match(await dialog.innerText(), /fixture-scissors\.mp4.*原片.*成片/);
-	const snapshot = await page.evaluate(
-		() =>
-			new Promise((resolve, reject) => {
-				const open = indexedDB.open("opencut-ad-storyboards");
-				open.onerror = () => reject(open.error);
-				open.onsuccess = () => {
-					const db = open.result;
-					const read = db
-						.transaction("storyboardWrites")
-						.objectStore("storyboardWrites")
-						.getAll();
-					read.onsuccess = () => {
-						db.close();
-						resolve(
-							read.result.filter((row) => row?.format === "semantic-cut-v1"),
-						);
-					};
-					read.onerror = () => reject(read.error);
-				};
-			}),
-	);
+	const initial = await savedState(projectId);
+	const snapshot = initial.versions;
 	assert.equal(snapshot.length, 1);
 	const version = snapshot[0];
 	assert.equal(version.arrangement.copy.text, copy);
@@ -311,6 +418,144 @@ try {
 		...Array(8).fill("select_semantic_segment"),
 		"captions",
 	]);
+	await page.keyboard.press("Escape");
+	const replyRows = page.locator('[data-role="assistant"]');
+	async function send(text, expected) {
+		const before = await replyRows.count();
+		await field.fill(text);
+		await field.press("Enter");
+		await page.waitForFunction(
+			(before) => {
+				const all = document.querySelectorAll('[data-role="assistant"]');
+				return (
+					all.length > before &&
+					["done", "error"].includes(
+						all[all.length - 1].getAttribute("data-state"),
+					)
+				);
+			},
+			before,
+			{ timeout: 90000 },
+		);
+		assert.match(await replyRows.last().innerText(), expected);
+		assert.equal(await replyRows.last().getAttribute("data-state"), "done");
+	}
+	const originalChicken = sourceFor(version, "剪鸡");
+	const originalCrab = sourceFor(version, "剪蟹");
+	await send(
+		"只看换片方案：把剪蟹那段换掉",
+		/V1 的调整方案[\s\S]*fixture-alt-crab\.mp4 原片 2\.5–3 秒/,
+	);
+	assert.deepEqual(
+		await savedState(projectId),
+		initial,
+		"preview must preserve every saved version and project scene",
+	);
+	assert.equal(calls.at(-1), "select_semantic_segment:剪蟹");
+	await send("确认执行方案", /已保存视频 V2/);
+	let state = await savedState(projectId);
+	const v2 = state.versions.find(({ number }) => number === 2);
+	assert.equal(state.scenes.length, initial.scenes.length + 1);
+	assert.equal(
+		calls.filter((item) => item === "select_semantic_segment:剪蟹").length,
+		1,
+		"confirm should use exactly the preview's candidate",
+	);
+	assert.equal(sourceFor(v2, "剪蟹").sourceName, "fixture-alt-crab.mp4");
+	assert.deepEqual(
+		v2.segmentElements[2].subtitles,
+		version.segmentElements[2].subtitles,
+	);
+	assert.deepEqual(
+		v2.segmentElements[2].pictures.map(({ elementId, timeline }) => ({
+			elementId,
+			timeline,
+		})),
+		version.segmentElements[2].pictures.map(({ elementId, timeline }) => ({
+			elementId,
+			timeline,
+		})),
+	);
+	assert.deepEqual(sourceFor(v2, "剪鸡"), originalChicken);
+	await send("把缺的剪鱼补上", /已保存视频 V3/);
+	state = await savedState(projectId);
+	const v3 = state.versions.find(({ number }) => number === 3);
+	assert.equal(sourceFor(v3, "剪鱼").sourceName, "fixture-fish.mp4");
+	assert.deepEqual(
+		food(v3).selection.pictures.map(({ description }) =>
+			description.slice(0, 2),
+		),
+		["剪鸡", "剪鱼", "剪蟹"],
+	);
+	assert.equal(
+		food(v3).selection.coverage.find(
+			({ targetId }) => targetId === "seg-3:target:2",
+		).status,
+		"covered",
+	);
+	assert.deepEqual(
+		v3.segmentElements[2].pictures.filter(({ elementId }) =>
+			v2.segmentElements[2].pictures.some(
+				(prior) => prior.elementId === elementId,
+			),
+		),
+		v2.segmentElements[2].pictures,
+	);
+	assert.deepEqual(
+		v3.segmentElements[2].subtitles,
+		version.segmentElements[2].subtitles,
+	);
+	await send("把剪蟹那段换成 V1 的剪蟹画面", /已保存视频 V4/);
+	state = await savedState(projectId);
+	const v4 = state.versions.find(({ number }) => number === 4);
+	assert.equal(v4.sourceVersionNumber, 1);
+	assert.deepEqual(sourceFor(v4, "剪蟹"), originalCrab);
+	assert.deepEqual(sourceFor(v4, "剪鱼"), sourceFor(v3, "剪鱼"));
+	assert.deepEqual(
+		v4.segmentElements[2].subtitles,
+		version.segmentElements[2].subtitles,
+	);
+	await send("删掉「蟹」", /已保存视频 V5/);
+	state = await savedState(projectId);
+	const v5 = state.versions.find(({ number }) => number === 5);
+	assert.equal(v5.arrangement.copy.text, copy.replace("蟹", ""));
+	assert.equal(sourceFor(v5, "剪蟹"), undefined);
+	assert.deepEqual(sourceFor(v5, "剪鸡"), originalChicken);
+	assert.deepEqual(sourceFor(v5, "剪鱼"), sourceFor(v4, "剪鱼"));
+	assert.deepEqual(
+		v5.segmentElements
+			.filter(({ segmentId }) => segmentId !== "seg-3")
+			.flatMap(({ pictures, subtitles }) => [
+				pictures,
+				subtitles.map(({ elementId, timeline }) => ({ elementId, timeline })),
+			]),
+		v4.segmentElements
+			.filter(({ segmentId }) => segmentId !== "seg-3")
+			.flatMap(({ pictures, subtitles }) => [
+				pictures,
+				subtitles.map(({ elementId, timeline }) => ({ elementId, timeline })),
+			]),
+	);
+	await send("回到 V1", /已保存视频 V6/);
+	state = await savedState(projectId);
+	const v6 = state.versions.find(({ number }) => number === 6);
+	assert.equal(v6.sourceVersionNumber, 1);
+	assert.deepEqual(v6.arrangement.copy, version.arrangement.copy);
+	assert.deepEqual(v6.segmentElements, version.segmentElements);
+	assert.deepEqual(v6.snapshot.settings, version.snapshot.settings);
+	assert.deepEqual(
+		state.versions.find(({ number }) => number === 1),
+		version,
+		"restore and local edits must preserve the historical V1 record",
+	);
+	assert.equal(state.versions.length, 6);
+	assert.equal(state.scenes.length, initial.scenes.length + 5);
+	assert.deepEqual(calls.slice(10), [
+		"select_semantic_segment:剪蟹",
+		"select_semantic_segment:剪鱼",
+		"reanalyze",
+		"captions",
+	]);
 	console.log(
 		JSON.stringify({
 			projectId: version.arrangement.projectId,
@@ -318,6 +563,13 @@ try {
 			version: version.number,
 			sceneId: version.sceneId,
 			revision: version.revision,
+			versions: state.versions.map(
+				({ number, revision, sourceVersionNumber }) => ({
+					number,
+					revision,
+					sourceVersionNumber,
+				}),
+			),
 			segments: version.segmentElements.map(
 				({ segmentId, pictures, subtitles }) => ({
 					segmentId,
