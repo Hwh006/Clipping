@@ -57,6 +57,7 @@ import { RuntimeEvents } from "./runtime-events";
 import { imageDataUrl } from "@/media/image-data-url";
 import { readDraftCheckpoint, pauseTurn, pausedAt, continueTurn } from "@/lib/ad-runtime/storage";
 import { loadProjectQueue } from "./project-queue";
+import { readSemanticRun, type SemanticCard } from "./semantic-ledger";
 import "./chat-sidebar.css";
 
 type Role = "user" | "assistant";
@@ -66,6 +67,8 @@ interface ClipLink {
 }
 type ShotReference = { taskId: string; revision: number; shotId: string };
 interface Reply extends ProjectReply {
+	semanticCard?: SemanticCard;
+	semanticQueued?: boolean;
 	shotReference?: ShotReference;
 	waitingSlot?: WaitingSlot;
 	choices?: SlotChoice[];
@@ -144,6 +147,7 @@ export interface ChatTurn {
 	linkedTaskId?: string;
 	images?: { dataUrl: string }[];
 	pendingBrief?: PendingAdBrief;
+	selectedSlot?: { field: WaitingSlot["field"]; id: string };
 	messageId: string;
 	choice?: { pending: PendingProjectChoice; projectId: string };
 }
@@ -164,6 +168,7 @@ export interface ChatSidebarProps {
 	captureFrame?: () => Promise<string>;
 	versionTasks: AdTask[];
 	onOpenTask: (input: { selected?: string; version?: number }) => void;
+	onOpenSemantic: (card: SemanticCard) => void;
 	collapsed: boolean;
 	onFold: (value: boolean) => void;
 	catalog: AdCatalog;
@@ -349,9 +354,9 @@ function QueueRecovery({
 	}, [onRecover]);
 	useEffect(() => {
 		let active = true;
-		void Promise.all([loadProjectQueue(sourceId), readDraftCheckpoint(sourceId), pausedAt(sourceId), editorTurnOperation({ projectId, messageId: sourceId })])
-			.then(([queue, checkpoint, paused, native]) => {
-				if (!active || (!native && queue?.conversationId !== chatId && checkpoint?.conversationId !== chatId)) return;
+		void Promise.all([loadProjectQueue(sourceId), readDraftCheckpoint(sourceId), pausedAt(sourceId), editorTurnOperation({ projectId, messageId: sourceId }), readSemanticRun({ projectId, operationId: sourceId })])
+			.then(([queue, checkpoint, paused, native, semantic]) => {
+				if (!active || (!native && queue?.conversationId !== chatId && checkpoint?.conversationId !== chatId && semantic?.chatId !== chatId)) return;
 				setAvailable(true);
 				if (automatic && !paused && !disabled && !attempted.current) {
 					attempted.current = true;
@@ -386,6 +391,7 @@ function ProjectChat({
 	onResume,
 	onStop,
 	onOpenTask,
+	onOpenSemantic,
 	versionTasks,
 	collapsed,
 	onFold,
@@ -1107,6 +1113,7 @@ function ProjectChat({
 					linkedTaskId: chosenDraft ?? (startsProduction ? undefined : binding?.draftId),
 					images: images.map(({ dataUrl }) => ({ dataUrl })),
 					pendingBrief: candidate && base?.brief ? base.brief : undefined,
+					selectedSlot: candidate && typeof candidate !== "boolean" && slot ? { field: slot.field, id: candidate.id } : undefined,
 				})));
 			runner.signal.throwIfAborted();
 			const draft = result.taskId
@@ -1193,7 +1200,8 @@ function ProjectChat({
 										...result,
 										...(resolvedProductionId && { productionId: resolvedProductionId }),
 										waitingSlot: finishSlot,
-										state: "done",
+										state: result.semanticQueued ? "running" : "done",
+										...(result.semanticQueued && { sourceMessageId: messageId }),
 										projectId: targetId,
 										projectName: targetName,
 										runId,
@@ -1231,7 +1239,8 @@ function ProjectChat({
 				// Keep that reply recoverable under its original user message.
 				if (
 					!alive.current &&
-					((await readDraftCheckpoint(sourceMessageId).catch(() => undefined)) ||
+					((await readSemanticRun({ projectId: targetId, operationId: sourceMessageId }).catch(() => undefined)) ||
+						(await readDraftCheckpoint(sourceMessageId).catch(() => undefined)) ||
 						(await loadProjectQueue(sourceMessageId).catch(() => undefined)))
 				)
 					return;
@@ -1513,7 +1522,7 @@ function ProjectChat({
 													automatic={m.state === "running"}
 													sourceId={m.sourceMessageId}
 													chatId={current.id}
-													disabled={working}
+													disabled={working || (m.semanticQueued === true && m.projectId !== projectId)}
 													onRecover={(explicit) =>
 														void recover({ chat: current, message: m, explicit })
 													}
@@ -1641,6 +1650,12 @@ function ProjectChat({
 												<figcaption>{img.name}</figcaption>
 											</figure>
 										))}
+										{m.semanticCard && (
+											<button type="button" className="ad-chat-card" onClick={() => {
+												if (m.projectId === projectId) onOpenSemantic(m.semanticCard!);
+												else location.assign("/editor/" + encodeURIComponent(m.projectId) + "?videoTask=" + encodeURIComponent(m.semanticCard!.taskId) + "&videoVersion=" + m.semanticCard!.number);
+											}}><Film /><span>查看视频 V{m.semanticCard.number}</span><ChevronRight /></button>
+										)}
 										{m.taskId &&
 											(m.versionNumber || current?.messages.findLast(
 												(item) =>

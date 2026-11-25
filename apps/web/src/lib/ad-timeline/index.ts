@@ -55,8 +55,8 @@ async function publish({
 		? before.map((item) => (item.id === scene.id ? scene : item))
 		: [...before, scene];
 	editor.scenes.setScenes({ scenes, activeSceneId: previousScene.id });
-	await editor.scenes.switchToScene({ sceneId: scene.id });
 	try {
+		await editor.scenes.switchToScene({ sceneId: scene.id });
 		await editor.project.saveCurrentProject({ throwOnError: true });
 	} catch (error) {
 		// A failed commit is retryable. Do not roll back a later native edit.
@@ -78,6 +78,8 @@ async function publish({
 	}
 	return describeScene({ scene, assets: editor.media.getAssets() });
 }
+
+export { publish as publishAdTimeline };
 
 const pending = new Map<string, Promise<AdTimelineReceipt>>();
 type GenerateParams = {

@@ -17,7 +17,8 @@ import { firstFrame } from "./thumbnail.mjs";
 import { initializeHome } from "./seed.mjs";
 import { verifiedSelection } from "./verified-selection.mjs";
 import { shotSelections } from "./shot-selections.mjs";
-import { preprocessingSkill, legacySelectionPrompt, clipSelectionSkill } from "../../skills/registry.mjs";
+import { preprocessingSkill, legacySelectionPrompt, clipSelectionSkill, activateDialogueSkill } from "../../skills/registry.mjs";
+import { semanticSource, selectSemanticSegment } from "../../rust/ad-script/semantic-selection.mjs";
 import { aiRouteForRequest, deepseekCredential } from "../ad-runtime/ai-settings.mjs";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
@@ -63,7 +64,7 @@ const sessionCommands = new Set([
 ]);
 
 const modelCommands = new Set([
-	"getMediaProfile", "saveMediaProfile", "find_clips", "select_shot", "verifyAuthorizedTrim",
+	"getMediaProfile", "saveMediaProfile", "find_clips", "select_shot", "select_semantic_segment", "verifyAuthorizedTrim",
 	"bindAsset", "asset_bind", "process_footage", "asset_process", "listAffectedAssets", "refreshAffectedAssets",
 ]);
 
@@ -195,6 +196,10 @@ async function openLibrary() {
 		CREATE TABLE IF NOT EXISTS opencut_asset_cleanup (
 			assetId TEXT PRIMARY KEY, paths TEXT NOT NULL
 		);
+		CREATE TABLE IF NOT EXISTS opencut_semantic_selection (
+			projectId TEXT NOT NULL, taskId TEXT NOT NULL, segmentId TEXT NOT NULL, inputHash TEXT NOT NULL,
+			receipt TEXT NOT NULL, PRIMARY KEY (projectId, taskId, segmentId, inputHash)
+		);
 	`);
 	const currentSelectionRange = db.prepare(`
 		SELECT 1 FROM ad_asset a WHERE a.projectId=? AND a.assetId=? AND a.publishedRunId=?
@@ -218,22 +223,33 @@ async function openLibrary() {
 			!!currentSelectionRange.get(id, range.assetId, range.publishRevision, projectId),
 	});
 	const authorizedFrameRead = Symbol("本镜已受理的补抽请求");
+	async function readSelectionFrames(body, projectId, signal) {
+		const result = await command("get_frames", { ...body, [authorizedFrameRead]: true }, projectId, signal);
+		if (result.assetId !== body.assetId || result.publishedRunId !== body.publishedRunId)
+			throw Object.assign(error("读帧期间素材索引已更新。", 409), { extra: { code: "QUERY_CHANGED" } });
+		return Promise.all(result.frames.map(async (frame) => {
+			if (!frame.frameRef) return frame;
+			const ref = new URL(frame.frameRef, "http://localhost").searchParams.get("ref");
+			return { ...frame, bytes: await readFile(inside(library.path, ref), { signal }).catch((failure) => {
+				if (body.protocol === "v3.2" && failure.code === "ENOENT") return undefined;
+				throw failure;
+			}) };
+		}));
+	}
 	const verified = verifiedSelection({
 		db, validateContinuousRange, skill: clipSelectionSkill,
 		current: (projectId, clip) => !!currentSelectionRange.get(id, clip.assetId, clip.publishRevision, projectId),
 		browse: (projectId, targetSkuId, signal) => command("clip_search", { targetSkuId }, projectId, signal),
 		model: (args, profile) => requestLunaStructured({ ...args, profile, schemaName: "shot_selection_step",
 			resolveDeepSeekKey: async (credentialRef) => (await deepseekCredential(credentialRef)).key }),
-		getFrames: async ({ asset, times, supplement, window, signal }, projectId, skuId) => {
-			const result = await command("get_frames", { assetId: asset.assetId, publishedRunId: asset.publishedRunId,
-				times, supplement, skuId, window, [authorizedFrameRead]: true }, projectId, signal);
-			if (result.publishedRunId !== asset.publishedRunId) throw error("读帧期间素材索引已更新。", 409);
-			return Promise.all(result.frames.map(async (frame) => {
-				if (!frame.frameRef) return frame;
-				const ref = new URL(frame.frameRef, "http://localhost").searchParams.get("ref");
-				return { ...frame, bytes: await readFile(inside(library.path, ref), { signal }) };
-			}));
-		},
+		getFrames: ({ asset, times, supplement, window, signal }, projectId, skuId) =>
+			readSelectionFrames({ assetId: asset.assetId, publishedRunId: asset.publishedRunId, times, supplement, skuId, window }, projectId, signal),
+	});
+	const loadSemanticSelection = db.prepare("SELECT receipt FROM opencut_semantic_selection WHERE projectId=? AND taskId=? AND segmentId=? AND inputHash=?");
+	const saveSemanticSelection = db.prepare("INSERT INTO opencut_semantic_selection VALUES (?,?,?,?,?) ON CONFLICT(projectId,taskId,segmentId,inputHash) DO UPDATE SET receipt=excluded.receipt");
+	const runningSemanticSelections = new Set();
+	const inspectSemanticSource = (index, source, projectId) => semanticSource({ index, source, validateContinuousRange,
+		current: (clip) => !!currentSelectionRange.get(id, clip.assetId, clip.publishRevision, projectId),
 	});
 	async function purgeCopies(assetIds) {
 		const pending = db.prepare("SELECT paths FROM opencut_asset_cleanup WHERE assetId=?");
@@ -347,7 +363,82 @@ async function openLibrary() {
 			});
 	}
 
+	function semanticScope(body, projectId) {
+		const { taskId, skuId } = body;
+		if (![projectId, taskId, skuId].every((value) => typeof value === "string" && value.trim() && value.length <= 256))
+			throw error("语义查片需要当前项目、制作任务和商品规格。", 422);
+		requireTaskScope(projectId, taskId, skuId);
+		const excludedAssetIds = stringList(body.excludedAssetIds, "排除素材");
+		return { protocol: "v3.2", taskId, skuId, excludedAssetIds };
+	}
+	async function selectSegment(body, projectId, signal, aiProfile) {
+		const scope = semanticScope(body, projectId);
+		const { segment, manuscript, copyRevision, contextSegments, window } = body;
+		const taskId = body.productionTaskId ?? scope.taskId;
+		if (typeof taskId !== "string" || !taskId.trim() || taskId.length > 256 ||
+			!Number.isSafeInteger(copyRevision) || copyRevision < 0 ||
+			typeof manuscript !== "string" || manuscript.length > 20000 ||
+			!segment || typeof segment.id !== "string" || !segment.id.trim() || segment.id.length > 256 ||
+			!Number.isSafeInteger(segment.criteriaRevision) || segment.criteriaRevision < 0 ||
+			typeof segment.text !== "string" || !segment.text.trim() || typeof segment.meaning !== "string" || !segment.meaning.trim() ||
+			!Number.isSafeInteger(segment.range?.start) || !Number.isSafeInteger(segment.range?.end) ||
+			segment.range.start < 0 || segment.range.end <= segment.range.start || segment.range.end > manuscript.length ||
+			manuscript.slice(segment.range.start, segment.range.end) !== segment.text ||
+			!Array.isArray(segment.targets) || !segment.targets.length || segment.targets.length > 100 ||
+			segment.targets.some((target) => !target || typeof target.id !== "string" || !target.id.trim() || target.id.length > 256 ||
+				typeof target.description !== "string" || !target.description.trim() || target.description.length > 2000 ||
+				!["must", "support", "flexible"].includes(target.level) || !Array.isArray(target.tags) || target.tags.length > 4 ||
+				target.tags.some((tag) => typeof tag !== "string" || !tag.trim())) ||
+			new Set(segment.targets.map(({ id }) => id)).size !== segment.targets.length ||
+			(contextSegments != null && (!Array.isArray(contextSegments) || contextSegments.length > 150)) ||
+			(window != null && (!Number.isFinite(window.startSec) || !Number.isFinite(window.endSec) || window.startSec < 0 || window.endSec <= window.startSec)))
+			throw error("采用稿范围、段修订或画面目标不完整。", 422);
+		const key = [projectId, taskId, segment.id];
+		const activeKey = JSON.stringify(key);
+		if (runningSemanticSelections.has(activeKey)) throw error("本段查片仍在执行中。", 409);
+		runningSemanticSelections.add(activeKey);
+		try {
+			const skill = activateDialogueSkill("clip-selection", "v3.2");
+			const profile = await media.execute(library, "getMediaProfile", {}, { aiProfile });
+			const inputHash = createHash("sha256").update(JSON.stringify([scope, copyRevision, manuscript, segment, contextSegments, window,
+				skill.version, skill.body, profile.modelId, profile.aiRevision])).digest("hex");
+			const past = loadSemanticSelection.get(...key, inputHash);
+			const result = await selectSemanticSegment({
+				scope: { projectId, taskId, copyRevision }, segment, manuscript, contextSegments, window, signal, skill,
+				prior: past ? JSON.parse(past.receipt) : undefined,
+				checkpoint: (receipt) => saveSemanticSelection.run(...key, inputHash, JSON.stringify(receipt)),
+				search: ({ terms, tags, signal }) => command("clip_search", { ...scope, terms, tags }, projectId, signal),
+				readFrames: ({ asset, times, supplement, window, signal }) => readSelectionFrames({ ...scope,
+					assetId: asset.assetId, publishedRunId: asset.publishedRunId, times, supplement, window }, projectId, signal),
+				inspect: (index, source) => inspectSemanticSource(index, source, projectId),
+				decide: (args) => requestLunaStructured({ ...args, profile, schemaName: "semantic_segment_step",
+					resolveDeepSeekKey: async (reference) => (await deepseekCredential(reference)).key }),
+			});
+			return { ...result, mediaModel: { id: profile.modelId, revision: profile.aiRevision,
+				provider: profile.transport === "codex" ? "codex" : profile.providerRef } };
+		} finally {
+			runningSemanticSelections.delete(activeKey);
+		}
+	}
+
 	async function command(name, body, editorProject, signal, aiProfile) {
+		if (name === "select_semantic_segment") return selectSegment(body, editorProject, signal, aiProfile);
+		if (name === "inspect_semantic_picture") {
+			const scope = semanticScope(body, editorProject);
+			const source = body.source;
+			if (!source || source.skuId !== scope.skuId || ![source.clipId, source.assetId, source.sourceFingerprint, source.publishedRunId]
+				.every((value) => typeof value === "string" && value.trim())) throw error("采用片段的规格或原片身份不完整。", 422);
+			const index = await command("clip_search", scope, editorProject, signal);
+			try {
+				const { clip, asset, identity } = inspectSemanticSource(index, source, editorProject);
+				return { clip: { id: clip.segmentId, skuId: clip.skuId, productId: clip.productId ?? index.productFacts?.productId,
+					label: clip.description, sourceName: asset.sourceName, sourceAssetId: asset.assetId, sourceUrl: asset.sourceUrl,
+					previewUrl: "", outputKind: "clip_index", sourceIn: identity.sourceIn, sourceOut: identity.sourceOut, tags: clip.tags } };
+			} catch (failure) {
+				const code = failure.extra?.code ?? failure.code ?? "INVALID_SELECTION";
+				throw Object.assign(error(failure.message, code === "QUERY_CHANGED" ? 409 : 422), { extra: { code } });
+			}
+		}
 		if (name === "select_shot") {
 			const profile = await media.execute(library, "getMediaProfile", {}, { aiProfile });
 			return verified.select(editorProject, body, signal, profile);

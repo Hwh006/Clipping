@@ -52,6 +52,22 @@ test(
 				output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(value) }] }],
 			});
 			const requestShape = request.text.format.schema.properties;
+			if (requestShape.action?.enum?.includes("clip_search")) {
+				const payload = JSON.parse(content[0].text);
+				assert.match(request.instructions, /N4 文案配画面与初剪编排/);
+				const { activeTarget, candidates, images } = payload;
+				const asset = candidates.find(({ sourceName }) => sourceName === (activeTarget.id === "structure" ? "structure.mp4" : "handle.mp4"));
+				const evidence = images.filter(({ assetId }) => assetId === asset.assetId);
+				const base = { action: "resolve", assetId: "", publishedRunId: "", times: [], terms: [], supplement: false,
+					outcome: "", detail: "", pictures: [] };
+				if (!evidence.length) return reply({ ...base, action: "get_frames", assetId: asset.assetId,
+					publishedRunId: asset.publishedRunId, times: [0.5, 1.1] });
+				assert.equal(content.length, images.length + 1);
+				assert.ok(content.slice(1).every((image) => image.image_url.startsWith("data:image/jpeg;base64,")));
+				return reply({ ...base, outcome: "covered", pictures: [{ assetId: asset.assetId, publishedRunId: asset.publishedRunId,
+					sourceIn: 0.5, sourceOut: 1.75, description: "固定回包的独立区间", reason: "宿主供给真实 JPEG",
+					evidenceIds: evidence.map(({ id }) => id), startOffsetSec: activeTarget.id === "structure" ? 0 : 1.25 }] });
+			}
 			if (requestShape.assetMatches || requestShape.selected) {
 				assert.equal(content.length, 1);
 				const payload = JSON.parse(content[0].text);
@@ -393,6 +409,28 @@ test(
 			const missingFrame = await command("get_frames", frameInput);
 			assert.deepEqual(missingFrame.frames, [{ requestedAtSec: 0.51, frameAtSec: 1, frameRef: null }]);
 			assert.equal(requests.length, callsBefore, "查询、排序和取帧不调用模型");
+			const manuscript = "核对结构和握柄。";
+			const selectionInput = { ...scope, copyRevision: 1, manuscript, segment: { id: "demo", text: manuscript,
+				range: { start: 0, end: manuscript.length }, meaning: "展示结构与握柄", criteriaRevision: 2,
+				targets: [{ id: "structure", level: "must", tags: [], description: "看见结构" },
+					{ id: "handle", level: "support", tags: [], description: "看见握柄" }] } };
+			const verified = await command("select_semantic_segment", selectionInput);
+			assert.equal(verified.skillVersion, "11");
+			assert.deepEqual(verified.selection.coverage.map(({ status }) => status), ["covered", "covered"]);
+			assert.deepEqual(verified.selection.pictures.map(({ source }) => source.sourceName), ["structure.mp4", "handle.mp4"]);
+			assert.deepEqual(verified.selection.pictureOffsets.map(({ startSec }) => startSec), [0, 1.25]);
+			assert.ok(verified.selection.pictures.every(({ evidence }) => evidence.length === 2 && evidence.every((ref) => !ref.bytes)));
+			const inspectInput = { ...scope, source: verified.selection.pictures[0].source };
+			const { clip } = await command("inspect_semantic_picture", inspectInput);
+			assert.equal(clip.productId, product.productId);
+			assert.equal((await send(clip.sourceUrl)).status, 200);
+			assert.deepEqual([clip.sourceIn, clip.sourceOut], [0.5, 1.75]);
+			await checkError("inspect_semantic_picture", { ...inspectInput, excludedAssetIds: [clip.sourceAssetId] }, 409, "QUERY_CHANGED");
+			const n4Calls = requests.length;
+			const repeated = await command("select_semantic_segment", selectionInput);
+			assert.deepEqual(repeated.selection, verified.selection);
+			assert.ok(repeated.trace.some(({ tool }) => tool === "checkpoint_resume"));
+			assert.equal(requests.length, n4Calls, "相同条件复用已核对目标");
 			indexDescriptions = { summary: "可见弹簧结构", segment: "手柄开合" };
 			await command("bindAsset", {
 				assetId: selected.assetId, skuId: otherSku.skuId, expectedBindingRevision: mechanism.bindingRevision,

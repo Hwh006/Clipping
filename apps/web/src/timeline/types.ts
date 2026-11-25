@@ -38,6 +38,7 @@ export interface VideoTrack extends BaseTrack {
 	adCanvasSize?: import("@/project/types").TCanvasSize;
 	adAdjustment?: import("@/lib/ad-timeline/adjustments").TimelineAdjustment;
 	adGeneration?: { operationId: string; storyboardRevision: number; revision: string; settings?: import("@/project/types").TProjectSettings };
+	adSemanticGeneration?: import("@/lib/ad-timeline/types").SemanticGenerationMarker;
 	adRollback?: { operationId: string; sourceId: string; sceneId: string; revision: string };
 	type: "video";
 	elements: (VideoElement | ImageElement)[];

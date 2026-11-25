@@ -3,7 +3,7 @@ import { aiRequestHeaders, loadAiSettings } from "@/lib/ad-runtime/ai-settings-c
 
 const base = "/api/ad-library";
 const MEDIA_CHUNK_SIZE = 8 * 1024 * 1024;
-const modelCommands = new Set(["verifyAuthorizedTrim", "find_clips", "select_shot", "bindAsset", "asset_bind", "process_footage", "asset_process", "refreshAffectedAssets"]);
+const modelCommands = new Set(["verifyAuthorizedTrim", "find_clips", "select_shot", "select_semantic_segment", "bindAsset", "asset_bind", "process_footage", "asset_process", "refreshAffectedAssets"]);
 
 export class ApiError extends Error {
 	constructor(public body: { error?: string; code?: string; field?: string }) {

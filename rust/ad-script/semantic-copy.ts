@@ -70,7 +70,9 @@ export class VisualNeedLocationError extends Error {
 }
 
 /** Match the exact quote first and let a caller-supplied range resolve identical occurrences. */
-export function visualNeedRanges(copy: SemanticCopy): CopyRange[] {
+export function visualNeedRanges(
+	copy: Pick<SemanticCopy, "text" | "visualNeeds">,
+): CopyRange[] {
 	return (copy.visualNeeds ?? []).map(({ line, range }, index) => {
 		if (
 			range &&
@@ -114,7 +116,13 @@ export function readSemanticCopy(
 	const { segments: proposed } = record(raw);
 	if (!Array.isArray(proposed) || !proposed.length || proposed.length > 150)
 		throw new Error("文案理解未返回有效的语义分段。");
-	const availableTags = new Set(catalogTags);
+	const availableTags = new Set(
+		catalogTags.filter(
+			(tag) =>
+				!tag.startsWith("内容类别/") ||
+				/^内容类别\/(操作呈现|展示呈现)\/.+/u.test(tag),
+		),
+	);
 	const segments: SemanticSegment[] = [];
 	let start = 0;
 	for (const value of proposed) {
@@ -173,8 +181,7 @@ export function readSemanticCopy(
 							segment.range.end >= range.end)) &&
 					segment.targets.some(
 						(target) =>
-							target.level === "must" &&
-							target.description.includes(description),
+							target.level === "must" && target.description === description,
 					),
 			)
 		)
@@ -204,7 +211,11 @@ export function readSemanticCopy(
 			const target = segment.targets.find(
 				(target) =>
 					target.level === "must" &&
-					target.description.includes(requirement.description),
+					target.description === requirement.description &&
+					!input.shotRequests.some(
+						({ description }) => description === target.description,
+					) &&
+					!target.visualNeedIndices?.length,
 			);
 			if (target)
 				target.visualNeedIndices = [

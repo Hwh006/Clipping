@@ -94,6 +94,17 @@
 | WF01、SK09 · T05 局部 | 固定索引与合成原片 | 同上，固定解析结果、FFmpeg 生成视频 | `node --test skills/registry.test.mjs script/ad-library/verified-selection.test.mjs script/ad-v03-index.test.mjs` | 20 项通过。空标签下三个同规格原片的描述排名为 6、2、2。排除项及异规格未进入候选，未发布的素材保留实际失败状态。请求 0.51 秒回实际 1 秒取帧，帧文件缺失可区分，重绑发布后旧索引取帧返回 `QUERY_CHANGED`。 | [素材工具夹具](../../script/ad-v03-index.test.mjs) | 固定索引及实际帧文件通过，实拍与模型待验收 |
 | WF01 · T05 相邻引擎回归 | 固定索引与合成原片 | OpenFilm-Ads `a26a0a6` | 在 OpenFilm-Ads 执行 `PATH="$PWD/packages/openfilm/.dev/tools/bin:$PATH" node --test --test-name-pattern='publishes and queries source indexes' packages/openfilm/studio/server/ad-media.test.mjs` | 1 项通过，验证索引原子发布、失败保留先前发布及真实帧读取。 | [引擎发布夹具](../../../OpenFilm-Ads/packages/openfilm/studio/server/ad-media.test.mjs) | 固定回归通过 |
 
+### 第二批实际执行
+
+2026-11-25，Classic `c27c870` 上的第二批接线，OpenFilm-Ads `a26a0a6`。浏览器夹具和真实模型分别执行。真实查片使用隔离素材库，沿用现有测试批次 SKU，规格标记仍为待核对。
+
+| 用例 | 方式 | 执行动作和结果 | 证据 | 判断 |
+| --- | --- | --- | --- | --- |
+| AC01、SK03 · T04 | 真实 N3 | `prepareSemanticCopy` 实际启用 `storyboard` v14，经 Codex CLI 文本模型读取用户提供的 13 行原稿及模拟目录。八段边界为 `[0,23)、[23,38)、[38,75)、[75,116)、[116,161)、[161,191)、[191,219)、[219,254)`，拼接逐字还原。第 3 段保留「这样剪食材」铺垫、鸡鱼蟹三个画面目标和对第 2 段的指代。 | [准确原稿与模型回包夹具](../../apps/web/src/lib/ad-runtime/semantic-copy-preparation.test.ts) | 分行原稿真实文本验证通过。N2 真实生成和新版多排版复测待执行。 |
+| SK05–SK07、SK09–SK12 · T06 | 真实 N4 与实拍 | `select_semantic_segment` 启用 `clip-selection` v11 和 Codex `gpt-5.6-sol`。六段覆盖、一段部分覆盖、一段技术阻断。9 条采用区间逐条通过 `inspect_semantic_picture` 回读。第 3 段三条源区间合计 17.195 秒，口播估窗约 5.67 秒。第 5 段看见带套剪刀贴回并松手，缺裸剪刀插入刀套。第 7 段找到包装展示候选，模型回包未通过证据校验。 | [真实原片、时码、轨迹及人工复核](evidence/kitchen-shears-n4-real.json) | 查片证据已记录，真实整稿未发布。T12 仍需给出超估时和技术中断的交付行为。 |
+| AC02–AC05、AC18、V07–V09 · T07/T08 | 工作台，固定模型回包 | 在独立 Chrome 存储与本地开发服务运行 `node script/evals/v32-workbench.mjs`。先只发稿验证仅保存，后明确要求生成。八段写入 8 个画面和 19 个字幕元素，剪鱼缺片的食材段保留两条画面，整段缺画面的磁吸段保留 3 张可编辑字幕。实际场景修订 `c4c7c51f`，V1 只有一张卡，重开后可再次读到实际画面来源和两个时间基准。 | [工作台执行夹具](../../script/evals/v32-workbench.mjs) | 固定浏览器流程通过。实拍整稿播放、导出和两客户端写入待验收。 |
+| T01、T03–T08 固定回归 | Bun、Node、实际 WASM | `bun test rust/ad-script apps/web/src/lib/ad-runtime` 100 项通过。`node --test skills/registry.test.mjs script/ad-library/semantic-selection.test.mjs script/ad-library/verified-selection.test.mjs script/ad-v03-index.test.mjs` 22 项通过。`apps/web` 中运行 `bun test --preload ../../script/opencut-wasm-test-preload.mjs src/lib/ad-timeline/semantic.test.ts` 2 项通过，确认同一次调用只保存一次、停止和过期版本拒绝写入、保存失败回滚。 | [原生时间线夹具](../../apps/web/src/lib/ad-timeline/semantic.test.ts) · [查片回执夹具](../../script/ad-library/semantic-selection.test.mjs) | 固定回归通过。 |
+
 - 固定测试用于验证程序和工具契约。工作台回放用于验证入口、写入和实际工程。语义与画面质量用真实模型和实拍判定。结论按执行方式登记，缺实际证据的部分保留对应状态。
 - 验收交付至少留成功版号、真实时间线与来源回执，以及改动前后对照。生成失败或范围冲突时留状态、原因和版本数。实际性能指标按 PRD §4.5 留存，由试跑数据确定发布阈值。
 - Q01 的无段时码配音及窗口余量、Q02 的技术中断是否发布部分版、Q03 的扩窗执行规则仍待定。已明确行为照表验收。三个未定分支由 T12 补齐选择、输入、预期和证据，随后再登记其实施结果。

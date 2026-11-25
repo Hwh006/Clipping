@@ -1,0 +1,865 @@
+{
+  "date": "2026-11-25",
+  "provider": "codex",
+  "mediaModel": "gpt-5.6-sol",
+  "skill": {
+    "name": "clip-selection",
+    "version": 11
+  },
+  "input": {
+    "script": "用户提供的 13 行厨房剪刀口播稿",
+    "utf16Length": 254,
+    "segments": 8,
+    "n3Version": 14,
+    "n3Model": "Codex CLI 默认文本模型",
+    "n3Catalog": "固定同规格目录，N4 使用实际发布索引"
+  },
+  "scope": {
+    "alias": "v32-n4-real-full",
+    "status": "resolved",
+    "sku": "导入测试批次（规格待核对）",
+    "publishedAssetCount": 27,
+    "isolatedMedia": true,
+    "productionTaskWritten": false
+  },
+  "run": {
+    "startedAt": "2026-11-25T13:01:34.442Z",
+    "finishedAt": "2026-11-25T13:04:44.060Z",
+    "parallelSegmentsMax": 2,
+    "scopeForPreviousSegment": 2,
+    "methods": [
+      "sqlite3 -readonly .backup",
+      "cp -cRp",
+      "Node 中以 OPENCUT_AD_HOME 指向隔离库并调用本地素材 API",
+      "lookup_product",
+      "select_semantic_segment",
+      "inspect_semantic_picture",
+      "FFmpeg 独立抽帧复核"
+    ],
+    "boundary": "验证八段素材查证和原片回读。全稿工作台成片使用另行验收。"
+  },
+  "summary": {
+    "coveredSegments": 6,
+    "partialSegments": 1,
+    "blockedSegments": 1,
+    "confirmedMissingSegments": 0,
+    "adoptedPictures": 9,
+    "sourceReadbacks": 9
+  },
+  "results": [
+    {
+      "segment": 1,
+      "originalRange": [
+        0,
+        23
+      ],
+      "elapsedMs": 30500,
+      "status": "covered",
+      "targets": [
+        {
+          "targetId": "seg-1:target:1",
+          "status": "covered",
+          "pictureIds": [
+            "picture-1"
+          ],
+          "description": "展示瑞士力康厨房剪刀进行代表性食材剪切，便于引出后续结构与用途介绍"
+        }
+      ],
+      "pictures": [
+        {
+          "source": "IMG_5647.MP4",
+          "sourceSec": [
+            8.005,
+            14.2
+          ],
+          "evidenceSec": [
+            8.505,
+            11.508333,
+            14.01
+          ],
+          "description": "粉色手柄厨房剪刀沿整鸡背部连续剪切，切口逐渐扩大，随后鸡身明显翻开并露出内部结构。",
+          "targetIds": [
+            "seg-1:target:1"
+          ]
+        }
+      ],
+      "tools": [
+        {
+          "tool": "clip_search",
+          "candidateCount": 26,
+          "unprocessedCount": 0,
+          "terms": []
+        },
+        {
+          "tool": "get_frames",
+          "target": "seg-1:target:1",
+          "source": "IMG_5647.MP4",
+          "supplement": false,
+          "frames": [
+            [
+              8.2,
+              8.505
+            ],
+            [
+              11.5,
+              11.508333
+            ],
+            [
+              13.8,
+              14.01
+            ],
+            [
+              16,
+              16.011667
+            ]
+          ]
+        },
+        {
+          "tool": "clip_search",
+          "candidateCount": 26,
+          "unprocessedCount": 0,
+          "terms": []
+        }
+      ],
+      "sourceReadbackCount": 1,
+      "humanCheck": "独立从原片复核 8.505、11.508333、14.01 秒。粉柄剪刀沿鸡背剪切，鸡身翻开并露出内部。"
+    },
+    {
+      "segment": 2,
+      "originalRange": [
+        23,
+        38
+      ],
+      "status": "covered",
+      "scope": "同规格三个已发布原片，排除其余 24 条原片",
+      "targets": [
+        {
+          "targetId": "seg-2:target:1",
+          "description": "看清厨房剪刀的弹簧部件及剪刃开合结构",
+          "status": "covered",
+          "pictureIds": [
+            "picture-1"
+          ]
+        }
+      ],
+      "pictures": [
+        {
+          "source": "IMG_8380.MOV",
+          "sourceSec": [
+            7.503333,
+            8.503333
+          ],
+          "evidenceSec": [
+            7.503333,
+            7.803333,
+            8.403333
+          ],
+          "description": "模型报告外露弹簧、转轴和金属剪刃可见，剪刃逐渐向内合拢。",
+          "targetIds": [
+            "seg-2:target:1"
+          ]
+        }
+      ],
+      "tools": [
+        {
+          "tool": "clip_search",
+          "candidateCount": 3,
+          "unprocessedCount": 0
+        },
+        {
+          "tool": "get_frames",
+          "target": "seg-2:target:1",
+          "source": "IMG_8380.MOV",
+          "supplement": false,
+          "frames": [
+            [
+              1,
+              1
+            ],
+            [
+              4,
+              4.001667
+            ],
+            [
+              7.8,
+              7.803333
+            ],
+            [
+              9,
+              9.005
+            ]
+          ]
+        },
+        {
+          "tool": "get_frames",
+          "target": "seg-2:target:1",
+          "source": "IMG_8380.MOV",
+          "supplement": true,
+          "frames": [
+            [
+              7.5,
+              7.503333
+            ],
+            [
+              8.4,
+              8.403333
+            ],
+            [
+              8.9,
+              8.905
+            ],
+            [
+              9.5,
+              null
+            ]
+          ],
+          "error": "9.5 秒未读到实帧"
+        },
+        {
+          "tool": "clip_search",
+          "candidateCount": 3,
+          "unprocessedCount": 0
+        }
+      ],
+      "sourceReadbackCount": 1,
+      "mediaReadStatus": 206,
+      "humanCheck": "独立复核三个证据帧，均可见绿色手柄、外露弹簧、转轴和两片剪刃。剪刃先靠拢，末帧比中帧再张开一些。模型的“逐渐向内合拢”仅适用于前半段。"
+    },
+    {
+      "segment": 3,
+      "originalRange": [
+        38,
+        75
+      ],
+      "elapsedMs": 103923,
+      "status": "covered",
+      "targets": [
+        {
+          "targetId": "seg-3:target:1",
+          "status": "covered",
+          "pictureIds": [
+            "picture-1"
+          ],
+          "description": "厨房剪刀正在剪切鸡肉，配合口播表现处理食材更轻松顺手"
+        },
+        {
+          "targetId": "seg-3:target:2",
+          "status": "covered",
+          "pictureIds": [
+            "picture-2"
+          ],
+          "description": "厨房剪刀正在剪切鱼，鱼和实际剪切动作可辨认"
+        },
+        {
+          "targetId": "seg-3:target:3",
+          "status": "covered",
+          "pictureIds": [
+            "picture-3"
+          ],
+          "description": "厨房剪刀正在剪切蟹，蟹和实际剪切动作可辨认"
+        }
+      ],
+      "pictures": [
+        {
+          "source": "IMG_5647.MP4",
+          "sourceSec": [
+            8.005,
+            15.6
+          ],
+          "evidenceSec": [
+            8.505,
+            10.506667,
+            14.01,
+            15.51
+          ],
+          "description": "戴手套的操作者使用粉色手柄厨房剪刀沿整鸡背部连续剪切，切口逐渐扩大，随后鸡身被翻开并露出内部骨骼和组织。",
+          "targetIds": [
+            "seg-3:target:1"
+          ]
+        },
+        {
+          "source": "IMG_3443.MP4",
+          "sourceSec": [
+            9.7,
+            12.3
+          ],
+          "evidenceSec": [
+            9.806667,
+            10.506667,
+            11.308333,
+            12.108333
+          ],
+          "description": "戴手套的操作者托住红色鱼，用黄色手柄厨房剪刀连续修剪尾部及相连鱼鳍；剪刀与鱼鳍接触、合拢剪切，随后剪下的红色鳍片落入白色盘中。",
+          "targetIds": [
+            "seg-3:target:2"
+          ]
+        },
+        {
+          "source": "IMG_4765.MP4",
+          "sourceSec": [
+            6,
+            13
+          ],
+          "evidenceSec": [
+            6.003333,
+            12.505
+          ],
+          "description": "戴透明手套的操作者固定一只熟螃蟹，用绿色手柄厨房剪刀沿蟹壳中部持续剪切，剪刃与蟹壳接触清楚，蟹壳裂口逐渐扩大。",
+          "targetIds": [
+            "seg-3:target:3"
+          ]
+        }
+      ],
+      "tools": [
+        {
+          "tool": "clip_search",
+          "candidateCount": 26,
+          "unprocessedCount": 0,
+          "terms": []
+        },
+        {
+          "tool": "get_frames",
+          "target": "seg-3:target:1",
+          "source": "IMG_5647.MP4",
+          "supplement": false,
+          "frames": [
+            [
+              8.2,
+              8.505
+            ],
+            [
+              10.5,
+              10.506667
+            ],
+            [
+              13.6,
+              14.01
+            ],
+            [
+              15.5,
+              15.51
+            ]
+          ]
+        },
+        {
+          "tool": "get_frames",
+          "target": "seg-3:target:2",
+          "source": "IMG_3443.MP4",
+          "supplement": false,
+          "frames": [
+            [
+              1,
+              1
+            ],
+            [
+              10.5,
+              10.506667
+            ],
+            [
+              20,
+              20.013333
+            ],
+            [
+              22.5,
+              22.515
+            ]
+          ]
+        },
+        {
+          "tool": "get_frames",
+          "target": "seg-3:target:2",
+          "source": "IMG_3443.MP4",
+          "supplement": true,
+          "frames": [
+            [
+              9.8,
+              9.806667
+            ],
+            [
+              11.3,
+              11.308333
+            ],
+            [
+              12.1,
+              12.108333
+            ]
+          ]
+        },
+        {
+          "tool": "get_frames",
+          "target": "seg-3:target:3",
+          "source": "IMG_4765.MP4",
+          "supplement": false,
+          "frames": [
+            [
+              1.5,
+              1.5
+            ],
+            [
+              6,
+              6.003333
+            ],
+            [
+              12.5,
+              12.505
+            ],
+            [
+              15.5,
+              15.506667
+            ]
+          ]
+        },
+        {
+          "tool": "clip_search",
+          "candidateCount": 26,
+          "unprocessedCount": 0,
+          "terms": []
+        }
+      ],
+      "sourceReadbackCount": 3,
+      "humanCheck": "独立从三条原片复核。粉柄剪刀剪开鸡背，鸡身翻开。黄柄剪刀剪红鱼尾部及鱼鳍，剪下的鳍片落盘。绿柄剪刀沿蟹壳中部剪切，裂口扩展。三个源区间共 17.195 秒。"
+    },
+    {
+      "segment": 4,
+      "originalRange": [
+        75,
+        116
+      ],
+      "elapsedMs": 56795,
+      "status": "covered",
+      "targets": [
+        {
+          "targetId": "seg-4:target:1",
+          "status": "covered",
+          "pictureIds": [
+            "picture-1"
+          ],
+          "description": "近距离看清刀刃在剪刀开合时相互作用，配合说明自磨刃设计"
+        }
+      ],
+      "pictures": [
+        {
+          "source": "IMG_8380.MOV",
+          "sourceSec": [
+            7.503333,
+            9.8
+          ],
+          "evidenceSec": [
+            7.503333,
+            7.703333,
+            7.903333,
+            8.103333,
+            8.503333,
+            8.905,
+            9.505,
+            9.705
+          ],
+          "description": "绿色手柄厨房剪刀的近距离正面画面中，两片金属刀刃由明显张开逐步相向合拢，最终进入闭合状态；中央转轴、弹簧及刀刃贴合关系持续清晰可见。",
+          "targetIds": [
+            "seg-4:target:1"
+          ]
+        }
+      ],
+      "tools": [
+        {
+          "tool": "clip_search",
+          "candidateCount": 26,
+          "unprocessedCount": 0,
+          "terms": []
+        },
+        {
+          "tool": "get_frames",
+          "target": "seg-4:target:1",
+          "source": "IMG_8380.MOV",
+          "supplement": false,
+          "frames": [
+            [
+              7.4,
+              7.503333
+            ],
+            [
+              7.9,
+              7.903333
+            ],
+            [
+              8.5,
+              8.503333
+            ],
+            [
+              9.2,
+              9.505
+            ]
+          ]
+        },
+        {
+          "status": "rejected",
+          "target": "seg-4:target:1",
+          "action": "resolve",
+          "detail": "跨索引采用区间须在每个覆盖段内读到实帧。"
+        },
+        {
+          "tool": "get_frames",
+          "target": "seg-4:target:1",
+          "source": "IMG_8380.MOV",
+          "supplement": true,
+          "frames": [
+            [
+              7.7,
+              7.703333
+            ],
+            [
+              8.1,
+              8.103333
+            ],
+            [
+              8.9,
+              8.905
+            ],
+            [
+              9.7,
+              9.705
+            ]
+          ]
+        },
+        {
+          "tool": "clip_search",
+          "candidateCount": 26,
+          "unprocessedCount": 0,
+          "terms": []
+        }
+      ],
+      "sourceReadbackCount": 1,
+      "humanCheck": "独立复核全部八张证据帧，7.503333 秒张开，8.103333 秒闭合，8.503333 秒再次张开，9.705 秒仍张开。画面可配合开合结构说明，自磨刃效果仍需独立依据。模型“最终进入闭合状态”与最后证据帧不符。"
+    },
+    {
+      "segment": 5,
+      "originalRange": [
+        116,
+        161
+      ],
+      "elapsedMs": 29330,
+      "status": "partial",
+      "targets": [
+        {
+          "targetId": "seg-5:target:1",
+          "status": "partial",
+          "pictureIds": [
+            "picture-1"
+          ],
+          "detail": "已覆盖将带刀套的紫色剪刀放回厨房电器侧面并保持竖直吸附的过程及结果；未拍到剪切结束后把裸剪刀插入磁吸刀套的过程，因此“剪完直接收进去”仍未覆盖。",
+          "description": "展示剪刀剪完后收进磁吸刀套，并将其吸在冰箱侧面的收纳过程"
+        }
+      ],
+      "pictures": [
+        {
+          "source": "IMG_1886.MP4",
+          "sourceSec": [
+            4.031667,
+            6.615011
+          ],
+          "evidenceSec": [
+            4.501667,
+            6.013333,
+            6.516667
+          ],
+          "description": "手持已经装在紫色刀套中的厨房剪刀移向厨房电器侧面的中间空位，贴合并调整后松手；结尾紫色剪刀与两侧剪刀一起竖直固定在电器侧面。",
+          "targetIds": [
+            "seg-5:target:1"
+          ]
+        }
+      ],
+      "tools": [
+        {
+          "tool": "clip_search",
+          "candidateCount": 26,
+          "unprocessedCount": 0,
+          "terms": []
+        },
+        {
+          "tool": "get_frames",
+          "target": "seg-5:target:1",
+          "source": "IMG_1886.MP4",
+          "supplement": false,
+          "frames": [
+            [
+              0.5,
+              0.503333
+            ],
+            [
+              4.2,
+              4.501667
+            ],
+            [
+              5.6,
+              6.013333
+            ],
+            [
+              6.3,
+              6.516667
+            ]
+          ]
+        },
+        {
+          "tool": "clip_search",
+          "candidateCount": 26,
+          "unprocessedCount": 0,
+          "terms": []
+        }
+      ],
+      "sourceReadbackCount": 1,
+      "humanCheck": "独立复核三张证据帧，手扶带紫色刀套的剪刀贴附在设备侧面，随后手离开，剪刀保持竖挂。所用窗口没有显示裸剪刀插进刀套。"
+    },
+    {
+      "segment": 6,
+      "originalRange": [
+        161,
+        191
+      ],
+      "elapsedMs": 59990,
+      "status": "covered",
+      "targets": [
+        {
+          "targetId": "seg-6:target:1",
+          "status": "covered",
+          "pictureIds": [
+            "picture-1"
+          ],
+          "description": "看清白柄厨房剪刀的外观与配色，并展示其作为单件产品摆放在厨房中的效果"
+        }
+      ],
+      "pictures": [
+        {
+          "source": "IMG_0056.MP4",
+          "sourceSec": [
+            3.2,
+            7.2
+          ],
+          "evidenceSec": [
+            3.526667,
+            6.516667
+          ],
+          "description": "人物在浅色台面与紫色花卉前，将装有白柄厨房剪刀的单件包装斜立并接近竖直展示；白色握把、金属剪头、中央转轴和弹簧清晰可辨，整体呈现整洁的陈列效果。",
+          "targetIds": [
+            "seg-6:target:1"
+          ]
+        }
+      ],
+      "tools": [
+        {
+          "tool": "clip_search",
+          "candidateCount": 26,
+          "unprocessedCount": 0,
+          "terms": []
+        },
+        {
+          "tool": "clip_search",
+          "candidateCount": 26,
+          "unprocessedCount": 0,
+          "terms": [
+            "白色粉色手柄厨房剪刀 单件 厨房台面 摆放 展示",
+            "白柄厨房剪刀 单品 外观 配色 厨房 摆拍",
+            "白色厨房剪刀 磁吸刀套 厨房 陈列"
+          ]
+        },
+        {
+          "tool": "clip_search",
+          "candidateCount": 26,
+          "unprocessedCount": 0,
+          "terms": [
+            "白色手柄厨房剪刀 单件摆放 厨房台面 外观 配色",
+            "白柄厨房剪刀 单品陈列 厨房",
+            "白色粉色手柄 剪刀 摆拍"
+          ]
+        },
+        {
+          "tool": "get_frames",
+          "target": "seg-6:target:1",
+          "source": "IMG_0056.MP4",
+          "supplement": false,
+          "frames": [
+            [
+              0.8,
+              1.008333
+            ],
+            [
+              3.2,
+              3.526667
+            ],
+            [
+              6.2,
+              6.516667
+            ],
+            [
+              8.1,
+              8.531667
+            ]
+          ]
+        },
+        {
+          "tool": "clip_search",
+          "candidateCount": 26,
+          "unprocessedCount": 0,
+          "terms": []
+        }
+      ],
+      "sourceReadbackCount": 1,
+      "humanCheck": "独立复核两张证据帧，可见浅色台面与紫花旁手持展示盒装白柄剪刀。两帧均为包装展示。"
+    },
+    {
+      "segment": 7,
+      "originalRange": [
+        191,
+        219
+      ],
+      "elapsedMs": 72980,
+      "status": "blocked",
+      "targets": [
+        {
+          "targetId": "seg-7:target:1",
+          "status": "blocked",
+          "code": "INVALID_SELECTION",
+          "detail": "采用区间需要实际所见、选用理由、区间时码和实帧编号。",
+          "description": "用瑞士力康厨房剪刀的清晰产品或包装展示承接活动优惠口播"
+        }
+      ],
+      "pictures": [],
+      "tools": [
+        {
+          "tool": "clip_search",
+          "candidateCount": 26,
+          "unprocessedCount": 0,
+          "terms": []
+        },
+        {
+          "tool": "get_frames",
+          "target": "seg-7:target:1",
+          "source": "IMG_3394 (2).MP4",
+          "supplement": false,
+          "frames": [
+            [
+              0.8,
+              1
+            ],
+            [
+              4.2,
+              4.503333
+            ],
+            [
+              6.2,
+              6.505
+            ]
+          ]
+        },
+        {
+          "status": "rejected",
+          "target": "seg-7:target:1",
+          "action": "resolve",
+          "detail": "跨索引采用区间须在每个覆盖段内读到实帧。"
+        },
+        {
+          "status": "rejected",
+          "target": "seg-7:target:1",
+          "action": "resolve",
+          "detail": "采用区间需要实际所见、选用理由、区间时码和实帧编号。"
+        },
+        {
+          "status": "rejected",
+          "target": "seg-7:target:1",
+          "action": "resolve",
+          "detail": "采用区间需要实际所见、选用理由、区间时码和实帧编号。"
+        },
+        {
+          "status": "blocked",
+          "target": "seg-7:target:1",
+          "code": "INVALID_SELECTION",
+          "detail": "采用区间需要实际所见、选用理由、区间时码和实帧编号。"
+        },
+        {
+          "tool": "clip_search",
+          "candidateCount": 26,
+          "unprocessedCount": 0,
+          "terms": []
+        }
+      ],
+      "sourceReadbackCount": 0
+    },
+    {
+      "segment": 8,
+      "originalRange": [
+        219,
+        254
+      ],
+      "elapsedMs": 22927,
+      "status": "covered",
+      "targets": [
+        {
+          "targetId": "seg-8:target:1",
+          "status": "covered",
+          "pictureIds": [
+            "picture-1"
+          ],
+          "description": "展示瑞士力康厨房剪刀实际处理食材的顺畅操作，承接对功能与轻松体验的总结"
+        }
+      ],
+      "pictures": [
+        {
+          "source": "IMG_5647.MP4",
+          "sourceSec": [
+            8.005,
+            16.5
+          ],
+          "evidenceSec": [
+            8.505,
+            11.508333,
+            14.01,
+            16.011667
+          ],
+          "description": "厨房台面上，操作者用粉色手柄厨房剪刀沿整鸡背部连续剪切；切口逐步延长，鸡身随后翻开并露出内部骨骼与组织，末段保持剪开结果可见。",
+          "targetIds": [
+            "seg-8:target:1"
+          ]
+        }
+      ],
+      "tools": [
+        {
+          "tool": "clip_search",
+          "candidateCount": 26,
+          "unprocessedCount": 0,
+          "terms": []
+        },
+        {
+          "tool": "get_frames",
+          "target": "seg-8:target:1",
+          "source": "IMG_5647.MP4",
+          "supplement": false,
+          "frames": [
+            [
+              8.2,
+              8.505
+            ],
+            [
+              11.5,
+              11.508333
+            ],
+            [
+              13.6,
+              14.01
+            ],
+            [
+              16,
+              16.011667
+            ]
+          ]
+        },
+        {
+          "tool": "clip_search",
+          "candidateCount": 26,
+          "unprocessedCount": 0,
+          "terms": []
+        }
+      ],
+      "sourceReadbackCount": 1,
+      "humanCheck": "独立复核 8.505、14.01、16.011667 秒，可见鸡背剪切、鸡身翻开以及结尾仍可见的剪开结果。第 1、3、8 段复用了同一剪鸡原片。"
+    }
+  ]
+}

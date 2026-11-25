@@ -1,5 +1,7 @@
 import { timelineRequest } from "./timeline-request";
 import { requestsCurrentCut } from "./generation";
+import { SEMANTIC_CUT_FORMAT } from "./semantic-cut";
+import { requestsSemanticCutInstruction } from "./semantic-request";
 
 type FieldType = "string" | "integer" | "number" | "array" | "object";
 type Fields = Record<string, FieldType>;
@@ -96,6 +98,18 @@ const edit = {
 	baseline: "expectedRevision",
 };
 const library: ToolEntry[] = ["button", "workflow"];
+const storyboardGeneration = define(
+	"editor",
+	"从确认版本生成可编辑的初剪",
+	{ storyboardId: "string", storyboardRevision: "integer" },
+	{ write: true, confirm: true, resource: "storyboardId", baseline: "storyboardRevision" },
+);
+const semanticGeneration = define(
+	"editor",
+	"从已核对的文案段和采用片段生成可编辑的初剪",
+	{ format: "string", taskId: "string", copyRevision: "integer", arrangementRevision: "integer", sceneId: "string" },
+	{ write: true, confirm: true, baseline: "arrangementRevision" },
+);
 export const toolRegistry = {
 	project_get_context: define("project", "读取目标项目及当前版本"),
 	project_create: define(
@@ -144,17 +158,13 @@ export const toolRegistry = {
 	timeline_get: define("editor", "读取实际时间线与源区间", {
 		sceneId: "string",
 	}),
-	timeline_generate: define(
-		"editor",
-		"从确认版本生成可编辑的初剪",
-		{ storyboardId: "string", storyboardRevision: "integer" },
-		{
-			write: true,
-			confirm: true,
-			resource: "storyboardId",
-			baseline: "storyboardRevision",
-		},
-	),
+	timeline_generate: {
+		...storyboardGeneration,
+		inputSchema: { oneOf: [
+			{ ...storyboardGeneration.inputSchema, not: { required: ["format"] } },
+			{ ...semanticGeneration.inputSchema, properties: { ...semanticGeneration.inputSchema.properties, format: { const: SEMANTIC_CUT_FORMAT } } },
+		] },
+	},
 	timeline_adjust: define("editor", "按确认范围调整视频属性", timelineEdit, edit),
 	timeline_rollback: define("editor", "恢复已叫停调整前的状态", timelineEdit, edit),
 	timeline_restore: define("editor", "从成功版本恢复时间线", timelineEdit, edit),
@@ -225,13 +235,19 @@ export type ToolName = keyof typeof toolRegistry;
 export function isToolName(value: string): value is ToolName {
 	return Object.hasOwn(toolRegistry, value);
 }
+export function toolResource(name: ToolName, input: Record<string, unknown>) {
+	return name === "timeline_generate" && input.format === SEMANTIC_CUT_FORMAT
+		? semanticGeneration.resource : toolRegistry[name].resource;
+}
 export function inputError(
 	name: ToolName,
 	entry: ToolEntry,
 	projectId: string,
 	input: Record<string, unknown>,
 ) {
-	const tool = toolRegistry[name];
+	if (name === "timeline_generate" && input.format !== undefined && input.format !== SEMANTIC_CUT_FORMAT)
+		return "生成格式无效。";
+	const tool = name === "timeline_generate" && input.format === SEMANTIC_CUT_FORMAT ? semanticGeneration : toolRegistry[name];
 	if (!tool.entries.includes(entry)) return "此入口无权调用该工具。";
 	if (!projectId || input.projectId !== projectId)
 		return "目标不属于本次项目。";
@@ -276,6 +292,7 @@ export function acceptsConfirmation(
 	name: ToolName,
 	entry: ToolEntry,
 	source: { kind: string; id: string; text?: string },
+	input?: Record<string, unknown>,
 ) {
 	if (!source.id) return false;
 	if (source.kind === "button")
@@ -294,6 +311,6 @@ export function acceptsConfirmation(
 		entry === "chat" &&
 		name === "timeline_generate" &&
 		source.kind === "user-message" &&
-		requestsCurrentCut(source.text ?? "")
+		(input?.format === SEMANTIC_CUT_FORMAT ? requestsSemanticCutInstruction(source.text ?? "") : requestsCurrentCut(source.text ?? ""))
 	);
 }

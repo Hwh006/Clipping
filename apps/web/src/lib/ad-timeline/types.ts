@@ -43,11 +43,23 @@ export interface AdSource {
 export interface AdElementBinding {
 	rowId: string;
 	role: "picture" | "subtitle" | "gap";
+	pictureId?: string;
+	copyRange?: import("../../../../../rust/ad-script/semantic-cut").CopyRange;
 	clipId?: string;
 	tags?: string[];
 	queryFailed?: boolean;
 	reason?: string;
 	keywords?: string[];
+}
+
+export interface SemanticGenerationMarker {
+	projectId: string;
+	taskId: string;
+	copyRevision: number;
+	arrangementRevision: number;
+	operationId: string;
+	revision: string;
+	settings: import("@/project/types").TProjectSettings;
 }
 
 export interface AdTimelineSegment {

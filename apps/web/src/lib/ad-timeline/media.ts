@@ -15,8 +15,8 @@ export function checkProject({
 		throw new Error("剪辑项目已切换，请返回原项目重试。");
 }
 
-async function probe({ url, name }: { url: string; name: string }) {
-	const response = await fetch(url);
+async function probe({ url, name, signal }: { url: string; name: string; signal?: AbortSignal }) {
+	const response = await fetch(url, { signal });
 	if (!response.ok) throw new Error(`读取视频失败（${response.status}）`);
 	const blob = await response.blob();
 	const file = new File([blob], name, { type: blob.type || "video/mp4" });
@@ -31,12 +31,15 @@ export async function importAdClip({
 	projectId,
 	clip,
 	segment = false,
+	signal,
 }: {
 	editor: EditorCore;
 	projectId: string;
 	clip: AdTimelineClip;
 	segment?: boolean;
+	signal?: AbortSignal;
 }): Promise<MediaAsset> {
+	signal?.throwIfAborted();
 	checkProject({ editor, projectId });
 	const useProxy = segment && clip.outputKind !== "clip_index";
 	const existing = editor.media
@@ -79,16 +82,18 @@ export async function importAdClip({
 		video = await probe({
 			url: key,
 			name: useProxy ? `${clip.label}.mp4` : clip.sourceName,
+			signal,
 		});
 	} catch (originalError) {
 		if (clip.outputKind === "clip_index" || !clip.previewUrl || clip.previewUrl === key) throw originalError;
 		key = clip.previewUrl;
 		offset = clip.previewSourceIn ?? clip.sourceIn;
-		video = await probe({ url: key, name: `${clip.label}.mp4` });
+		video = await probe({ url: key, name: `${clip.label}.mp4`, signal });
 	}
 	const { data, file } = video;
 	const { canStore } = await storageService.canStoreFile({ size: file.size });
 	if (!canStore) throw new Error("浏览器空间不足，无法保存选中的视频。");
+	signal?.throwIfAborted();
 	checkProject({ editor, projectId });
 	const url = URL.createObjectURL(file);
 	const asset = await editor.media.addMediaAsset({

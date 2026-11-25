@@ -1,0 +1,286 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+	selectSemanticSegment,
+	semanticSource,
+} from "../../rust/ad-script/semantic-selection.mjs";
+
+const target = (id) => ({
+	id,
+	description: `可见画面 ${id}`,
+	level: "must",
+	tags: [],
+});
+const scope = { projectId: "editor", taskId: "task", copyRevision: 3 };
+const segment = {
+	id: "food",
+	criteriaRevision: 9,
+	text: "处理鸡鱼蟹。",
+	meaning: "多种食材",
+	targets: [target("chicken"), target("fish"), target("crab")],
+};
+const skill = {
+	name: "clip-selection",
+	version: "11",
+	body: "固定模型回包测试。",
+};
+const candidate = (
+	assetId,
+	publishedRunId = `${assetId}-run`,
+	split = false,
+) => ({
+	assetId,
+	publishedRunId,
+	sourceName: `${assetId}.mp4`,
+	summary: assetId,
+	durationSec: 4,
+	ranges: (split
+		? [
+				[0, 2],
+				[2, 4],
+			]
+		: [[0, 4]]
+	).map(([sourceIn, sourceOut], i) => ({
+		rangeId: `${assetId}-${i}`,
+		sourceIn,
+		sourceOut,
+		description: assetId,
+		tags: [],
+	})),
+});
+const publication = (
+	candidates,
+	publishRevision = "pub-1",
+	unprocessedAssetIds = [],
+) => ({
+	queryStatus: "succeeded",
+	publishRevision,
+	candidates,
+	unprocessedAssetIds,
+	matches: candidates.flatMap(({ assetId, publishedRunId, ranges }) =>
+		ranges.map(({ rangeId, sourceIn, sourceOut }) => ({
+			assetId,
+			publishRevision: publishedRunId,
+			segmentId: rangeId,
+			skuId: "sku",
+			sourceFingerprint: `hash-${assetId}`,
+			fromSec: sourceIn,
+			toSec: sourceOut,
+		})),
+	),
+});
+function inspect(index, source) {
+	return semanticSource({
+		index,
+		source,
+		current: () => true,
+		validateContinuousRange: ({
+			ranges,
+			assetId,
+			publishedRunId,
+			fromSec,
+			toSec,
+		}) => {
+			const included = ranges.filter(
+				(item) =>
+					item.assetId === assetId &&
+					item.publishRevision === publishedRunId &&
+					item.fromSec < toSec &&
+					item.toSec > fromSec,
+			);
+			assert.ok(included.length);
+			assert.ok(
+				included[0].fromSec <= fromSec &&
+					included.at(-1).toSec >= toSec &&
+					fromSec < toSec,
+			);
+			return included.map(({ segmentId }) => segmentId);
+		},
+	});
+}
+const frameRead = ({ asset, times }) =>
+	times.map((time) => ({
+		frameAtSec: time,
+		requestedAtSec: time,
+		frameRef: `/media/${asset.assetId}-${time}.jpg`,
+		bytes: Buffer.from([1, 2, 3]),
+	}));
+const read = (asset, times = [0.5, 2.5]) => ({
+	action: "get_frames",
+	assetId: asset.assetId,
+	publishedRunId: asset.publishedRunId,
+	times,
+});
+const pick = (asset, evidenceIds, startOffsetSec = null) => ({
+	assetId: asset.assetId,
+	publishedRunId: asset.publishedRunId,
+	sourceIn: 0.5,
+	sourceOut: 3,
+	description: asset.summary,
+	reason: "采用区间中的实帧",
+	evidenceIds,
+	startOffsetSec,
+});
+const cover = (...pictures) => ({
+	action: "resolve",
+	outcome: "covered",
+	pictures,
+});
+
+async function run(input) {
+	return selectSemanticSegment({
+		scope,
+		skill,
+		segment,
+		manuscript: segment.text,
+		inspect,
+		readFrames: async (args) => frameRead(args),
+		signal: new AbortController().signal,
+		...input,
+	});
+}
+
+test("段内逐项查证，跨索引连续区间和第二条原片同时保留，缺鱼单独记账", async () => {
+	const chicken = candidate("chicken", undefined, true);
+	const crab = candidate("crab");
+	const decisions = [];
+	const result = await run({
+		search: async () => publication([chicken, crab]),
+		decide: async ({ context, frames }) => {
+			assert.equal(frames.length, context.images.length);
+			const id = context.activeTarget.id;
+			decisions.push(id);
+			if (
+				id === "fish" &&
+				context.images.some(({ assetId }) => assetId === "crab")
+			)
+				return {
+					action: "resolve",
+					outcome: "missing",
+					detail: "候选均为鸡、蟹，缺鱼",
+				};
+			const asset = id === "chicken" ? chicken : crab;
+			const seen = context.images.filter(
+				({ assetId }) => assetId === asset.assetId,
+			);
+			return seen.length
+				? cover(
+						pick(
+							asset,
+							seen.map(({ id }) => id),
+							id === "chicken" ? 0 : 2.5,
+						),
+					)
+				: read(asset);
+		},
+	});
+	assert.deepEqual(decisions, ["chicken", "chicken", "fish", "fish", "crab"]);
+	assert.deepEqual(
+		result.selection.coverage.map(({ status }) => status),
+		["covered", "missing", "covered"],
+	);
+	assert.deepEqual(
+		result.selection.pictures.map(({ source }) => source.clipId),
+		["chicken-0", "crab-0"],
+	);
+	assert.deepEqual(
+		result.selection.pictures[0].evidence.map(({ frameAtSec }) => frameAtSec),
+		[0.5, 2.5],
+	);
+	assert.deepEqual(
+		result.selection.pictureOffsets.map(({ startSec }) => startSec),
+		[0, 2.5],
+	);
+});
+
+test("补抽前必须粗读，与采用范围同源且结果帧早于出点", async () => {
+	const chicken = candidate("chicken");
+	const crab = candidate("crab");
+	const actualReads = [];
+	const steps = [
+		{ ...read(chicken, [0.6]), supplement: true },
+		read(chicken),
+		{ ...read(chicken, [0.6]), supplement: true },
+		read(crab),
+		cover(pick(chicken, [0, 3])),
+		cover({ ...pick(chicken, [0, 1]), sourceOut: 2.5 }),
+		cover(pick(chicken, [0, 1, 2])),
+	];
+	const result = await run({
+		segment: { ...segment, targets: [target("chicken")] },
+		search: async () => publication([chicken, crab]),
+		decide: async () => steps.shift(),
+		readFrames: async (request) => {
+			actualReads.push({ times: request.times, window: request.window });
+			return frameRead(request);
+		},
+	});
+	assert.deepEqual(actualReads, [
+		{ times: [0.5, 2.5], window: undefined },
+		{ times: [0.6], window: { fromSec: 0, toSec: 3 } },
+		{ times: [0.5, 2.5], window: undefined },
+	]);
+	assert.equal(result.selection.coverage[0].status, "blocked");
+	assert.equal(
+		result.trace.filter(({ tool }) => tool === "decision_validation").length,
+		3,
+	);
+	assert.equal(result.selection.pictures.length, 0);
+});
+
+test("失败、预算与已查完分开，停止后保留已核对区间并只重跑改版原片", async () => {
+	const chicken = candidate("chicken");
+	const crab = candidate("crab");
+	const controller = new AbortController();
+	const first = await run({
+		signal: controller.signal,
+		search: async () => publication([chicken, crab]),
+		decide: async ({ context }) => {
+			if (context.activeTarget.id === "chicken")
+				return context.images.length
+					? cover(pick(chicken, [0, 1]))
+					: read(chicken);
+			controller.abort();
+			return null;
+		},
+	});
+	assert.deepEqual(
+		first.selection.coverage.map(({ status }) => status),
+		["covered", "pending", "pending"],
+	);
+	assert.ok(first.trace.some(({ code }) => code === "SELECTION_STOPPED"));
+	const resumed = [];
+	const missing = { action: "resolve", outcome: "missing", detail: "没有剪鱼" };
+	const remaining = await run({
+		prior: first.selection,
+		search: async () => publication([chicken, crab]),
+		decide: async ({ context }) => {
+			resumed.push(context.activeTarget.id);
+			return context.activeTarget.id === "fish"
+				? context.feedback
+					? missing
+					: read(chicken)
+				: read(crab, [0.5, 1, 2, 3]);
+		},
+		readFrames: async () => [],
+		frameBudget: 4,
+	});
+	assert.deepEqual(resumed, ["fish", "fish", "crab"]);
+	assert.deepEqual(
+		remaining.selection.coverage.map(({ status }) => status),
+		["covered", "blocked", "pending"],
+	);
+	assert.equal(remaining.selection.coverage[1].code, "FRAMES_NOT_FOUND");
+	const changed = candidate("chicken", "rebound-run");
+	const fresh = await run({
+		prior: first.selection,
+		search: async () => publication([changed, crab], "pub-2"),
+		turnBudget: 1,
+		decide: async ({ context }) => {
+			assert.equal(context.activeTarget.id, "chicken");
+			return read(changed);
+		},
+	});
+	assert.equal(fresh.selection.coverage[0].status, "pending");
+	assert.equal(fresh.selection.pictures.length, 0);
+});

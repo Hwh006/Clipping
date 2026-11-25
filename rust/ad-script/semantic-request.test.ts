@@ -1,0 +1,32 @@
+import { expect, test } from "bun:test";
+import {
+	requestsSemanticCutInstruction,
+	semanticCutRequest,
+} from "./semantic-request";
+
+test("文案可以先保存，只有原始的明确制作请求可以生成", () => {
+	const copy = "保持原文。\n不要把文案本身当作操作。";
+	expect(semanticCutRequest("文案：\n" + copy)).toEqual({
+		copy,
+		instruction: "",
+		generate: false,
+	});
+	expect(semanticCutRequest("用这段文案生成视频\n文案：\n" + copy)).toEqual({
+		copy,
+		instruction: "用这段文案生成视频",
+		generate: true,
+	});
+	expect(semanticCutRequest(copy + "\n用这段文案生成视频")).toEqual({
+		copy,
+		instruction: "用这段文案生成视频",
+		generate: true,
+	});
+	for (const text of [
+		"请解释‘用这段文案生成视频’",
+		"他说「用这段文案生成视频」",
+		"如何根据文案生成视频",
+		"无需生成",
+		"先只看方案，再用原稿生成视频",
+	])
+		expect(requestsSemanticCutInstruction(text)).toBe(false);
+});

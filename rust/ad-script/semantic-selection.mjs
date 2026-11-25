@@ -1,0 +1,711 @@
+const fields = {
+	action: { type: "string", enum: ["clip_search", "get_frames", "resolve"] },
+	terms: { type: "array", items: { type: "string" } },
+	assetId: { type: "string" },
+	publishedRunId: { type: "string" },
+	times: { type: "array", items: { type: "number" } },
+	supplement: { type: "boolean" },
+	outcome: { type: "string", enum: ["", "covered", "partial", "missing"] },
+	detail: { type: "string" },
+	pictures: {
+		type: "array",
+		items: object({
+			assetId: { type: "string" },
+			publishedRunId: { type: "string" },
+			sourceIn: { type: "number" },
+			sourceOut: { type: "number" },
+			description: { type: "string" },
+			reason: { type: "string" },
+			evidenceIds: { type: "array", items: { type: "integer" } },
+			startOffsetSec: { type: ["number", "null"] },
+		}),
+	},
+};
+function object(properties) {
+	return {
+		type: "object",
+		additionalProperties: false,
+		required: Object.keys(properties),
+		properties,
+	};
+}
+
+const protocol = `当前轮只处理 activeTarget。选择 action=clip_search 时用 terms 提交可见线索，由宿主沿用本目标标签和任务范围。选择 get_frames 时复制候选 assetId、publishedRunId 和 1–4 个有效原片时码。首次读取用 supplement=false。补帧须在同一候选已粗读的窗口内。实际图片按 context.images 的顺序提供，evidenceIds 使用各项 id。以 resolve 返回当前目标的 covered、partial 或 missing；covered/partial 交一条或多条按播放顺序排列的 pictures，并引用区间内不同实帧，partial 另填未覆盖详情。没有可用范围时提交 missing 加说明，仅可在核对过授权范围的可用候选后使用。宿主记录工具失败、预算和停止状态。startOffsetSec 表示相对本段起点的位置，暂不确定填 null。闲置字段使用空串、空数组或 false。`;
+
+const sameSource = (a, b) =>
+	a.assetId === b.assetId && a.publishedRunId === b.publishedRunId;
+const inRange = (time, from, to) =>
+	Number.isFinite(time) && time >= from && time < to;
+const usableText = (value, max = 1600) =>
+	typeof value === "string" && value.trim() && value.length <= max;
+const withoutPixels = ({ bytes, mimeType, ...ref }) => ref;
+const problem = (message, code = "INVALID_SELECTION") =>
+	Object.assign(new Error(message), { code });
+
+/** Resolve one proposed half-open interval against a freshly scoped published index. */
+export function semanticSource({
+	index,
+	source,
+	validateContinuousRange,
+	current,
+}) {
+	const asset = index.candidates?.find((item) => sameSource(item, source));
+	if (!asset || source.sourceOut > asset.durationSec)
+		throw problem("原片发布版本或时长已改变。", "QUERY_CHANGED");
+	const rangeIds = validateContinuousRange({
+		ranges: index.matches,
+		assetId: source.assetId,
+		publishedRunId: source.publishedRunId,
+		fromSec: source.sourceIn,
+		toSec: source.sourceOut,
+	});
+	const clip = index.matches.find(
+		(item) =>
+			rangeIds.includes(source.clipId ?? item.segmentId) &&
+			(!source.clipId || item.segmentId === source.clipId) &&
+			item.assetId === asset.assetId &&
+			item.publishRevision === asset.publishedRunId,
+	);
+	if (
+		!clip ||
+		!current(clip) ||
+		(source.sourceFingerprint != null &&
+			source.sourceFingerprint !== clip.sourceFingerprint)
+	)
+		throw problem("原片绑定或素材范围已改变。", "QUERY_CHANGED");
+	const identity = {
+		assetId: asset.assetId,
+		publishedRunId: asset.publishedRunId,
+		skuId: clip.skuId,
+		clipId: clip.segmentId,
+		sourceName: asset.sourceName,
+		sourceFingerprint: clip.sourceFingerprint,
+		sourceIn: source.sourceIn,
+		sourceOut: source.sourceOut,
+	};
+	return { asset, clip, identity, rangeIds };
+}
+
+function scopedCandidates(index) {
+	return (index.candidates ?? []).map(
+		({
+			assetId,
+			sourceName,
+			publishedRunId,
+			durationSec,
+			summary,
+			ranges,
+		}) => ({
+			assetId,
+			sourceName,
+			publishedRunId,
+			durationSec,
+			summary,
+			ranges: ranges.map(
+				({ rangeId, sourceIn, sourceOut, description, tags }) => ({
+					rangeId,
+					sourceIn,
+					sourceOut,
+					description,
+					tags,
+				}),
+			),
+		}),
+	);
+}
+
+function reviewPicture({ source, frames, inspect }) {
+	if (
+		!usableText(source.description) ||
+		!usableText(source.reason) ||
+		!Array.isArray(source.evidenceIds) ||
+		source.evidenceIds.length < 2 ||
+		(source.startOffsetSec != null &&
+			(!Number.isFinite(source.startOffsetSec) || source.startOffsetSec < 0))
+	)
+		throw problem("采用区间需要实际所见、选用理由、区间时码和实帧编号。");
+	const inspected = inspect(source);
+	const refs = [...new Set(source.evidenceIds)].map((id) => frames.get(id));
+	if (
+		refs.length < 2 ||
+		new Set(refs.map((ref) => ref?.frameAtSec)).size < 2 ||
+		refs.some(
+			(ref) =>
+				!ref ||
+				!sameSource(ref, source) ||
+				!inRange(ref.frameAtSec, source.sourceIn, source.sourceOut),
+		)
+	)
+		throw problem(
+			"引用的实帧须来自本次读取的同一原片及发布版本，并在采用区间内。",
+		);
+	for (const range of inspected.asset.ranges) {
+		if (
+			inspected.rangeIds.includes(range.rangeId) &&
+			!refs.some(({ frameAtSec }) =>
+				inRange(frameAtSec, range.sourceIn, range.sourceOut),
+			)
+		)
+			throw problem("跨索引采用区间须在每个覆盖段内读到实帧。");
+	}
+	return {
+		source: inspected.identity,
+		description: source.description.trim(),
+		reason: source.reason.trim(),
+		startOffsetSec: source.startOffsetSec ?? null,
+		evidence: refs.map(withoutPixels),
+	};
+}
+
+export async function selectSemanticSegment({
+	scope,
+	segment,
+	manuscript,
+	contextSegments,
+	window,
+	prior,
+	signal,
+	skill,
+	decide,
+	search,
+	readFrames,
+	inspect,
+	checkpoint,
+	frameBudget = 32,
+	turnBudget = 24,
+}) {
+	const trace = [];
+	const pictures = [];
+	const coverage = new Map();
+	const frames = new Map();
+	const attempts = new Set();
+	const coarseReads = new Map();
+	let index;
+	let remaining = frameBudget;
+	let imageId = 0;
+	let pictureId = 0;
+	let turns = 0;
+	const makeReceipt = () => {
+		const byOffset = [...pictures].sort(
+			(a, b) => a.startOffsetSec - b.startOffsetSec,
+		);
+		let end = 0;
+		const hasOffsets = byOffset.every((entry) => {
+			const valid =
+				Number.isFinite(entry.startOffsetSec) &&
+				entry.startOffsetSec + 1e-6 >= end;
+			end =
+				entry.startOffsetSec + (entry.source.sourceOut - entry.source.sourceIn);
+			return (
+				valid && (!window || end - 1e-6 <= window.endSec - window.startSec)
+			);
+		});
+		const ordered = hasOffsets ? byOffset : pictures;
+		const offsets = hasOffsets
+			? ordered.map(({ id, startOffsetSec }) => ({
+					pictureId: id,
+					startSec: startOffsetSec,
+				}))
+			: [];
+		return {
+			projectId: scope.projectId,
+			taskId: scope.taskId,
+			copyRevision: scope.copyRevision,
+			segmentId: segment.id,
+			criteriaRevision: segment.criteriaRevision,
+			publishRevision: index?.publishRevision,
+			pictures: ordered.map(({ startOffsetSec, ...picture }) => picture),
+			coverage: segment.targets.map(
+				({ id }) => coverage.get(id) ?? { targetId: id, status: "pending" },
+			),
+			...(offsets.length ? { pictureOffsets: offsets } : {}),
+		};
+	};
+	const searchIndex = async ({ targetId, terms = [], tags = [] }) => {
+		const result = await search({ terms, tags, signal });
+		if (
+			!usableText(result?.publishRevision) ||
+			result.queryStatus !== "succeeded"
+		)
+			throw problem("素材查询未返回可用发布索引。", "INDEX_UNAVAILABLE");
+		trace.push({
+			tool: "clip_search",
+			targetId,
+			terms,
+			tags,
+			queryId: result.queryId,
+			publishRevision: result.publishRevision,
+			assetIds: (result.candidates ?? []).map(({ assetId }) => assetId),
+			unprocessed: result.coverage?.unprocessedDetails ?? [],
+		});
+		if (
+			index &&
+			(index.publishRevision !== result.publishRevision ||
+				JSON.stringify(index.productFacts) !==
+					JSON.stringify(result.productFacts))
+		)
+			throw problem(
+				"查片期间素材发布或访问范围已变化，请重新核对。",
+				"QUERY_CHANGED",
+			);
+		index = result;
+	};
+	let activeTarget;
+	try {
+		await searchIndex({});
+		if (prior) {
+			const validPrior =
+				prior.projectId === scope.projectId &&
+				prior.taskId === scope.taskId &&
+				prior.copyRevision === scope.copyRevision &&
+				prior.criteriaRevision === segment.criteriaRevision &&
+				prior.segmentId === segment.id;
+			const validPictures = new Map();
+			if (validPrior)
+				for (const item of prior.pictures) {
+					try {
+						inspect(index, item.source);
+						validPictures.set(item.id, {
+							...item,
+							targetIds: [],
+							startOffsetSec: prior.pictureOffsets?.find(
+								({ pictureId }) => pictureId === item.id,
+							)?.startSec,
+						});
+					} catch {
+						/* Re-read only an invalidated picture instead of trusting old evidence. */
+					}
+				}
+			if (validPrior)
+				for (const item of prior.coverage) {
+					if (!segment.targets.some(({ id }) => id === item.targetId)) continue;
+					if (
+						(item.status === "covered" || item.status === "partial") &&
+						item.pictureIds.every((id) => validPictures.has(id))
+					) {
+						if (
+							item.status === "partial" &&
+							prior.publishRevision !== index.publishRevision
+						)
+							continue;
+						coverage.set(item.targetId, item);
+						for (const id of item.pictureIds)
+							validPictures.get(id).targetIds.push(item.targetId);
+					}
+					if (
+						item.status === "missing" &&
+						prior.publishRevision === index.publishRevision &&
+						!index.unprocessedAssetIds?.length
+					)
+						coverage.set(item.targetId, item);
+				}
+			for (const item of validPictures.values())
+				if (item.targetIds.length) pictures.push(item);
+			trace.push({
+				tool: "checkpoint_resume",
+				publishRevision: index.publishRevision,
+				targetIds: [...coverage.keys()],
+			});
+		}
+		for (const target of segment.targets) {
+			if (coverage.has(target.id)) continue;
+			activeTarget = target;
+			if (turns >= turnBudget || remaining <= 0) {
+				trace.push({
+					targetId: target.id,
+					status: "pending",
+					code: "SELECTION_BUDGET",
+					detail: "待完成目标可在下次查片时续接。",
+				});
+				break;
+			}
+			if (!index.candidates?.length) {
+				coverage.set(
+					target.id,
+					index.unprocessedAssetIds?.length
+						? {
+								targetId: target.id,
+								status: "blocked",
+								code: "INDEX_INCOMPLETE",
+								detail: "授权范围内有素材未解析或解析失败。",
+							}
+						: {
+								targetId: target.id,
+								status: "missing",
+								detail: "当前授权范围没有已发布的可用区间。",
+							},
+				);
+				continue;
+			}
+			let feedback = "";
+			let frameFailure;
+			let badDecisions = 0;
+			let queryAttempts = 0;
+			while (turns < turnBudget && !coverage.has(target.id)) {
+				signal.throwIfAborted();
+				turns++;
+				const orderedFrames = [...frames.values()].sort(
+					(a, b) =>
+						a.assetId.localeCompare(b.assetId) || a.frameAtSec - b.frameAtSec,
+				);
+				const step = await decide({
+					instructions: skill.body + "\n" + protocol,
+					outputSchema: object(fields),
+					signal,
+					context: {
+						manuscript,
+						segment,
+						activeTarget: target,
+						contextSegments,
+						window,
+						product: index.productFacts,
+						candidates: scopedCandidates(index),
+						unprocessed: index.coverage?.unprocessedDetails,
+						retainedPictures: pictures.map(
+							({ id, source, description, targetIds }) => ({
+								id,
+								source,
+								description,
+								targetIds,
+							}),
+						),
+						images: orderedFrames.map(withoutPixels),
+						remainingFrames: remaining,
+						remainingTurns: turnBudget - turns,
+						feedback,
+					},
+					frames: orderedFrames.map(({ bytes, mimeType }) => ({
+						bytes,
+						mimeType,
+					})),
+				});
+				signal.throwIfAborted();
+				try {
+					if (step?.action === "clip_search") {
+						if (
+							++queryAttempts > 3 ||
+							!Array.isArray(step.terms) ||
+							step.terms.length > 12 ||
+							step.terms.some((term) => !usableText(term, 100))
+						)
+							throw problem(
+								"每项目标按简短可见线索查片，请用现有候选继续取帧。",
+							);
+						await searchIndex({
+							targetId: target.id,
+							terms: step.terms,
+							tags: target.tags,
+						});
+						feedback = "";
+						continue;
+					}
+					if (step?.action === "get_frames") {
+						const asset = index.candidates.find((item) =>
+							sameSource(item, step),
+						);
+						if (
+							!asset ||
+							!Array.isArray(step.times) ||
+							step.times.length < 1 ||
+							step.times.length > 4 ||
+							step.times.some((time) => !inRange(time, 0, asset.durationSec))
+						)
+							throw problem("请使用当前候选身份和 1–4 个合法时码。");
+						if (step.times.length > remaining) {
+							trace.push({
+								targetId: target.id,
+								status: "pending",
+								code: "SELECTION_BUDGET",
+								detail: "本段的读帧预算已用完。",
+							});
+							remaining = 0;
+							break;
+						}
+						const key = JSON.stringify([
+							asset.assetId,
+							asset.publishedRunId,
+							!!step.supplement,
+							[...step.times].sort((a, b) => a - b),
+						]);
+						if (attempts.has(key))
+							throw problem(
+								"该候选的相同时码已核对，请调整时码或复用已有实帧。",
+							);
+						const coarse = coarseReads.get(asset.assetId) ?? [];
+						const frameWindow = {
+							fromSec: Math.max(0, Math.min(...coarse) - 0.5),
+							toSec: Math.min(asset.durationSec, Math.max(...coarse) + 0.5),
+						};
+						if (
+							step.supplement &&
+							(!coarse.length ||
+								step.times.some(
+									(time) =>
+										!inRange(time, frameWindow.fromSec, frameWindow.toSec),
+								))
+						)
+							throw problem(
+								"补帧要先读取同一候选的边界，并在已粗读时码的窗口内进行。",
+							);
+						attempts.add(key);
+						remaining -= step.times.length;
+						try {
+							const result = await readFrames({
+								asset,
+								times: step.times,
+								supplement: !!step.supplement,
+								window: step.supplement ? frameWindow : undefined,
+								signal,
+							});
+							const accepted = new Set();
+							for (const {
+								frameAtSec,
+								requestedAtSec,
+								frameRef,
+								bytes,
+							} of result) {
+								if (
+									!inRange(frameAtSec, 0, asset.durationSec) ||
+									!step.times.includes(requestedAtSec) ||
+									!frameRef ||
+									!bytes?.length
+								)
+									continue;
+								const priorFrame = [...frames.values()].find(
+									(frame) =>
+										sameSource(frame, asset) && frame.frameAtSec === frameAtSec,
+								);
+								if (!priorFrame)
+									frames.set(imageId, {
+										id: imageId++,
+										assetId: asset.assetId,
+										publishedRunId: asset.publishedRunId,
+										frameAtSec,
+										requestedAtSec,
+										frameRef,
+										bytes,
+										mimeType: "image/jpeg",
+									});
+								accepted.add(requestedAtSec);
+								if (!step.supplement) coarse.push(requestedAtSec, frameAtSec);
+							}
+							if (!step.supplement) coarseReads.set(asset.assetId, coarse);
+							feedback =
+								accepted.size === step.times.length
+									? ""
+									: "部分或全部请求未能读取实际帧，请核对时码或换候选。";
+							if (feedback)
+								frameFailure = { code: "FRAMES_NOT_FOUND", detail: feedback };
+							trace.push({
+								targetId: target.id,
+								tool: "get_frames",
+								assetId: asset.assetId,
+								publishedRunId: asset.publishedRunId,
+								supplement: !!step.supplement,
+								frames: result.map(withoutPixels),
+								...(feedback && { error: feedback }),
+							});
+						} catch (failure) {
+							signal.throwIfAborted();
+							if (
+								failure.code === "QUERY_CHANGED" ||
+								failure.extra?.code === "QUERY_CHANGED"
+							)
+								throw failure;
+							frameFailure = {
+								code: failure.extra?.code ?? failure.code ?? "FRAMES_NOT_FOUND",
+								detail: failure.message,
+							};
+							feedback = frameFailure.detail;
+							trace.push({
+								targetId: target.id,
+								tool: "get_frames",
+								assetId: asset.assetId,
+								error: feedback,
+								code: frameFailure.code,
+							});
+						}
+						continue;
+					}
+					if (step?.action !== "resolve")
+						throw problem("请提交有效查片、取帧或目标结论。");
+					if (step.outcome === "missing" && usableText(step.detail)) {
+						if (index.unprocessedAssetIds?.length || frameFailure) {
+							const failure = frameFailure ?? {
+								code: "INDEX_INCOMPLETE",
+								detail: "仍有授权素材未解析或解析失败。",
+							};
+							coverage.set(target.id, {
+								targetId: target.id,
+								status: "blocked",
+								...failure,
+							});
+						} else {
+							if (
+								index.candidates.some((candidate) =>
+									candidate.ranges.some(
+										(range) =>
+											!orderedFrames.some(
+												(frame) =>
+													sameSource(candidate, frame) &&
+													inRange(
+														frame.frameAtSec,
+														range.sourceIn,
+														range.sourceOut,
+													),
+											),
+									),
+								)
+							)
+								throw problem(
+									"尚有可用索引区间没有读到实帧，不能确认缺片。请继续核对。",
+								);
+							coverage.set(target.id, {
+								targetId: target.id,
+								status: "missing",
+								detail: step.detail.trim(),
+							});
+						}
+					} else {
+						if (
+							!Array.isArray(step.pictures) ||
+							!step.pictures.length ||
+							step.pictures.length > 8 ||
+							(step.outcome !== "covered" &&
+								!(step.outcome === "partial" && usableText(step.detail)))
+						)
+							throw problem(
+								"覆盖结论需要逐条区间及可核对依据，部分覆盖需要说明缺口。",
+							);
+						if (
+							step.outcome === "partial" &&
+							(frameFailure || index.unprocessedAssetIds?.length)
+						) {
+							const failure = frameFailure ?? {
+								code: "INDEX_INCOMPLETE",
+								detail: "仍有授权素材未解析或解析失败。",
+							};
+							coverage.set(target.id, {
+								targetId: target.id,
+								status: "blocked",
+								...failure,
+							});
+							break;
+						}
+						const selected = step.pictures.map((source) =>
+							reviewPicture({
+								source,
+								frames,
+								inspect: (value) => inspect(index, value),
+							}),
+						);
+						const ids = new Set();
+						for (const item of selected) {
+							const shared = pictures.find(
+								(picture) =>
+									sameSource(item.source, picture.source) &&
+									item.source.sourceIn === picture.source.sourceIn &&
+									item.source.sourceOut === picture.source.sourceOut &&
+									item.startOffsetSec === (picture.startOffsetSec ?? null),
+							);
+							if (shared) {
+								if (!shared.targetIds.includes(target.id))
+									shared.targetIds.push(target.id);
+								ids.add(shared.id);
+							} else {
+								let id;
+								do {
+									id = `picture-${++pictureId}`;
+								} while (pictures.some((picture) => picture.id === id));
+								pictures.push({ ...item, id, targetIds: [target.id] });
+								ids.add(id);
+							}
+						}
+						coverage.set(target.id, {
+							targetId: target.id,
+							status: step.outcome,
+							pictureIds: [...ids],
+							...(step.outcome === "partial"
+								? { detail: step.detail.trim() }
+								: {}),
+						});
+					}
+				} catch (failure) {
+					signal.throwIfAborted();
+					if (
+						failure.code === "QUERY_CHANGED" ||
+						failure.extra?.code === "QUERY_CHANGED"
+					)
+						throw failure;
+					feedback = failure.message;
+					trace.push({
+						targetId: target.id,
+						tool: "decision_validation",
+						action: step?.action,
+						error: feedback,
+					});
+					if (++badDecisions >= 3)
+						coverage.set(target.id, {
+							targetId: target.id,
+							status: "blocked",
+							...(frameFailure ?? {
+								code: "INVALID_SELECTION",
+								detail: feedback,
+							}),
+						});
+				}
+			}
+			if (coverage.has(target.id)) {
+				trace.push({ targetId: target.id, ...coverage.get(target.id) });
+				checkpoint?.(makeReceipt());
+			} else if (frameFailure && remaining && turns >= turnBudget) {
+				coverage.set(target.id, {
+					targetId: target.id,
+					status: "blocked",
+					...frameFailure,
+				});
+			} else if (turns >= turnBudget) {
+				trace.push({
+					targetId: target.id,
+					status: "pending",
+					code: "SELECTION_BUDGET",
+					detail: "本段的查片轮次已用完。",
+				});
+			}
+		}
+		activeTarget = undefined;
+		await searchIndex({});
+	} catch (failure) {
+		const code = signal.aborted
+			? "SELECTION_STOPPED"
+			: (failure.extra?.code ?? failure.code ?? "SELECTION_FAILED");
+		const detail = signal.aborted
+			? "查片已停止，可保留已核对结果后续查。"
+			: failure.message || "查片未能完成。";
+		trace.push({ targetId: activeTarget?.id, code, detail });
+		if (!signal.aborted) {
+			const invalidated = code === "QUERY_CHANGED" || !activeTarget;
+			for (const target of segment.targets) {
+				if (invalidated || !index || target.id === activeTarget?.id)
+					coverage.set(target.id, {
+						targetId: target.id,
+						status: "blocked",
+						code,
+						detail,
+					});
+			}
+			if (invalidated) {
+				pictures.length = 0;
+				return {
+					selection: makeReceipt(),
+					trace,
+					skillVersion: skill.version,
+					invalidated: true,
+				};
+			}
+		}
+	}
+	const selection = makeReceipt();
+	checkpoint?.(selection);
+	return { selection, trace, skillVersion: skill.version };
+}

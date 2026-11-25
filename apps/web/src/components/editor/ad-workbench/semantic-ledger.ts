@@ -1,0 +1,287 @@
+import type { PublishedTimeline } from "./task-store";
+import { storyboardDatabase } from "./task-store";
+import {
+	SEMANTIC_CUT_FORMAT,
+	type SegmentSelection,
+	type SemanticArrangement,
+	type SemanticCopy,
+	type SemanticSegment,
+	type SemanticVideoVersion,
+} from "../../../../../../rust/ad-script/semantic-cut";
+import type { DurationConstraint } from "../../../../../../rust/ad-script/duration-constraint";
+import type { CopyRequest } from "../../../../../../rust/ad-script/copy";
+
+export type CopySource =
+	| { mode: "adopt"; copy: Omit<SemanticCopy, "skuId" | "revision"> }
+	| CopyRequest;
+
+export interface SemanticRun {
+	projectId: string;
+	taskId: string;
+	chatId: string;
+	operationId: string;
+	instruction: string;
+	sceneId: string;
+	productId: string;
+	skuId: string;
+	request: CopySource;
+	copyRevision: number;
+	durationConstraint?: DurationConstraint;
+	prepared?: {
+		copy: SemanticCopy;
+		segments: SemanticSegment[];
+		skills: { name: string; version: string }[];
+	};
+	selections?: SegmentSelection[];
+	n4SkillVersion?: string;
+	selectionTraces?: Record<string, unknown>;
+	arrangement?: SemanticArrangement;
+}
+
+export type SavedSemanticVersion = SemanticVideoVersion<PublishedTimeline>;
+
+export interface SemanticCard {
+	taskId: string;
+	sceneId: string;
+	number: number;
+	operationId: string;
+}
+
+function runKey({
+	projectId,
+	operationId,
+}: Pick<SemanticRun, "projectId" | "operationId">) {
+	return ["semantic-run", projectId, operationId];
+}
+
+function versionKey({
+	projectId,
+	taskId,
+	number,
+}: {
+	projectId: string;
+	taskId: string;
+	number: number;
+}) {
+	return ["semantic-version", projectId, taskId, number];
+}
+
+async function read<T>(key: IDBValidKey): Promise<T | undefined> {
+	const db = await storyboardDatabase();
+	return new Promise((resolve, reject) => {
+		const request = db
+			.transaction("storyboardWrites")
+			.objectStore("storyboardWrites")
+			.get(key);
+		request.onsuccess = () => resolve(request.result);
+		request.onerror = () => reject(request.error);
+	});
+}
+
+export function readSemanticRun(
+	identity: Pick<SemanticRun, "projectId" | "operationId">,
+) {
+	return read<SemanticRun>(runKey(identity));
+}
+
+export function readSemanticVersion(key: {
+	projectId: string;
+	taskId: string;
+	number: number;
+}) {
+	return read<SavedSemanticVersion>(versionKey(key));
+}
+
+export function readSemanticPublication({
+	projectId,
+	operationId,
+}: Pick<SemanticRun, "projectId" | "operationId">) {
+	return read<SemanticCard>(["semantic-publication", projectId, operationId]);
+}
+
+export async function saveSemanticRun(run: SemanticRun): Promise<void> {
+	return saveRecord({ key: runKey(run), value: run });
+}
+
+export async function reserveSemanticRun(
+	input: Omit<SemanticRun, "copyRevision">,
+): Promise<SemanticRun> {
+	const db = await storyboardDatabase();
+	return new Promise((resolve, reject) => {
+		const tx = db.transaction("storyboardWrites", "readwrite");
+		const store = tx.objectStore("storyboardWrites");
+		const existing = store.get(runKey(input));
+		let run: SemanticRun;
+		existing.onsuccess = () => {
+			if (existing.result) {
+				run = existing.result;
+				return;
+			}
+			const key = ["semantic-copy-revision", input.projectId, input.taskId];
+			const counter = store.get(key);
+			counter.onsuccess = () => {
+				const copyRevision = (counter.result ?? 0) + 1;
+				run = { ...input, copyRevision };
+				store.add(run, runKey(run));
+				store.put(copyRevision, key);
+			};
+		};
+		tx.oncomplete = () => resolve(run);
+		tx.onabort = () => reject(tx.error ?? new Error("未能建立文案直剪任务。"));
+	});
+}
+
+export function readSemanticManuscript({
+	projectId,
+	chatId,
+}: Pick<SemanticRun, "projectId" | "chatId">) {
+	return read<Omit<SemanticCopy, "skuId" | "revision">>([
+		"semantic-manuscript",
+		projectId,
+		chatId,
+	]);
+}
+
+export function saveSemanticManuscript({
+	projectId,
+	chatId,
+	manuscript,
+}: Pick<SemanticRun, "projectId" | "chatId"> & {
+	manuscript: Omit<SemanticCopy, "skuId" | "revision">;
+}) {
+	return saveRecord({
+		key: ["semantic-manuscript", projectId, chatId],
+		value: manuscript,
+	});
+}
+
+async function saveRecord({
+	key,
+	value,
+}: {
+	key: IDBValidKey;
+	value: unknown;
+}): Promise<void> {
+	const db = await storyboardDatabase();
+	return new Promise((resolve, reject) => {
+		const tx = db.transaction("storyboardWrites", "readwrite");
+		tx.objectStore("storyboardWrites").put(value, key);
+		tx.oncomplete = () => resolve();
+		tx.onabort = () => reject(tx.error ?? new Error("文案直剪进度保存失败。"));
+	});
+}
+
+/** Publish the already verified native snapshot and allocate the number in one IndexedDB transaction. */
+export async function publishSemanticVersion({
+	run,
+	snapshot,
+	revision,
+	segmentElements,
+	sourceVersionNumber,
+}: {
+	run: SemanticRun & { arrangement: SemanticArrangement };
+	snapshot: PublishedTimeline;
+	revision: string;
+	segmentElements: SavedSemanticVersion["segmentElements"];
+	sourceVersionNumber?: number;
+}): Promise<SemanticCard> {
+	const { projectId, taskId, operationId, sceneId, arrangement } = run;
+	if (
+		arrangement.projectId !== projectId ||
+		arrangement.taskId !== taskId ||
+		snapshot.scene.id !== sceneId ||
+		!revision ||
+		segmentElements.length !== arrangement.segments.length ||
+		segmentElements.some(
+			(row, index) => row.segmentId !== arrangement.segments[index].id,
+		)
+	)
+		throw new Error("编排、已保存场景和交付回执不一致。");
+	const db = await storyboardDatabase();
+	return new Promise((resolve, reject) => {
+		const tx = db.transaction("storyboardWrites", "readwrite");
+		const store = tx.objectStore("storyboardWrites");
+		const publicationKey = ["semantic-publication", projectId, operationId];
+		const prior = store.get(publicationKey);
+		let card: SemanticCard;
+		let error: Error | undefined;
+		prior.onsuccess = () => {
+			if (prior.result) {
+				card = prior.result;
+				if (card.taskId !== taskId || card.sceneId !== sceneId) {
+					error = new Error("同一操作已关联其他视频版本。");
+					tx.abort();
+				}
+				return;
+			}
+			const counter = ["semantic-version-count", projectId, taskId];
+			const request = store.get(counter);
+			request.onsuccess = () => {
+				const number = (request.result ?? 0) + 1;
+				card = { taskId, sceneId, number, operationId };
+				const version: SavedSemanticVersion = {
+					format: SEMANTIC_CUT_FORMAT,
+					number,
+					operationId,
+					sceneId,
+					revision,
+					createdAt: Date.now(),
+					arrangement,
+					snapshot,
+					segmentElements,
+					...(sourceVersionNumber === undefined ? {} : { sourceVersionNumber }),
+				};
+				store.add(version, versionKey({ projectId, taskId, number }));
+				store.add(card, publicationKey);
+				store.put(number, counter);
+			};
+		};
+		tx.oncomplete = () => resolve(card);
+		tx.onabort = () =>
+			reject(
+				error ??
+					tx.error ??
+					new Error("视频版本保存失败，已保存的时间线可用于恢复。"),
+			);
+	});
+}
+
+export function describeSemanticVersion(version: SavedSemanticVersion) {
+	return version.arrangement.segments.map((segment, index) => {
+		const actual = version.segmentElements[index];
+		const pictures = actual.pictures.map((item) => {
+			const picture = segment.selection.pictures.find(
+				(picture) => picture.id === item.pictureId,
+			)!;
+			return {
+				pictureId: item.pictureId,
+				elementId: item.elementId,
+				description: picture.description,
+				reason: picture.reason,
+				sourceName: picture.source.sourceName,
+				sourceIn: item.source.sourceIn,
+				sourceOut: item.source.sourceOut,
+				timeline: item.timeline,
+			};
+		});
+		const gaps = segment.selection.coverage.flatMap((item) =>
+			item.status === "missing" || item.status === "partial"
+				? [
+						{
+							description: segment.targets.find(
+								(target) => target.id === item.targetId,
+							)!.description,
+							detail: item.detail,
+						},
+					]
+				: [],
+		);
+		return {
+			id: segment.id,
+			text: segment.text,
+			timeline: segment.timeline,
+			pictures,
+			gaps,
+		};
+	});
+}

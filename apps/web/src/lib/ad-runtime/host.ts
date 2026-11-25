@@ -2,12 +2,14 @@ import {
 	acceptsConfirmation,
 	canonical,
 	inputError,
+	toolResource,
 	toolRegistry,
 	type ToolName,
 	type BusinessResult,
 	type ToolEntry,
 	type ToolStatus,
 } from "../../../../../rust/ad-script/tool-registry";
+import { SEMANTIC_CUT_FORMAT } from "../../../../../rust/ad-script/semantic-cut";
 import { readOperation, storeOperation, projectOperations, pausedAt } from "./storage";
 import { appendRunEvent } from "./events";
 
@@ -30,7 +32,7 @@ function binding({ name, entry, runId, projectId, input }: Identity) {
 export function issueEditorConfirmation(request: Authorization) {
 	if (
 		inputError(request.name, request.entry, request.projectId, request.input) ||
-		!acceptsConfirmation(request.name, request.entry, request.source)
+		!acceptsConfirmation(request.name, request.entry, request.source, request.input)
 	)
 		throw new Error("确认来源或目标无效。");
 	const token = crypto.randomUUID();
@@ -256,7 +258,7 @@ export async function runEditorTool<T>(
 	};
 	if (!navigator.locks)
 		return failed({ call, message: "浏览器未提供写入所需的互斥锁。" });
-	const resource = String(call.input[tool.resource]);
+	const resource = String(call.input[toolResource(call.name, call.input)]);
 	return navigator.locks.request("ad-operation:" + canonical(key), () =>
 		navigator.locks.request(
 			"ad-resource:" + canonical([tool.host, call.projectId, resource]),
@@ -270,6 +272,7 @@ export async function pendingTimelineOperations(projectId: string) {
 		(row) =>
 			["timeline_generate", "timeline_restore", "timeline_adjust", "timeline_rollback"].includes(row.receipt.name) &&
 			row.input &&
+			row.input.format !== SEMANTIC_CUT_FORMAT &&
 			row.receipt.confirmationSource &&
 			(row.receipt.status === "unknown" || row.receipt.status === "running"),
 	);

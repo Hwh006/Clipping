@@ -69,12 +69,18 @@ export interface SegmentSelection {
 	/** Search-wide publication identity, including searches without an accepted picture. */
 	publishRevision?: string;
 	pictures: VerifiedPicture[];
+	/** Proposed start times relative to the semantic segment, in picture order. */
+	pictureOffsets?: { pictureId: string; startSec: number }[];
 	coverage: TargetCoverage[];
 }
 
 export interface SubtitlePlacement {
 	range: CopyRange;
 	timeline: TimelineWindow;
+}
+
+export function countSubtitleCharacters(text: string): number {
+	return (text.match(/[\p{L}\p{N}]/gu) ?? []).length;
 }
 
 export interface ArrangedSegment extends SemanticSegment {
@@ -311,7 +317,7 @@ export function validateSemanticArrangement(arrangement: SemanticArrangement) {
 		let subtitleEnd = segment.timeline.startSec;
 		for (const { range, timeline } of segment.subtitles) {
 			const text = arrangement.copy.text.slice(range.start, range.end);
-			const count = (text.match(/[\p{L}\p{N}]/gu) ?? []).length;
+			const count = countSubtitleCharacters(text);
 			if (
 				range.start !== cursor ||
 				!validCopyRange(arrangement.copy.text, range) ||

@@ -3,6 +3,7 @@ import type { AdEngine, AdFocus, AdShot } from "./types";
 /** Stored with the assistant's clarification so the next reply survives reloads. */
 export interface PendingAdBrief {
 	query: string;
+	semanticCut?: boolean;
 	existingScript?: string;
 	awaitingCopy?: boolean;
 	ambiguousBody?: string;

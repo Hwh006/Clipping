@@ -1,0 +1,256 @@
+import {
+	durationConflict,
+	type DurationConstraint,
+} from "./duration-constraint";
+import {
+	countSubtitleCharacters,
+	SEMANTIC_CUT_FORMAT,
+	validCopyRange,
+	validateSegmentSelection,
+	validateSemanticArrangement,
+	validateSemanticSegments,
+	type ArrangedSegment,
+	type CopyRange,
+	type SegmentSelection,
+	type SemanticArrangement,
+	type SemanticSegment,
+	type SubtitlePlacement,
+	type TimelineWindow,
+} from "./semantic-cut";
+
+export interface SemanticTimelineInput extends Pick<
+	SemanticArrangement,
+	"projectId" | "taskId" | "revision" | "copy"
+> {
+	segments: SemanticSegment[];
+	selections: SegmentSelection[];
+	durationConstraint?: DurationConstraint;
+	hasNarration?: boolean;
+	audioAlignment?: {
+		segmentId: string;
+		timeline: TimelineWindow;
+		subtitles: SubtitlePlacement[];
+	}[];
+}
+
+export interface SemanticCaptionPlan {
+	segmentId: string;
+	ranges: CopyRange[];
+}
+
+export class SemanticTimelineError extends Error {
+	constructor(
+		readonly code:
+			| "SEARCH_INCOMPLETE"
+			| "NO_USABLE_FOOTAGE"
+			| "CAPTION_RANGE"
+			| "NARRATION_ALIGNMENT_REQUIRED"
+			| "WINDOW_CONFLICT"
+			| "DURATION_CONFLICT",
+		message: string,
+		readonly targetIds: string[] = [],
+	) {
+		super(message);
+	}
+}
+
+export function validateSemanticReady(input: SemanticTimelineInput) {
+	validateSemanticSegments(input.copy, input.segments);
+	if (input.selections.length !== input.segments.length)
+		throw new SemanticTimelineError(
+			"SEARCH_INCOMPLETE",
+			"查片尚未覆盖全部文案段，请继续核对未完成段落。",
+		);
+	if (input.hasNarration && !input.audioAlignment)
+		throw new SemanticTimelineError(
+			"NARRATION_ALIGNMENT_REQUIRED",
+			"已有配音缺少可靠的文案段和字幕对齐时码。",
+		);
+	const missing: { id: string; reason: string }[] = [];
+	const incomplete: { id: string; reason: string }[] = [];
+	let hasPictures = false;
+	for (const [index, segment] of input.segments.entries()) {
+		const selection = input.selections[index];
+		validateSegmentSelection(selection, input, segment);
+		hasPictures ||= selection.pictures.length > 0;
+		for (const item of selection.coverage) {
+			if (item.status === "pending" || item.status === "blocked")
+				incomplete.push({
+					id: item.targetId,
+					reason: item.status === "blocked" ? item.detail : "尚未核对",
+				});
+			if (item.status === "missing")
+				missing.push({ id: item.targetId, reason: item.detail });
+		}
+	}
+	if (incomplete.length)
+		throw new SemanticTimelineError(
+			"SEARCH_INCOMPLETE",
+			`素材查证尚未完成。${incomplete.map(({ reason }) => reason).join("；")}`,
+			incomplete.map(({ id }) => id),
+		);
+	if (!hasPictures)
+		throw new SemanticTimelineError(
+			"NO_USABLE_FOOTAGE",
+			`授权素材中没有可用画面。${missing.map(({ reason }) => reason).join("；")}`,
+			missing.map(({ id }) => id),
+		);
+}
+
+export function assembleSemanticTimeline(
+	input: SemanticTimelineInput & { captions: SemanticCaptionPlan[] },
+): SemanticArrangement {
+	validateSemanticReady(input);
+	const {
+		projectId,
+		taskId,
+		revision,
+		copy,
+		captions,
+		audioAlignment,
+		durationConstraint,
+	} = input;
+	if (audioAlignment && audioAlignment.length !== input.segments.length)
+		throw new SemanticTimelineError(
+			"NARRATION_ALIGNMENT_REQUIRED",
+			"文案段和配音时码数量不一致。",
+		);
+	if (captions.length !== input.segments.length)
+		throw new SemanticTimelineError(
+			"CAPTION_RANGE",
+			"字幕分卡结果未覆盖全部文案段。",
+		);
+	let previousEnd = 0;
+	const segments: ArrangedSegment[] = input.segments.map((segment, index) => {
+		const selection = input.selections[index];
+		const caption = captions[index];
+		const aligned = audioAlignment?.[index];
+		if (
+			caption.segmentId !== segment.id ||
+			(aligned && aligned.segmentId !== segment.id)
+		)
+			throw new SemanticTimelineError(
+				"CAPTION_RANGE",
+				`文案段 ${segment.id} 的字幕顺序或音轨归属不匹配。`,
+			);
+		const segmentStart = aligned?.timeline.startSec ?? previousEnd;
+		let offset = segment.range.start;
+		let characters = 0;
+		const subtitles: SubtitlePlacement[] = caption.ranges.map(
+			(range, cardIndex) => {
+				const length = countSubtitleCharacters(
+					copy.text.slice(range.start, range.end),
+				);
+				const timing = aligned?.subtitles[cardIndex];
+				if (
+					range.start !== offset ||
+					range.end > segment.range.end ||
+					!validCopyRange(copy.text, range) ||
+					length < 4 ||
+					length > 18
+				)
+					throw new SemanticTimelineError(
+						"CAPTION_RANGE",
+						`文案段 ${segment.id} 的字幕须按顺序逐字覆盖，每卡 4–18 个计数字符。`,
+					);
+				if (
+					aligned &&
+					(timing?.range.start !== range.start ||
+						timing.range.end !== range.end)
+				)
+					throw new SemanticTimelineError(
+						"NARRATION_ALIGNMENT_REQUIRED",
+						`文案段 ${segment.id} 的字幕与配音范围不匹配。`,
+					);
+				const startSec = segmentStart + characters / 6;
+				characters += length;
+				offset = range.end;
+				return {
+					range,
+					timeline: timing?.timeline ?? {
+						startSec,
+						endSec: segmentStart + characters / 6,
+					},
+				};
+			},
+		);
+		if (
+			offset !== segment.range.end ||
+			(aligned && aligned.subtitles.length !== subtitles.length)
+		)
+			throw new SemanticTimelineError(
+				"CAPTION_RANGE",
+				`文案段 ${segment.id} 的字幕未连续覆盖原文。`,
+			);
+		const timeline: ArrangedSegment["timeline"] = aligned
+			? { ...aligned.timeline, basis: "audio-aligned" }
+			: {
+					startSec: segmentStart,
+					endSec: segmentStart + (segment.estimatedSeconds ?? characters / 6),
+					basis: "estimated",
+				};
+		const proposed = selection.pictureOffsets;
+		if (proposed && proposed.length !== selection.pictures.length)
+			throw new SemanticTimelineError(
+				"WINDOW_CONFLICT",
+				`文案段 ${segment.id} 的画面位置未覆盖全部采用片段。`,
+			);
+		let pictureEnd = segmentStart;
+		const pictures = selection.pictures.map((picture, pictureIndex) => {
+			const placement = proposed?.[pictureIndex];
+			const startSec = placement
+				? segmentStart + placement.startSec
+				: pictureEnd;
+			const end =
+				startSec + (picture.source.sourceOut - picture.source.sourceIn);
+			if (
+				(placement &&
+					(placement.pictureId !== picture.id || !Number.isFinite(startSec))) ||
+				startSec < pictureEnd - 1e-8 ||
+				end > timeline.endSec + 1e-8
+			)
+				throw new SemanticTimelineError(
+					"WINDOW_CONFLICT",
+					`文案段 ${segment.id} 的画面需放至 ${Number(end.toFixed(3))} 秒，段窗结束于 ${Number(timeline.endSec.toFixed(3))} 秒。请核对选段或时间窗。`,
+					picture.targetIds,
+				);
+			const actualStart = Math.max(pictureEnd, startSec);
+			pictureEnd = Math.min(end, timeline.endSec);
+			return {
+				pictureId: picture.id,
+				timeline: { startSec: actualStart, endSec: pictureEnd },
+			};
+		});
+		if (subtitles.some((card) => card.timeline.endSec > timeline.endSec))
+			throw new SemanticTimelineError(
+				"WINDOW_CONFLICT",
+				`文案段 ${segment.id} 的字幕无法放入提供的时间窗。`,
+			);
+		previousEnd = timeline.endSec;
+		return { ...segment, timeline, selection, subtitles, pictures };
+	});
+	const conflict = durationConflict(
+		[{ duration: previousEnd }],
+		durationConstraint,
+	);
+	if (conflict)
+		throw new SemanticTimelineError(
+			"DURATION_CONFLICT",
+			conflict,
+			segments.flatMap((segment) =>
+				segment.targets
+					.filter(({ level }) => level === "must")
+					.map(({ id }) => id),
+			),
+		);
+	const arrangement = {
+		format: SEMANTIC_CUT_FORMAT,
+		projectId,
+		taskId,
+		revision,
+		copy,
+		segments,
+	} as const;
+	validateSemanticArrangement(arrangement);
+	return arrangement;
+}

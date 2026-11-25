@@ -1,0 +1,144 @@
+import { z } from "zod";
+import { localAiSettings } from "@/lib/ad-runtime/ai-settings-server";
+import {
+	readJson,
+	rejectsRemoteRequest,
+	runModel,
+} from "@/lib/ad-runtime/model-server";
+import { prepareSemanticCopy } from "@/lib/ad-runtime/semantic-copy-preparation";
+import { planSemanticCaptions } from "@/lib/ad-runtime/semantic-captions";
+import { skillRegistry } from "@/lib/ad-runtime/skills-server";
+import {
+	validateSegmentSelection,
+	validateSemanticSegments,
+	type SegmentSelection,
+	type SemanticSegment,
+} from "../../../../../../../rust/ad-script/semantic-cut";
+import type { AdCatalog } from "../../../../../../../rust/ad-script/types";
+import { VisualNeedLocationError } from "../../../../../../../rust/ad-script/semantic-copy";
+
+export const runtime = "nodejs";
+
+const id = z.string().min(1).max(160);
+const range = z.object({
+	start: z.number().int().nonnegative(),
+	end: z.number().int().positive(),
+});
+const revision = z.number().int().nonnegative();
+const text = z.string().max(20000);
+const copyData = z.object({
+	text: text.refine((value) => Boolean(value.trim())),
+	source: z.enum(["user", "compose", "optimize"]),
+	retain: z.array(text).max(100),
+	visualNeeds: z
+		.array(
+			z.object({
+				line: text,
+				requirement: text,
+				clipId: z.string().max(160),
+				range: range.optional(),
+			}),
+		)
+		.max(100)
+		.optional(),
+});
+const prepare = z.object({
+	action: z.literal("prepare"),
+	projectId: id,
+	productId: id,
+	skuId: id,
+	copyRevision: revision,
+	criteriaRevision: revision,
+	request: z.discriminatedUnion("mode", [
+		z.object({ mode: z.literal("adopt"), copy: copyData }),
+		z.object({
+			mode: z.enum(["compose", "optimize"]),
+			original: text,
+			retain: z.array(text).max(100),
+			goal: text,
+			request: text.optional(),
+			primarySellingPoint: text.optional(),
+			targetSeconds: z.number().positive().optional(),
+			range: range.optional(),
+			priorVisualNeeds: copyData.shape.visualNeeds,
+		}),
+	]),
+	shotRequests: z
+		.array(z.object({ description: text, range: range.optional() }))
+		.max(100)
+		.optional(),
+	excludedAssetIds: z.array(id).max(1000).optional(),
+});
+const captions = z.object({
+	action: z.literal("captions"),
+	projectId: id,
+	taskId: id,
+	revision,
+	copy: copyData.extend({ skuId: id, revision }),
+	segments: z.array(z.custom<SemanticSegment>()).min(1).max(150),
+	selections: z.array(z.custom<SegmentSelection>()).min(1).max(150),
+	durationConstraint: z
+		.object({
+			kind: z.enum(["minimum", "maximum", "exact"]),
+			seconds: z.number().positive(),
+		})
+		.optional(),
+});
+
+export async function POST(request: Request) {
+	if (rejectsRemoteRequest(request))
+		return Response.json({ error: "仅支持本地工作台调用。" }, { status: 403 });
+	try {
+		const input = z
+			.discriminatedUnion("action", [prepare, captions])
+			.parse(await readJson(request));
+		const route = await localAiSettings().aiRouteForRequest(request);
+		const signal = request.signal;
+		const model = (args: Parameters<typeof runModel>[0]) =>
+			runModel({ ...args, route });
+		if (input.action === "prepare") {
+			const url = new URL("/api/ad-library/catalog", request.url);
+			url.searchParams.set("projectId", input.projectId);
+			const response = await fetch(url, { cache: "no-store", signal });
+			if (!response.ok) throw new Error("无法读取当前项目的商品与素材目录。");
+			const catalog: AdCatalog = await response.json();
+			return Response.json(
+				await prepareSemanticCopy({ ...input, catalog, signal, model }),
+			);
+		}
+		validateSemanticSegments(input.copy, input.segments);
+		if (input.selections.length !== input.segments.length)
+			throw new Error("缺少完整的查片回执。");
+		input.selections.forEach((selection, index) =>
+			validateSegmentSelection(selection, input, input.segments[index]),
+		);
+		const skill = skillRegistry().activateDialogueSkill(
+			"clip-selection",
+			"v3.2",
+		);
+		const result = await planSemanticCaptions({
+			input,
+			skill: { ...skill, name: "clip-selection" },
+			signal,
+			model,
+		});
+		return Response.json({
+			captions: result,
+			skill: { name: skill.name, version: skill.version },
+		});
+	} catch (cause) {
+		if (cause instanceof VisualNeedLocationError)
+			return Response.json(
+				{
+					error: cause.message,
+					visualNeedIndex: cause.index,
+					candidates: cause.candidates,
+				},
+				{ status: 422 },
+			);
+		return Response.json(
+			{ error: cause instanceof Error ? cause.message : "文案直剪请求失败。" },
+			{ status: 422 },
+		);
+	}
+}

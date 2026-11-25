@@ -1,0 +1,201 @@
+import type { EditorCore } from "@/core";
+import { resolveScope } from "../../../../../../rust/ad-script/search";
+import {
+	asksCopyOptimization,
+	declinedCopy,
+	retainedLines,
+} from "../../../../../../rust/ad-script/copy";
+import { readDurationConstraint } from "../../../../../../rust/ad-script/duration-constraint";
+import { semanticCutRequest } from "../../../../../../rust/ad-script/semantic-request";
+import { suppliedCopyReply } from "../../../../../../rust/ad-script/production-request";
+import type { AdCatalog } from "../../../../../../rust/ad-script/types";
+import type { PendingAdBrief } from "../../../../../../rust/ad-script/chat";
+import type { WaitingSlot } from "../../../../../../rust/ad-script/conversation";
+import type { ChatTurn } from "./chat-sidebar";
+import { executeSemanticRun } from "./semantic-run";
+import {
+	readSemanticManuscript,
+	reserveSemanticRun,
+	saveSemanticManuscript,
+	type CopySource,
+} from "./semantic-ledger";
+
+export async function handleSemanticChat({
+	turn,
+	projectId,
+	catalog,
+	current,
+	engine,
+	editor,
+	status,
+}: {
+	turn: Pick<
+		ChatTurn,
+		| "chatId"
+		| "draftId"
+		| "message"
+		| "messageId"
+		| "pendingBrief"
+		| "selectedSlot"
+		| "signal"
+		| "targetProjectId"
+		| "images"
+	>;
+	projectId: string;
+	catalog: AdCatalog;
+	current?: { productId: string; skuId: string };
+	engine: "local" | "codex";
+	editor: EditorCore;
+	status: (message: string) => void;
+}) {
+	const {
+		message,
+		messageId,
+		chatId,
+		draftId,
+		selectedSlot,
+		signal,
+		targetProjectId,
+		images,
+	} = turn;
+	const pending = turn.pendingBrief?.semanticCut
+		? turn.pendingBrief
+		: undefined;
+	const parsed = semanticCutRequest(message);
+	if (turn.pendingBrief && !pending) return;
+	if (
+		!pending &&
+		!parsed.generate &&
+		!(parsed.copy !== undefined && !parsed.instruction.trim())
+	)
+		return;
+	const projectKey = { projectId: targetProjectId, chatId };
+	const saved = await readSemanticManuscript(projectKey);
+	const instruction = pending?.query ?? parsed.instruction;
+	const supplied =
+		parsed.copy ??
+		(pending?.awaitingCopy ? suppliedCopyReply(message) : undefined);
+	const original = supplied ?? pending?.copy ?? saved?.text;
+	const retained = retainedLines(instruction);
+	const manuscript =
+		supplied !== undefined
+			? { text: supplied, source: "user" as const, retain: retained }
+			: saved;
+	if (!pending && !parsed.generate) {
+		if (!manuscript?.text.trim() || manuscript.text.length > 20000)
+			throw new Error("请输入有效的采用稿。");
+		await saveSemanticManuscript({ ...projectKey, manuscript });
+		return { text: "采用稿已保存。可以说「用这段文案生成视频」开始制作。" };
+	}
+	if (engine === "local")
+		return {
+			text: "文案直剪需要可运行的模型，请为本次任务选择 AI 服务后重试。",
+		};
+	if (images?.length)
+		return {
+			text: "此入口使用采用稿和已发布的素材。请按文案明确画面要求后再生成。",
+		};
+	const request: CopySource | undefined =
+		asksCopyOptimization(instruction) && original
+			? {
+					mode: "optimize",
+					original,
+					retain: retained,
+					goal: instruction,
+					request: instruction,
+				}
+			: original?.trim()
+				? {
+						mode: "adopt",
+						copy:
+							manuscript?.text === original
+								? manuscript
+								: { text: original, source: "user", retain: retained },
+					}
+				: declinedCopy(instruction) ||
+					  (pending?.awaitingCopy && declinedCopy(message))
+					? {
+							mode: "compose",
+							original: "",
+							retain: retained,
+							goal: instruction,
+							request: instruction,
+						}
+					: undefined;
+	const waiting = (fields: Partial<PendingAdBrief>): PendingAdBrief => ({
+		semanticCut: true,
+		query: instruction,
+		copy: original,
+		productId: pending?.productId,
+		skuId: pending?.skuId,
+		...fields,
+	});
+	if (!request)
+		return {
+			text: "请提供准备采用的原文，或说明需要我拟写口播。",
+			pendingBrief: waiting({ awaitingCopy: true }),
+			waitingSlot: {
+				field: "copy",
+				request: instruction,
+			} satisfies WaitingSlot,
+		};
+	const productId =
+		selectedSlot?.field === "product"
+			? selectedSlot.id
+			: (pending?.productId ?? current?.productId);
+	const skuId =
+		selectedSlot?.field === "sku"
+			? selectedSlot.id
+			: selectedSlot?.field === "product"
+				? undefined
+				: (pending?.skuId ?? current?.skuId);
+	const query =
+		selectedSlot &&
+		(selectedSlot.field === "sku" || selectedSlot.field === "product")
+			? ""
+			: instruction +
+				(request.mode === "adopt" ? "\n" + request.copy.text : "");
+	const scope = resolveScope({ query, catalog, productId, skuId });
+	if (!scope.product || !scope.sku) {
+		const field = scope.product ? "sku" : "product";
+		const choices = (
+			scope.product
+				? (scope.skuCandidates ?? scope.product.skus)
+				: catalog.products.filter(
+						(entry) => !entry.status || entry.status === "active",
+					)
+		).map(({ id, name }) => ({ id, label: name }));
+		return {
+			text: scope.message ?? "请选择本次制作的商品与规格。",
+			pendingBrief: waiting({
+				productId: scope.product?.id,
+				awaitingCopy: false,
+			}),
+			waitingSlot: {
+				field,
+				request: instruction,
+				choices,
+			} satisfies WaitingSlot,
+			choices,
+		};
+	}
+	if (request.mode === "adopt")
+		await saveSemanticManuscript({ ...projectKey, manuscript: request.copy });
+	const run = await reserveSemanticRun({
+		...projectKey,
+		taskId: `semantic-${draftId}:${scope.sku.id}`,
+		operationId: messageId,
+		sceneId: crypto.randomUUID(),
+		productId: scope.product.id,
+		skuId: scope.sku.id,
+		instruction,
+		request,
+		durationConstraint: readDurationConstraint(instruction),
+	});
+	if (projectId !== targetProjectId)
+		return {
+			semanticQueued: true,
+			text: "已确认制作任务，将在目标项目继续生成。",
+		};
+	return executeSemanticRun({ run, editor, signal, status });
+}
