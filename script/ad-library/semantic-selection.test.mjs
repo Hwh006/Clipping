@@ -204,6 +204,7 @@ test("补抽前必须粗读，与采用范围同源且结果帧早于出点", as
 		read(crab),
 		cover(pick(chicken, [0, 3])),
 		cover({ ...pick(chicken, [0, 1]), sourceOut: 2.5 }),
+		read(chicken, [4]),
 		cover(pick(chicken, [0, 1, 2])),
 	];
 	const result = await run({
@@ -223,7 +224,11 @@ test("补抽前必须粗读，与采用范围同源且结果帧早于出点", as
 	assert.equal(result.selection.coverage[0].status, "blocked");
 	assert.equal(
 		result.trace.filter(({ tool }) => tool === "decision_validation").length,
-		3,
+		4,
+	);
+	assert.deepEqual(
+		result.trace.find(({ requested }) => requested?.times.includes(4)).requested.times,
+		[4],
 	);
 	assert.equal(result.selection.pictures.length, 0);
 });

@@ -435,14 +435,21 @@ export async function selectSemanticSegment({
 						const asset = index.candidates.find((item) =>
 							sameSource(item, step),
 						);
+						if (!asset) {
+							const candidate = index.candidates.find(({ assetId }) => assetId === step.assetId);
+							throw problem(candidate
+								? `原片 ${candidate.sourceName} 的当前 publishedRunId 是 ${candidate.publishedRunId}，请复制该发布版本。`
+								: "assetId 未匹配当前候选。请复制 context.candidates 中的 assetId，保留其原片版本与时码。");
+						}
 						if (
-							!asset ||
 							!Array.isArray(step.times) ||
 							step.times.length < 1 ||
-							step.times.length > 4 ||
-							step.times.some((time) => !inRange(time, 0, asset.durationSec))
+							step.times.length > 4
 						)
-							throw problem("请使用当前候选身份和 1–4 个合法时码。");
+							throw problem("每次 get_frames 接受 1–4 个原片时码。请拆成多次读取。");
+						const outside = step.times.filter((time) => !inRange(time, 0, asset.durationSec));
+						if (outside.length)
+							throw problem(`取帧时码 ${outside.join("、")} 超出原片范围 [0, ${asset.durationSec}) 秒。`);
 						if (step.times.length > remaining) {
 							trace.push({
 								targetId: target.id,
@@ -485,6 +492,7 @@ export async function selectSemanticSegment({
 								signal,
 							});
 							const accepted = new Set();
+							const frameCount = frames.size;
 							for (const {
 								frameAtSec,
 								requestedAtSec,
@@ -517,6 +525,7 @@ export async function selectSemanticSegment({
 								if (!supplement) coarse.push(requestedAtSec, frameAtSec);
 							}
 							if (!supplement) coarseReads.set(asset.assetId, coarse);
+							if (frames.size > frameCount) badDecisions = 0;
 							feedback =
 								accepted.size === step.times.length
 									? ""
@@ -723,6 +732,14 @@ export async function selectSemanticSegment({
 						tool: "decision_validation",
 						action: step?.action,
 						error: feedback,
+						...(step?.action === "get_frames" && {
+							requested: {
+								assetId: step.assetId,
+								publishedRunId: step.publishedRunId,
+								times: step.times,
+								supplement: step.supplement,
+							},
+						}),
 						...(step?.action === "resolve" &&
 							Array.isArray(step.pictures) && {
 								proposedRanges: step.pictures.map((picture) => ({
