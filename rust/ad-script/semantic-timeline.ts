@@ -39,6 +39,8 @@ export interface SemanticCaptionPlan {
 	ranges: CopyRange[];
 }
 
+export const SEMANTIC_ESTIMATE_OVERRUN_SEC = 0.5;
+
 export function estimateSemanticSegmentSeconds(segment: SemanticSegment) {
 	return segment.estimatedSeconds ?? countSubtitleCharacters(segment.text) / 6;
 }
@@ -194,6 +196,8 @@ export function assembleSemanticTimeline(
 					endSec: segmentStart + estimateSemanticSegmentSeconds(segment),
 					basis: "estimated",
 				};
+		const latestPictureEnd =
+			timeline.endSec + (aligned ? 0 : SEMANTIC_ESTIMATE_OVERRUN_SEC);
 		const proposed = selection.pictureOffsets;
 		if (proposed && proposed.length !== selection.pictures.length)
 			throw new SemanticTimelineError(
@@ -212,17 +216,17 @@ export function assembleSemanticTimeline(
 				(placement &&
 					(placement.pictureId !== picture.id || !Number.isFinite(startSec))) ||
 				startSec < pictureEnd - 1e-8 ||
-				end > timeline.endSec + 1e-8
+				end > latestPictureEnd + 1e-8
 			)
 				throw new SemanticTimelineError(
 					"WINDOW_CONFLICT",
-					end > timeline.endSec + 1e-8
+					end > latestPictureEnd + 1e-8
 						? `文案段 ${segment.id} 的画面超出${aligned ? "配音" : "估算"}时间窗 ${+(end - timeline.endSec).toFixed(3)} 秒，需放至 ${+end.toFixed(3)} 秒，当前窗结束于 ${+timeline.endSec.toFixed(3)} 秒。请核对选段后继续。`
 						: `文案段 ${segment.id} 的画面位置无效或重叠。请核对选段后继续。`,
 					picture.targetIds,
 				);
 			const actualStart = Math.max(pictureEnd, startSec);
-			pictureEnd = Math.min(end, timeline.endSec);
+			pictureEnd = Math.min(end, latestPictureEnd);
 			return {
 				pictureId: picture.id,
 				timeline: { startSec: actualStart, endSec: pictureEnd },
@@ -233,6 +237,7 @@ export function assembleSemanticTimeline(
 				"WINDOW_CONFLICT",
 				`文案段 ${segment.id} 的字幕无法放入提供的时间窗。`,
 			);
+		timeline.endSec = Math.max(timeline.endSec, pictureEnd);
 		previousEnd = timeline.endSec;
 		return { ...segment, timeline, selection, subtitles, pictures };
 	});

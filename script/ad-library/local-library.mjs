@@ -391,7 +391,8 @@ async function openLibrary() {
 				target.tags.some((tag) => typeof tag !== "string" || !tag.trim())) ||
 			new Set(segment.targets.map(({ id }) => id)).size !== segment.targets.length ||
 			(contextSegments != null && (!Array.isArray(contextSegments) || contextSegments.length > 150)) ||
-			(window != null && (!Number.isFinite(window.startSec) || !Number.isFinite(window.endSec) || window.startSec < 0 || window.endSec <= window.startSec)) ||
+			(window != null && (!Number.isFinite(window.startSec) || !Number.isFinite(window.endSec) || window.startSec < 0 || window.endSec <= window.startSec ||
+				(window.overrunToleranceSec != null && (!Number.isFinite(window.overrunToleranceSec) || window.overrunToleranceSec < 0)))) ||
 			(replaceSource != null && (typeof replaceSource.assetId !== "string" || !replaceSource.assetId.trim() ||
 				!Number.isFinite(replaceSource.sourceIn) || !Number.isFinite(replaceSource.sourceOut) ||
 				replaceSource.sourceIn < 0 || replaceSource.sourceOut <= replaceSource.sourceIn)))

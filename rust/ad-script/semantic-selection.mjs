@@ -32,7 +32,7 @@ function object(properties) {
 
 const protocol = `当前轮只处理 activeTarget。已有相关候选时先读帧。候选不足时用 action=clip_search 提交简短可见线索 terms，由宿主沿用本目标标签和任务范围。
 候选的 N1 描述和索引段用于定位。命中动作后，沿同一原片对照命中点前后的实际画面，判断动作起点、过程及结果。N4 按实际画面自主确定 sourceIn/sourceOut，可在授权原片的连续可用范围内跨相邻索引段重剪。placementDurationSec 表示这段成片可用的秒数，为 null 时表示未提供。它限制画面时长和成片摆放位置。原片 8–14 秒的画面可放入 8 秒的成片段，采用时长为 6 秒。
-remainingPlacementSec 是扣除已核对画面后剩余的时长。同段还有其他目标时，为它们留出时间。对用途展示，优先保留能辨认对象和真实操作的短区间。若明确要求某个阶段或结果，缩短后仍须保留相关证据。使用实际秒数，不将成片时长向上取整。
+remainingPlacementSec 是扣除已核对画面后剩余的估时。同段还有其他目标时，为它们留出时间。对用途展示，优先保留能辨认对象和真实操作的短区间。若明确要求某个阶段或结果，缩短后仍须保留相关证据。maxPlacementDurationSec 是含允许误差的成片段时长上限，优先按原估时安排。
 选择 get_frames 时复制候选 assetId、publishedRunId 和 1–4 个有效原片时码。若相关的起手、操作或结果分布在相邻索引段，粗读各相关段的内部时码，确认它们是否属于同一次动作。向动作前后扩大已读范围时，用 supplement=false 继续读取原片，包括命中索引段之外。已粗读窗口内需要更密的帧时用 supplement=true。实际图片按 context.images 顺序提供，以 frameAtSec 判断实际时码。粗读可能返回请求时码之后的索引帧。若要看边界前的动作却读到了边界后的帧，请向前调取帧时码，或在已粗读窗口内用 supplement=true 读取。目标要求包含准备动作时，须看到动作起效之前的实帧再确认完整。
 以 resolve 返回当前目标的 covered、partial 或 missing。covered/partial 交一条或多条按播放顺序排列的 pictures。evidenceIds 只填采用区间 [sourceIn, sourceOut) 内同一原片及发布版本的实帧 id，至少两个不同时刻，覆盖每个采用的索引段。出点须晚于最后引用帧的实际时码。用于比较的范围外前后帧留作上下文。partial 另填未覆盖详情。没有可用范围时提交 missing 加说明，仅可在核对过授权范围的可用候选后使用。宿主记录工具失败、预算和停止状态。startOffsetSec 表示相对本段起点的位置，暂不确定填 null。闲置字段使用空串、空数组或 false。`;
 
@@ -208,6 +208,8 @@ export async function selectSemanticSegment({
 	let pictureId = 0;
 	let turns = 0;
 	const placementDurationSec = window ? window.endSec - window.startSec : null;
+	const maxPlacementDurationSec =
+		placementDurationSec == null ? null : placementDurationSec + (window.overrunToleranceSec ?? 0);
 	const makeReceipt = () => {
 		const byOffset = [...pictures].sort(
 			(a, b) => a.startOffsetSec - b.startOffsetSec,
@@ -220,7 +222,7 @@ export async function selectSemanticSegment({
 			end =
 				entry.startOffsetSec + (entry.source.sourceOut - entry.source.sourceIn);
 			return (
-				valid && (!window || end - 1e-6 <= window.endSec - window.startSec)
+				valid && (maxPlacementDurationSec == null || end - 1e-8 <= maxPlacementDurationSec)
 			);
 		});
 		const ordered = hasOffsets ? byOffset : pictures;
@@ -381,6 +383,7 @@ export async function selectSemanticSegment({
 						activeTarget: target,
 						contextSegments,
 						placementDurationSec,
+						maxPlacementDurationSec,
 						remainingPlacementSec:
 							placementDurationSec == null
 								? null
@@ -631,20 +634,20 @@ export async function selectSemanticSegment({
 						let detail = step.detail;
 						const requiredSec = totalPictureSeconds(pictures, selected);
 						if (
-							placementDurationSec != null &&
-							requiredSec > placementDurationSec + 1e-8 &&
+							maxPlacementDurationSec != null &&
+							requiredSec > maxPlacementDurationSec + 1e-8 &&
 							turns < turnBudget
 						) {
 							turns++;
 							const placementReview = {
 								requiredSec,
-								overBySec: requiredSec - placementDurationSec,
+								overBySec: requiredSec - maxPlacementDurationSec,
 								pictures: step.pictures,
 							};
 							const record = {
 								targetId: target.id,
 								tool: "placement_review",
-								windowSec: placementDurationSec,
+								windowSec: maxPlacementDurationSec,
 								requiredSec,
 								accepted: false,
 							};
@@ -669,7 +672,7 @@ export async function selectSemanticSegment({
 								) {
 									const recut = result.pictures.map(review);
 									const duration = totalPictureSeconds(pictures, recut);
-									if (duration <= placementDurationSec + 1e-8) {
+									if (duration <= maxPlacementDurationSec + 1e-8) {
 										selected = recut;
 										detail = result.detail;
 										record.accepted = true;
