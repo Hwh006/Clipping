@@ -200,3 +200,39 @@ test("回执必须对应实际查片条件、发布索引和已采用画面", ()
 		"覆盖结果与采用片段不符",
 	);
 });
+
+test("新版文案段可放多张字幕卡，单张允许 18 字并拒绝 19 字", () => {
+	const planned = arrangement();
+	const opening = planned.segments[0];
+	const firstCard = "介绍产品使用场景以及观众会遇到的问题";
+	const secondCard = "接着演示操作";
+	const setCards = (prefix: string) => {
+		const text = prefix + secondCard;
+		const range = { start: 0, end: text.length };
+		planned.copy = { ...planned.copy, text };
+		planned.segments = [
+			{
+				...opening,
+				text,
+				range,
+				subtitles: [
+					{
+						range: { start: 0, end: prefix.length },
+						timeline: { startSec: 0, endSec: 1 },
+					},
+					{
+						range: { start: prefix.length, end: text.length },
+						timeline: { startSec: 1, endSec: 2 },
+					},
+				],
+			},
+		];
+	};
+	expect(firstCard.length).toBe(18);
+	setCards(firstCard);
+	expect(() => validateSemanticArrangement(planned)).not.toThrow();
+	setCards(firstCard + "点");
+	expect(() => validateSemanticArrangement(planned)).toThrow(
+		"字幕原文范围、字数或时间窗无效",
+	);
+});

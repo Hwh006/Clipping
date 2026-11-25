@@ -21,6 +21,7 @@ export async function analyzeSemanticCopy({
 		skuId: string;
 		skuName: string;
 		description?: string;
+		sellingPoints?: string;
 	};
 	skill: StoryboardSkill;
 	signal: AbortSignal;

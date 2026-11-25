@@ -317,7 +317,7 @@ export function validateSemanticArrangement(arrangement: SemanticArrangement) {
 				!validCopyRange(arrangement.copy.text, range) ||
 				range.end > segment.range.end ||
 				count < 4 ||
-				count > 16 ||
+				count > 18 ||
 				!inside(timeline, segment.timeline) ||
 				timeline.startSec < subtitleEnd
 			)
