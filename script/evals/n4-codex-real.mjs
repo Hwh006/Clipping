@@ -8,6 +8,7 @@ import { join, delimiter } from "node:path";
 import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { openCatalog } from "../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/catalog.mjs";
+import { activateSkill } from "../../skills/registry.mjs";
 import { initializeHome } from "../ad-library/seed.mjs";
 const group = process.argv[2],
 	targets = {
@@ -55,13 +56,9 @@ const { product, sku } = JSON.parse(
 );
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const clock = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const skillVersion = async (name) => {
-	const file = new URL("../../skills/" + name + "/SKILL.md", import.meta.url);
-	return (await readFile(file, "utf8")).match(/^version: (\d+)$/m)[1];
-};
 const skillVersions = {
-	N1: await skillVersion("video-preprocessing"),
-	N4: await skillVersion("clip-selection"),
+	N1: activateSkill("video-preprocessing").version,
+	N4: activateSkill("clip-selection").version,
 };
 const trace = {
 	group,

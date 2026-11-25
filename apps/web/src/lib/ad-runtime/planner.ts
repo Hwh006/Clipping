@@ -4,7 +4,10 @@ import {
 	type Limits,
 	type ModelCall,
 } from "../../../../../rust/ad-script/turn-loop";
-import { plannerTools } from "../../../../../rust/ad-script/planner-tools";
+import {
+	dialoguePhase,
+	plannerToolAllowed,
+} from "../../../../../rust/ad-script/planner-tools";
 import {
 	fixedChatPlan,
 	type PlanChatInput,
@@ -16,9 +19,37 @@ import {
 import type { AdCatalog } from "../../../../../rust/ad-script/types";
 import { storageService } from "@/services/storage/service";
 import { loadTasks } from "@/components/editor/ad-workbench/task-store";
+import { api } from "@/components/editor/ad-library/client";
+import { statusText, type Asset } from "@/components/editor/ad-library/types";
 import { appendRunEvent } from "./events";
 import { runEditorTool, type ToolOutcome } from "./host";
 import { aiRequestHeaders } from "./ai-settings-client";
+
+function materialStatus(asset: Asset) {
+	const {
+		assetId,
+		filename,
+		boundSkuId,
+		bindingRevision,
+		latestRunId,
+		publishedRunId,
+		status,
+		error,
+		outputKind,
+	} = asset;
+	return {
+		assetId,
+		filename,
+		boundSkuId,
+		bindingRevision,
+		latestRunId,
+		publishedRunId,
+		status,
+		statusText: statusText(asset),
+		error,
+		outputKind,
+	};
+}
 
 async function readPlannerTool({
 	projectId,
@@ -39,8 +70,6 @@ async function readPlannerTool({
 		result: code,
 		value,
 	});
-	if (!plannerTools.some((name) => name === call.name))
-		return result({ value: "不在当前可调用工具内。", code: "error" });
 	const doc = await storageService.loadProject({ id: projectId });
 	if (!doc) return result({ value: "项目不可访问。", code: "error" });
 	if (call.name === "project_get_context")
@@ -57,6 +86,13 @@ async function readPlannerTool({
 				storyboards: (await loadTasks(projectId)).map((t) => ({
 					id: t.id,
 					revision: t.revision,
+					skuId: t.skuId,
+					sceneId: t.sceneId,
+					versions: t.versions?.map(({ number, sceneId, revision }) => ({
+						number,
+						sceneId,
+						revision,
+					})),
 				})),
 			},
 		});
@@ -93,6 +129,26 @@ async function readPlannerTool({
 				})
 			: result({ value: "场景不属于此项目。", code: "error" });
 	}
+	if (call.name === "asset_list") {
+		const { assets } = await api.command<{ assets: Asset[] }>({
+			projectId,
+			name: call.name,
+			signal,
+		});
+		return result({
+			value: assets.map(materialStatus),
+			code: assets.length ? "success" : "empty",
+		});
+	}
+	if (call.name === "asset_get") {
+		const asset = await api.command<Asset>({
+			projectId,
+			name: call.name,
+			input: { assetId: call.input.assetId },
+			signal,
+		});
+		return result({ value: materialStatus(asset) });
+	}
 	const response = await fetch(
 		"/api/ad-library/catalog?projectId=" + encodeURIComponent(projectId),
 		{ cache: "no-store", signal },
@@ -117,6 +173,7 @@ export async function planWithTools(input: PlanChatInput) {
 	const runId = input.context.runId;
 	if (typeof projectId !== "string" || typeof runId !== "string")
 		throw new Error("缺少项目或对话运行身份。");
+	const phase = dialoguePhase(input.message);
 	const traceId = input.traceId ?? runId;
 	const endpoint = "/api/ad-runtime/turn";
 	const config = await fetch(endpoint, {
@@ -150,13 +207,13 @@ export async function planWithTools(input: PlanChatInput) {
 			return readDecisionFrames(res);
 		},
 		tool: async (call, signal) => {
-			if (!plannerTools.some((name) => name === call.name))
+			if (!plannerToolAllowed(phase, call.name))
 				return {
 					callId: call.callId,
 					name: call.name,
 					status: "failed",
 					businessResult: "error",
-					value: "此运行未开放该工具。",
+					value: "此运行阶段未开放该工具。",
 				};
 			const receipt = await runEditorTool({
 				projectId,

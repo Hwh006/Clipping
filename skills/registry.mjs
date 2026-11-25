@@ -1,12 +1,27 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-const definitions = {
-	"ad-copy": new URL("./ad-copy/SKILL.md", import.meta.url),
-	"clip-selection": new URL("./clip-selection/SKILL.md", import.meta.url),
-	storyboard: new URL("./storyboard/SKILL.md", import.meta.url),
-	"video-preprocessing": new URL("./video-preprocessing/SKILL.md", import.meta.url),
+const dialogueReferences = {
+	"ad-copy": { files: ["writing-guide.md"], empty: "广告口播写作手册为空。" },
+	"clip-selection": { files: ["search.md", "boundaries.md"], empty: "选段规则为空。" },
+	storyboard: { files: ["conditions.md"], empty: "查片条件规则为空。" },
 };
+
+/** @typedef {"v3.1" | "v3.2"} DialogueWorkflow */
+
+function checkWorkflow(workflow) {
+	if (workflow !== "v3.1" && workflow !== "v3.2")
+		throw new Error(`未登记的 Skill 流程「${workflow}」。`);
+}
+
+function packageRoot(name, workflow) {
+	if (name === "video-preprocessing") return new URL("./video-preprocessing/", import.meta.url);
+	if (!Object.hasOwn(dialogueReferences, name))
+		throw new Error(`未登记的 Skill「${name}」。`);
+	// Existing callers still send version 3.1 storyboard and per-shot schemas.
+	const directory = workflow === "v3.1" ? "./compat/v3.1/" : "./";
+	return new URL(directory + name + "/", import.meta.url);
+}
 
 function readPackageFile(url, label) {
 	try {
@@ -16,10 +31,8 @@ function readPackageFile(url, label) {
 	}
 }
 
-function definition(name) {
-	if (!Object.hasOwn(definitions, name))
-		throw new Error(`未登记的 Skill「${name}」。`);
-	const source = readPackageFile(definitions[name], name);
+function definition(name, root) {
+	const source = readPackageFile(new URL("SKILL.md", root), name);
 	const match = source.match(
 		/^---\r?\nname: ([a-z0-9-]+)\r?\ndescription: ([^\r\n]+)\r?\nversion: ([1-9]\d*)\r?\n---\r?\n([\s\S]+)$/,
 	);
@@ -28,10 +41,12 @@ function definition(name) {
 	return { name, description: match[2].trim(), version: match[3], body: match[4].trim() };
 }
 
-export function listSkills() {
-	return Object.keys(definitions).flatMap((id) => {
+/** @param {DialogueWorkflow} [workflow] */
+export function listSkills(workflow = "v3.1") {
+	checkWorkflow(workflow);
+	return Object.keys(dialogueReferences).flatMap((id) => {
 		try {
-			const { name, description } = definition(id);
+			const { name, description } = definition(id, packageRoot(id, workflow));
 			return [{ name, description }];
 		} catch (error) {
 			console.warn(error.message);
@@ -40,32 +55,40 @@ export function listSkills() {
 	});
 }
 
-export function activateSkill(name) {
-	return definition(name);
+/** @param {string} name @param {DialogueWorkflow} [workflow] */
+export function activateSkill(name, workflow = "v3.1") {
+	checkWorkflow(workflow);
+	return definition(name, packageRoot(name, workflow));
 }
 
 export function modelSkillPrompt(skill) {
 	return `本次启用的 Skill：${skill.name}（版本 ${skill.version}）\n${skill.body}`;
 }
 
-export function adCopySkill() {
-	const skill = activateSkill("ad-copy");
-	const guide = readPackageFile(
-		new URL("./ad-copy/references/writing-guide.md", import.meta.url),
-		"ad-copy/references/writing-guide.md",
-	).trim();
-	if (!guide) throw new Error("广告口播写作手册为空。");
-	return modelSkillPrompt({ ...skill, body: skill.body + "\n\n" + guide });
+/** @param {string} name @param {DialogueWorkflow} [workflow] */
+export function activateDialogueSkill(name, workflow = "v3.1") {
+	checkWorkflow(workflow);
+	if (!Object.hasOwn(dialogueReferences, name))
+		throw new Error(`未登记的对话 Skill「${name}」。`);
+	const root = packageRoot(name, workflow);
+	const skill = definition(name, root);
+	const { files, empty } = dialogueReferences[name];
+	const references = files.map((file) => {
+		const relative = "references/" + file;
+		return readPackageFile(new URL(relative, root), name + "/" + relative).trim();
+	});
+	if (references.some((reference) => !reference)) throw new Error(empty);
+	return { ...skill, body: [skill.body, ...references].join("\n\n") };
 }
 
-export function storyboardSkill() {
-	const skill = activateSkill("storyboard");
-	const conditions = readPackageFile(
-		new URL("./storyboard/references/conditions.md", import.meta.url),
-		"storyboard/references/conditions.md",
-	).trim();
-	if (!conditions) throw new Error("查片条件规则为空。");
-	return modelSkillPrompt({ ...skill, body: skill.body + "\n\n" + conditions });
+/** @param {DialogueWorkflow} [workflow] */
+export function adCopySkill(workflow = "v3.1") {
+	return modelSkillPrompt(activateDialogueSkill("ad-copy", workflow));
+}
+
+/** @param {DialogueWorkflow} [workflow] */
+export function storyboardSkill(workflow = "v3.1") {
+	return modelSkillPrompt(activateDialogueSkill("storyboard", workflow));
 }
 
 // The V0.3 two-stage selector consumes this frozen single-segment contract.
@@ -76,15 +99,9 @@ export function legacySelectionPrompt() {
 	).trim();
 }
 
-export function clipSelectionSkill() {
-	const skill = activateSkill("clip-selection");
-	const packageRoot = new URL("./clip-selection/", import.meta.url);
-	const readRule = (relative) =>
-		readPackageFile(new URL(relative, packageRoot), "clip-selection/" + relative).trim();
-	const search = readRule("references/search.md");
-	const boundaries = readRule("references/boundaries.md");
-	if (!search || !boundaries) throw new Error("选段规则为空。");
-	return modelSkillPrompt({ ...skill, body: [skill.body, search, boundaries].join("\n\n") });
+/** @param {DialogueWorkflow} [workflow] */
+export function clipSelectionSkill(workflow = "v3.1") {
+	return modelSkillPrompt(activateDialogueSkill("clip-selection", workflow));
 }
 
 export function preprocessingSkill() {

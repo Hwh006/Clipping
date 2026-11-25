@@ -120,6 +120,36 @@ function filterSearchResult(result, excluded) {
 	};
 }
 
+const normalizeSearchText = (text) => text.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
+
+function stringList(value, field) {
+	if (value === undefined) return [];
+	if (!Array.isArray(value) || value.some((item) => typeof item !== "string" || !item.trim()))
+		throw error(field + "应为文本列表，每项须有内容。", 422);
+	return [...new Set(value.map((item) => item.trim()))];
+}
+
+function rankSegmentCandidates(candidates, terms, tags) {
+	const wantedTerms = [...new Set(terms.map(normalizeSearchText))];
+	const wantedTags = [...new Set(tags.map(normalizeSearchText))];
+	const score = (matchedTerms, matchedTags) => matchedTerms.length * 2 + matchedTags.length * 3;
+	return candidates.map((candidate) => {
+		const summary = normalizeSearchText(candidate.summary);
+		const summaryTerms = wantedTerms.filter((term) => summary.includes(term));
+		const ranges = candidate.ranges.map((range) => {
+			const description = normalizeSearchText(range.description);
+			const actualTags = new Set(range.tags.map(normalizeSearchText));
+			const matchedTerms = wantedTerms.filter((term) => description.includes(term));
+			const matchedTags = wantedTags.filter((tag) => actualTags.has(tag));
+			return { ...range, ranking: { matchedTerms, matchedTags, score: score(matchedTerms, matchedTags) } };
+		}).sort((a, b) => b.ranking.score - a.ranking.score || a.sourceIn - b.sourceIn);
+		const segmentTerms = [...new Set(ranges.flatMap(({ ranking }) => ranking.matchedTerms))];
+		const matchedTerms = [...new Set([...summaryTerms, ...segmentTerms])];
+		const matchedTags = [...new Set(ranges.flatMap(({ ranking }) => ranking.matchedTags))];
+		return { ...candidate, ranges, ranking: { summaryTerms, segmentTerms, matchedTags, score: score(matchedTerms, matchedTags) } };
+	}).sort((a, b) => b.ranking.score - a.ranking.score);
+}
+
 async function openLibrary() {
 	const bin = join(toolkit, ".dev/tools/bin");
 	if (!existsSync(join(toolkit, "studio/server/ad/media.mjs")))
@@ -308,20 +338,33 @@ async function openLibrary() {
 		return { assetIds, excluded: body.excluded };
 	}
 
+	const mediaTask = db.prepare("SELECT status,targetSkuId FROM task WHERE projectId=? AND taskId=?");
+	function requireTaskScope(editorProject, taskId, skuId) {
+		const task = mediaTask.get(editorProject, taskId);
+		if (task?.status !== "resolved" || task.targetSkuId !== skuId)
+			throw Object.assign(error("制作任务和素材查询的规格不一致", 409), {
+				extra: { code: "SCOPE_MISMATCH" },
+			});
+	}
+
 	async function command(name, body, editorProject, signal, aiProfile) {
 		if (name === "select_shot") {
 			const profile = await media.execute(library, "getMediaProfile", {}, { aiProfile });
 			return verified.select(editorProject, body, signal, profile);
 		}
-		if (name === "clip_search") {
-			const targetSkuId = body.skuId ?? body.targetSkuId;
-			const result = await command(
-				"browseClips",
-				{ ...body, targetSkuId },
-				editorProject, signal, aiProfile,
-			);
-			return { ...result, productFacts: factsForSku.get(targetSkuId) ?? null };
+		const segmentRequest = body.protocol === "v3.2" && (name === "clip_search" || name === "get_frames");
+		if (segmentRequest) {
+			if (![editorProject, body.taskId, body.skuId].every((value) => typeof value === "string" && value.trim()))
+				throw error("查片或取帧需要当前项目、制作任务和商品规格。", 422);
+			requireTaskScope(editorProject, body.taskId, body.skuId);
+			if (name === "get_frames") {
+				if (typeof body.assetId !== "string" || !body.assetId.trim() ||
+					typeof body.publishedRunId !== "string" || !body.publishedRunId.trim())
+					throw error("取帧需要候选原片和发布索引编号。", 422);
+				body = { ...body, assetId: body.assetId.trim(), publishedRunId: body.publishedRunId.trim() };
+			}
 		}
+		if (name === "clip_search") body = { ...body, targetSkuId: body.skuId ?? body.targetSkuId };
 		if (name === "asset_get") return command("getAsset", body, editorProject);
 		if (name === "asset_list")
 			return command("listAssets", body, editorProject);
@@ -336,7 +379,9 @@ async function openLibrary() {
 				},
 				editorProject, signal, aiProfile,
 			);
-		const excluded = excludedAssets(editorProject);
+		const projectExclusions = excludedAssets(editorProject);
+		const taskExclusions = segmentRequest ? stringList(body.excludedAssetIds, "排除素材") : [];
+		const excluded = new Set([...projectExclusions, ...taskExclusions]);
 		if (body.assetId && excluded.has(body.assetId))
 			throw error("原片不在本项目可用范围内", 404);
 		if (name === "setOpeningTags" && body.assetId == null && typeof body.segmentId === "string") {
@@ -395,6 +440,7 @@ async function openLibrary() {
 				if (body.supplement && !body[authorizedFrameRead]) throw error("补抽需由当前镜头的选段或裁剪操作发起。", 422);
 				if (!editorProject.trim()) throw error("需要当前 OpenCut 项目编号", 422);
 				const response = await media.execute(library, name, body, { signal });
+				if (segmentRequest) requireTaskScope(editorProject, body.taskId, body.skuId);
 				if (excludedAssets(editorProject).has(response.assetId))
 					throw error("原片不在本项目可用范围内", 404);
 				return {
@@ -415,30 +461,23 @@ async function openLibrary() {
 				};
 			}
 			case "find_clips":
-			case "browseClips": {
-				if (body.taskId) {
-					const task = db
-						.prepare(
-							"SELECT status,targetSkuId FROM task WHERE projectId=? AND taskId=?",
-						)
-						.get(editorProject || "", body.taskId);
-					if (
-						task?.status !== "resolved" ||
-						task.targetSkuId !== body.targetSkuId
-					)
-						throw error("制作任务和素材查询的规格不一致", 409);
-				}
-				const input = {
+			case "browseClips":
+			case "clip_search": {
+				if (!segmentRequest && body.taskId) requireTaskScope(editorProject || "", body.taskId, body.targetSkuId);
+				const terms = segmentRequest ? stringList(body.terms, "画面词项") : [];
+				const tags = segmentRequest ? stringList(body.tags, "画面标签") : [];
+				const input = segmentRequest ? { targetSkuId: body.targetSkuId } : {
 					...body, taskId: undefined,
 					...(name === "find_clips" && body.shotId && body.selection && !body.queryId
 						? { queryId: randomUUID() } : {}),
 				};
 				const query = name === "find_clips" ? selectionWrites.begin(editorProject, input) : null;
-				const result = await media.execute(library, name, input, {
+				const result = await media.execute(library, name === "clip_search" ? "browseClips" : name, input, {
 				excludedAssetIds: [...excluded], signal, aiProfile,
 				});
+				if (segmentRequest) requireTaskScope(editorProject, body.taskId, body.skuId);
 				const after = excludedAssets(editorProject);
-				if (after.size !== excluded.size || [...after].some((id) => !excluded.has(id)))
+				if (after.size !== projectExclusions.size || [...after].some((id) => !projectExclusions.has(id)))
 					throw Object.assign(error("查找期间项目可见范围已更新，请重新查片。", 409), {
 						extra: { code: "QUERY_CHANGED" },
 					});
@@ -452,9 +491,15 @@ async function openLibrary() {
 							sourceUrl: mediaUrl(candidate.sourceRef, editorProject),
 						})),
 					},
-					after,
+					excluded,
 				);
 				selectionWrites.complete(query, response);
+				if (name === "clip_search")
+					return {
+						...response,
+						...(segmentRequest && { candidates: rankSegmentCandidates(response.candidates ?? [], terms, tags) }),
+						productFacts: factsForSku.get(body.targetSkuId) ?? null,
+					};
 				return response;
 			}
 			case "applyShotSelection":

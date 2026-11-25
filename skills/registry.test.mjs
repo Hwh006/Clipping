@@ -4,27 +4,27 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { activateSkill, adCopySkill, clipSelectionSkill, listSkills, modelSkillPrompt, preprocessingSkill, storyboardSkill } from "./registry.mjs";
+import { activateDialogueSkill, activateSkill, adCopySkill, clipSelectionSkill, listSkills, modelSkillPrompt, preprocessingSkill, storyboardSkill } from "./registry.mjs";
 
 test("discovery publishes names and descriptions; activation supplies only the chosen SOP", () => {
-	const catalog = listSkills();
-	assert.deepEqual(catalog.map(({ name }) => name), ["ad-copy", "clip-selection", "storyboard", "video-preprocessing"]);
+	const catalog = listSkills("v3.2");
+	assert.deepEqual(catalog.map(({ name }) => name), ["ad-copy", "clip-selection", "storyboard"]);
 	for (const entry of catalog) {
 		assert.deepEqual(Object.keys(entry), ["name", "description"]);
 		assert.ok(entry.description.trim());
-		const skill = activateSkill(entry.name);
+		const skill = activateSkill(entry.name, "v3.2");
 		assert.equal(skill.description, entry.description);
 		assert.match(skill.version, /^\d+$/);
 		assert.ok(skill.body.startsWith("# "));
 	}
-	const prompt = modelSkillPrompt(activateSkill("ad-copy"));
+	const prompt = modelSkillPrompt(activateSkill("ad-copy", "v3.2"));
 	assert.match(prompt, /保留句逐字保留/);
 	// 只激活自己的 SOP，不带别的 skill 正文
 	assert.doesNotMatch(prompt, /视频预处理|# 文案段与段内查片要求/);
-	assert.ok(adCopySkill().includes(prompt));
-	assert.match(adCopySkill(), /# 短视频广告口播写作手册/);
+	assert.ok(adCopySkill("v3.2").includes(prompt));
+	assert.match(adCopySkill("v3.2"), /# 短视频广告口播写作手册/);
 	// 两条出口互斥：evidenceGap 非空即整体失败，不能正文加备注
-	const copy = adCopySkill();
+	const copy = adCopySkill("v3.2");
 	assert.match(copy, /## 两条出口，互斥/);
 	assert.match(copy, /`evidenceGap` 一非空，正文就不会被采用/);
 	assert.match(copy, /没有第三种/);
@@ -43,7 +43,7 @@ test("discovery publishes names and descriptions; activation supplies only the c
 });
 
 test("storyboard activation carries the picture-tag rules beside the flow", () => {
-	const prompt = storyboardSkill();
+	const prompt = storyboardSkill("v3.2");
 	assert.ok(prompt.includes("# 文案段与段内查片要求"));
 	// 分段判据取代逐行建镜：换行是排版，段落由语义定
 	assert.match(prompt, /字幕换行是排版，不是语义边界/);
@@ -95,7 +95,7 @@ test("storyboard activation carries the picture-tag rules beside the flow", () =
 });
 
 test("clip-selection activation carries the search and boundary rules beside the flow", () => {
-	const prompt = clipSelectionSkill();
+	const prompt = clipSelectionSkill("v3.2");
 	assert.ok(prompt.includes("# 段内查片、选段与定点换片"));
 	assert.match(prompt, /## 三种结局/);
 	assert.match(prompt, /# 边界与跨段/);
@@ -151,6 +151,27 @@ test("clip-selection activation carries the search and boundary rules beside the
 	assert.doesNotMatch(prompt, /# 短视频广告口播写作手册/);
 });
 
+test("legacy callers and semantic-editing callers load their own dialogue contracts", () => {
+	assert.deepEqual(listSkills().map(({ name }) => name), ["ad-copy", "clip-selection", "storyboard"]);
+	for (const [name, load, prior, next] of [
+		["ad-copy", adCopySkill, "5", "6"],
+		["storyboard", storyboardSkill, "8", "9"],
+		["clip-selection", clipSelectionSkill, "5", "6"],
+	]) {
+		const old = activateDialogueSkill(name);
+		const current = activateDialogueSkill(name, "v3.2");
+		assert.equal(old.version, prior);
+		assert.equal(current.version, next);
+		assert.equal(load(), modelSkillPrompt(old));
+		assert.equal(load("v3.2"), modelSkillPrompt(current));
+	}
+	assert.match(storyboardSkill(), /八个键，一个不多/);
+	assert.match(clipSelectionSkill(), /# 逐镜选段/);
+	assert.doesNotMatch(clipSelectionSkill(), /`segments` 是有序片段清单/);
+	assert.throws(() => activateDialogueSkill("video-preprocessing", "v3.2"), /未登记的对话 Skill/);
+	assert.throws(() => listSkills("unknown"), /未登记的 Skill 流程/);
+});
+
 test("unregistered names cannot resolve files or inherited object keys", () => {
 	for (const name of ["unregistered", "../ad-copy", "constructor"])
 		assert.throws(() => activateSkill(name), /未登记的 Skill/);
@@ -162,15 +183,17 @@ test("a missing or malformed package cannot activate", async (t) => {
 	cpSync(new URL("./", import.meta.url), directory, { recursive: true });
 	const registry = await import(pathToFileURL(join(directory, "registry.mjs")).href);
 	writeFileSync(join(directory, "ad-copy/references/writing-guide.md"), "");
-	assert.throws(() => registry.adCopySkill(), /口播写作手册为空/);
+	assert.throws(() => registry.adCopySkill("v3.2"), /口播写作手册为空/);
 	rmSync(join(directory, "ad-copy/references/writing-guide.md"));
-	assert.throws(() => registry.adCopySkill(), /无法读取 Skill「ad-copy\/references\/writing-guide.md」/);
+	assert.throws(() => registry.adCopySkill("v3.2"), /无法读取 Skill「ad-copy\/references\/writing-guide.md」/);
 	writeFileSync(join(directory, "storyboard/references/conditions.md"), "");
-	assert.throws(() => registry.storyboardSkill(), /查片条件规则为空/);
+	assert.throws(() => registry.storyboardSkill("v3.2"), /查片条件规则为空/);
 	rmSync(join(directory, "ad-copy/SKILL.md"));
 	writeFileSync(join(directory, "storyboard/SKILL.md"), "# Missing metadata");
-	assert.throws(() => registry.activateSkill("ad-copy"), /无法读取 Skill「ad-copy」/);
-	assert.throws(() => registry.activateSkill("storyboard"), /元数据或正文无效/);
+	assert.throws(() => registry.activateSkill("ad-copy", "v3.2"), /无法读取 Skill「ad-copy」/);
+	assert.throws(() => registry.activateSkill("storyboard", "v3.2"), /元数据或正文无效/);
+	assert.match(registry.adCopySkill(), /版本 5/);
+	assert.match(registry.storyboardSkill(), /版本 8/);
 	assert.equal(registry.activateSkill("video-preprocessing").name, "video-preprocessing");
 });
 

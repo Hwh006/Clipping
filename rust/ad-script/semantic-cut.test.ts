@@ -1,0 +1,202 @@
+import { expect, test } from "bun:test";
+import {
+	SEMANTIC_CUT_FORMAT,
+	validateSemanticArrangement,
+	type ArrangedSegment,
+	type SemanticArrangement,
+	type SemanticVideoVersion,
+	type VerifiedPicture,
+} from "./semantic-cut";
+
+const copy = {
+	text: "先看产品全貌。\n再看看怎么剪鱼。",
+	skuId: "sku",
+	revision: 7,
+	source: "user" as const,
+	retain: [],
+};
+const frame = {
+	id: 1,
+	requestedAtSec: 11.25,
+	frameAtSec: 11.3,
+	frameRef: "frame-1",
+};
+function picture(
+	id: string,
+	sourceIn: number,
+	frameAtSec: number,
+): VerifiedPicture {
+	const identity = { assetId: `asset-${id}`, publishedRunId: "published-2" };
+	return {
+		id,
+		source: {
+			...identity,
+			skuId: copy.skuId,
+			sourceFingerprint: `sha-${id}`,
+			clipId: `index-${id}`,
+			sourceName: `${id}.MP4`,
+			sourceIn,
+			sourceOut: sourceIn + 1,
+		},
+		description: `可见画面 ${id}`,
+		reason: "实帧证据已核对",
+		targetIds: ["intro-product"],
+		evidence: [{ ...identity, ...frame, frameAtSec }],
+	};
+}
+function segment(
+	id: string,
+	start: number,
+	end: number,
+	startSec: number,
+	targetId: string,
+): ArrangedSegment {
+	const range = { start, end };
+	const timeline = {
+		startSec,
+		endSec: startSec + 2,
+		basis: "estimated" as const,
+	};
+	return {
+		id,
+		text: copy.text.slice(start, end),
+		criteriaRevision: 1,
+		range,
+		meaning: "说明产品画面",
+		targets: [
+			{ id: targetId, description: "可见产品", level: "must", tags: [] },
+		],
+		timeline,
+		subtitles: [{ range, timeline }],
+		pictures: [],
+		selection: {
+			projectId: "project",
+			taskId: "task",
+			copyRevision: copy.revision,
+			segmentId: id,
+			criteriaRevision: 1,
+			publishRevision: "catalog-1",
+			pictures: [],
+			coverage: [{ targetId, status: "missing", detail: "没有相关画面" }],
+		},
+	};
+}
+function arrangement(): SemanticArrangement {
+	const cut = copy.text.indexOf("再");
+	const intro = segment("intro", 0, cut, 0, "intro-product");
+	intro.selection.pictures = [
+		picture("overview", 11, 11.3),
+		picture("closeup", 4, 4.4),
+	];
+	intro.selection.coverage = [
+		{
+			targetId: "intro-product",
+			status: "covered",
+			pictureIds: ["overview", "closeup"],
+		},
+	];
+	intro.pictures = [
+		{ pictureId: "overview", timeline: { startSec: 0, endSec: 1 } },
+		{ pictureId: "closeup", timeline: { startSec: 1, endSec: 2 } },
+	];
+	return {
+		format: SEMANTIC_CUT_FORMAT,
+		projectId: "project",
+		taskId: "task",
+		revision: 2,
+		copy,
+		segments: [intro, segment("fish", cut, copy.text.length, 2, "fish-action")],
+	};
+}
+
+test("语义版本序列化保留完整原稿、一个段内两条素材、独立时码和缺素材段字幕", () => {
+	const planned = arrangement();
+	const version: SemanticVideoVersion<{ sceneId: string }> = {
+		format: SEMANTIC_CUT_FORMAT,
+		number: 1,
+		operationId: "generation-1",
+		sceneId: "scene",
+		revision: "revision-1",
+		createdAt: 123,
+		arrangement: planned,
+		snapshot: { sceneId: "scene" },
+		segmentElements: planned.segments.map((item) => ({
+			segmentId: item.id,
+			pictures: item.pictures.map(({ pictureId, timeline }, index) => ({
+				pictureId,
+				elementId: "video-" + pictureId,
+				timeline,
+				source: item.selection.pictures[index].source,
+			})),
+			subtitles: item.subtitles.map((card) => ({
+				...card,
+				elementId: "text-" + item.id,
+			})),
+		})),
+	};
+	const decoded: typeof version = JSON.parse(JSON.stringify(version));
+	validateSemanticArrangement(decoded.arrangement);
+	expect(decoded).toEqual(version);
+	expect(decoded.arrangement.segments.map((item) => item.text).join("")).toBe(
+		copy.text,
+	);
+	expect(
+		decoded.segmentElements[0].pictures.map(({ source, timeline }) => [
+			source.sourceIn,
+			timeline.startSec,
+		]),
+	).toEqual([
+		[11, 0],
+		[4, 1],
+	]);
+	expect(decoded.segmentElements[1].pictures).toHaveLength(0);
+	expect(decoded.segmentElements[1].subtitles[0].timeline.startSec).toBe(2);
+});
+
+test("查完缺鱼与取帧失败可区分，保留其他目标结果，拒绝过期回执和范围外证据", () => {
+	const missing = arrangement();
+	const blocked = structuredClone(missing);
+	blocked.segments[1].selection.coverage = [
+		{
+			targetId: "fish-action",
+			status: "blocked",
+			code: "FRAMES_NOT_FOUND",
+			detail: "未读到实际帧",
+		},
+	];
+	const roundtrip: SemanticArrangement = JSON.parse(JSON.stringify(blocked));
+	validateSemanticArrangement(missing);
+	validateSemanticArrangement(roundtrip);
+	expect(missing.segments[1].selection.coverage[0].status).toBe("missing");
+	expect(roundtrip.segments[1].selection.coverage[0]).toMatchObject({
+		status: "blocked",
+		code: "FRAMES_NOT_FOUND",
+	});
+	expect(roundtrip.segments[0].selection).toEqual(
+		missing.segments[0].selection,
+	);
+	roundtrip.segments[0].selection.pictures[0].evidence[0].frameAtSec = 12;
+	expect(() => validateSemanticArrangement(roundtrip)).toThrow("实帧证据");
+	missing.segments[0].selection.copyRevision -= 1;
+	expect(() => validateSemanticArrangement(missing)).toThrow("采用稿修订");
+});
+
+test("回执必须对应实际查片条件、发布索引和已采用画面", () => {
+	const stale = arrangement();
+	stale.segments[0].criteriaRevision++;
+	expect(() => validateSemanticArrangement(stale)).toThrow("查片条件修订");
+	const noPublication = arrangement();
+	delete noPublication.segments[1].selection.publishRevision;
+	expect(() => validateSemanticArrangement(noPublication)).toThrow(
+		"覆盖结果与采用片段不符",
+	);
+	const invalid: SemanticArrangement = JSON.parse(
+		JSON.stringify(arrangement()).replace(
+			'"status":"missing"',
+			'"status":"covered"',
+		),
+	);
+	expect(() => validateSemanticArrangement(invalid)).toThrow(
+		"覆盖结果与采用片段不符",
+	);
+});

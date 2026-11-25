@@ -2,7 +2,7 @@
 
 [需求基线 · PRD V3.2 评审稿 10](prd.md) · [Plan](plan.md) · [Task](task.md) · [计划复核](06-自检报告.md)
 
-本表包含 PRD 的 30 项和计划补充的 11 项。当前均待执行。各行给出执行方式、操作、判定和最少证据。T11 负责汇总，实际实现归属见各行。
+本表包含 PRD 的 30 项和计划补充的 11 项。各行给出执行方式、操作、判定和最少证据。T11 负责汇总，实际实现归属见各行。已执行的局部验证登记在第五节，功能验收状态以整项判定为准。
 
 ## 执行方式与准备
 
@@ -87,7 +87,11 @@
 
 | 用例 | 执行方式 | 两仓基线 / 模型 / Skill | 输入和步骤 | 实际结果 | 证据 | 状态与复测 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 逐次填写 | 固定测试、工作台或实拍与模型 | 记录实际值 | 命令、素材及工程 | 记录观察值 | 本地证据位置 | 待执行、通过、未通过、受阻或待定 |
+| AC02、AC03、AC11、AC18、V10 · T01 局部 | 固定测试 | Classic `d26227f` 后首批改动，OpenFilm-Ads `a26a0a6` | `bun test rust/ad-script apps/web/src/lib/ad-runtime/model-server.test.ts apps/web/src/lib/ad-runtime/semantic-copy-analysis.test.ts apps/web/src/lib/ad-runtime/segment-search.test.ts` | 两条源区间与独立成片时码、缺画面段原文字幕的编排数据均可序列化回读。同一数据可区分确认缺片和取帧失败。拒绝过期修订、无索引的完成回执及无证据的覆盖结论。 | [语义编排夹具](../../rust/ad-script/semantic-cut.test.ts) | 固定契约通过，实际工程、版本读回和工作台待验收 |
+| AC01、SK02–SK04、SK12 · T04 局部 | 固定模型回包 | 同上，测试用 Skill 与固定回包 | 同一 Bun 命令中的文案分析用例 | 连写、分行、句内换行均能逐字回读。重复原句返回候选位置，已有选区可消歧。完整实拍要求无法跨段拆交，限定结尾的画面交到开头会被拒绝。 | [分析入口夹具](../../apps/web/src/lib/ad-runtime/semantic-copy-analysis.test.ts) | 固定契约通过，正式 Skill 和真实模型待验收 |
+| AC14、SK10、V10 · T03 局部 | 固定工具回包及路线探针 | 同上，旧 N2 v5、N3 v8、N4 v5，新版以当前基线草稿检查登记 | 同一 Bun 命令中的阶段工具用例，另执行 `bun script/ad-runtime/skill-routing-smoke.mjs` | 查片和对话阶段使用各自的工具范围。旧版文案与分镜请求继续使用对应规则，新入口返回 409，N1 从对话目录移出并保留预处理入口。 | [阶段分派夹具](../../apps/web/src/lib/ad-runtime/segment-search.test.ts)，[路由探针](../../script/ad-runtime/skill-routing-smoke.mjs) | 局部通过，跨轮任务与工作台验收待执行 |
+| WF01、SK09 · T05 局部 | 固定索引与合成原片 | 同上，固定解析结果、FFmpeg 生成视频 | `node --test skills/registry.test.mjs script/ad-library/verified-selection.test.mjs script/ad-v03-index.test.mjs` | 20 项通过。空标签下三个同规格原片的描述排名为 6、2、2。排除项及异规格未进入候选，未发布的素材保留实际失败状态。请求 0.51 秒回实际 1 秒取帧，帧文件缺失可区分，重绑发布后旧索引取帧返回 `QUERY_CHANGED`。 | [素材工具夹具](../../script/ad-v03-index.test.mjs) | 固定索引及实际帧文件通过，实拍与模型待验收 |
+| WF01 · T05 相邻引擎回归 | 固定索引与合成原片 | OpenFilm-Ads `a26a0a6` | 在 OpenFilm-Ads 执行 `PATH="$PWD/packages/openfilm/.dev/tools/bin:$PATH" node --test --test-name-pattern='publishes and queries source indexes' packages/openfilm/studio/server/ad-media.test.mjs` | 1 项通过，验证索引原子发布、失败保留先前发布及真实帧读取。 | [引擎发布夹具](../../../OpenFilm-Ads/packages/openfilm/studio/server/ad-media.test.mjs) | 固定回归通过 |
 
 - 固定测试用于验证程序和工具契约。工作台回放用于验证入口、写入和实际工程。语义与画面质量用真实模型和实拍判定。结论按执行方式登记，缺实际证据的部分保留对应状态。
 - 验收交付至少留成功版号、真实时间线与来源回执，以及改动前后对照。生成失败或范围冲突时留状态、原因和版本数。实际性能指标按 PRD §4.5 留存，由试跑数据确定发布阈值。

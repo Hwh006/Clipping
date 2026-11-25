@@ -41,6 +41,7 @@ test(
 			});
 		}
 		const requests = [];
+		let indexDescriptions;
 		t.mock.method(globalThis, "fetch", async (url, options) => {
 			assert.equal(url, "http://127.0.0.1:1/v1/responses");
 			const request = JSON.parse(options.body);
@@ -79,7 +80,7 @@ test(
 			);
 			const analysis = {
 				timeBase: "source_seconds",
-				description: "器具细节",
+				description: indexDescriptions?.summary ?? "器具细节",
 				tags: ["展示/铰链", "颜色/黄色"],
 				segments: [
 					{
@@ -92,7 +93,7 @@ test(
 					{
 						fromSec: 0.5,
 						toSec: durationSec,
-						description: "铰链和握柄清楚可见",
+						description: indexDescriptions?.segment ?? "铰链和握柄清楚可见",
 						usability: "usable",
 						reason: null, displayCount: "single",
 					},
@@ -317,5 +318,100 @@ test(
 			db.prepare("SELECT COUNT(*) AS n FROM ad_asset_opening_override").get().n,
 			0,
 		);
+
+		await t.test("V3.2 ranks scoped descriptions and verifies actual frames against the published revision", async (scenario) => {
+			const otherSku = await command("saveSku", { productId: product.productId, name: "异规格" });
+			const sourceBytes = await readFile(source);
+			const waitForAsset = async (id) => {
+				for (let i = 0; i < 100; i++) {
+					const current = await command("getAsset", { assetId: id });
+					if (current.status === "completed" || current.status === "failed") return current;
+					await wait(40);
+				}
+				assert.fail("素材解析未结束：" + id);
+			};
+			async function uploadSample(name, skuId, summary, segment, status = "completed") {
+				indexDescriptions = { summary, segment };
+				const query = new URLSearchParams({ name, skuId, uploadCategory: "产品展示" });
+				const uploaded = await send("/api/ad-library/upload?" + query, { method: "POST", body: sourceBytes });
+				assert.equal(uploaded.status, 200, await uploaded.clone().text());
+				const result = await waitForAsset((await uploaded.json()).assetId);
+				assert.equal(result.status, status, JSON.stringify(result));
+				assert.ok(result.tags.every((tag) => !tag.includes("弹簧")));
+				return result;
+			}
+			const structure = await uploadSample("structure.mp4", sku.skuId, "可见弹簧结构", "固定部件特写");
+			const mechanism = await uploadSample("mechanism.mp4", sku.skuId, "可见弹簧结构", "手柄开合并在松手回弹");
+			const handle = await uploadSample("handle.mp4", sku.skuId, "手柄细节", "手柄开合");
+			const deniedByProject = await uploadSample("private.mp4", sku.skuId, "弹簧结构", "手柄开合和松手回弹");
+			const deniedByTask = await uploadSample("omitted.mp4", sku.skuId, "弹簧结构", "手柄开合和松手回弹");
+			const wrongSku = await uploadSample("other-sku.mp4", otherSku.skuId, "弹簧结构", "手柄开合和松手回弹");
+			const unpublished = await uploadSample("unpublished.mp4", sku.skuId, "弹簧结构", "", "failed");
+			await command("setProjectAssetsExcluded", { assetIds: [deniedByProject.assetId], excluded: true });
+			const { taskId } = await command("lookup_product", { skuId: sku.skuId });
+			const scope = { protocol: "v3.2", taskId, skuId: sku.skuId, excludedAssetIds: [deniedByTask.assetId] };
+			const criteria = { terms: ["弹簧结构", "手柄开合", "松手回弹"], tags: [] };
+			const callsBefore = requests.length;
+			const found = await command("clip_search", { ...scope, ...criteria });
+			assert.deepEqual(new Set(found.candidates.map(({ assetId }) => assetId)),
+				new Set([structure.assetId, mechanism.assetId, handle.assetId]));
+			assert.equal(found.candidates[0].assetId, mechanism.assetId);
+			assert.deepEqual(found.candidates.map(({ ranking }) => ranking.score), [6, 2, 2]);
+			const [selected] = found.candidates;
+			assert.deepEqual(selected.ranking, {
+				summaryTerms: ["弹簧结构"], segmentTerms: ["手柄开合", "松手回弹"], matchedTags: [], score: 6,
+			});
+			assert.deepEqual(found.coverage.unprocessedDetails.map(({ assetId, status }) => ({ assetId, status })),
+				[{ assetId: unpublished.assetId, status: "failed" }]);
+			const frameInput = { ...scope, assetId: selected.assetId, publishedRunId: selected.publishedRunId, times: [0.51] };
+			const frameResult = await command("get_frames", frameInput);
+			assert.equal(frameResult.publishedRunId, selected.publishedRunId);
+			const [read] = frameResult.frames;
+			assert.equal(read.requestedAtSec, 0.51);
+			assert.equal(read.frameAtSec, 1);
+			assert.ok(read.frameAtSec >= selected.ranges[0].sourceIn && read.frameAtSec < selected.ranges[0].sourceOut);
+			const image = await send(read.frameRef);
+			assert.equal(image.status, 200);
+			assert.equal(image.headers.get("content-type"), "image/jpeg");
+			assert.ok((await image.arrayBuffer()).byteLength);
+			const checkError = async (name, body, status, code, projectId = "editor-a") => {
+				const reply = await send("/api/ad-library/command/" + name + "?projectId=" + projectId, {
+					method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+				});
+				const result = await reply.json();
+				assert.equal(reply.status, status, JSON.stringify(result));
+				if (code) assert.equal(result.code, code);
+			};
+			await checkError("clip_search", { ...scope, ...criteria }, 409, "SCOPE_MISMATCH", "editor-b");
+			await checkError("clip_search", { ...scope, skuId: otherSku.skuId }, 409, "SCOPE_MISMATCH");
+			for (const denied of [deniedByProject, deniedByTask])
+				await checkError("get_frames", { ...frameInput, assetId: denied.assetId + " ", publishedRunId: denied.publishedRunId }, 404);
+			await checkError("get_frames", { ...frameInput, assetId: wrongSku.assetId, publishedRunId: wrongSku.publishedRunId }, 409, "QUERY_CHANGED");
+			await checkError("get_frames", { ...frameInput, publishedRunId: undefined }, 422);
+			const ref = new URL(read.frameRef, "http://localhost").searchParams.get("ref");
+			await rm(join(scratch, "library", "media", ref));
+			const missingFrame = await command("get_frames", frameInput);
+			assert.deepEqual(missingFrame.frames, [{ requestedAtSec: 0.51, frameAtSec: 1, frameRef: null }]);
+			assert.equal(requests.length, callsBefore, "查询、排序和取帧不调用模型");
+			indexDescriptions = { summary: "可见弹簧结构", segment: "手柄开合" };
+			await command("bindAsset", {
+				assetId: selected.assetId, skuId: otherSku.skuId, expectedBindingRevision: mechanism.bindingRevision,
+				requestId: "v32-fixture-rebind",
+			});
+			const rebound = await waitForAsset(selected.assetId);
+			assert.equal(rebound.status, "completed");
+			assert.notEqual(rebound.publishedRunId, selected.publishedRunId);
+			await checkError("get_frames", frameInput, 409, "QUERY_CHANGED");
+			assert.deepEqual(new Set((await command("clip_search", { ...scope, ...criteria })).candidates.map(({ assetId }) => assetId)),
+				new Set([structure.assetId, handle.assetId]));
+			scenario.diagnostic(JSON.stringify({
+				skuId: sku.skuId, taskId, queryId: found.queryId, publishRevision: found.publishRevision,
+				terms: criteria.terms, excludedAssetIds: [deniedByProject.assetId, deniedByTask.assetId],
+				ranked: found.candidates.map(({ sourceName, assetId, ranking }) => ({ sourceName, assetId, ...ranking })),
+				frame: { assetId: selected.assetId, publishedRunId: selected.publishedRunId, requestedAtSec: read.requestedAtSec, frameAtSec: read.frameAtSec },
+				frameUnavailable: missingFrame.frames[0], unpublished: found.coverage.unprocessedDetails[0],
+				reboundPublishedRunId: rebound.publishedRunId,
+			}));
+		});
 	},
 );

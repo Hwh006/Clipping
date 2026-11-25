@@ -38,8 +38,17 @@ fs.writeFileSync(output, fs.readFileSync(${JSON.stringify(response)}));
 		assert.equal(log.length, count);
 		return { prompt: JSON.parse(log.at(-1)), value };
 	}
-	const metadata = (await catalog(request("ad-runtime/turn")).json()).skills;
-	assert.deepEqual(metadata.map((entry) => entry.name).sort(), ["ad-copy", "clip-selection", "storyboard", "video-preprocessing"]);
+	const runtimeCatalog = await catalog(request("ad-runtime/turn")).json();
+	assert.deepEqual(runtimeCatalog.workflows, ["storyboard"]);
+	assert.ok(runtimeCatalog.tools.find(({ name, effect }) => name === "asset_get" && effect === "read"));
+	assert.ok(!runtimeCatalog.tools.some(({ name }) => name === "clip_search" || name === "timeline_generate"));
+	const unavailable = await plan(request("ad-runtime/turn", {
+		workflow: "semantic-cut-v1", message: "用这段文案生成视频", history: [], context: {}, evidence: [],
+	}));
+	assert.equal(unavailable.status, 409);
+	assert.match((await unavailable.json()).error, /文案直剪入口尚未启用/);
+	const metadata = runtimeCatalog.skills;
+	assert.deepEqual(metadata.map((entry) => entry.name).sort(), ["ad-copy", "clip-selection", "storyboard"]);
 	const planned = await call(plan, "ad-runtime/turn",
 		{ message: "你好，工作台怎么用？", history: [], context: {}, evidence: [] },
 		{ kind: "final", intent: "fallback", calls: [], missing: [], plan: {

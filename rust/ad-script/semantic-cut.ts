@@ -1,0 +1,348 @@
+import type { AdoptedCopy, CopyVisualNeed } from "./copy";
+import type { ChosenRange, SelectionFrame } from "./types";
+
+export const SEMANTIC_CUT_FORMAT = "semantic-cut-v1";
+
+/** Left-closed, right-open UTF-16 offsets into the exact adopted manuscript. */
+export interface CopyRange {
+	start: number;
+	end: number;
+}
+
+export interface SemanticCopy extends Omit<
+	AdoptedCopy,
+	"layout" | "visualNeeds"
+> {
+	skuId: string;
+	revision: number;
+	visualNeeds?: (CopyVisualNeed & { range?: CopyRange })[];
+}
+
+export interface PictureTarget {
+	id: string;
+	description: string;
+	level: "must" | "support" | "flexible";
+	tags: string[];
+	visualNeedIndices?: number[];
+}
+
+export interface SemanticSegment {
+	id: string;
+	criteriaRevision: number;
+	text: string;
+	range: CopyRange;
+	meaning: string;
+	targets: PictureTarget[];
+	contextSegmentIds?: string[];
+	estimatedSeconds?: number;
+}
+
+/** Times in seconds relative to the edited timeline. Source ranges stay relative to the original. */
+export interface TimelineWindow {
+	startSec: number;
+	endSec: number;
+}
+
+export interface VerifiedPicture {
+	id: string;
+	source: ChosenRange & { sourceName: string };
+	description: string;
+	reason: string;
+	targetIds: string[];
+	evidence: SelectionFrame[];
+}
+
+export type TargetCoverage = { targetId: string } & (
+	| { status: "covered"; pictureIds: string[] }
+	| { status: "missing"; detail: string }
+	| { status: "partial"; pictureIds: string[]; detail: string }
+	| { status: "blocked"; code: string; detail: string }
+	| { status: "pending" }
+);
+
+export interface SegmentSelection {
+	projectId: string;
+	taskId: string;
+	copyRevision: number;
+	segmentId: string;
+	criteriaRevision: number;
+	/** Search-wide publication identity, including searches without an accepted picture. */
+	publishRevision?: string;
+	pictures: VerifiedPicture[];
+	coverage: TargetCoverage[];
+}
+
+export interface SubtitlePlacement {
+	range: CopyRange;
+	timeline: TimelineWindow;
+}
+
+export interface ArrangedSegment extends SemanticSegment {
+	timeline: TimelineWindow & { basis: "estimated" | "audio-aligned" };
+	subtitles: SubtitlePlacement[];
+	selection: SegmentSelection;
+	pictures: { pictureId: string; timeline: TimelineWindow }[];
+}
+
+export interface SemanticArrangement {
+	format: typeof SEMANTIC_CUT_FORMAT;
+	projectId: string;
+	taskId: string;
+	revision: number;
+	copy: SemanticCopy;
+	segments: ArrangedSegment[];
+}
+
+export interface SemanticVideoVersion<Snapshot> {
+	format: typeof SEMANTIC_CUT_FORMAT;
+	number: number;
+	operationId: string;
+	sceneId: string;
+	revision: string;
+	createdAt: number;
+	arrangement: SemanticArrangement;
+	snapshot: Snapshot;
+	segmentElements: {
+		segmentId: string;
+		pictures: {
+			pictureId: string;
+			elementId: string;
+			source: ChosenRange;
+			timeline: TimelineWindow;
+		}[];
+		subtitles: (SubtitlePlacement & { elementId: string })[];
+	}[];
+	sourceVersionNumber?: number;
+}
+
+export function validCopyRange(
+	text: string,
+	{ start, end }: CopyRange,
+): boolean {
+	return (
+		Number.isSafeInteger(start) &&
+		Number.isSafeInteger(end) &&
+		start >= 0 &&
+		end > start &&
+		end <= text.length &&
+		!splitsSurrogate(text, start) &&
+		!splitsSurrogate(text, end)
+	);
+}
+
+function splitsSurrogate(text: string, offset: number): boolean {
+	const a = text.charCodeAt(offset - 1);
+	const b = text.charCodeAt(offset);
+	return a >= 0xd800 && a <= 0xdbff && b >= 0xdc00 && b <= 0xdfff;
+}
+
+export function validateSemanticSegments(
+	copy: SemanticCopy,
+	segments: SemanticSegment[],
+) {
+	if (
+		!copy.skuId ||
+		!Number.isSafeInteger(copy.revision) ||
+		copy.revision < 0 ||
+		!copy.text.trim() ||
+		!segments.length
+	)
+		throw new Error("缺少有效采用稿、修订或文案段。");
+	const earlier = new Set<string>();
+	let end = 0;
+	for (const segment of segments) {
+		if (
+			!segment.id ||
+			earlier.has(segment.id) ||
+			!Number.isSafeInteger(segment.criteriaRevision) ||
+			segment.criteriaRevision < 0 ||
+			segment.range.start !== end ||
+			!validCopyRange(copy.text, segment.range) ||
+			copy.text.slice(segment.range.start, segment.range.end) !==
+				segment.text ||
+			!segment.text.trim() ||
+			!segment.meaning.trim() ||
+			!segment.targets.length ||
+			segment.contextSegmentIds?.some((id) => !earlier.has(id))
+		)
+			throw new Error(`文案段 ${segment.id} 的原文范围、段意或指代关系无效。`);
+		const targets = new Set<string>();
+		for (const target of segment.targets) {
+			if (
+				!target.id ||
+				targets.has(target.id) ||
+				!target.description.trim() ||
+				!["must", "support", "flexible"].includes(target.level) ||
+				target.tags.length > 4 ||
+				new Set(target.tags).size !== target.tags.length
+			)
+				throw new Error(`文案段 ${segment.id} 的画面要求无效。`);
+			targets.add(target.id);
+		}
+		earlier.add(segment.id);
+		end = segment.range.end;
+	}
+	if (end !== copy.text.length)
+		throw new Error("文案段未按顺序完整覆盖采用稿。");
+}
+
+export function validateSegmentSelection(
+	selection: SegmentSelection,
+	context: Pick<SemanticArrangement, "projectId" | "taskId" | "copy">,
+	segment: SemanticSegment,
+) {
+	if (
+		selection.projectId !== context.projectId ||
+		selection.taskId !== context.taskId ||
+		selection.copyRevision !== context.copy.revision ||
+		selection.segmentId !== segment.id ||
+		selection.criteriaRevision !== segment.criteriaRevision
+	)
+		throw new Error(
+			"查片回执与当前项目、任务、采用稿修订、文案段或查片条件修订不符。",
+		);
+	const targets = new Set(segment.targets.map((target) => target.id));
+	const pictures = new Map<string, VerifiedPicture>();
+	for (const picture of selection.pictures) {
+		const { source } = picture;
+		if (
+			!picture.id ||
+			pictures.has(picture.id) ||
+			!picture.description.trim() ||
+			!picture.reason.trim() ||
+			!source.assetId ||
+			!source.clipId ||
+			!source.sourceName ||
+			!source.sourceFingerprint ||
+			!source.publishedRunId ||
+			source.skuId !== context.copy.skuId ||
+			!validWindow({ startSec: source.sourceIn, endSec: source.sourceOut }) ||
+			!picture.targetIds.length ||
+			new Set(picture.targetIds).size !== picture.targetIds.length ||
+			picture.targetIds.some((id) => !targets.has(id)) ||
+			!picture.evidence.length ||
+			picture.evidence.some(
+				(frame) =>
+					frame.assetId !== source.assetId ||
+					frame.publishedRunId !== source.publishedRunId ||
+					!frame.frameRef ||
+					!Number.isFinite(frame.frameAtSec) ||
+					frame.frameAtSec < source.sourceIn ||
+					frame.frameAtSec >= source.sourceOut,
+			)
+		)
+			throw new Error(
+				`文案段 ${segment.id} 的采用片段 ${picture.id} 或实帧证据无效。`,
+			);
+		pictures.set(picture.id, picture);
+	}
+	const seen = new Set<string>();
+	for (const item of selection.coverage) {
+		if (!targets.has(item.targetId) || seen.has(item.targetId))
+			throw new Error("查片回执的目标不匹配或重复。");
+		const linked = selection.pictures.filter((picture) =>
+			picture.targetIds.includes(item.targetId),
+		);
+		const coverageIds = "pictureIds" in item ? item.pictureIds : [];
+		const hasPictures = item.status === "covered" || item.status === "partial";
+		const completedSearch = hasPictures || item.status === "missing";
+		if (
+			(!completedSearch &&
+				item.status !== "blocked" &&
+				item.status !== "pending") ||
+			(completedSearch && !selection.publishRevision?.trim()) ||
+			!Array.isArray(coverageIds) ||
+			hasPictures !== coverageIds.length > 0 ||
+			linked.length !== coverageIds.length ||
+			new Set(coverageIds).size !== coverageIds.length ||
+			coverageIds.some(
+				(id) => !pictures.get(id)?.targetIds.includes(item.targetId),
+			) ||
+			((item.status === "blocked" ||
+				item.status === "missing" ||
+				item.status === "partial") &&
+				!item.detail?.trim()) ||
+			(item.status === "blocked" && !item.code?.trim())
+		)
+			throw new Error(`画面要求 ${item.targetId} 的覆盖结果与采用片段不符。`);
+		seen.add(item.targetId);
+	}
+	if (seen.size !== targets.size) throw new Error("查片回执缺少目标状态。");
+}
+
+function validWindow({ startSec, endSec }: TimelineWindow): boolean {
+	return (
+		Number.isFinite(startSec) &&
+		Number.isFinite(endSec) &&
+		startSec >= 0 &&
+		endSec > startSec
+	);
+}
+
+function inside(inner: TimelineWindow, outer: TimelineWindow): boolean {
+	return (
+		validWindow(inner) &&
+		inner.startSec >= outer.startSec &&
+		inner.endSec <= outer.endSec
+	);
+}
+
+export function validateSemanticArrangement(arrangement: SemanticArrangement) {
+	if (
+		arrangement.format !== SEMANTIC_CUT_FORMAT ||
+		!arrangement.projectId ||
+		!arrangement.taskId ||
+		!Number.isSafeInteger(arrangement.revision) ||
+		arrangement.revision < 0
+	)
+		throw new Error("编排缺少有效项目、任务或修订。");
+	validateSemanticSegments(arrangement.copy, arrangement.segments);
+	let endSec = 0;
+	for (const segment of arrangement.segments) {
+		validateSegmentSelection(segment.selection, arrangement, segment);
+		if (
+			!validWindow(segment.timeline) ||
+			segment.timeline.startSec < endSec ||
+			!["estimated", "audio-aligned"].includes(segment.timeline.basis)
+		)
+			throw new Error(`文案段 ${segment.id} 的成片时间窗无效或重叠。`);
+		endSec = segment.timeline.endSec;
+		let cursor = segment.range.start;
+		let subtitleEnd = segment.timeline.startSec;
+		for (const { range, timeline } of segment.subtitles) {
+			const text = arrangement.copy.text.slice(range.start, range.end);
+			const count = (text.match(/[\p{L}\p{N}]/gu) ?? []).length;
+			if (
+				range.start !== cursor ||
+				!validCopyRange(arrangement.copy.text, range) ||
+				range.end > segment.range.end ||
+				count < 4 ||
+				count > 16 ||
+				!inside(timeline, segment.timeline) ||
+				timeline.startSec < subtitleEnd
+			)
+				throw new Error(
+					`文案段 ${segment.id} 的字幕原文范围、字数或时间窗无效。`,
+				);
+			cursor = range.end;
+			subtitleEnd = timeline.endSec;
+		}
+		if (cursor !== segment.range.end)
+			throw new Error(`字幕未完整覆盖文案段 ${segment.id} 的原文。`);
+		let pictureEnd = segment.timeline.startSec;
+		if (segment.pictures.length !== segment.selection.pictures.length)
+			throw new Error(`文案段 ${segment.id} 的已采用片段与放置记录不一致。`);
+		segment.pictures.forEach(({ pictureId, timeline }, index) => {
+			const picture = segment.selection.pictures[index];
+			const duration = picture.source.sourceOut - picture.source.sourceIn;
+			if (
+				picture.id !== pictureId ||
+				!inside(timeline, segment.timeline) ||
+				timeline.startSec < pictureEnd ||
+				Math.abs(timeline.endSec - timeline.startSec - duration) > 0.000001
+			)
+				throw new Error(`片段 ${pictureId} 的播放顺序、时码或时长无效。`);
+			pictureEnd = timeline.endSec;
+		});
+	}
+}
