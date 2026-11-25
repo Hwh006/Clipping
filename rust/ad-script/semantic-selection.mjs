@@ -30,7 +30,10 @@ function object(properties) {
 	};
 }
 
-const protocol = `当前轮只处理 activeTarget。选择 action=clip_search 时用 terms 提交可见线索，由宿主沿用本目标标签和任务范围。选择 get_frames 时复制候选 assetId、publishedRunId 和 1–4 个有效原片时码。首次读取用 supplement=false。补帧须在同一候选已粗读的窗口内。实际图片按 context.images 的顺序提供，evidenceIds 使用各项 id。以 resolve 返回当前目标的 covered、partial 或 missing；covered/partial 交一条或多条按播放顺序排列的 pictures，并引用区间内不同实帧，partial 另填未覆盖详情。没有可用范围时提交 missing 加说明，仅可在核对过授权范围的可用候选后使用。宿主记录工具失败、预算和停止状态。startOffsetSec 表示相对本段起点的位置，暂不确定填 null。闲置字段使用空串、空数组或 false。`;
+const protocol = `当前轮只处理 activeTarget。已有相关候选时先读帧。候选不足时用 action=clip_search 提交简短可见线索 terms，由宿主沿用本目标标签和任务范围。
+候选的 N1 描述和索引段用于定位。命中动作后，沿同一原片对照命中点前后的实际画面，判断动作起点、过程及结果。N4 按实际画面自主确定 sourceIn/sourceOut，可在授权原片的连续可用范围内跨相邻索引段重剪。placementDurationSec 表示这段成片可用的秒数，为 null 时表示未提供。它限制画面时长和成片摆放位置。原片 8–14 秒的画面可放入 8 秒的成片段，采用时长为 6 秒。
+选择 get_frames 时复制候选 assetId、publishedRunId 和 1–4 个有效原片时码。若相关的起手、操作或结果分布在相邻索引段，粗读各相关段的内部时码，确认它们是否属于同一次动作。向动作前后扩大已读范围时，用 supplement=false 继续读取原片，包括命中索引段之外。已粗读窗口内需要更密的帧时用 supplement=true。实际图片按 context.images 顺序提供，以 frameAtSec 判断实际时码。粗读可能返回请求时码之后的索引帧。若要看边界前的动作却读到了边界后的帧，请向前调取帧时码，或在已粗读窗口内用 supplement=true 读取。目标要求包含准备动作时，须看到动作起效之前的实帧再确认完整。
+以 resolve 返回当前目标的 covered、partial 或 missing。covered/partial 交一条或多条按播放顺序排列的 pictures。evidenceIds 只填采用区间 [sourceIn, sourceOut) 内同一原片及发布版本的实帧 id，至少两个不同时刻，覆盖每个采用的索引段。出点须晚于最后引用帧的实际时码。用于比较的范围外前后帧留作上下文。partial 另填未覆盖详情。没有可用范围时提交 missing 加说明，仅可在核对过授权范围的可用候选后使用。宿主记录工具失败、预算和停止状态。startOffsetSec 表示相对本段起点的位置，暂不确定填 null。闲置字段使用空串、空数组或 false。`;
 
 const sameSource = (a, b) =>
 	a.assetId === b.assetId && a.publishedRunId === b.publishedRunId;
@@ -125,20 +128,21 @@ function reviewPicture({ source, frames, inspect }) {
 	)
 		throw problem("采用区间需要实际所见、选用理由、区间时码和实帧编号。");
 	const inspected = inspect(source);
-	const refs = [...new Set(source.evidenceIds)].map((id) => frames.get(id));
-	if (
-		refs.length < 2 ||
-		new Set(refs.map((ref) => ref?.frameAtSec)).size < 2 ||
-		refs.some(
-			(ref) =>
-				!ref ||
-				!sameSource(ref, source) ||
-				!inRange(ref.frameAtSec, source.sourceIn, source.sourceOut),
-		)
-	)
-		throw problem(
-			"引用的实帧须来自本次读取的同一原片及发布版本，并在采用区间内。",
-		);
+	const evidenceIds = [...new Set(source.evidenceIds)];
+	const refs = [];
+	for (const id of evidenceIds) {
+		const ref = frames.get(id);
+		if (!ref) throw problem(`实帧 #${id} 未在本次读取中取得。`);
+		if (!sameSource(ref, source))
+			throw problem(`实帧 #${id} 来自其他原片或发布版本。`);
+		if (!inRange(ref.frameAtSec, source.sourceIn, source.sourceOut))
+			throw problem(
+				`实帧 #${id} 的实际时码 ${ref.frameAtSec} 秒超出采用区间 [${source.sourceIn}, ${source.sourceOut})。仅供比较的帧请从引用移除。若要保留末帧，出点须晚于该帧且符合授权范围与可用时长。`,
+			);
+		refs.push(ref);
+	}
+	if (new Set(refs.map(({ frameAtSec }) => frameAtSec)).size < 2)
+		throw problem("采用区间需要引用至少两个不同时码的实帧。");
 	for (const range of inspected.asset.ranges) {
 		if (
 			inspected.rangeIds.includes(range.rangeId) &&
@@ -146,7 +150,9 @@ function reviewPicture({ source, frames, inspect }) {
 				inRange(frameAtSec, range.sourceIn, range.sourceOut),
 			)
 		)
-			throw problem("跨索引采用区间须在每个覆盖段内读到实帧。");
+			throw problem(
+				`采用区间与索引段 [${range.sourceIn}, ${range.sourceOut}) 的交集缺少实帧。请在交集内补读或调整采用区间。`,
+			);
 	}
 	return {
 		source: inspected.identity,
@@ -358,7 +364,7 @@ export async function selectSemanticSegment({
 						segment,
 						activeTarget: target,
 						contextSegments,
-						window,
+						placementDurationSec: window ? window.endSec - window.startSec : null,
 						replaceSource,
 						product: index.productFacts,
 						candidates: scopedCandidates(index),
@@ -447,7 +453,7 @@ export async function selectSemanticSegment({
 								))
 						)
 							throw problem(
-								"补帧要先读取同一候选的边界，并在已粗读时码的窗口内进行。",
+								"补帧须在同一候选已粗读的窗口内。扩大范围时先用 supplement=false 读取边界附近的原片帧。",
 							);
 						attempts.add(key);
 						remaining -= step.times.length;
@@ -645,6 +651,16 @@ export async function selectSemanticSegment({
 						tool: "decision_validation",
 						action: step?.action,
 						error: feedback,
+						...(step?.action === "resolve" &&
+							Array.isArray(step.pictures) && {
+								proposedRanges: step.pictures.map((picture) => ({
+									assetId: picture?.assetId,
+									publishedRunId: picture?.publishedRunId,
+									sourceIn: picture?.sourceIn,
+									sourceOut: picture?.sourceOut,
+									evidenceIds: picture?.evidenceIds,
+								})),
+							}),
 					});
 					if (++badDecisions >= 3)
 						coverage.set(target.id, {

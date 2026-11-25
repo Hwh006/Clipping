@@ -228,6 +228,57 @@ test("补抽前必须粗读，与采用范围同源且结果帧早于出点", as
 	assert.equal(result.selection.pictures.length, 0);
 });
 
+test("N4 从命中段向前后读帧，再用采用区间内的帧跨索引重剪", async () => {
+	const chicken = candidate("chicken", undefined, true);
+	chicken.durationSec = 6;
+	chicken.ranges.push({
+		rangeId: "chicken-2",
+		sourceIn: 4,
+		sourceOut: 6,
+		description: "动作结果",
+		tags: [],
+	});
+	const recut = {
+		...pick(chicken, [0, 3, 4], 0),
+		sourceIn: 1.5,
+		sourceOut: 4.6,
+	};
+	const steps = [
+		[null, read(chicken, [2.4, 3.5])],
+		[null, { ...read(chicken, [1.75]), supplement: true }],
+		[/扩大范围时先用 supplement=false/, read(chicken, [0.75, 1.75, 4.25, 5])],
+		[null, cover({ ...recut, evidenceIds: [0, 3, 4, 5] })],
+		[/实帧 #5 的实际时码 5 秒超出采用区间/, cover(recut)],
+	];
+	const result = await run({
+		segment: { ...segment, targets: [target("chicken")] },
+		window: { startSec: 10, endSec: 13.2 },
+		search: async () => publication([chicken]),
+		decide: async ({ context }) => {
+			assert.equal(context.placementDurationSec, 13.2 - 10);
+			const [feedback, step] = steps.shift();
+			if (feedback) assert.match(context.feedback, feedback);
+			return step;
+		},
+	});
+
+	assert.equal(result.selection.coverage[0].status, "covered");
+	const [picture] = result.selection.pictures;
+	assert.deepEqual([picture.source.sourceIn, picture.source.sourceOut], [1.5, 4.6]);
+	assert.deepEqual(picture.evidence.map(({ frameAtSec }) => frameAtSec), [2.4, 1.75, 4.25]);
+	assert.deepEqual(result.selection.pictureOffsets, [
+		{ pictureId: picture.id, startSec: 0 },
+	]);
+	const rejected = result.trace.find(({ proposedRanges }) => proposedRanges);
+	assert.deepEqual(rejected.proposedRanges, [{
+		assetId: chicken.assetId,
+		publishedRunId: chicken.publishedRunId,
+		sourceIn: 1.5,
+		sourceOut: 4.6,
+		evidenceIds: [0, 3, 4, 5],
+	}]);
+});
+
 test("失败、预算与已查完分开，停止后保留已核对区间并只重跑改版原片", async () => {
 	const chicken = candidate("chicken");
 	const crab = candidate("crab");
