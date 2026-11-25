@@ -19,7 +19,8 @@ test("discovery publishes names and descriptions; activation supplies only the c
 	}
 	const prompt = modelSkillPrompt(activateSkill("ad-copy"));
 	assert.match(prompt, /保留句逐字保留/);
-	assert.doesNotMatch(prompt, /视频预处理|## 改稿/);
+	// 只激活自己的 SOP，不带别的 skill 正文
+	assert.doesNotMatch(prompt, /视频预处理|# 文案段与段内查片要求/);
 	assert.ok(adCopySkill().includes(prompt));
 	assert.match(adCopySkill(), /# 短视频广告口播写作手册/);
 	// 两条出口互斥：evidenceGap 非空即整体失败，不能正文加备注
@@ -35,12 +36,17 @@ test("discovery publishes names and descriptions; activation supplies only the c
 	assert.match(copy, /归后面两环/);
 	// 同规格试查是流程设定，不是缺口
 	assert.match(copy, /不是证据缺口/);
+	// line 是原文范围，可以跨行跨句；不为排版换行拆成多条
+	assert.match(copy, /`line` 是原文范围，不是一行/);
+	assert.match(copy, /把两句一起写进 `line`/);
+	assert.match(copy, /原文重复时不自己挑一处/);
 });
 
 test("storyboard activation carries the picture-tag rules beside the flow", () => {
 	const prompt = storyboardSkill();
-	assert.ok(prompt.includes("# 分镜与逐镜查片标签"));
-	assert.match(prompt, /一行一镜/);
+	assert.ok(prompt.includes("# 文案段与段内查片要求"));
+	// 分段判据取代逐行建镜：换行是排版，段落由语义定
+	assert.match(prompt, /字幕换行是排版，不是语义边界/);
 	assert.match(prompt, /# 查片标签规则/);
 	assert.match(prompt, /catalogTags/);
 	assert.match(prompt, /标签是入口，不是门槛/);
@@ -49,31 +55,39 @@ test("storyboard activation carries the picture-tag rules beside the flow", () =
 	// 材质证不证牌号由用户要求决定，不由字幕提到决定
 	assert.match(prompt, /要不要在画面里证牌号，由用户要求决定/);
 	assert.match(prompt, /标识可读/);
-	// N2 交来的实拍要求按对应字幕落进该镜 visual，不改写成标签
+	// 交付是段级契约：原文范围、段意、多目标，不是一镜一标签
+	assert.match(prompt, /每个文案段六项/);
+	assert.match(prompt, /`targets` \| 有序列表/);
+	assert.match(prompt, /一段可以有几个目标/);
+	// 目标分三档，核对口径不同
+	assert.match(prompt, /`must`/);
+	assert.match(prompt, /`support`/);
+	assert.match(prompt, /`flexible`/);
+	// N2 交来的实拍要求按原文范围对齐到段，跨段说明分段判错
 	assert.match(prompt, /## N2 交来的实拍要求/);
-	assert.match(prompt, /把 `requirement` 写进该镜的画面要点/);
-	assert.match(prompt, /N2 说哪句要证什么，N3 落到镜上/);
-	// 交付是固定八个键，越界字段（入出点/景别/排除项/备用标签/参数上屏）都不在交付里
-	assert.match(prompt, /八个键，一个不多/);
+	assert.match(prompt, /按原文范围对齐到段，不要按行对齐/);
+	assert.match(prompt, /先怀疑分段判错了/);
+	// 越界字段（入出点/景别/排除项/备用标签/片段数量）都不在交付里
+	assert.match(prompt, /片段数量、几条区间、谁在前/);
 	assert.match(prompt, /备用标签/);
 	assert.match(prompt, /参数上屏/);
 	// 读口播先定位主语，「挂回去」挂的是剪刀不是鸡
-	assert.match(prompt, /先定位主语/);
-	assert.match(prompt, /挂回去的是\*\*剪刀\*\*，不是鸡/);
-	// 画面要点写要什么，不写不要什么；性能主张不是单帧能证的
+	assert.match(prompt, /先定位主语|判断谁在做什么仍然先做/);
+	assert.match(prompt, /挂的是\*\*剪刀\*\*，不是鸡/);
+	// 目标描述写要什么，不写不要什么；性能主张不是单帧能证的
 	assert.match(prompt, /写「要什么」，不写「不要什么」/);
 	assert.match(prompt, /性能主张也不是单帧能证的/);
 	// 没有检索词字段，不许用自由词绕过目录
 	assert.match(prompt, /也没有「检索词」这个字段/);
-	// 反衬是剪辑关系，不把旧方案的具体画面写进要点
+	// 反衬是剪辑关系，不把旧方案的具体画面写进目标
 	assert.match(prompt, /「反衬」不是画面内容/);
 	assert.doesNotMatch(prompt, /反衬旧方案溅得到处都是/);
 	// 标签按实际命中给，允许零到四个；缺入口不等于缺画面
 	assert.match(prompt, /命中几个给几个，零到四个/);
 	assert.match(prompt, /空标签不是缺口/);
 	assert.doesNotMatch(prompt, /二到四个/);
-	// 改字幕后的重选口径
-	assert.match(prompt, /按\*\*新字幕加该镜仍有效的标签\*\*重选/);
+	// 改稿按段复用，未变的原样返回
+	assert.match(prompt, /按基线版本区分改动与可复用/);
 	// 收敛后的交付里不再出现条件清单式写法
 	assert.doesNotMatch(prompt, /序号 \+ 素材类型 \+ 冒号/);
 	assert.doesNotMatch(prompt, /displayCount/);
@@ -82,13 +96,29 @@ test("storyboard activation carries the picture-tag rules beside the flow", () =
 
 test("clip-selection activation carries the search and boundary rules beside the flow", () => {
 	const prompt = clipSelectionSkill();
-	assert.ok(prompt.includes("# 逐镜选段"));
+	assert.ok(prompt.includes("# 段内查片、选段与定点换片"));
 	assert.match(prompt, /## 三种结局/);
 	assert.match(prompt, /# 边界与跨段/);
 	assert.match(prompt, /# 查片与读帧/);
 	assert.match(prompt, /frameAtSec/);
 	assert.match(prompt, /同一条原片、时间首尾相接、动作没断/);
-	// 完整动作长于估时按延长处理，只有全片总时长才构成冲突（PR03 / AC23 / AC24）
+	// 段级交付：有序片段清单 + 逐项目标覆盖，不是单条 chosenRange
+	assert.match(prompt, /`segments` 是有序片段清单/);
+	assert.match(prompt, /`coverage` 是逐项目标结论/);
+	assert.match(prompt, /一段可以交多条区间/);
+	// 逐项目标推进，不因一项命中就收口
+	assert.match(prompt, /## 逐项目标推进/);
+	assert.match(prompt, /查到剪鸡只完成三分之一/);
+	// 部分覆盖先生成粗剪，缺口随版本交付
+	assert.match(prompt, /## 部分覆盖时先出粗剪/);
+	assert.match(prompt, /全部目标都没有可用区间时/);
+	// 证据范围分两档，默认用途级
+	assert.match(prompt, /用途级（默认）/);
+	assert.match(prompt, /完整过程级/);
+	// 定点换片按元素 ID 与描述定位，不重新全文检索
+	assert.match(prompt, /## 定点换片/);
+	assert.match(prompt, /不用原文重新全文检索/);
+	// 完整动作长于估时按延长处理，只有全片总时长才构成冲突
 	assert.match(prompt, /## 交付长度 = 动作真实长度/);
 	assert.doesNotMatch(prompt, /时长冲突/);
 	assert.doesNotMatch(prompt, /四种结局/);
@@ -96,29 +126,28 @@ test("clip-selection activation carries the search and boundary rules beside the
 	assert.match(prompt, /入点：起作用的那一帧/);
 	assert.match(prompt, /接触不等于起作用/);
 	assert.match(prompt, /当前段不够，就跨到相邻段/);
-	assert.match(prompt, /展示镜没有起点终点可言|不要求展示镜走完动作/);
-	assert.match(prompt, /特征没变（展示镜）/);
+	assert.match(prompt, /展示类没有起点终点可言|不要求展示类目标走完动作/);
+	assert.match(prompt, /特征没变（展示类）/);
 	// 材质名称与牌号靠资料或标识，不靠外观；但只在要求证牌号时才找标识
-	assert.match(prompt, /## 展示镜只证画面能证的/);
+	assert.match(prompt, /## 展示类只证画面能证的/);
 	assert.match(prompt, /材质名称和牌号属于商品资料/);
 	assert.match(prompt, /只展示实物（默认）/);
-	assert.match(prompt, /字幕提到牌号，不等于这一镜要证牌号/);
-	assert.match(prompt, /以商品资料为准，本镜展示刀身外观/);
+	assert.match(prompt, /字幕或原文提到牌号，不等于这段要证牌号/);
+	assert.match(prompt, /以商品资料为准，本段展示刀身外观/);
 	assert.match(prompt, /同一原片的当前发布版本，索引中的可用段连续覆盖/);
 	assert.match(prompt, /不要为了过校验截掉动作起点或结果/);
 	assert.doesNotMatch(prompt, /现行校验只认单段|IMG_5647/);
-	// N3 交付里有画面要点，是选段判定的输入之一
-	assert.match(prompt, /N3 交来六项/);
-	assert.match(prompt, /一句画面要点 `visual`/);
-	// 标签可以是零个，缺入口不等于缺画面
+	// 输入是段级目标，标签为零个也能查
+	assert.match(prompt, /N3 交来五项/);
 	assert.match(prompt, /标签可能是零个/);
 	// baseline 里出现过的合理化必须被点名反驳
 	assert.match(prompt, /## 常见合理化/);
 	assert.match(prompt, /正好 5 秒/);
 	assert.match(prompt, /让口播去承担/);
 	assert.match(prompt, /轻微降速补足/);
+	assert.match(prompt, /一角没查到，整段退回去让用户补素材/);
 	// 选段不该拿到分镜主文件，也不该出现写作类规则
-	assert.doesNotMatch(prompt, /# 分镜与逐镜查片标签/);
+	assert.doesNotMatch(prompt, /# 文案段与段内查片要求/);
 	assert.doesNotMatch(prompt, /# 短视频广告口播写作手册/);
 });
 

@@ -40,18 +40,14 @@ function VideoFacts({ asset }: { asset: Asset }) {
 			? values("内容类别").filter((v) => v.startsWith(presentation)).map((v) => v.slice(presentation.length))
 			: []],
 	] as const;
-	const additionalTags = asset.tags.filter((tag) =>
-		!["展示对象", "景别", "拍摄方位", "俯仰", "操作阶段", "场所", "内容类别"].includes(tag.split("/")[0])
-	);
 	return (
 		<>
 			{asset.description && (
 				<div className="col-span-full"><Field title="视频描述">{asset.description}</Field></div>
 			)}
 			{fields.map(([title, items]) => items.length > 0 && (
-				<Field key={title} title={title}>{items.join("、")}</Field>
+				<Field key={title} title={title}><Tags tags={items} /></Field>
 			))}
-			{additionalTags.length > 0 && <Field title="其他画面标签"><Tags tags={additionalTags} /></Field>}
 		</>
 	);
 }

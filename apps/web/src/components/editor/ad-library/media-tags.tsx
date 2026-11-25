@@ -1,13 +1,13 @@
 import { Badge } from "@/components/ui/badge";
 
-export function Tags({ tags }: { tags: string[] }) {
+export function Tags({ tags }: { tags: readonly string[] }) {
 	return tags.length ? (
 		<div className="flex flex-wrap gap-1">
 			{tags.map((tag) => (
 				<Badge
 					key={tag}
 					variant="secondary"
-					className="max-w-full break-words whitespace-normal px-1.5 font-normal"
+					className="max-w-full rounded-full break-words whitespace-normal px-2 font-normal"
 				>
 					{tag}
 				</Badge>
