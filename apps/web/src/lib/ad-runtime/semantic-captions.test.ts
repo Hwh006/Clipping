@@ -6,7 +6,7 @@ import {
 } from "../../../../../rust/ad-script/semantic-timeline";
 import { planSemanticCaptions } from "./semantic-captions";
 
-test("N4 v12 生成阶段装载正式参考，按语义回包逐字还原字幕并使用宿主时码", async () => {
+test("N4 v13 生成阶段装载正式参考，按语义回包逐字还原字幕并使用宿主时码", async () => {
 	const cards = ["我觉得所有厨房剪刀", "都应该和瑞士力康", "好好学一学。"];
 	const text = cards.join("");
 	const input: SemanticTimelineInput = {
@@ -75,7 +75,7 @@ test("N4 v12 生成阶段装载正式参考，按语义回包逐字还原字幕�
 		skill,
 		signal,
 		model: async ({ prompt }) => {
-			expect(prompt).toContain("clip-selection（版本 12）");
+			expect(prompt).toContain("clip-selection（版本 13）");
 			expect(prompt).toContain("## 字幕卡编排");
 			return { captions: [{ segmentId: "s", cards }] };
 		},
