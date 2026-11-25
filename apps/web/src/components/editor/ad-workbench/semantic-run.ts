@@ -14,7 +14,6 @@ import { storageService } from "@/services/storage/service";
 import {
 	assembleSemanticTimeline,
 	estimateSemanticSegmentSeconds,
-	SEMANTIC_ESTIMATE_OVERRUN_SEC,
 	type SemanticCaptionPlan,
 } from "../../../../../../rust/ad-script/semantic-timeline";
 import {
@@ -238,7 +237,7 @@ export async function executeSemanticRun({
 			const window = narration?.audioAlignment[index].timeline ?? {
 				startSec: endSec,
 				endSec: endSec + estimatedSeconds,
-				overrunToleranceSec: SEMANTIC_ESTIMATE_OVERRUN_SEC,
+				basis: "estimated",
 			};
 			endSec = window.endSec;
 			status(`正在核对第 ${index + 1}/${segments.length} 段画面…`);

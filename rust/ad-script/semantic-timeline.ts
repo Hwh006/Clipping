@@ -17,6 +17,7 @@ import {
 	type SubtitlePlacement,
 	type TimelineWindow,
 } from "./semantic-cut";
+import { estimatedPictureDurationLimit } from "./semantic-window.mjs";
 
 export interface SemanticTimelineInput extends Pick<
 	SemanticArrangement,
@@ -38,8 +39,6 @@ export interface SemanticCaptionPlan {
 	segmentId: string;
 	ranges: CopyRange[];
 }
-
-export const SEMANTIC_ESTIMATE_OVERRUN_SEC = 0.5;
 
 export function estimateSemanticSegmentSeconds(segment: SemanticSegment) {
 	return segment.estimatedSeconds ?? countSubtitleCharacters(segment.text) / 6;
@@ -189,15 +188,17 @@ export function assembleSemanticTimeline(
 				"CAPTION_RANGE",
 				`文案段 ${segment.id} 的字幕未连续覆盖原文。`,
 			);
+		const estimatedSeconds = estimateSemanticSegmentSeconds(segment);
 		const timeline: ArrangedSegment["timeline"] = aligned
 			? { ...aligned.timeline, basis: "audio-aligned" }
 			: {
 					startSec: segmentStart,
-					endSec: segmentStart + estimateSemanticSegmentSeconds(segment),
+					endSec: segmentStart + estimatedSeconds,
 					basis: "estimated",
 				};
-		const latestPictureEnd =
-			timeline.endSec + (aligned ? 0 : SEMANTIC_ESTIMATE_OVERRUN_SEC);
+		const latestPictureEnd = aligned
+			? timeline.endSec
+			: segmentStart + estimatedPictureDurationLimit(estimatedSeconds);
 		const proposed = selection.pictureOffsets;
 		if (proposed && proposed.length !== selection.pictures.length)
 			throw new SemanticTimelineError(

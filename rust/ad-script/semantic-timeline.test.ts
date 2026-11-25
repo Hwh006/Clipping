@@ -207,26 +207,23 @@ test("已有配音按可靠时码保留字幕位置，缺时码、证据超窗�
 		hasNarration: true,
 		audioAlignment: alignment,
 	})).toThrow("超出配音时间窗 0.333 秒");
-	input.selections[0].pictureOffsets![1].startSec = 3.2;
 	expect(() => assembleSemanticTimeline(input)).toThrow(
-		"超出估算时间窗 0.533 秒",
+		"超出估算时间窗 0.333 秒",
 	);
 });
 
-test("无配音初剪只为实际采用画面扩展估时窗，最多 0.5 秒", () => {
+test("无配音估时接纳两位小数舍入，仍拒绝实际超窗", () => {
 	const input = fixture();
 	const estimate = 22 / 6;
-	for (const endSec of [3.67, estimate + 0.5]) {
-		input.selections[0].pictureOffsets![1].startSec = endSec - 1;
-		const [intro, next] = assembleSemanticTimeline(input).segments;
-		expect(intro.timeline.endSec).toBe(endSec);
-		expect(intro.pictures[1].timeline.endSec).toBe(endSec);
-		expect(intro.selection.pictures[1].source.sourceOut).toBe(9);
-		expect(intro.subtitles.at(-1)!.timeline.endSec).toBe(estimate);
-		expect(next.timeline.startSec).toBe(endSec);
-	}
-	input.selections[0].pictureOffsets![1].startSec = estimate + 0.501 - 1;
-	expect(() => assembleSemanticTimeline(input)).toThrow("超出估算时间窗 0.501 秒");
+	input.selections[0].pictureOffsets![1].startSec = 2.67;
+	const [intro, next] = assembleSemanticTimeline(input).segments;
+	expect(intro.timeline.endSec).toBe(3.67);
+	expect(intro.pictures[1].timeline.endSec).toBe(3.67);
+	expect(intro.selection.pictures[1].source.sourceOut).toBe(9);
+	expect(intro.subtitles.at(-1)!.timeline.endSec).toBe(estimate);
+	expect(next.timeline.startSec).toBe(3.67);
+	input.selections[0].pictureOffsets![1].startSec = 3;
+	expect(() => assembleSemanticTimeline(input)).toThrow("超出估算时间窗 0.333 秒");
 });
 
 test("技术中断和确认无片不可能生成，待补段可生成，原文空白和识别字符串不被吞掉", () => {

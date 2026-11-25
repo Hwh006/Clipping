@@ -318,21 +318,24 @@ test("同段超估时只复核当前目标，保留已选画面及无法缩短�
 	}
 });
 
-test("估时窗容差内保留选段和放置位置，无需重新问模型", async () => {
+test("估时窗允许两位小数舍入，无需重新问模型", async () => {
 	const chicken = candidate("chicken", undefined, true);
-	const steps = [read(chicken), cover(pick(chicken, [0, 1], 0))];
+	const steps = [
+		read(chicken),
+		cover({ ...pick(chicken, [0, 1], 0), sourceIn: 0, sourceOut: 3.67 }),
+	];
 	const result = await run({
 		segment: { ...segment, targets: [target("chicken")] },
-		window: { startSec: 0, endSec: 2, overrunToleranceSec: 0.5 },
+		window: { startSec: 0, endSec: 22 / 6, basis: "estimated" },
 		search: async () => publication([chicken]),
 		decide: async ({ context }) => {
-			assert.equal(context.placementDurationSec, 2);
-			assert.equal(context.maxPlacementDurationSec, 2.5);
+			assert.equal(context.placementDurationSec, 22 / 6);
+			assert.equal(context.maxPlacementDurationSec, 3.67);
 			return steps.shift();
 		},
 	});
 	assert.equal(result.selection.coverage[0].status, "covered");
-	assert.equal(result.selection.pictures[0].source.sourceOut, 3);
+	assert.equal(result.selection.pictures[0].source.sourceOut, 3.67);
 	assert.deepEqual(result.selection.pictureOffsets, [{ pictureId: "picture-1", startSec: 0 }]);
 	assert.equal(result.trace.some(({ tool }) => tool === "placement_review"), false);
 });
