@@ -17,6 +17,7 @@ import {
 	validateSegmentSelection,
 	type SegmentSelection,
 } from "../../../../../../rust/ad-script/semantic-cut";
+import { semanticCreationClosed } from "../../../../../../rust/ad-script/semantic-availability";
 import { api } from "../ad-library/client";
 import {
 	describeSemanticVersion,
@@ -44,6 +45,23 @@ export async function semanticCall<T>({
 	const value = await response.json();
 	if (!response.ok) throw new Error(value.error ?? "文案直剪请求失败。");
 	return value;
+}
+
+export async function isSemanticCreationEnabled(signal: AbortSignal) {
+	const response = await fetch("/api/ad-runtime/semantic", {
+		cache: "no-store",
+		signal,
+	});
+	if (!response.ok) throw new Error("文案直剪入口状态暂不可核对。");
+	const value: unknown = await response.json();
+	if (
+		value &&
+		typeof value === "object" &&
+		"newTasksEnabled" in value &&
+		typeof value.newTasksEnabled === "boolean"
+	)
+		return value.newTasksEnabled;
+	throw new Error("文案直剪入口状态暂不可核对。");
 }
 
 export async function delivered({
@@ -89,28 +107,61 @@ export async function executeSemanticRun({
 	if (existing) return delivered({ projectId, card: existing });
 	if (editor.project.getActive().metadata.id !== projectId)
 		throw new Error("请先打开本次制作任务所属工程。");
+	const reconcile = async () => {
+		const prior = await readSemanticPublication(run);
+		if (prior) return { result: "success" as const, value: prior };
+		const { arrangement } = run;
+		if (!arrangement) return;
+		const project = (await storageService.loadProject({ id: projectId }))
+			?.project;
+		if (!project) throw new Error("当前工程已不可访问。");
+		const scene = project.scenes.find(({ id }) => id === sceneId);
+		if (!scene) return;
+		const actual = readSemanticTimeline({
+			scene,
+			arrangement,
+			operationId,
+			assets: editor.media.getAssets(),
+		});
+		const value = await publishSemanticVersion({
+			run: { ...run, arrangement },
+			snapshot: { scene, settings: actual.generation.settings },
+			revision: actual.revision,
+			segmentElements: actual.segmentElements,
+		});
+		return { result: "success" as const, value };
+	};
+	const hasSavedScene =
+		run.arrangement &&
+		(await storageService.loadProject({ id: projectId }))?.project.scenes.some(
+			({ id }) => id === sceneId,
+		);
 	const event = (summary: string) =>
 		appendRunEvent({
 			projectId,
 			runId: operationId,
 			event: { type: "tool_finished", summary },
 		}).catch(() => {});
-	const lookup = await api.command<{
-		taskId: string;
-		status: string;
-		targetSkuId?: string;
-	}>({
-		projectId,
-		name: "lookup_product",
-		input: { taskId, productId: run.productId, skuId },
-		signal,
-	});
-	if (
-		lookup.status !== "resolved" ||
-		lookup.targetSkuId !== skuId ||
-		lookup.taskId !== taskId
-	)
-		throw new Error("查片任务与当前商品规格不符。");
+	if (!hasSavedScene) {
+		if (!(await isSemanticCreationEnabled(signal)))
+			throw new Error(semanticCreationClosed);
+		const lookup = await api.command<{
+			taskId: string;
+			status: string;
+			targetSkuId?: string;
+		}>({
+			projectId,
+			name: "lookup_product",
+			input: { taskId, productId: run.productId, skuId },
+			signal,
+		});
+		if (
+			lookup.status !== "resolved" ||
+			lookup.targetSkuId !== skuId ||
+			lookup.taskId !== taskId
+		)
+			throw new Error("查片任务与当前商品规格不符。");
+	}
 	if (!run.prepared) {
 		status("正在理解采用稿并划分查片段…");
 		run.prepared = await semanticCall<NonNullable<SemanticRun["prepared"]>>({
@@ -265,32 +316,12 @@ export async function executeSemanticRun({
 		input,
 		runId: operationId,
 	};
-	const reconcile = async () => {
-		const prior = await readSemanticPublication(run);
-		if (prior) return { result: "success" as const, value: prior };
-		const project = (await storageService.loadProject({ id: projectId }))
-			?.project;
-		if (!project) throw new Error("当前工程已不可访问。");
-		const scene = project.scenes.find(({ id }) => id === sceneId);
-		if (!scene) return;
-		const actual = readSemanticTimeline({
-			scene,
-			arrangement,
-			operationId,
-			assets: editor.media.getAssets(),
-		});
-		const value = await publishSemanticVersion({
-			run: { ...run, arrangement },
-			snapshot: { scene, settings: actual.generation.settings },
-			revision: actual.revision,
-			segmentElements: actual.segmentElements,
-		});
-		return { result: "success" as const, value };
-	};
 	const execute = async () => {
 		const recovered = await reconcile();
 		if (recovered) return recovered;
 		signal.throwIfAborted();
+		if (!(await isSemanticCreationEnabled(signal)))
+			throw new Error(semanticCreationClosed);
 		const savedProject = (await storageService.loadProject({ id: projectId }))
 			?.project;
 		const mountedSceneIds = new Set(

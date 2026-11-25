@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { draftStoryboard } from "../../apps/web/src/lib/ad-script/index.ts";
 import { POST as script } from "../../apps/web/src/app/api/ad-script/route.ts";
 import { GET as catalog, POST as plan } from "../../apps/web/src/app/api/ad-runtime/turn/route.ts";
+import { GET as semanticStatus, POST as semantic } from "../../apps/web/src/app/api/ad-runtime/semantic/route.ts";
 
 const temporary = mkdtempSync(join(tmpdir(), "opencut-skills-"));
 const prompts = join(temporary, "prompts");
@@ -194,6 +195,36 @@ fs.writeFileSync(output, fs.readFileSync(${JSON.stringify(response)}));
 	assert.deepEqual(amended.value.shots.map(({ id }) => id), shots.map(({ id }) => id));
 	assert.deepEqual(amended.value.shots[0], shots[0]);
 	assert.equal(amended.value.shots[1].subtitle, "细节清楚");
+	const semanticRoute = "ad-runtime/semantic";
+	const semanticInput = {
+		...scope, action: "prepare", projectId: "project", copyRevision: 1, criteriaRevision: 1,
+		request: { mode: "adopt", copy: { source: "user", text: "现在看厨房剪刀。", retain: [] } },
+	};
+	const semanticOutput = { segments: [{ id: "segment-1", text: semanticInput.request.copy.text,
+		meaning: "展示剪刀", targets: [{ description: "剪刀全貌", level: "flexible", tags: [] }],
+		catalogTags: true, duration: null, start: null, end: null, contextSegmentIds: [] }] };
+	const previousAvailability = process.env.OPENCUT_AD_SEMANTIC_NEW_TASKS;
+	try {
+		delete process.env.OPENCUT_AD_SEMANTIC_NEW_TASKS;
+		assert.deepEqual(await semanticStatus(request(semanticRoute)).json(), { newTasksEnabled: true });
+		const modern = await call(semantic, semanticRoute, semanticInput, semanticOutput);
+		assert.match(modern.prompt, /storyboard（版本 14）/);
+		assert.equal(modern.value.copy.text, semanticInput.request.copy.text);
+		process.env.OPENCUT_AD_SEMANTIC_NEW_TASKS = "0";
+		const disabled = semanticStatus(request(semanticRoute));
+		assert.equal(disabled.headers.get("Cache-Control"), "no-store");
+		assert.deepEqual(await disabled.json(), { newTasksEnabled: false });
+		const denied = await call(semantic, semanticRoute, semanticInput, semanticOutput, 409, 0);
+		assert.match(denied.value.error, /新任务入口已关闭/);
+		const legacy = await call(script, "ad-script", {
+			...scope, action: "conditions", focus: "使用演示", adoptedCopy: composed, shots: [locked],
+		}, { rows: [condition] });
+		assert.match(legacy.prompt, /storyboard（版本 8）/);
+		assert.equal(legacy.value.shots[0].subtitle, composed.text);
+	} finally {
+		if (previousAvailability === undefined) delete process.env.OPENCUT_AD_SEMANTIC_NEW_TASKS;
+		else process.env.OPENCUT_AD_SEMANTIC_NEW_TASKS = previousAvailability;
+	}
 	const catalogFetch = globalThis.fetch;
 	const testCatalog = await (await catalogFetch(new URL("http://localhost/api/ad-library/catalog"))).json();
 	let rejectRows = false;
@@ -225,7 +256,7 @@ fs.writeFileSync(output, fs.readFileSync(${JSON.stringify(response)}));
 	rejectRows = true;
 	await assert.rejects(draftStoryboard(edited), /锁定字幕/);
 	globalThis.fetch = catalogFetch;
-	console.log("Skill discovery, planner isolation, copy validation, two-shot draft, V3.1 targeted replan, rejection and targeted amend passed.");
+	console.log("Skill discovery, V3.1 drafting and targeted replanning, V3.2 preparation and creation stop passed.");
 } finally {
 	rmSync(temporary, { recursive: true, force: true });
 }

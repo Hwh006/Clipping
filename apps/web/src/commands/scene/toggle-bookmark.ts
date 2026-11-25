@@ -30,7 +30,7 @@ export class ToggleBookmarkCommand extends Command {
 
 		this.frameTime = getFrameTime({
 			time: this.time,
-			fps: activeProject.settings.fps,
+			fps: editor.scenes.getActiveSettings().fps,
 		});
 
 		const updatedBookmarks = toggleBookmarkInArray({

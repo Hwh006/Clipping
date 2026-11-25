@@ -1,0 +1,675 @@
+{
+  "date": "2026-11-25",
+  "baseline": {
+    "OpenCut-classic": "13125fd + T11",
+    "OpenFilm-Ads": "a26a0a6"
+  },
+  "input": {
+    "name": "用户提供的 13 行瑞士力康磁吸厨房剪刀原稿",
+    "sku": "导入测试批次（规格待核对）",
+    "utf16Length": 254,
+    "timing": "无配音，按字数估时"
+  },
+  "execution": {
+    "project": "隔离 Chrome 与独立素材库，沿用 27 份授权已发布原片索引。",
+    "preparation": "复用既有 N3 v14 的八段语义结构。",
+    "pictureSearch": "N4 clip-selection v11，Codex gpt-5.6-sol，按原片范围逐段实跑；原始证据随回执进入工作台，重绑定到本次项目和任务。",
+    "workbench": "真实字幕模型、原片回读和下载、原生时间线写入、版本持久化、MP4 导出、历史整版恢复。",
+    "version3": "通过正常工作台提交「删掉『蟹』」，使用真实 N3 复核和 N4 分字幕。完成后另行打开工程回读检查。"
+  },
+  "projectId": "0326e43e-4e2b-44c7-bd84-edcd4d16a692",
+  "versions": [
+    {
+      "number": 1,
+      "sceneId": "48fdb39c-a0cd-455d-af2a-4d083d12e8b2",
+      "revision": "8b3112e1",
+      "sourceVersionNumber": null
+    },
+    {
+      "number": 2,
+      "sceneId": "b7e3573b-c152-4bf3-a95c-e179b2e73298",
+      "revision": "8b3112e1",
+      "sourceVersionNumber": 1
+    },
+    {
+      "number": 3,
+      "sceneId": "1ecaae48-0b54-40f3-a851-763e8cb029df",
+      "revision": "45415198",
+      "sourceVersionNumber": null
+    }
+  ],
+  "sourceReadback": {
+    "http200": 10,
+    "pictures": 10
+  },
+  "segments": [
+    {
+      "segment": 1,
+      "originalRange": [
+        0,
+        23
+      ],
+      "windowSec": [
+        0,
+        3.666667
+      ],
+      "pictureCount": 1,
+      "subtitleCount": 3,
+      "coverage": [
+        {
+          "status": "covered",
+          "target": "seg-1:target:1"
+        }
+      ],
+      "pictures": [
+        {
+          "original": "IMG_5647.MP4",
+          "sourceSec": [
+            8.005,
+            11.6
+          ],
+          "timelineSec": [
+            0,
+            3.595
+          ],
+          "evidenceSec": [
+            8.505,
+            9.506667,
+            10.506667,
+            11.508333
+          ]
+        }
+      ],
+      "frameCheck": "粉柄厨房剪刀剪切整鸡，收住在口播估时窗内。"
+    },
+    {
+      "segment": 2,
+      "originalRange": [
+        23,
+        38
+      ],
+      "windowSec": [
+        3.666667,
+        6
+      ],
+      "pictureCount": 1,
+      "subtitleCount": 1,
+      "coverage": [
+        {
+          "status": "covered",
+          "target": "seg-2:target:1"
+        }
+      ],
+      "pictures": [
+        {
+          "original": "IMG_8380.MOV",
+          "sourceSec": [
+            7.503333,
+            8.6
+          ],
+          "timelineSec": [
+            3.666667,
+            4.763333
+          ],
+          "evidenceSec": [
+            7.503333,
+            8.003333,
+            8.503333
+          ]
+        }
+      ],
+      "frameCheck": "弹簧、转轴与剪刃清楚可见，实帧出现合拢后重新张开。"
+    },
+    {
+      "segment": 3,
+      "originalRange": [
+        38,
+        75
+      ],
+      "windowSec": [
+        6,
+        11.666667
+      ],
+      "pictureCount": 3,
+      "subtitleCount": 5,
+      "coverage": [
+        {
+          "status": "covered",
+          "target": "seg-3:target:1"
+        },
+        {
+          "status": "covered",
+          "target": "seg-3:target:2"
+        },
+        {
+          "status": "covered",
+          "target": "seg-3:target:3"
+        }
+      ],
+      "pictures": [
+        {
+          "original": "IMG_5647.MP4",
+          "sourceSec": [
+            8.4,
+            10.1
+          ],
+          "timelineSec": [
+            6,
+            7.7
+          ],
+          "evidenceSec": [
+            8.505,
+            9.006667,
+            9.506667,
+            10.006667
+          ]
+        },
+        {
+          "original": "IMG_3443.MP4",
+          "sourceSec": [
+            10.3,
+            11.9
+          ],
+          "timelineSec": [
+            7.7,
+            9.3
+          ],
+          "evidenceSec": [
+            10.506667,
+            11.008333,
+            11.508333
+          ]
+        },
+        {
+          "original": "IMG_4765.MP4",
+          "sourceSec": [
+            6.8,
+            8.4
+          ],
+          "timelineSec": [
+            9.3,
+            10.9
+          ],
+          "evidenceSec": [
+            6.803333,
+            7.303333,
+            7.803333,
+            8.303333
+          ]
+        }
+      ],
+      "frameCheck": "在实际导出成片中核对鸡、鱼、蟹三种剪切画面均可辨。"
+    },
+    {
+      "segment": 4,
+      "originalRange": [
+        75,
+        116
+      ],
+      "windowSec": [
+        11.666667,
+        18.166667
+      ],
+      "pictureCount": 1,
+      "subtitleCount": 5,
+      "coverage": [
+        {
+          "status": "covered",
+          "target": "seg-4:target:1"
+        }
+      ],
+      "pictures": [
+        {
+          "original": "IMG_8380.MOV",
+          "sourceSec": [
+            7.503333,
+            9.1
+          ],
+          "timelineSec": [
+            11.666667,
+            13.263333
+          ],
+          "evidenceSec": [
+            7.703333,
+            7.903333,
+            8.303333,
+            9.005
+          ]
+        }
+      ],
+      "frameCheck": "实帧可见剪刃围绕转轴开合，画面用于展示结构。"
+    },
+    {
+      "segment": 5,
+      "originalRange": [
+        116,
+        161
+      ],
+      "windowSec": [
+        18.166667,
+        25.166667
+      ],
+      "pictureCount": 1,
+      "subtitleCount": 5,
+      "coverage": [
+        {
+          "status": "partial",
+          "target": "seg-5:target:1",
+          "detail": "已完整核验授权范围内唯一候选。画面清楚呈现手持已连保护套的紫柄剪刀移向电器侧面、贴合调整、放手后仍竖直固定，可覆盖磁吸上墙及不占抽屉空间；但剪刀在入画前已经套好，未拍到剪切后将裸刃插入保护套的过程。"
+        }
+      ],
+      "pictures": [
+        {
+          "original": "IMG_1886.MP4",
+          "sourceSec": [
+            4.031667,
+            6.615008
+          ],
+          "timelineSec": [
+            18.166667,
+            20.750008
+          ],
+          "evidenceSec": [
+            4.501667,
+            5.508333,
+            6.516667
+          ]
+        }
+      ],
+      "frameCheck": "看见带套剪刀贴回电器侧面并松手后保持，缺裸刃完整入套。"
+    },
+    {
+      "segment": 6,
+      "originalRange": [
+        161,
+        191
+      ],
+      "windowSec": [
+        25.166667,
+        30
+      ],
+      "pictureCount": 1,
+      "subtitleCount": 4,
+      "coverage": [
+        {
+          "status": "partial",
+          "target": "seg-6:target:1",
+          "detail": "已清楚展示白柄厨房剪刀的外观与配色，金属剪刃、中央转轴、弹簧及锁扣均可辨；但画面是人物手持包装盒在浅色厨房台面前展示，未覆盖剪刀脱离包装后作为单件产品摆放在厨房中的效果。"
+        }
+      ],
+      "pictures": [
+        {
+          "original": "IMG_0056.MP4",
+          "sourceSec": [
+            3.526667,
+            6.7
+          ],
+          "timelineSec": [
+            25.166667,
+            28.34
+          ],
+          "evidenceSec": [
+            3.526667,
+            5.005,
+            6.516667
+          ]
+        }
+      ],
+      "frameCheck": "白柄剪刀盒装展示，缺拆盒后摆放。"
+    },
+    {
+      "segment": 7,
+      "originalRange": [
+        191,
+        219
+      ],
+      "windowSec": [
+        30,
+        34.333333
+      ],
+      "pictureCount": 1,
+      "subtitleCount": 3,
+      "coverage": [
+        {
+          "status": "covered",
+          "target": "seg-7:target:1"
+        }
+      ],
+      "pictures": [
+        {
+          "original": "IMG_3394 (2).MP4",
+          "sourceSec": [
+            3.751667,
+            6.838333
+          ],
+          "timelineSec": [
+            30,
+            33.086667
+          ],
+          "evidenceSec": [
+            4.003333,
+            5.503333,
+            6.505
+          ]
+        }
+      ],
+      "frameCheck": "三色盒装及瑞士力康品牌标识可辨。"
+    },
+    {
+      "segment": 8,
+      "originalRange": [
+        219,
+        254
+      ],
+      "windowSec": [
+        34.333333,
+        40
+      ],
+      "pictureCount": 1,
+      "subtitleCount": 5,
+      "coverage": [
+        {
+          "status": "covered",
+          "target": "seg-8:target:1"
+        }
+      ],
+      "pictures": [
+        {
+          "original": "IMG_5647.MP4",
+          "sourceSec": [
+            8.505,
+            14.02
+          ],
+          "timelineSec": [
+            34.333333,
+            39.848333
+          ],
+          "evidenceSec": [
+            8.505,
+            11.008333,
+            14.01
+          ]
+        }
+      ],
+      "frameCheck": "剪开鸡身的连续动作承接对用途与体验的总结。"
+    }
+  ],
+  "export": {
+    "videoCodec": "h264",
+    "audioCodec": "aac",
+    "size": [
+      1920,
+      1080
+    ],
+    "fps": "30/1",
+    "videoDurationSec": 40.0,
+    "containerDurationSec": 40.077642,
+    "bytes": 30470983,
+    "sha256": "dc40ed0d00eb057c647bc7596ce46914bb7ec3d1d5e8f220f45120b0c2a13c27",
+    "ffmpegDecode": true,
+    "verifiedFrames": [
+      {
+        "timelineSec": 6.85,
+        "visible": "剪鸡"
+      },
+      {
+        "timelineSec": 8.5,
+        "visible": "剪鱼"
+      },
+      {
+        "timelineSec": 10.1,
+        "visible": "剪蟹"
+      }
+    ]
+  },
+  "restoredVersionCheck": {
+    "pictureSubtitleAndTimelineElementsMatch": true,
+    "copyMatches": true,
+    "settingsMatch": true
+  },
+  "copyEditCheck": {
+    "copy": "只删除鱼蟹中的蟹字",
+    "confirmedPictures": "剪鸡、剪鱼保留原元素及两套时码，剪蟹移除",
+    "otherSubtitles": "保留原字幕元素与成片时码，后续原文偏移减少 1。"
+  },
+  "ac18SeparateSearch": {
+    "windowSec": [
+      0,
+      3.666667
+    ],
+    "totalPictureSeconds": 3.001667,
+    "pictures": [
+      {
+        "original": "IMG_3377.MP4",
+        "sourceSec": [
+          0.5,
+          2.001667
+        ],
+        "evidenceSec": [
+          0.5,
+          1
+        ]
+      },
+      {
+        "original": "IMG_8380.MOV",
+        "sourceSec": [
+          0.3,
+          1.8
+        ],
+        "evidenceSec": [
+          0.5,
+          1,
+          1.5
+        ]
+      }
+    ],
+    "sourceReadbackCount": 2,
+    "frameCheck": "先俯视全貌，再展示另一视角的手持结构近景，同一目录中手柄和锁扣配色相符。",
+    "workbench": {
+      "projectId": "b081f059-3fe6-456e-82bd-d9dcaa685bf3",
+      "version": 1,
+      "revision": "ca9c9a87",
+      "sceneId": "9a6d6e51-b59f-4f2f-b4e1-91e76e11f1e9",
+      "pictureTimelineSec": [
+        [
+          0,
+          1.501667
+        ],
+        [
+          1.501667,
+          3.001667
+        ]
+      ],
+      "exportFrameCheck": [
+        {
+          "timelineSec": 0.75,
+          "visible": "俯视产品全貌和品牌牌面"
+        },
+        {
+          "timelineSec": 2.25,
+          "visible": "另一视角的手持剪刃、转轴近景"
+        }
+      ],
+      "ffmpegDecode": true
+    }
+  },
+  "directAutomaticAttempt": {
+    "projectId": "19ae539e-ffb9-482d-95c5-754a6736a4ac",
+    "model": {
+      "chat": "Codex CLI 默认",
+      "media": "gpt-5.6-luna"
+    },
+    "skill": {
+      "n3": [
+        {
+          "name": "storyboard",
+          "version": "14"
+        }
+      ],
+      "n4": "11"
+    },
+    "totalPreparedSegments": 11,
+    "prepared": [
+      {
+        "id": "seg-1",
+        "range": {
+          "start": 0,
+          "end": 23
+        },
+        "meaning": "以推荐口吻引出瑞士力康厨房剪刀及其差异化设计。",
+        "estimatedSec": 3.6666666666666665,
+        "targets": 1
+      },
+      {
+        "id": "seg-2",
+        "range": {
+          "start": 23,
+          "end": 38
+        },
+        "meaning": "说明剪刀采用弹簧助力的开合结构。",
+        "estimatedSec": 2.3333333333333335,
+        "targets": 1
+      },
+      {
+        "id": "seg-3",
+        "range": {
+          "start": 38,
+          "end": 59
+        },
+        "meaning": "说明弹簧助力能减少剪食材时反复用力握捏的负担。",
+        "estimatedSec": 3.3333333333333335,
+        "targets": 1
+      },
+      {
+        "id": "seg-4",
+        "range": {
+          "start": 59,
+          "end": 75
+        },
+        "meaning": "说明剪刀适合处理鸡肉、鱼和螃蟹等食材。",
+        "estimatedSec": 2.3333333333333335,
+        "targets": 3
+      },
+      {
+        "id": "seg-5",
+        "range": {
+          "start": 75,
+          "end": 90
+        },
+        "meaning": "介绍剪刀的自磨刃结构设计。",
+        "estimatedSec": 2.3333333333333335,
+        "targets": 1
+      },
+      {
+        "id": "seg-6",
+        "range": {
+          "start": 90,
+          "end": 116
+        },
+        "meaning": "说明刀刃在每次开合时得到辅助打磨，以保持顺畅使用。",
+        "estimatedSec": 4.166666666666667,
+        "targets": 1
+      },
+      {
+        "id": "seg-7",
+        "range": {
+          "start": 116,
+          "end": 144
+        },
+        "meaning": "说明剪刀配有磁吸刀套，使用后可收进刀套并吸附在冰箱侧面。",
+        "estimatedSec": 4.5,
+        "targets": 1
+      },
+      {
+        "id": "seg-8",
+        "range": {
+          "start": 144,
+          "end": 161
+        },
+        "meaning": "说明磁吸收纳能避免剪刀乱放并节省抽屉空间。",
+        "estimatedSec": 2.5,
+        "targets": 1
+      },
+      {
+        "id": "seg-9",
+        "range": {
+          "start": 161,
+          "end": 191
+        },
+        "meaning": "突出剪刀配色美观，摆在厨房中兼具装饰感。",
+        "estimatedSec": 4.833333333333333,
+        "targets": 1
+      },
+      {
+        "id": "seg-10",
+        "range": {
+          "start": 191,
+          "end": 219
+        },
+        "meaning": "说明本次活动降价幅度较大，现在购买更合适。",
+        "estimatedSec": 4.333333333333333,
+        "targets": 1
+      },
+      {
+        "id": "seg-11",
+        "range": {
+          "start": 219,
+          "end": 254
+        },
+        "meaning": "总结好用的厨房剪刀既能完成多种任务，也能减轻日常做饭负担。",
+        "estimatedSec": 5.666666666666667,
+        "targets": 2
+      }
+    ],
+    "completedSelectionCount": 3,
+    "completedSelection": [
+      {
+        "segmentId": "seg-1",
+        "coverage": [
+          {
+            "targetId": "seg-1:target:1",
+            "status": "blocked",
+            "code": "INVALID_SELECTION",
+            "detail": "引用的实帧须来自本次读取的同一原片及发布版本，并在采用区间内。"
+          }
+        ],
+        "originalIntervals": []
+      },
+      {
+        "segmentId": "seg-2",
+        "coverage": [
+          {
+            "targetId": "seg-2:target:1",
+            "status": "covered",
+            "pictureIds": [
+              "picture-1"
+            ]
+          }
+        ],
+        "originalIntervals": [
+          {
+            "name": "IMG_8380.MOV",
+            "startSec": 1.5,
+            "endSec": 10.303333
+          }
+        ]
+      },
+      {
+        "segmentId": "seg-3",
+        "coverage": [
+          {
+            "targetId": "seg-3:target:1",
+            "status": "blocked",
+            "code": "INVALID_SELECTION",
+            "detail": "每项目标按简短可见线索查片，请用现有候选继续取帧。"
+          }
+        ],
+        "originalIntervals": []
+      }
+    ],
+    "sceneCount": 1,
+    "versions": 0,
+    "browserDeadlineSec": 360,
+    "observedWorkingStage": "正在核对第 4/11 段画面"
+  }
+}

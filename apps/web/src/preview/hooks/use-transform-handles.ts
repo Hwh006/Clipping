@@ -25,7 +25,7 @@ export function useTransformHandles({
 	const currentTime = useEditor((e) => e.playback.getCurrentTime());
 	const mediaAssets = useEditor((e) => e.media.getAssets());
 	const canvasSize = useEditor(
-		(e) => e.project.getActive().settings.canvasSize,
+		(e) => e.scenes.getActiveSettings().canvasSize,
 	);
 	const deps: TransformHandleDeps = {
 		viewport,

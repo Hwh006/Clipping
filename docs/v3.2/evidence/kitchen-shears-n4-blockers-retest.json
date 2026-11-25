@@ -1,0 +1,584 @@
+{
+  "date": "2026-11-25",
+  "priorEvidence": "kitchen-shears-n4-real.json",
+  "versions": {
+    "classic": "13125fd",
+    "openFilmAds": "a26a0a6",
+    "skill": "clip-selection v11",
+    "provider": "codex",
+    "model": "gpt-5.6-sol"
+  },
+  "input": "用户提供的 13 行厨房剪刀口播采用稿沿用原文、原范围和原画面目标。复测附加同窗时长或实帧要求，候选按上轮已验明的原片收敛。",
+  "isolation": "SQLite 只读备份与 APFS 媒体克隆。本地作用域素材 API 执行，每批最多两段模型并行。真实成片、调整和导出待单独联验。",
+  "checkpoint": "第 3、7 段首轮脚本读错 N4 响应字段。真实模型结果已由素材 API 写入隔离检查点，复跑原请求从同一发布索引恢复结果，随后逐条调用 inspect_semantic_picture 并以 FFmpeg 从隔离源片按记录时码独立抽帧。实帧字段按 [请求秒数, 返回秒数] 记。",
+  "results": [
+    {
+      "segment": 1,
+      "originalRange": [
+        0,
+        23
+      ],
+      "authorizedCandidates": [
+        "IMG_5647.MP4"
+      ],
+      "requestedMeaning": "产品推荐。用短区间内可辨认的整鸡剪切引出厨房剪刀。请优先读取连续实帧核对剪刀剪切动作，将采用区间控制在本段3.667秒估算窗口内。",
+      "estimatedSeconds": 3.666667,
+      "previousStatus": "covered",
+      "previousAdoptedSeconds": 6.195,
+      "adoptedSeconds": 3.595,
+      "endOffsetSec": 3.595,
+      "elapsedMs": 31328,
+      "coverage": [
+        {
+          "targetId": "seg-1:target:1",
+          "status": "covered",
+          "pictureIds": [
+            "picture-1"
+          ],
+          "description": "展示瑞士力康厨房剪刀进行代表性食材剪切，便于引出后续结构与用途介绍"
+        }
+      ],
+      "pictures": [
+        {
+          "source": "IMG_5647.MP4",
+          "sourceSec": [
+            8.005,
+            11.6
+          ],
+          "startOffsetSec": 0,
+          "frames": [
+            [
+              8.1,
+              8.505
+            ],
+            [
+              9.2,
+              9.506667
+            ],
+            [
+              10.3,
+              10.506667
+            ],
+            [
+              11.5,
+              11.508333
+            ]
+          ],
+          "description": "近景俯拍中，操作者用粉色手柄厨房剪刀沿整鸡背部连续下剪，剪刀、整鸡和逐渐扩大的切口均清楚可辨。",
+          "targetIds": [
+            "seg-1:target:1"
+          ]
+        }
+      ],
+      "sourceReadbackCount": 1,
+      "tools": [
+        {
+          "tool": "clip_search",
+          "candidateCount": 1,
+          "terms": []
+        },
+        {
+          "tool": "get_frames",
+          "source": "IMG_5647.MP4",
+          "targetId": "seg-1:target:1",
+          "frames": [
+            [
+              8.1,
+              8.505
+            ],
+            [
+              9.2,
+              9.506667
+            ],
+            [
+              10.3,
+              10.506667
+            ],
+            [
+              11.5,
+              11.508333
+            ]
+          ]
+        },
+        {
+          "tool": "clip_search",
+          "candidateCount": 1,
+          "terms": []
+        }
+      ],
+      "independentFrameCheck": "粉柄剪刀从画面左侧沿鸡背剪入，切口逐渐延长，到末帧鸡身已开始明显张开。"
+    },
+    {
+      "segment": 3,
+      "originalRange": [
+        38,
+        75
+      ],
+      "authorizedCandidates": [
+        "IMG_5647.MP4",
+        "IMG_3443.MP4",
+        "IMG_4765.MP4"
+      ],
+      "requestedMeaning": "食材操作。请分别核验鸡、鱼、蟹的清楚剪切动作，寻找各自约1.5到1.8秒的连续动作，三条原片区间的总时长要能放入本段现有口播窗口。优先读接近的多个实帧以验证短区间。不要延长口播窗口或合并成单条原片。",
+      "estimatedSeconds": 5.666667,
+      "previousStatus": "covered",
+      "previousAdoptedSeconds": 17.195,
+      "adoptedSeconds": 4.9,
+      "endOffsetSec": 4.9,
+      "elapsedMs": 91144,
+      "coverage": [
+        {
+          "targetId": "seg-3:target:1",
+          "status": "covered",
+          "pictureIds": [
+            "picture-1"
+          ],
+          "description": "厨房剪刀正在剪切鸡肉，配合口播表现处理食材更轻松顺手"
+        },
+        {
+          "targetId": "seg-3:target:2",
+          "status": "covered",
+          "pictureIds": [
+            "picture-2"
+          ],
+          "description": "厨房剪刀正在剪切鱼，鱼和实际剪切动作可辨认"
+        },
+        {
+          "targetId": "seg-3:target:3",
+          "status": "covered",
+          "pictureIds": [
+            "picture-3"
+          ],
+          "description": "厨房剪刀正在剪切蟹，蟹和实际剪切动作可辨认"
+        }
+      ],
+      "pictures": [
+        {
+          "source": "IMG_5647.MP4",
+          "sourceSec": [
+            8.4,
+            10.1
+          ],
+          "startOffsetSec": 0,
+          "frames": [
+            [
+              8.1,
+              8.505
+            ],
+            [
+              8.6,
+              9.006667
+            ],
+            [
+              9.1,
+              9.506667
+            ],
+            [
+              9.6,
+              10.006667
+            ]
+          ],
+          "description": "戴手套的操作者扶稳盘中的整鸡，用粉色手柄厨房剪刀沿鸡身连续下剪；刀刃与鸡身接触及持续剪切过程清楚可见。",
+          "targetIds": [
+            "seg-3:target:1"
+          ]
+        },
+        {
+          "source": "IMG_3443.MP4",
+          "sourceSec": [
+            10.3,
+            11.9
+          ],
+          "startOffsetSec": 1.7,
+          "frames": [
+            [
+              10.1,
+              10.506667
+            ],
+            [
+              10.6,
+              11.008333
+            ],
+            [
+              11.1,
+              11.508333
+            ]
+          ],
+          "description": "戴透明手套的操作者托住红色鱼，用黄色手柄厨房剪刀连续修剪尾部鱼鳍；刀刃与鱼鳍接触清楚，随后剪下的鳍片脱离并落向白色盘中。",
+          "targetIds": [
+            "seg-3:target:2"
+          ]
+        },
+        {
+          "source": "IMG_4765.MP4",
+          "sourceSec": [
+            6.8,
+            8.4
+          ],
+          "startOffsetSec": 3.3,
+          "frames": [
+            [
+              6.8,
+              6.803333
+            ],
+            [
+              7.3,
+              7.303333
+            ],
+            [
+              7.8,
+              7.803333
+            ],
+            [
+              8.3,
+              8.303333
+            ]
+          ],
+          "description": "戴透明手套的操作者固定盘中的熟螃蟹，用绿色手柄厨房剪刀沿蟹壳中部持续下剪；螃蟹主体、刀刃接触位置和剪切动作均清楚可辨。",
+          "targetIds": [
+            "seg-3:target:3"
+          ]
+        }
+      ],
+      "sourceReadbackCount": 3,
+      "tools": [
+        {
+          "tool": "clip_search",
+          "candidateCount": 3,
+          "terms": []
+        },
+        {
+          "tool": "checkpoint_resume"
+        },
+        {
+          "tool": "clip_search",
+          "candidateCount": 3,
+          "terms": []
+        }
+      ],
+      "independentFrameCheck": "鸡：粉柄刃口由鸡背表面逐步进入。鱼：黄柄剪刀在红鱼尾部合刃，鳍片从鱼身脱离并落向白盘。蟹：绿柄剪刀沿蟹壳中线开合推进，可辨剪刃接触和切线变化。"
+    },
+    {
+      "segment": 7,
+      "originalRange": [
+        191,
+        219
+      ],
+      "authorizedCandidates": [
+        "IMG_3394 (2).MP4"
+      ],
+      "requestedMeaning": "活动优惠。用清晰的同款产品或包装承接口播。优先选一个索引内足够短的连续区间，同一区间至少引用两个不同实帧。若跨索引，每个区间内都需要实帧。",
+      "estimatedSeconds": 4.333333,
+      "previousStatus": "blocked",
+      "previousAdoptedSeconds": 0,
+      "adoptedSeconds": 3.086666,
+      "endOffsetSec": 3.086666,
+      "elapsedMs": 27355,
+      "coverage": [
+        {
+          "targetId": "seg-7:target:1",
+          "status": "covered",
+          "pictureIds": [
+            "picture-1"
+          ],
+          "description": "用瑞士力康厨房剪刀的清晰产品或包装展示承接活动优惠口播"
+        }
+      ],
+      "pictures": [
+        {
+          "source": "IMG_3394 (2).MP4",
+          "sourceSec": [
+            3.751667,
+            6.838333
+          ],
+          "startOffsetSec": 0,
+          "frames": [
+            [
+              3.9,
+              4.003333
+            ],
+            [
+              5.2,
+              5.503333
+            ],
+            [
+              6.4,
+              6.505
+            ]
+          ],
+          "description": "绿色、紫色和黄色三款瑞士力康厨房剪以独立包装并排陈列在 KUHN RIKON SWITZERLAND 品牌展板前，产品、包装和多配色均清晰可辨。",
+          "targetIds": [
+            "seg-7:target:1"
+          ]
+        }
+      ],
+      "sourceReadbackCount": 1,
+      "tools": [
+        {
+          "tool": "clip_search",
+          "candidateCount": 1,
+          "terms": []
+        },
+        {
+          "tool": "checkpoint_resume"
+        },
+        {
+          "tool": "clip_search",
+          "candidateCount": 1,
+          "terms": []
+        }
+      ],
+      "independentFrameCheck": "同一产品展板下陈列三件盒装厨房剪。首帧绿色盒边有裁切，后两帧三色与 KUHN RIKON SWITZERLAND 标识清楚可辨。产品画面承接优惠口播。"
+    },
+    {
+      "segment": 8,
+      "originalRange": [
+        219,
+        254
+      ],
+      "authorizedCandidates": [
+        "IMG_5647.MP4"
+      ],
+      "requestedMeaning": "收益收尾。用实际操作和可见处理结果，承接对好用和顺畅的总结。请优先在剪切进行及鸡身打开的相邻时码取证，将采用区间控制在本段5.667秒估算窗口内。",
+      "estimatedSeconds": 5.666667,
+      "previousStatus": "covered",
+      "previousAdoptedSeconds": 8.495,
+      "adoptedSeconds": 5.515,
+      "endOffsetSec": 5.515,
+      "elapsedMs": 29055,
+      "coverage": [
+        {
+          "targetId": "seg-8:target:1",
+          "status": "covered",
+          "pictureIds": [
+            "picture-1"
+          ],
+          "description": "展示瑞士力康厨房剪刀实际处理食材的顺畅操作，承接对功能与轻松体验的总结"
+        }
+      ],
+      "pictures": [
+        {
+          "source": "IMG_5647.MP4",
+          "sourceSec": [
+            8.505,
+            14.02
+          ],
+          "startOffsetSec": 0,
+          "frames": [
+            [
+              8.2,
+              8.505
+            ],
+            [
+              10.8,
+              11.008333
+            ],
+            [
+              13.6,
+              14.01
+            ]
+          ],
+          "description": "粉色手柄厨房剪刀沿整鸡背部连续剪切，切口逐步扩大，最终鸡身被翻开并露出内部骨骼与组织。",
+          "targetIds": [
+            "seg-8:target:1"
+          ]
+        }
+      ],
+      "sourceReadbackCount": 1,
+      "tools": [
+        {
+          "tool": "clip_search",
+          "candidateCount": 1,
+          "terms": []
+        },
+        {
+          "tool": "get_frames",
+          "source": "IMG_5647.MP4",
+          "targetId": "seg-8:target:1",
+          "frames": [
+            [
+              8.2,
+              8.505
+            ],
+            [
+              10.8,
+              11.008333
+            ],
+            [
+              13.6,
+              14.01
+            ],
+            [
+              14.5,
+              14.51
+            ]
+          ]
+        },
+        {
+          "tool": "clip_search",
+          "candidateCount": 1,
+          "terms": []
+        }
+      ],
+      "independentFrameCheck": "粉柄剪刀持续沿鸡背剪切，后帧另一只手张开鸡身，剪开的内侧清楚可见。"
+    }
+  ],
+  "sheathCheck": {
+    "segment": 5,
+    "originalRange": [
+      116,
+      161
+    ],
+    "authorizedCandidates": [
+      "IMG_8372.MOV",
+      "IMG_5228.MP4"
+    ],
+    "elapsedMs": 111479,
+    "coverage": [
+      {
+        "targetId": "seg-5:target:1",
+        "status": "partial",
+        "detail": "仅覆盖保护套被移向裸露刀刃、尝试对位的过程。至原片结束，剪刀刀刃仍张开外露，未看到刀刃完整进入保护套或套合完成；本轮候选也未拍到套合后的剪刀吸附在冰箱侧面，因此不能完整支持“剪完直接收进去并吸在冰箱侧面”。"
+      }
+    ],
+    "pictures": [
+      {
+        "source": "IMG_8372.MOV",
+        "sourceSec": [
+          9.505,
+          11.028345
+        ],
+        "evidenceSec": [
+          10.005,
+          10.505,
+          11.005
+        ]
+      }
+    ],
+    "sourceReadbackCount": 1,
+    "tools": [
+      {
+        "tool": "get_frames",
+        "source": "IMG_5228.MP4",
+        "frames": [
+          [
+            25,
+            25.023333
+          ],
+          [
+            30,
+            30.008333
+          ],
+          [
+            35,
+            35.026667
+          ],
+          [
+            39.5,
+            39.508333
+          ]
+        ]
+      },
+      {
+        "tool": "get_frames",
+        "source": "IMG_5228.MP4",
+        "frames": [
+          [
+            26.5,
+            26.528333
+          ],
+          [
+            32.5,
+            32.516667
+          ],
+          [
+            36.5,
+            36.531667
+          ],
+          [
+            38,
+            38.003333
+          ]
+        ]
+      },
+      {
+        "tool": "get_frames",
+        "source": "IMG_5228.MP4",
+        "frames": [
+          [
+            24.6,
+            24.621667
+          ],
+          [
+            25.8,
+            25.826667
+          ],
+          [
+            27.8,
+            27.8
+          ],
+          [
+            39.9,
+            39.91
+          ]
+        ]
+      },
+      {
+        "tool": "get_frames",
+        "source": "IMG_8372.MOV",
+        "frames": [
+          [
+            9.6,
+            10.005
+          ],
+          [
+            10.2,
+            10.505
+          ],
+          [
+            10.7,
+            11.005
+          ],
+          [
+            11,
+            11.005
+          ]
+        ]
+      }
+    ],
+    "independentFrameCheck": "IMG_8372.MOV 中粉色刀套移向张开的刀刃，松手后一度保持在该位置，刀刃仍外露。IMG_5228.MP4 的黄色刀套同样只移向张开的刀刃并对位，随后又移开。两条均缺完整入套动作。",
+    "magnetAttachment": {
+      "authorizedCandidates": [
+        "IMG_1886.MP4"
+      ],
+      "elapsedMs": 26189,
+      "coverage": [
+        {
+          "targetId": "seg-5:target:1",
+          "status": "partial",
+          "pictureIds": [
+            "picture-1"
+          ],
+          "detail": "已完整核验授权范围内唯一候选。画面清楚呈现手持已连保护套的紫柄剪刀移向电器侧面、贴合调整、放手后仍竖直固定，可覆盖磁吸上墙及不占抽屉空间；但剪刀在入画前已经套好，未拍到剪切后将裸刃插入保护套的过程。"
+        }
+      ],
+      "pictures": [
+        {
+          "source": "IMG_1886.MP4",
+          "sourceSec": [
+            4.031667,
+            6.615011
+          ],
+          "evidenceSec": [
+            4.501667,
+            5.508333,
+            6.516667
+          ],
+          "description": "手持已带紫色保护套的紫柄剪刀移向电器侧面，贴合并调整位置；手放开后剪刀保持竖直吸附，最终与左右两把剪刀并排收纳。"
+        }
+      ],
+      "sourceReadbackCount": 1,
+      "independentFrameCheck": "紫柄剪刀连同紫色保护套被扶向白色电器侧面中间位置。手随后撤开，剪刀保持竖挂，与两侧两把并列。"
+    }
+  }
+}

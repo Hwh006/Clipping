@@ -214,8 +214,8 @@ export class TimelineManager {
 
 	getLastFrameTime(): MediaTime {
 		const duration = this.getTotalDuration();
-		const fps = this.editor.project.getActive()?.settings.fps;
-		if (!fps || duration <= 0) return duration;
+		if (duration <= 0) return duration;
+		const { fps } = this.editor.scenes.getActiveSettings();
 		return lastFrameMediaTime({ duration, fps });
 	}
 

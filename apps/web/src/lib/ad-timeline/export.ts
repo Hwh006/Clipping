@@ -54,12 +54,11 @@ export function captureAdExport(input: EditorCore | {
 		scene,
 		assets: editor.media.getAssets(),
 	});
-	const project = editor.project.getActive();
 	const title = scene.name.replace(/\s*·\s*广告初剪$/, "").trim() || "广告";
 	const label = shots.some((shot) => shot.gap) ? "初剪" : "成片";
 	return {
 		tracks: scene.tracks,
-		settings: structuredClone(source?.settings ?? project.settings),
+		settings: structuredClone(source?.settings ?? editor.scenes.getActiveSettings()),
 		revision,
 		mediaAssets: referenced.map((asset) => ({
 			...asset,

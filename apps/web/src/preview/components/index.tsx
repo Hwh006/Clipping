@@ -24,17 +24,6 @@ import {
 	usePreviewViewportState,
 } from "./preview-viewport";
 
-function usePreviewSize() {
-	const canvasSize = useEditor(
-		(e) => e.project.getActive()?.settings.canvasSize,
-	);
-
-	return {
-		width: canvasSize?.width,
-		height: canvasSize?.height,
-	};
-}
-
 function normalizeWheelDelta({
 	delta,
 	deltaMode,
@@ -98,25 +87,21 @@ function RenderTreeController() {
 		(e) => e.timeline.getPreviewTracks() ?? e.scenes.getActiveScene().tracks,
 	);
 	const mediaAssets = useEditor((e) => e.media.getAssets());
-	const activeProject = useEditor((e) => e.project.getActive());
-
-	const { width, height } = usePreviewSize();
+	const { canvasSize, background } = useEditor((e) => e.scenes.getActiveSettings());
 
 	useDeepCompareEffect(() => {
-		if (!activeProject) return;
-
 		const duration = editor.timeline.getTotalDuration();
 		const renderTree = buildScene({
 			tracks,
 			mediaAssets,
 			duration,
-			canvasSize: { width, height },
-			background: activeProject.settings.background,
+			canvasSize,
+			background,
 			isPreview: true,
 		});
 
 		editor.renderer.setRenderTree({ renderTree });
-	}, [tracks, mediaAssets, activeProject?.settings.background, width, height]);
+	}, [tracks, mediaAssets, canvasSize, background]);
 
 	return null;
 }
@@ -142,10 +127,10 @@ function PreviewCanvas({
 	const lastFrameRef = useRef(-1);
 	const lastSceneRef = useRef<RootNode | null>(null);
 	const renderingRef = useRef(false);
-	const { width: nativeWidth, height: nativeHeight } = usePreviewSize();
 	const viewportSize = useContainerSize({ containerRef: viewportRef });
 	const editor = useEditor();
-	const activeProject = useEditor((e) => e.project.getActive());
+	const { canvasSize, background, fps } = useEditor((e) => e.scenes.getActiveSettings());
+	const { width: nativeWidth, height: nativeHeight } = canvasSize;
 	const renderTree = useEditor((e) => e.renderer.getRenderTree());
 	const viewport = usePreviewViewportState({
 		canvasHeight: nativeHeight,
@@ -160,9 +145,9 @@ function PreviewCanvas({
 		return new CanvasRenderer({
 			width: nativeWidth,
 			height: nativeHeight,
-			fps: activeProject.settings.fps,
+			fps,
 		});
-	}, [nativeWidth, nativeHeight, activeProject.settings.fps]);
+	}, [nativeWidth, nativeHeight, fps]);
 
 	// Mount the compositor's output canvas directly into the preview. wgpu
 	// renders straight into this element, so there is no intermediate copy —
@@ -170,6 +155,7 @@ function PreviewCanvas({
 	useEffect(() => {
 		const mount = canvasMountRef.current;
 		if (!mount) return;
+		lastFrameRef.current = -1;
 		const outputCanvas = renderer.getOutputCanvas();
 		outputCanvas.style.display = "block";
 		outputCanvas.style.width = "100%";
@@ -317,9 +303,9 @@ function PreviewCanvas({
 									width: viewport.sceneWidth,
 									height: viewport.sceneHeight,
 									background:
-										activeProject.settings.background.type === "blur"
+										background.type === "blur"
 											? "transparent"
-											: activeProject?.settings.background.color,
+											: background.color,
 								}}
 							/>
 								<PreviewOverlayLayer

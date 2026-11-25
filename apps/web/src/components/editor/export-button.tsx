@@ -183,7 +183,7 @@ function ExportPopover({
 			let options = {
 				format,
 				quality,
-				fps: activeProject.settings.fps,
+				fps: editor.scenes.getActiveSettings().fps,
 				includeAudio: shouldIncludeAudio,
 			};
 			if (adScene && scene) {
@@ -194,8 +194,10 @@ function ExportPopover({
 						? await readStoryboardSnapshot({ kind: "version", projectId: scope[0], taskId: owner.id, revision: versionNumber }) : undefined;
 					if (versionNumber && !history) throw new Error("指定历史版本已不可读取。");
 					if (editor.project.getActiveOrNull()?.metadata.id !== scope[0]) throw new Error("项目已切换。");
+					const activeSettings = editor.scenes.getActiveSettings();
 					const current = captureAdExport({ editor, source: history || undefined });
 					if (!current) throw new Error("当前场景已改变，请重新打开导出面板。");
+					options = { ...options, fps: current.settings.fps };
 					try {
 						const clickId = crypto.randomUUID();
 						const identity = {
@@ -224,7 +226,10 @@ function ExportPopover({
 								if (
 									editor.project.getActiveOrNull()?.metadata.id !== scope[0] ||
 									active?.id !== scope[1] ||
-									(!history && timelineRevision(active.tracks) !== current.revision)
+									(!history && (
+										timelineRevision(active.tracks) !== current.revision ||
+										editor.scenes.getActiveSettings() !== activeSettings
+									))
 								)
 									return { result: "conflict" as const, value: null };
 							},
@@ -233,7 +238,7 @@ function ExportPopover({
 								value: await confirmAdExport({
 									scope,
 									snapshot: current,
-									options: { ...options, fps: current.settings.fps },
+									options,
 									expectedId: job?.id ?? null,
 									operationId: clickId,
 								}),

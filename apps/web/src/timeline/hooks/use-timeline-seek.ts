@@ -39,7 +39,7 @@ export function useTimelineSeek({
 		getTrackLabelsEl: () => trackLabelsRef.current,
 		getRulerScrollEl: () => rulerScrollRef.current,
 		getTracksScrollEl: () => tracksScrollRef.current,
-		getActiveProjectFps: () => editor.project.getActive()?.settings.fps ?? null,
+		getActiveProjectFps: () => editor.scenes.getActiveSettings().fps,
 		clearSelectedElements,
 		seek,
 		setTimelineViewState: ({ zoomLevel, scrollLeft, playheadTime }) =>

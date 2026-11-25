@@ -40,7 +40,7 @@ export class UpdateBookmarkCommand extends Command {
 
 		const frameTime = getFrameTime({
 			time: this.time,
-			fps: activeProject.settings.fps,
+			fps: editor.scenes.getActiveSettings().fps,
 		});
 
 		const updatedBookmarks = updateBookmarkInArray({

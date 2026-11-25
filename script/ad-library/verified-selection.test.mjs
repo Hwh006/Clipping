@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { verifiedSelection } from './verified-selection.mjs';
 import { runClipSelection } from '../../rust/ad-script/clip-selection.mjs';
@@ -240,4 +245,82 @@ test('unproven action remains missing when its examined interval would also fail
   assert.match(outcome.reason,/未见离手动作.*另有保存限制/);
   assert.equal(outcome.savingLimitation,'当前测试索引不能存跨段范围。');
   db.close();
+});
+
+test('media GET opens on demand and survives cancellation with a read still in flight', async (t) => {
+  const home = await mkdtemp(join(tmpdir(), 'opencut-media-stream-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  for (const key of ['OPENCUT_AD_HOME', 'OPENFILM_AD_LUNA_TRANSPORT', 'PATH']) {
+    const previous = process.env[key];
+    t.after(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
+  }
+  process.env.OPENCUT_AD_HOME = home;
+  const projectId = 'media-stream-fixture';
+  await writeFile(join(home, 'library.json'), JSON.stringify({ projectId }));
+  const { handle } = await import('./local-library.mjs');
+  const url = 'http://localhost/api/ad-library/';
+  const headers = { host: 'localhost' };
+  const catalog = await handle(new Request(url + 'catalog', { headers }), ['catalog']);
+  assert.equal(catalog.status, 200);
+
+  const ref = 'assets/fixture.mp4';
+  const filename = join(home, 'media', ref);
+  const bytes = Buffer.concat([Buffer.alloc(65536, 1), Buffer.alloc(65536, 2), Buffer.alloc(65536, 3)]);
+  await mkdir(join(home, 'media', 'assets'), { recursive: true });
+  await writeFile(filename, bytes);
+  // The route serves bytes from registered sources without decoding them.
+  const db = new DatabaseSync(join(home, 'ad.sqlite'));
+  try {
+    db.prepare(`INSERT INTO ad_asset (assetId, projectId, importedRef, mediaRef, filename, mediaKind, contentHash, metadata)
+      VALUES ('asset', ?, ?, ?, 'fixture.mp4', 'video', 'fixture-hash', '{}')`).run(projectId, ref, ref);
+  } finally {
+    db.close();
+  }
+  const download = (range) => handle(new Request(url + 'media?' + new URLSearchParams({ ref, projectId }), {
+    headers: { ...headers, ...(range && { range }) },
+  }), ['media']);
+
+  let source;
+  const open = fs.ReadStream.prototype._construct;
+  const instrumented = t.mock.method(fs.ReadStream.prototype, '_construct', function (done) {
+    if (this.path === filename) source = this;
+    return open.call(this, done);
+  });
+  try {
+    const unopened = await download();
+    assert.equal(unopened.status, 200);
+    await unopened.body.cancel();
+    await nextTurn();
+    assert.ok(!source, 'canceling before the first read must not open the file');
+
+    const response = await download();
+    assert.equal(response.status, 200);
+    const reader = response.body.getReader();
+    assert.ok((await reader.read()).value.byteLength > 0);
+    assert.ok(source);
+    const closed = new Promise((resolve) => source.once('close', resolve));
+    const canceled = reader.cancel();
+    try {
+      // Deliver the late event that previously reached the closed Web stream.
+      assert.doesNotThrow(() => source.emit('data', Buffer.alloc(1)));
+    } finally {
+      await canceled;
+      await closed;
+    }
+    assert.equal((await reader.read()).done, true);
+  } finally {
+    instrumented.mock.restore();
+  }
+
+  const full = await download();
+  assert.equal(full.status, 200);
+  assert.equal(full.headers.get('content-type'), 'video/mp4');
+  assert.deepEqual(Buffer.from(await full.arrayBuffer()), bytes);
+  const partial = await download('bytes=65520-65551');
+  assert.equal(partial.status, 206);
+  assert.equal(partial.headers.get('content-range'), `bytes 65520-65551/${bytes.length}`);
+  assert.deepEqual(Buffer.from(await partial.arrayBuffer()), bytes.subarray(65520, 65552));
 });

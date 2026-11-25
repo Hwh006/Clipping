@@ -3123,18 +3123,27 @@ export function AdWorkbench({
 		if (task) setInspector({ shot, task: openedVersion?.task ?? task, historical: history });
 	}
 	const [semanticVersion, setSemanticVersion] = useState<SavedSemanticVersion>();
-	const openSemantic = useCallback(async ({ taskId, number }: Pick<SemanticCard, "taskId" | "number">) => {
-		try {
-			const version = await readSemanticVersion({ projectId, taskId, number });
-			if (!version) throw Error("找不到这个视频版本的保存记录。");
-			if (editor.project.getActive().metadata.id !== projectId) return;
-			if (editor.scenes.getScenes().some(({ id }) => id === version.sceneId))
-				await editor.scenes.switchToScene({ sceneId: version.sceneId });
-			setSemanticVersion(version);
-		} catch (cause) {
-			toast.error(messageOf(cause));
-		}
-	}, [editor, projectId]);
+	const openSemantic = useCallback(
+		({ taskId, number }: Pick<SemanticCard, "taskId" | "number">) =>
+			readSemanticVersion({ projectId, taskId, number })
+				.then(async (version) => {
+					if (!version) throw Error("找不到这个视频版本的保存记录。");
+					if (editor.project.getActiveOrNull()?.metadata.id !== projectId) return;
+					const scene = editor.scenes.getScenes().find(({ id }) => id === version.sceneId);
+					if (scene) {
+						await editor.scenes.switchToScene({
+							sceneId: scene.id,
+							versionSettings:
+								timelineRevision(scene.tracks) === version.revision
+									? version.snapshot.settings
+									: undefined,
+						});
+					}
+					setSemanticVersion(version);
+				})
+				.catch((cause) => { toast.error(messageOf(cause)); }),
+		[editor, projectId],
+	);
 	useEffect(() => {
 		const params = new URLSearchParams(window.location.search);
 		const taskId = params.get("videoTask");

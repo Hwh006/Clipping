@@ -63,7 +63,7 @@ export function TextEditOverlay({
 		[onCommit],
 	);
 
-	const canvasSize = editor.project.getActive().settings.canvasSize;
+	const canvasSize = editor.scenes.getActiveSettings().canvasSize;
 
 	if (!canvasSize) return null;
 

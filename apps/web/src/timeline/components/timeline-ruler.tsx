@@ -38,8 +38,9 @@ export function TimelineRuler({
 		durationSeconds,
 		visibleDurationSeconds,
 	);
-	const fps =
-		useEditor((e) => e.project.getActiveOrNull()?.settings.fps) ?? DEFAULT_FPS;
+	const fps = useEditor((e) =>
+		e.project.getActiveOrNull() ? e.scenes.getActiveSettings().fps : DEFAULT_FPS,
+	);
 	const { labelIntervalSeconds, tickIntervalSeconds } = getRulerConfig({
 		zoomLevel,
 		fps,

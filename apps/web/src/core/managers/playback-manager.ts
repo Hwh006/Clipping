@@ -213,14 +213,14 @@ export class PlaybackManager {
 	private updateTime = (): void => {
 		if (!this.isPlaying) return;
 
-		const fps = this.editor.project.getActive()?.settings.fps;
+		const { fps } = this.editor.scenes.getActiveSettings();
 		const elapsedSeconds =
 			(performance.now() - this.playbackStartWallTime) / 1000;
 		const rawTime = addMediaTime({
 			a: this.playbackStartTime,
 			b: mediaTimeFromSeconds({ seconds: elapsedSeconds }),
 		});
-		const newTime = fps ? roundFrameTime({ time: rawTime, fps }) : rawTime;
+		const newTime = roundFrameTime({ time: rawTime, fps });
 		const maxTime = this.editor.timeline.getTotalDuration();
 
 		if (newTime >= maxTime) {

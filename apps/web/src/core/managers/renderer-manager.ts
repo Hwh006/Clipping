@@ -94,7 +94,7 @@ export class RendererManager {
 				return { success: false, error: "Project is empty" };
 			}
 
-			const { canvasSize, fps } = activeProject.settings;
+			const { canvasSize, fps } = this.editor.scenes.getActiveSettings();
 			const renderTime = Math.min(
 				this.editor.playback.getCurrentTime(),
 				this.editor.timeline.getLastFrameTime(),
@@ -156,7 +156,7 @@ export class RendererManager {
 		try {
 			const tracks = snapshot?.tracks ?? this.editor.scenes.getActiveScene().tracks;
 			const mediaAssets = snapshot?.mediaAssets ?? this.editor.media.getAssets();
-			const settings = snapshot?.settings ?? this.editor.project.getActive().settings;
+			const settings = snapshot?.settings ?? this.editor.scenes.getActiveSettings();
 
 			if (!settings) {
 				return { success: false, error: "No active project" };

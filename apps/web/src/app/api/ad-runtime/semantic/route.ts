@@ -21,8 +21,22 @@ import {
 } from "../../../../../../../rust/ad-script/semantic-cut";
 import type { AdCatalog } from "../../../../../../../rust/ad-script/types";
 import { VisualNeedLocationError } from "../../../../../../../rust/ad-script/semantic-copy";
+import { semanticCreationClosed } from "../../../../../../../rust/ad-script/semantic-availability";
 
 export const runtime = "nodejs";
+
+function newTasksEnabled() {
+	return process.env.OPENCUT_AD_SEMANTIC_NEW_TASKS !== "0";
+}
+
+export function GET(request: Request) {
+	if (rejectsRemoteRequest(request))
+		return Response.json({ error: "仅支持本地工作台调用。" }, { status: 403 });
+	return Response.json(
+		{ newTasksEnabled: newTasksEnabled() },
+		{ headers: { "Cache-Control": "no-store" } },
+	);
+}
 
 const id = z.string().min(1).max(160);
 const range = z.object({
@@ -105,6 +119,8 @@ export async function POST(request: Request) {
 		const input = z
 			.discriminatedUnion("action", [prepare, reanalyze, captions])
 			.parse(await readJson(request));
+		if (input.action === "prepare" && !newTasksEnabled())
+			return Response.json({ error: semanticCreationClosed }, { status: 409 });
 		const route = await localAiSettings().aiRouteForRequest(request);
 		const signal = request.signal;
 		const model = (args: Parameters<typeof runModel>[0]) =>

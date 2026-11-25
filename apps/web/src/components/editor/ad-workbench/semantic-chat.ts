@@ -12,7 +12,8 @@ import type { AdCatalog } from "../../../../../../rust/ad-script/types";
 import type { PendingAdBrief } from "../../../../../../rust/ad-script/chat";
 import type { WaitingSlot } from "../../../../../../rust/ad-script/conversation";
 import type { ChatTurn } from "./chat-sidebar";
-import { executeSemanticRun } from "./semantic-run";
+import { executeSemanticRun, isSemanticCreationEnabled } from "./semantic-run";
+import { semanticCreationClosed } from "../../../../../../rust/ad-script/semantic-availability";
 import {
 	readSemanticManuscript,
 	reserveSemanticRun,
@@ -87,6 +88,8 @@ export async function handleSemanticChat({
 		await saveSemanticManuscript({ ...projectKey, manuscript });
 		return { text: "采用稿已保存。可以说「用这段文案生成视频」开始制作。" };
 	}
+	if (!(await isSemanticCreationEnabled(signal)))
+		return { text: semanticCreationClosed };
 	if (engine === "local")
 		return {
 			text: "文案直剪需要可运行的模型，请为本次任务选择 AI 服务后重试。",

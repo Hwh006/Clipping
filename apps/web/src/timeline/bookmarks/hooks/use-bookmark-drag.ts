@@ -166,7 +166,7 @@ export function useBookmarkDrag({
 					mouseTime > duration ? duration : mouseTime;
 				const frameSnappedTime = roundFrameTime({
 					time: clampedTime,
-					fps: activeProject.settings.fps,
+					fps: editor.scenes.getActiveSettings().fps,
 				});
 				const { snappedTime: initialTime } = getSnapResult({
 					rawTime: frameSnappedTime,
@@ -198,7 +198,7 @@ export function useBookmarkDrag({
 				mouseTime > duration ? duration : mouseTime;
 			const frameSnappedTime = roundFrameTime({
 				time: clampedTime,
-				fps: activeProject.settings.fps,
+				fps: editor.scenes.getActiveSettings().fps,
 			});
 			const snapResult = getSnapResult({
 				rawTime: frameSnappedTime,
@@ -220,6 +220,7 @@ export function useBookmarkDrag({
 		zoomLevel,
 		duration,
 		editor.project,
+		editor.scenes,
 		scrollRef,
 		isPendingDrag,
 		startDrag,

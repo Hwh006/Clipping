@@ -35,7 +35,7 @@ export function useKeyframeDrag({
 		zoomLevel,
 		element,
 		displayedStartTime,
-		getFps: () => editor.project.getActive()?.settings.fps ?? null,
+		getFps: () => editor.scenes.getActiveSettings().fps,
 		selectedKeyframes,
 		isKeyframeSelected,
 		setKeyframeSelection,

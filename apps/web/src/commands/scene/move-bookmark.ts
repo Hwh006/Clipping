@@ -37,11 +37,11 @@ export class MoveBookmarkCommand extends Command {
 
 		const fromFrameTime = getFrameTime({
 			time: this.fromTime,
-			fps: activeProject.settings.fps,
+			fps: editor.scenes.getActiveSettings().fps,
 		});
 		const toFrameTime = getFrameTime({
 			time: this.toTime,
-			fps: activeProject.settings.fps,
+			fps: editor.scenes.getActiveSettings().fps,
 		});
 
 		const updatedBookmarks = moveBookmarkInArray({

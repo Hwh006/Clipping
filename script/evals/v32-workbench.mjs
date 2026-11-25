@@ -1,6 +1,10 @@
-// Isolated browser storage, fixed model and media receipts, actual editor scene and native playback data.
+// Isolated browser storage, fixed model and media receipts, actual editor playback and MP4 export.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { statSync } from "node:fs";
 import { createRequire } from "node:module";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const origin = process.env.OPENCUT_AD_ORIGIN ?? "http://127.0.0.1:3117";
@@ -10,6 +14,8 @@ const toolkit = new URL(
 	import.meta.url,
 );
 const { chromium } = createRequire(toolkit)("playwright-core");
+const ffmpeg = fileURLToPath(new URL(".dev/tools/bin/ffmpeg", toolkit));
+const ffprobe = fileURLToPath(new URL(".dev/tools/bin/ffprobe", toolkit));
 const sourceFile = fileURLToPath(
 	new URL(
 		"../../verification/ad-workbench/kitchen-scissors.mp4",
@@ -42,6 +48,10 @@ const meanings = [
 	"活动优惠",
 	"收益收尾",
 ];
+const captionBreaks = {
+	"seg-1": ["都应该和瑞士力康", "好好学一学"],
+	"seg-3": ["就轻松多了", "不用反复使劲捏", "处理鸡肉"],
+};
 const product = {
 	id: "v32-product",
 	name: "瑞士力康磁吸厨房剪刀",
@@ -58,6 +68,7 @@ const settings = {
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage();
 const calls = [];
+let newTasksEnabled = true;
 page.on("pageerror", (error) => console.error(error));
 await page.addInitScript(() => {
 	localStorage.setItem("hasSeenOnboarding", "true");
@@ -157,13 +168,22 @@ function captions(segments) {
 	return segments.map(({ id: segmentId, range, text }) => {
 		const counted = [...text.matchAll(/[\p{L}\p{N}]/gu)];
 		const count = Math.ceil(counted.length / 16);
-		const cuts = [range.start];
-		for (let index = 1; index < count; index++)
-			cuts.push(
-				range.start +
-					counted[Math.floor((index * counted.length) / count)].index,
+		const breaks =
+			captionBreaks[segmentId]?.map((anchor) => {
+				const index = text.indexOf(anchor);
+				assert.ok(index > 0, `missing caption break: ${anchor}`);
+				return index;
+			}) ??
+			Array.from(
+				{ length: count - 1 },
+				(_, index) =>
+					counted[Math.floor(((index + 1) * counted.length) / count)].index,
 			);
-		cuts.push(range.end);
+		const cuts = [
+			range.start,
+			...breaks.map((index) => range.start + index),
+			range.end,
+		];
 		return {
 			segmentId,
 			ranges: cuts.slice(1).map((end, index) => ({ start: cuts[index], end })),
@@ -179,6 +199,9 @@ await page.route("**/api/ai-settings", async (route) => {
 	});
 });
 await page.route("**/api/ad-runtime/semantic", async (route) => {
+	if (route.request().method() === "GET") {
+		return route.fulfill({ json: { newTasksEnabled } });
+	}
 	const input = route.request().postDataJSON();
 	calls.push(input.action);
 	if (input.action === "prepare") {
@@ -344,6 +367,7 @@ async function savedState(projectId) {
 		return {
 			versions: records.filter((row) => row?.format === "semantic-cut-v1"),
 			scenes: project.scenes,
+			settings: project.settings,
 		};
 	}, projectId);
 }
@@ -354,6 +378,209 @@ const sourceFor = (version, description) =>
 	food(version).selection.pictures.find((item) =>
 		item.description.startsWith(description),
 	)?.source;
+
+function checkEstimatedCaptions(version) {
+	assert.equal(version.snapshot.scene.tracks.audio.length, 0);
+	return [0, 2].map((index) => {
+		const { range, timeline, text } = version.arrangement.segments[index];
+		const { subtitles } = version.segmentElements[index];
+		assert.equal(timeline.basis, "estimated");
+		assert.equal(subtitles.length, index === 0 ? 3 : 4);
+		let previous = range.start;
+		let elapsed = 0;
+		const cards = subtitles.map(({ range: cardRange, timeline: window }) => {
+			const content = copy.slice(cardRange.start, cardRange.end);
+			const characters = [...content.matchAll(/[\p{L}\p{N}]/gu)].length;
+			assert.equal(cardRange.start, previous);
+			assert.ok(characters >= 4 && characters <= 18);
+			assert.ok(
+				Math.abs(window.startSec - (timeline.startSec + elapsed)) < 0.001,
+			);
+			elapsed += characters / 6;
+			assert.ok(
+				Math.abs(window.endSec - (timeline.startSec + elapsed)) < 0.001,
+			);
+			previous = cardRange.end;
+			return { content, characters, ...window };
+		});
+		assert.equal(previous, range.end);
+		assert.equal(cards.map(({ content }) => content).join(""), text);
+		return cards;
+	});
+}
+
+async function exportVersion(version) {
+	const { number, revision, sceneId, snapshot, segmentElements } = version;
+	await page
+		.getByRole("button", { name: `查看视频 V${number}`, exact: true })
+		.click();
+	await page
+		.getByRole("dialog", { name: new RegExp(`视频 V${number} ·`) })
+		.waitFor();
+	await page.keyboard.press("Escape");
+	await checkPreviewSettings(snapshot.settings);
+	const play = page.getByRole("button", { name: "播放时间线", exact: true });
+	const pause = page.getByRole("button", { name: "暂停时间线", exact: true });
+	const timecode = play.or(pause).locator("..").getByTitle("点击编辑时间");
+	const beforePlayback = await timecode.innerText();
+	await play.click();
+	await timecode.filter({ hasNotText: beforePlayback }).waitFor();
+	await pause.click();
+	const afterPlayback = await timecode.innerText();
+	assert.notEqual(beforePlayback, afterPlayback);
+
+	await page.getByRole("button", { name: "导出", exact: true }).click();
+	await page
+		.getByText(`${snapshot.scene.name} · 剪辑版本 ${revision}`)
+		.waitFor();
+	const download = page.waitForEvent("download", { timeout: 180000 });
+	await page
+		.getByRole("button", { name: "确认版本并导出", exact: true })
+		.click();
+	const file = await download;
+	assert.match(file.suggestedFilename(), /\.mp4$/);
+	const path = await file.path();
+	const metadata = JSON.parse(
+		execFileSync(
+			ffprobe,
+			["-v", "error", "-show_streams", "-show_format", "-of", "json", path],
+			{ encoding: "utf8" },
+		),
+	);
+	assert.ok(metadata.format.format_name.split(",").includes("mp4"));
+	const video = metadata.streams.find(
+		({ codec_type }) => codec_type === "video",
+	);
+	const audio = metadata.streams.find(
+		({ codec_type }) => codec_type === "audio",
+	);
+	const { canvasSize, fps } = snapshot.settings;
+	assert.deepEqual({ width: video.width, height: video.height }, canvasSize);
+	assert.equal(video.codec_name, "h264");
+	assert.equal(video.r_frame_rate, `${fps.numerator}/${fps.denominator}`);
+	assert.equal(audio.codec_name, "aac");
+	const expectedDuration = version.arrangement.segments.at(-1).timeline.endSec;
+	assert.ok(
+		Math.abs(Number(video.duration) - expectedDuration) <=
+			(2 * fps.denominator) / fps.numerator,
+	);
+	execFileSync(ffmpeg, [
+		"-v",
+		"error",
+		"-xerror",
+		"-i",
+		path,
+		"-f",
+		"null",
+		"-",
+	]);
+
+	const selectedPicture = segmentElements[0].pictures[0].timeline;
+	const midpoint = ({ startSec, endSec }) => (startSec + endSec) / 2;
+	const samples = [
+		selectedPicture,
+		...segmentElements[4].subtitles.map(({ timeline }) => timeline),
+	];
+	const frames = samples.map((sample) => {
+		const time = midpoint(sample);
+		const rgb = execFileSync(ffmpeg, [
+			"-v",
+			"error",
+			"-ss",
+			String(time),
+			"-i",
+			path,
+			"-frames:v",
+			"1",
+			"-vf",
+			"scale=320:-2",
+			"-pix_fmt",
+			"rgb24",
+			"-f",
+			"rawvideo",
+			"-",
+		]);
+		let upperBright = 0;
+		let lowerBright = 0;
+		for (let offset = 0; offset < rgb.length; offset += 3) {
+			if (
+				rgb[offset] <= 160 ||
+				rgb[offset + 1] <= 160 ||
+				rgb[offset + 2] <= 160
+			)
+				continue;
+			if (offset < rgb.length / 2) upperBright++;
+			else lowerBright++;
+		}
+		if (sample === selectedPicture) {
+			assert.ok(upperBright > 500, `missing source footage at ${time}s`);
+		} else {
+			assert.ok(
+				upperBright < 10 && lowerBright > 40,
+				`missing subtitle-only frame at ${time}s`,
+			);
+		}
+		return {
+			time,
+			upperBright,
+			lowerBright,
+			hash: createHash("sha256").update(rgb).digest("hex"),
+		};
+	});
+	assert.equal(new Set(frames.map(({ hash }) => hash)).size, frames.length);
+	const pcm = execFileSync(ffmpeg, [
+		"-v",
+		"error",
+		"-i",
+		path,
+		"-t",
+		String(selectedPicture.endSec),
+		"-vn",
+		"-ac",
+		"1",
+		"-f",
+		"s16le",
+		"-",
+	]);
+	let audioPeak = 0;
+	for (let offset = 0; offset < pcm.length; offset += 2)
+		audioPeak = Math.max(audioPeak, Math.abs(pcm.readInt16LE(offset)));
+	assert.ok(
+		audioPeak > 100,
+		"the scene's source audio should be audible in the export",
+	);
+	return {
+		number,
+		sceneId,
+		revision,
+		beforePlayback,
+		afterPlayback,
+		bytes: statSync(path).size,
+		duration: Number(video.duration),
+		canvasSize,
+		fps: video.r_frame_rate,
+		video: video.codec_name,
+		audio: audio.codec_name,
+		audioPeak,
+		frames,
+	};
+}
+
+async function checkPreviewSettings({ canvasSize, background }) {
+	await page.waitForFunction(
+		({ canvasSize, background }) => {
+			const expected = document.createElement("div").style;
+			expected.background = background.color;
+			return [...document.querySelectorAll("canvas")].some(
+				(canvas) =>
+					canvas.width === canvasSize.width &&
+					canvas.height === canvasSize.height &&
+					canvas.parentElement.style.background === expected.background,
+			);
+		},
+		{ canvasSize, background },
+	);
+}
 
 try {
 	await page.goto(origin + "/projects", { waitUntil: "domcontentloaded" });
@@ -550,12 +777,207 @@ try {
 	);
 	assert.equal(state.versions.length, 6);
 	assert.equal(state.scenes.length, initial.scenes.length + 5);
+	const estimatedCaptions = checkEstimatedCaptions(version);
+	await page.getByRole("button", { name: "设置", exact: true }).click();
+	await page.getByRole("button", { name: "9:16", exact: true }).click();
+	await page
+		.getByRole("combobox")
+		.filter({ hasText: /帧\/秒/ })
+		.click();
+	await page.getByRole("option", { name: "24 帧/秒", exact: true }).click();
+	await page.getByRole("tab", { name: "背景", exact: true }).click();
+	await page.getByRole("button", { name: "颜色", exact: true }).click();
+	await page
+		.getByRole("button", { name: "选择背景 #ffffff", exact: true })
+		.click();
+	await page.getByRole("tab", { name: "项目信息", exact: true }).click();
+	const liveSettings = {
+		...state.settings,
+		canvasSize: { width: 1080, height: 1920 },
+		fps: { numerator: 24, denominator: 1 },
+		background: { type: "color", color: "#ffffff" },
+	};
+	await checkPreviewSettings(liveSettings);
+	state = { ...state, settings: liveSettings };
+	const exports = [await exportVersion(version), await exportVersion(v6)];
+	assert.deepEqual(exports[0].frames, exports[1].frames);
+	assert.deepEqual(await savedState(projectId), state);
+	await page
+		.getByRole("button", { name: v6.snapshot.scene.name, exact: true })
+		.locator("..")
+		.locator('button[aria-haspopup="dialog"]')
+		.click();
+	await page
+		.getByRole("dialog", { name: "场景" })
+		.getByRole("button", { name: "主场景", exact: true })
+		.click();
+	await page.keyboard.press("Escape");
+	await checkPreviewSettings(liveSettings);
+	await page.getByRole("button", { name: "查看视频 V6", exact: true }).click();
+	await page.getByRole("dialog", { name: /视频 V6 ·/ }).waitFor();
+	await page.keyboard.press("Escape");
+	await checkPreviewSettings(v6.snapshot.settings);
+	await page.getByRole("combobox").filter({ hasText: "24 帧/秒" }).click();
+	await page.getByRole("option", { name: "25 帧/秒", exact: true }).click();
+	const settingsAfterEdit = {
+		...liveSettings,
+		fps: { numerator: 25, denominator: 1 },
+	};
+	await checkPreviewSettings(settingsAfterEdit);
+	state = { ...state, settings: settingsAfterEdit };
+	const saveDeadline = Date.now() + 10000;
+	let savedAfterEdit = await savedState(projectId);
+	while (
+		savedAfterEdit.settings.fps.numerator !== 25 &&
+		Date.now() < saveDeadline
+	) {
+		await delay(100);
+		savedAfterEdit = await savedState(projectId);
+	}
+	assert.equal(
+		savedAfterEdit.settings.fps.numerator,
+		25,
+		"project settings did not autosave",
+	);
+	assert.deepEqual(savedAfterEdit, state);
 	assert.deepEqual(calls.slice(10), [
 		"select_semantic_segment:剪蟹",
 		"select_semantic_segment:剪鱼",
 		"reanalyze",
 		"captions",
 	]);
+	const legacyTaskId = "v31-published-fixture";
+	const legacySubtitle = "旧版分镜字幕";
+	await page.evaluate(
+		async ({
+			projectId,
+			legacyTaskId,
+			legacySubtitle,
+			scene,
+			settings,
+			product,
+			skuId,
+		}) => {
+			const version = {
+				number: 1,
+				operationId: "v31-publish",
+				sceneId: scene.id,
+				revision: "v31-fixture",
+				createdAt: 1,
+			};
+			const task = {
+				id: legacyTaskId,
+				projectId,
+				revision: 1,
+				updatedAt: 1,
+				sceneId: scene.id,
+				query: "创建分镜",
+				productId: product.id,
+				productName: product.name,
+				skuId,
+				skuName: product.skus[0].name,
+				engine: "codex",
+				clips: {},
+				failures: {},
+				focus: "使用演示",
+				focusSuggested: false,
+				method: "v3.1",
+				versions: [version],
+				shots: [
+					{
+						conditionsProtocol: "v3.1",
+						id: "shot-1",
+						productId: product.id,
+						skuId,
+						section: "开头",
+						duration: 1,
+						transition: 0,
+						visual: "展示厨房剪刀",
+						subject: "厨房剪刀",
+						action: "展示",
+						shotSize: "近景",
+						camera: "固定",
+						subtitle: legacySubtitle,
+						voiceover: legacySubtitle,
+						keywords: [],
+						tags: [],
+						candidateIds: [],
+						selectedIds: [],
+						gap: "",
+					},
+				],
+			};
+			await new Promise((resolve, reject) => {
+				const request = indexedDB.open("opencut-ad-storyboards");
+				request.onerror = () => reject(request.error);
+				request.onsuccess = () => {
+					const db = request.result;
+					const transaction = db.transaction(
+						["tasks", "storyboardWrites"],
+						"readwrite",
+					);
+					transaction.oncomplete = () => {
+						db.close();
+						resolve();
+					};
+					transaction.onabort = () => {
+						db.close();
+						reject(transaction.error);
+					};
+					transaction.objectStore("tasks").put(task);
+					transaction
+						.objectStore("storyboardWrites")
+						.put({ task, version, scene, settings }, [
+							"version",
+							projectId,
+							legacyTaskId,
+							1,
+						]);
+				};
+			});
+		},
+		{
+			projectId,
+			legacyTaskId,
+			legacySubtitle,
+			scene: initial.scenes[0],
+			settings: v6.snapshot.settings,
+			product,
+			skuId,
+		},
+	);
+	newTasksEnabled = false;
+	const callCountBeforeStop = calls.length;
+	await send(
+		"用这段文案生成视频，商品是瑞士力康磁吸厨房剪刀。",
+		/文案直剪的新任务入口已关闭/,
+	);
+	assert.equal(
+		calls.length,
+		callCountBeforeStop,
+		"creation stop must precede model and media calls",
+	);
+	const editorUrl = new URL(page.url());
+	editorUrl.search = new URLSearchParams({
+		videoTask: v6.arrangement.taskId,
+		videoVersion: "6",
+	});
+	await page.goto(editorUrl.href);
+	await page
+		.getByRole("dialog", { name: /视频 V6 ·/ })
+		.getByText(/fixture-scissors\.mp4 · 原片/)
+		.first()
+		.waitFor();
+	editorUrl.search = new URLSearchParams({
+		storyboard: legacyTaskId,
+		version: "1",
+	});
+	await page.goto(editorUrl.href);
+	await page
+		.getByRole("dialog", { name: "分镜脚本 V1" })
+		.getByText(legacySubtitle, { exact: true })
+		.waitFor();
+	assert.deepEqual(await savedState(projectId), state);
 	console.log(
 		JSON.stringify({
 			projectId: version.arrangement.projectId,
@@ -570,6 +992,15 @@ try {
 					sourceVersionNumber,
 				}),
 			),
+			estimatedCaptions,
+			exports,
+			liveSettings,
+			settingsAfterEdit,
+			creationStop: {
+				blockedNewTask: true,
+				existingSemanticVersion: 6,
+				existingLegacyVersion: 1,
+			},
 			segments: version.segmentElements.map(
 				({ segmentId, pictures, subtitles }) => ({
 					segmentId,

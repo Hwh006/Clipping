@@ -651,6 +651,9 @@ export class ProjectManager {
 	}
 
 	setActiveProject({ project }: { project: TProject }): void {
+		if (this.active?.settings !== project.settings) {
+			this.editor.scenes.clearOpenedVersionSettings();
+		}
 		this.active = project;
 		this.notify();
 	}

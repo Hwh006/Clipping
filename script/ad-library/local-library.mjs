@@ -843,10 +843,15 @@ async function streamFile(request, file, type, extra = {}) {
 	};
 	if (range)
 		headers["content-range"] = "bytes " + start + "-" + end + "/" + size;
+	// Pull from a lazy iterator so a canceled download cannot enqueue late bytes
+	// or open the file before the client reads it.
+	async function* chunks() {
+		yield* createReadStream(file, { start, end });
+	}
 	const body =
 		request.method === "HEAD" || size === 0
 			? null
-			: Readable.toWeb(createReadStream(file, { start, end }));
+			: ReadableStream.from(chunks());
 	return new Response(body, { status: range ? 206 : 200, headers });
 }
 

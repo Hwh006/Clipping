@@ -35,7 +35,7 @@ export function useTimelineResize({
 		isShiftHeld: () => isShiftHeldRef.current,
 		getSceneTracks: () => editor.scenes.getActiveScene().tracks,
 		getCurrentPlayheadTime: () => editor.playback.getCurrentTime(),
-		getActiveProjectFps: () => editor.project.getActive()?.settings.fps ?? null,
+		getActiveProjectFps: () => editor.scenes.getActiveSettings().fps,
 		selectedElements,
 		discardPreview: () => editor.timeline.discardPreview(),
 		previewElements: (updates) =>

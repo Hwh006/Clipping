@@ -1,4 +1,5 @@
 import type { EditorCore } from "@/core";
+import type { TProjectSettings } from "@/project/types";
 import type { Bookmark, SceneTracks, TScene } from "@/timeline";
 import { storageService } from "@/services/storage/service";
 import {
@@ -27,6 +28,7 @@ export class ScenesManager {
 	private active: TScene | null = null;
 	private list: TScene[] = [];
 	private listeners = new Set<() => void>();
+	private openedVersionSettings?: TProjectSettings;
 
 	constructor(private editor: EditorCore) {}
 
@@ -84,7 +86,13 @@ export class ScenesManager {
 		this.editor.command.execute({ command });
 	}
 
-	async switchToScene({ sceneId }: { sceneId: string }): Promise<void> {
+	async switchToScene({
+		sceneId,
+		versionSettings,
+	}: {
+		sceneId: string;
+		versionSettings?: TProjectSettings;
+	}): Promise<void> {
 		const targetScene = this.list.find((s) => s.id === sceneId);
 
 		if (!targetScene) {
@@ -92,6 +100,8 @@ export class ScenesManager {
 		}
 
 		const activeProject = this.editor.project.getActive();
+		this.openedVersionSettings = versionSettings;
+		this.active = targetScene;
 
 		if (activeProject) {
 			const updatedProject = {
@@ -106,8 +116,15 @@ export class ScenesManager {
 			this.editor.project.setActiveProject({ project: updatedProject });
 		}
 
-		this.active = targetScene;
 		this.notify();
+	}
+
+	getActiveSettings(): TProjectSettings {
+		return this.openedVersionSettings ?? this.editor.project.getActive().settings;
+	}
+
+	clearOpenedVersionSettings(): void {
+		this.openedVersionSettings = undefined;
 	}
 
 	async toggleBookmark({ time }: { time: MediaTime }): Promise<void> {
@@ -123,7 +140,7 @@ export class ScenesManager {
 
 		const frameTime = getFrameTime({
 			time,
-			fps: activeProject.settings.fps,
+			fps: this.getActiveSettings().fps,
 		});
 
 		return isBookmarkAtTime({ bookmarks: activeScene.bookmarks, frameTime });
@@ -164,7 +181,7 @@ export class ScenesManager {
 
 		const frameTime = getFrameTime({
 			time,
-			fps: activeProject.settings.fps,
+			fps: this.getActiveSettings().fps,
 		});
 
 		return getBookmarkAtTime({
@@ -174,6 +191,7 @@ export class ScenesManager {
 	}
 
 	async loadProjectScenes({ projectId }: { projectId: string }): Promise<void> {
+		this.clearOpenedVersionSettings();
 		try {
 			const result = await storageService.loadProject({ id: projectId });
 			if (result?.project.scenes) {
@@ -202,6 +220,7 @@ export class ScenesManager {
 		scenes: TScene[];
 		currentSceneId?: string;
 	}): void {
+		this.clearOpenedVersionSettings();
 		const ensuredScenes = ensureMainScene({ scenes });
 		const currentScene = currentSceneId
 			? ensuredScenes.find((s) => s.id === currentSceneId)
@@ -234,6 +253,7 @@ export class ScenesManager {
 	}
 
 	clearScenes(): void {
+		this.clearOpenedVersionSettings();
 		this.list = [];
 		this.active = null;
 		this.notify();
@@ -262,10 +282,12 @@ export class ScenesManager {
 		activeSceneId?: string;
 	}): void {
 		this.list = scenes;
-		const nextActiveSceneId = activeSceneId ?? this.active?.id ?? null;
+		const priorSceneId = this.active?.id;
+		const nextActiveSceneId = activeSceneId ?? priorSceneId;
 		this.active = nextActiveSceneId
 			? (scenes.find((scene) => scene.id === nextActiveSceneId) ?? null)
 			: null;
+		if (this.active?.id !== priorSceneId) this.clearOpenedVersionSettings();
 		this.notify();
 
 		const activeProject = this.editor.project.getActive();

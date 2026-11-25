@@ -6,7 +6,6 @@ import { useEditor } from "@/editor/use-editor";
 import type { BookmarkDragState } from "../hooks/use-bookmark-drag";
 import { DEFAULT_TIMELINE_BOOKMARK_COLOR } from "@/timeline/components/theme";
 import { TIMELINE_BOOKMARK_ROW_HEIGHT_PX } from "@/timeline/components/layout";
-import { DEFAULT_FPS } from "@/fps/defaults";
 import {
 	ArrowTurnBackwardIcon,
 	Delete02Icon,
@@ -48,10 +47,9 @@ function seekToBookmarkTime({
 	editor: EditorCore;
 	time: MediaTime;
 }) {
-	const activeProject = editor.project.getActive();
 	const duration = editor.timeline.getTotalDuration();
-	const rate = activeProject?.settings.fps ?? DEFAULT_FPS;
-	const snappedTime = snapSeekMediaTime({ time, duration, fps: rate });
+	const { fps } = editor.scenes.getActiveSettings();
+	const snappedTime = snapSeekMediaTime({ time, duration, fps });
 	editor.playback.seek({ time: snappedTime });
 }
 
