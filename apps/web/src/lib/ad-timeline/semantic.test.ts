@@ -8,7 +8,7 @@ import {
 	buildTextElement,
 } from "@/timeline/element-utils";
 import { buildDefaultScene } from "@/timeline/scenes";
-import { TICKS_PER_SECOND } from "@/wasm";
+import { mediaTime, TICKS_PER_SECOND, ZERO_MEDIA_TIME } from "@/wasm";
 import { assembleSemanticTimeline } from "../../../../../rust/ad-script/semantic-timeline";
 import type {
 	SemanticCopy,
@@ -165,13 +165,13 @@ function fixture() {
 	let scenes = [main];
 	let saved: TScene[] = [];
 	let active = main.id;
-	const project = {
+	const project: { metadata: { id: string }; settings: TProjectSettings } = {
 		metadata: { id: projectId },
 		settings: {
 			canvasSize: { width: 1080, height: 1920 },
 			background: { type: "color", color: "#000000" },
 			fps: { numerator: 30, denominator: 1 },
-		} satisfies TProjectSettings,
+		},
 	};
 	const save = mock(async () => {
 		saved = structuredClone(scenes);
@@ -276,14 +276,10 @@ describe("native semantic timeline", () => {
 			content,
 		);
 		expect(
-			persisted.segmentElements[0].pictures.map(({ source }) => [
-				source.sourceName,
-				source.sourceIn,
-				source.sourceOut,
-			]),
+			persisted.segmentElements[0].pictures.map(({ source }) => source),
 		).toEqual([
-			["a.mp4", 1, 1.5],
-			["b.mp4", 2, 2.5],
+			expect.objectContaining({ sourceName: "a.mp4", sourceIn: 1, sourceOut: 1.5 }),
+			expect.objectContaining({ sourceName: "b.mp4", sourceIn: 2, sourceOut: 2.5 }),
 		]);
 		expect(persisted.segmentElements[1].pictures).toEqual([]);
 		expect(persisted.segmentElements[2].pictures[0].timeline.startSec).toEqual(
@@ -345,8 +341,8 @@ describe("native semantic timeline", () => {
 		const { editor } = write;
 		const live = structuredClone(current()[1]);
 		const overlay = buildTextElement({
-			startTime: 0,
-			raw: { name: "制作说明", params: { content: "备注" }, duration: 1 },
+			startTime: ZERO_MEDIA_TIME,
+			raw: { name: "制作说明", params: { content: "备注" }, duration: mediaTime({ ticks: 1 }) },
 		});
 		if (overlay.type !== "text") throw new Error("fixture subtitle");
 		live.tracks.overlay.push({
@@ -367,8 +363,8 @@ describe("native semantic timeline", () => {
 					...buildLibraryAudioElement({
 						sourceUrl: "/music",
 						name: "配乐",
-						startTime: 20,
-						duration: 40,
+						startTime: mediaTime({ ticks: 20 }),
+						duration: mediaTime({ ticks: 40 }),
 					}),
 				},
 			],
