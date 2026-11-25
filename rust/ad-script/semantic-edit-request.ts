@@ -161,6 +161,12 @@ export function semanticEditRequest(
 		);
 	if (remove)
 		return { kind: "copy", original: remove[1], replacement: "", preview };
+	const fill =
+		/^(?:把|将)?(?:缺的|缺失的|待补的)?(.+?)补(?:回去|上|进去)$|^(?:补上|补回|补齐)(?:缺的|缺失的|待补的)?(.+)$/u.exec(
+			text,
+		);
+	if (fill)
+		return { kind: "fill", target: location(fill[1] ?? fill[2]), preview };
 	const shorter =
 		/^(?:把|将)?(.+?)缩(?:短)?到\s*(\d+(?:\.\d+)?|[一二三四五六七八九十两])\s*秒$/u.exec(
 			text,

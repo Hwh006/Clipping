@@ -97,3 +97,17 @@ test("历史来源和当前目标分别解析，整版恢复使用指定版本",
 		sourceVersion: 1,
 	});
 });
+
+test("补片请求定位已有待补目标，带否定的请求不授权写入", () => {
+	expect(semanticEditRequest("把缺的剪鱼补上")).toEqual({
+		kind: "fill",
+		target: { query: "剪鱼" },
+		preview: false,
+	});
+	expect(semanticEditRequest("补上第3段缺的剪鱼")).toEqual({
+		kind: "fill",
+		target: { query: "剪鱼", segmentNumber: 3 },
+		preview: false,
+	});
+	expect(semanticEditRequest("先不要把缺的剪鱼补上")).toBeUndefined();
+});

@@ -231,18 +231,14 @@ async function preparePictureEdit({
 }) {
 	const edit = run.edit!;
 	const command = edit.request;
-	if (
-		command.kind === "fill" ||
-		command.kind === "restore" ||
-		command.kind === "copy" ||
-		!edit.target
-	)
+	if (command.kind === "restore" || command.kind === "copy" || !edit.target)
 		throw new Error("缺少已定位的画面或待补项。");
-	const kind = "replace" as const;
+	const kind = command.kind === "fill" ? "fill" : "replace";
 	const [target] = locateSemanticPictureEdit({
 		version: baseline,
 		kind,
 		...edit.target,
+		atSec: kind === "fill" ? command.target.atSec : undefined,
 	});
 	if (!target) throw new Error("所选画面或待补项已改变，请重新定位。");
 	const requestedSeconds =
@@ -271,7 +267,11 @@ async function preparePictureEdit({
 			sourceTarget,
 		});
 	} else {
-		status("正在查找原窗口内能放下的替换画面…");
+		status(
+			kind === "fill"
+				? "正在核对待补目标的最新原片…"
+				: "正在查找原窗口内能放下的替换画面…",
+		);
 		const replaced =
 			target.kind === "replace"
 				? baseline.arrangement.segments
