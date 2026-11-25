@@ -5,12 +5,17 @@ import {
 	rejectsRemoteRequest,
 	runModel,
 } from "@/lib/ad-runtime/model-server";
-import { prepareSemanticCopy } from "@/lib/ad-runtime/semantic-copy-preparation";
+import {
+	prepareSemanticCopy,
+	prepareSemanticCopyRevision,
+} from "@/lib/ad-runtime/semantic-copy-preparation";
 import { planSemanticCaptions } from "@/lib/ad-runtime/semantic-captions";
 import { skillRegistry } from "@/lib/ad-runtime/skills-server";
 import {
 	validateSegmentSelection,
 	validateSemanticSegments,
+	validateSemanticArrangement,
+	type SemanticArrangement,
 	type SegmentSelection,
 	type SemanticSegment,
 } from "../../../../../../../rust/ad-script/semantic-cut";
@@ -77,6 +82,7 @@ const captions = z.object({
 	copy: copyData.extend({ skuId: id, revision }),
 	segments: z.array(z.custom<SemanticSegment>()).min(1).max(150),
 	selections: z.array(z.custom<SegmentSelection>()).min(1).max(150),
+	captionSegmentIds: z.array(id).max(150).optional(),
 	durationConstraint: z
 		.object({
 			kind: z.enum(["minimum", "maximum", "exact"]),
@@ -84,26 +90,48 @@ const captions = z.object({
 		})
 		.optional(),
 });
+const reanalyze = prepare.omit({ action: true, request: true }).extend({
+	action: z.literal("reanalyze"),
+	baseline: z.custom<SemanticArrangement>(),
+	range,
+	replacement: text.optional(),
+	instruction: text.optional(),
+});
 
 export async function POST(request: Request) {
 	if (rejectsRemoteRequest(request))
 		return Response.json({ error: "仅支持本地工作台调用。" }, { status: 403 });
 	try {
 		const input = z
-			.discriminatedUnion("action", [prepare, captions])
+			.discriminatedUnion("action", [prepare, reanalyze, captions])
 			.parse(await readJson(request));
 		const route = await localAiSettings().aiRouteForRequest(request);
 		const signal = request.signal;
 		const model = (args: Parameters<typeof runModel>[0]) =>
 			runModel({ ...args, route });
-		if (input.action === "prepare") {
+		if (input.action !== "captions") {
+			if (input.action === "reanalyze") {
+				validateSemanticArrangement(input.baseline);
+				if (
+					input.baseline.projectId !== input.projectId ||
+					input.baseline.copy.skuId !== input.skuId
+				)
+					throw new Error("改稿基线不属于当前项目或商品规格。");
+			}
 			const url = new URL("/api/ad-library/catalog", request.url);
 			url.searchParams.set("projectId", input.projectId);
 			const response = await fetch(url, { cache: "no-store", signal });
 			if (!response.ok) throw new Error("无法读取当前项目的商品与素材目录。");
 			const catalog: AdCatalog = await response.json();
 			return Response.json(
-				await prepareSemanticCopy({ ...input, catalog, signal, model }),
+				input.action === "reanalyze"
+					? await prepareSemanticCopyRevision({
+							...input,
+							catalog,
+							signal,
+							model,
+						})
+					: await prepareSemanticCopy({ ...input, catalog, signal, model }),
 			);
 		}
 		validateSemanticSegments(input.copy, input.segments);
@@ -121,6 +149,7 @@ export async function POST(request: Request) {
 			skill: { ...skill, name: "clip-selection" },
 			signal,
 			model,
+			captionSegmentIds: input.captionSegmentIds,
 		});
 		return Response.json({
 			captions: result,

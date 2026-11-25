@@ -59,3 +59,21 @@ test("换片预览、直接授权和方案确认彼此独立", () => {
 		),
 	).toBe(true);
 });
+
+test("局部改稿保持用户引用和替换文字的精确边界", () => {
+	expect(
+		semanticEditRequest("把「处理鱼蟹也更顺手」改成「剪鸡和剪鱼也顺手」"),
+	).toEqual({
+		kind: "copy",
+		original: "处理鱼蟹也更顺手",
+		replacement: "剪鸡和剪鱼也顺手",
+		preview: false,
+	});
+	expect(semanticEditRequest("删掉「蟹」")).toEqual({
+		kind: "copy",
+		original: "蟹",
+		replacement: "",
+		preview: false,
+	});
+	expect(semanticEditRequest("如何把「蟹」改成「鱼」")).toBeUndefined();
+});

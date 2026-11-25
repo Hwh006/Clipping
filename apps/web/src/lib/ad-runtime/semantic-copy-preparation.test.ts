@@ -1,7 +1,14 @@
 import { expect, test } from "bun:test";
 import type { AdCatalog, AdClip } from "../../../../../rust/ad-script/types";
 import * as registry from "../../../../../skills/registry.mjs";
-import { prepareSemanticCopy } from "./semantic-copy-preparation";
+import {
+	prepareSemanticCopy,
+	prepareSemanticCopyRevision,
+} from "./semantic-copy-preparation";
+import {
+	SEMANTIC_CUT_FORMAT,
+	type SemanticArrangement,
+} from "../../../../../rust/ad-script/semantic-cut";
 
 const manuscriptLines = [
 	"我觉得所有厨房剪刀都应该和瑞士力康好好学一学",
@@ -121,6 +128,101 @@ function segment({
 		contextSegmentIds,
 	};
 }
+
+test("局部替换原文只启用 N3，携带旧段锁定及新段位置", async () => {
+	const first = "剪鸡、剪鱼、剪蟹都顺手。\n";
+	const final = "用完记得把剪刀归位。";
+	const baseline: SemanticArrangement = {
+		format: SEMANTIC_CUT_FORMAT,
+		projectId: "project",
+		taskId: "task",
+		revision: 1,
+		copy: {
+			text: first + final,
+			skuId: "sku",
+			revision: 1,
+			source: "user",
+			retain: [final],
+		},
+		segments: [first, final].map((text, index) => {
+			const id = index === 0 ? "foods" : "end";
+			const start = index ? first.length : 0;
+			const range = { start, end: start + text.length };
+			const descriptions = index ? ["剪刀归位"] : ["剪鸡", "剪鱼", "剪蟹"];
+			const targets = descriptions.map((description, i) => ({
+				...target({ description }),
+				id: `${id}-old-${i}`,
+			}));
+			const timeline = {
+				startSec: index * 4,
+				endSec: index * 4 + 4,
+				basis: "estimated" as const,
+			};
+			return {
+				id,
+				text,
+				range,
+				meaning: descriptions[0],
+				criteriaRevision: 1,
+				targets,
+				timeline,
+				pictures: [],
+				subtitles: [{ range, timeline }],
+				selection: {
+					projectId: "project",
+					taskId: "task",
+					copyRevision: 1,
+					criteriaRevision: 1,
+					segmentId: id,
+					coverage: targets.map(({ id: targetId }) => ({
+						targetId,
+						status: "pending" as const,
+					})),
+					pictures: [],
+				},
+			};
+		}),
+	};
+	const start = first.indexOf("、剪蟹");
+	const edited = first.replace("、剪蟹", "");
+	const result = await prepareSemanticCopyRevision({
+		...input,
+		baseline,
+		range: { start, end: start + 3 },
+		replacement: "",
+		model: async ({ prompt }) => {
+			expect(prompt).toContain("storyboard（版本 14）");
+			const data = JSON.parse(prompt.slice(prompt.lastIndexOf("\n") + 1));
+			expect(data.manuscript).toBe(edited + final);
+			expect(data.review.reviewSegmentIds).toEqual(["foods"]);
+			expect(data.review.priorManuscript).toBe(first + final);
+			return {
+				segments: [
+					segment({
+						id: "foods",
+						text: edited,
+						targets: [
+							target({ description: "剪鸡" }),
+							target({ description: "剪鱼" }),
+						],
+					}),
+					segment({
+						id: "end",
+						text: final,
+						targets: [target({ description: "剪刀归位" })],
+					}),
+				],
+			};
+		},
+	});
+	expect(result.skills).toEqual([{ name: "storyboard", version: "14" }]);
+	expect(result.affectedSegmentIds).toEqual(["foods"]);
+	expect(result.segments[0].targets.map(({ id }) => id)).toEqual([
+		"foods-old-0",
+		"foods-old-1",
+	]);
+	expect(result.segments[1].criteriaRevision).toBe(1);
+});
 
 test("整稿八段经过实际 N3 v14 注册路径，保留原文、段序及同规格目标标签", async () => {
 	const source = [[0], [1], [2, 3], [4, 5], [6, 7], [8], [9, 10], [11, 12]].map(

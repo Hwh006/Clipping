@@ -12,8 +12,14 @@ import {
 import {
 	validCopyRange,
 	type CopyRange,
+	type SemanticArrangement,
 	type SemanticCopy,
 } from "../../../../../rust/ad-script/semantic-cut";
+import {
+	applySemanticCopyReplacement,
+	finalizeSemanticCopyRevision,
+	scopeSemanticCopyEdit,
+} from "../../../../../rust/ad-script/semantic-copy-edit";
 import { rankedByIntent } from "../../../../../rust/ad-script/search";
 import type { AdCatalog, AdClip } from "../../../../../rust/ad-script/types";
 import type { runModel } from "./model-server";
@@ -50,6 +56,29 @@ const copyResponse = z.strictObject({
 		.max(100),
 });
 
+function scopedPublishedClips({
+	catalog,
+	productId,
+	skuId,
+	excludedAssetIds,
+}: {
+	catalog: AdCatalog;
+	productId: string;
+	skuId: string;
+	excludedAssetIds?: readonly string[];
+}) {
+	const excluded = new Set(excludedAssetIds);
+	return catalog.clips.filter(
+		(clip) =>
+			clip.productId === productId &&
+			clip.skuId === skuId &&
+			clip.outputKind === "clip_index" &&
+			clip.publishRevision &&
+			clip.sourceAssetId &&
+			!excluded.has(clip.sourceAssetId),
+	);
+}
+
 export async function prepareSemanticCopy({
 	request,
 	catalog,
@@ -63,6 +92,7 @@ export async function prepareSemanticCopy({
 	signal,
 	model,
 	registry = skillRegistry(),
+	edit,
 }: {
 	request: SemanticManuscriptRequest;
 	catalog: AdCatalog;
@@ -76,6 +106,7 @@ export async function prepareSemanticCopy({
 	signal: AbortSignal;
 	model: Model;
 	registry?: Registry;
+	edit?: { baseline: SemanticArrangement; range: CopyRange };
 }) {
 	signal.throwIfAborted();
 	const product = catalog.products.find(
@@ -91,16 +122,12 @@ export async function prepareSemanticCopy({
 		criteriaRevision < 0
 	)
 		throw new Error("采用稿及查片条件需要有效修订。");
-	const excluded = new Set(excludedAssetIds);
-	const scopedClips = catalog.clips.filter(
-		(clip) =>
-			clip.productId === productId &&
-			clip.skuId === sku.id &&
-			clip.outputKind === "clip_index" &&
-			clip.publishRevision &&
-			clip.sourceAssetId &&
-			!excluded.has(clip.sourceAssetId),
-	);
+	const scopedClips = scopedPublishedClips({
+		catalog,
+		productId,
+		skuId,
+		excludedAssetIds,
+	});
 	const catalogTags = [
 		...new Set(
 			scopedClips.flatMap((clip) => [...clip.tags, ...(clip.assetTags ?? [])]),
@@ -151,9 +178,28 @@ export async function prepareSemanticCopy({
 			})),
 		}),
 	};
+	const reviewScope = edit && scopeSemanticCopyEdit({ ...edit, copy });
+	const reusedTags = edit
+		? edit.baseline.segments.flatMap(({ targets }) =>
+				targets.flatMap(({ tags }) => tags),
+			)
+		: [];
+	const explicitRequirements =
+		reviewScope?.shifted.flatMap((segment) =>
+			segment.targets.flatMap(({ description, level, visualNeedIndices }) =>
+				level === "must" && !visualNeedIndices?.length
+					? [{ description, range: segment.range }]
+					: [],
+			),
+		) ?? [];
 	const packaged = registry.activateDialogueSkill("storyboard", "v3.2");
 	const { segments, skill } = await analyzeSemanticCopy({
-		input: { copy, criteriaRevision, catalogTags, shotRequests },
+		input: {
+			copy,
+			criteriaRevision,
+			catalogTags: [...new Set([...catalogTags, ...reusedTags])],
+			shotRequests: [...shotRequests, ...explicitRequirements],
+		},
 		product: {
 			name: product.name,
 			skuId,
@@ -164,8 +210,123 @@ export async function prepareSemanticCopy({
 		skill: { ...packaged, name: "storyboard" },
 		signal,
 		model,
+		...(edit &&
+			reviewScope && {
+				review: {
+					priorManuscript: edit.baseline.copy.text,
+					priorSegments: edit.baseline.segments.map(
+						({ id, text, range, meaning, targets, contextSegmentIds }) => ({
+							id,
+							text,
+							range,
+							meaning,
+							targets,
+							contextSegmentIds,
+						}),
+					),
+					adjustedSegments: reviewScope.shifted.map(({ id, text, range }) => ({
+						id,
+						text,
+						range,
+					})),
+					reviewSegmentIds: reviewScope.reviewSegmentIds,
+				},
+			}),
 	});
 	return { copy, segments, skills: [...skills, skill] };
+}
+
+export async function prepareSemanticCopyRevision({
+	baseline,
+	range,
+	replacement,
+	instruction,
+	...args
+}: Omit<Parameters<typeof prepareSemanticCopy>[0], "request" | "edit"> & {
+	baseline: SemanticArrangement;
+	range: CopyRange;
+	replacement?: string;
+	instruction?: string;
+}) {
+	const prior = baseline.copy;
+	if (
+		prior.skuId !== args.skuId ||
+		args.copyRevision <= prior.revision ||
+		!validCopyRange(prior.text, range)
+	)
+		throw new Error("修改范围或采用稿版本已改变，请重新定位。");
+	if (
+		args.criteriaRevision <=
+		Math.max(
+			...baseline.segments.map(({ criteriaRevision }) => criteriaRevision),
+		)
+	)
+		throw new Error("查片条件修订已过期。");
+	const touched = baseline.segments.find(
+		(segment) =>
+			segment.range.start <= range.start && segment.range.end >= range.end,
+	);
+	if (!touched || touched.timeline.basis === "audio-aligned")
+		throw new Error(
+			touched
+				? "这段已有配音对齐，改稿前需取得新的可靠时码。"
+				: "请逐个指定文案段的改稿范围。",
+		);
+	let request: SemanticManuscriptRequest;
+	if (replacement !== undefined) {
+		request = {
+			mode: "adopt",
+			copy: applySemanticCopyReplacement({
+				baseline,
+				range,
+				replacement,
+				copyRevision: args.copyRevision,
+			}),
+		};
+	} else {
+		if (!instruction?.trim())
+			throw new Error("请提供要替换的文案或精确的改稿要求。");
+		request = {
+			mode: "optimize",
+			original: prior.text,
+			retain: prior.retain,
+			goal: instruction,
+			request: instruction,
+			range,
+			priorVisualNeeds: prior.visualNeeds,
+		};
+	}
+	const prepared = await prepareSemanticCopy({
+		...args,
+		request,
+		edit: { baseline, range },
+	});
+	const revision = finalizeSemanticCopyRevision({
+		baseline,
+		range,
+		copy: prepared.copy,
+		segments: prepared.segments,
+		criteriaRevision: args.criteriaRevision,
+	});
+	const previousIds = new Set(
+		baseline.segments.flatMap(({ targets }) => targets.map(({ id }) => id)),
+	);
+	const currentTags = new Set(
+		scopedPublishedClips(args).flatMap(({ tags, assetTags }) => [
+			...tags,
+			...(assetTags ?? []),
+		]),
+	);
+	if (
+		revision.segments.some(({ targets }) =>
+			targets.some(
+				({ id, tags }) =>
+					!previousIds.has(id) && tags.some((tag) => !currentTags.has(tag)),
+			),
+		)
+	)
+		throw new Error("新画面目标引用了当前规格目录之外的标签。");
+	return { ...revision, skills: prepared.skills };
 }
 
 async function generateSemanticManuscript({

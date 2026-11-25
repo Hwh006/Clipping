@@ -31,30 +31,47 @@ export async function planSemanticCaptions({
 	skill,
 	model,
 	signal,
+	captionSegmentIds,
 }: {
 	input: SemanticTimelineInput;
 	skill: { name: string; version: string; body: string };
 	model: (input: Parameters<typeof runModel>[0]) => Promise<unknown>;
 	signal: AbortSignal;
+	captionSegmentIds?: string[];
 }): Promise<SemanticCaptionPlan[]> {
 	validateSemanticReady(input);
+	const requested = captionSegmentIds && new Set(captionSegmentIds);
+	if (
+		requested &&
+		(requested.size !== captionSegmentIds!.length ||
+			[...requested].some(
+				(id) => !input.segments.some((segment) => segment.id === id),
+			))
+	)
+		throw new Error("字幕分卡的指定文案段无效。");
+	const rows = input.segments.flatMap((segment, index) =>
+		!requested || requested.has(segment.id)
+			? [{ segment, selection: input.selections[index] }]
+			: [],
+	);
+	if (!rows.length) return [];
 	if (input.audioAlignment)
-		return input.audioAlignment.map(({ segmentId, subtitles }) => ({
-			segmentId,
-			ranges: subtitles.map(({ range }) => range),
-		}));
+		return input.audioAlignment
+			.filter(({ segmentId }) => !requested || requested.has(segmentId))
+			.map(({ segmentId, subtitles }) => ({
+				segmentId,
+				ranges: subtitles.map(({ range }) => range),
+			}));
 	if (skill.name !== "clip-selection" || !skill.version || !skill.body.trim())
 		throw new Error("未启用字幕编排 Skill。");
-	const data = input.segments.map(({ id, text, meaning }, index) => ({
+	const data = rows.map(({ segment: { id, text, meaning }, selection }) => ({
 		segmentId: id,
 		text,
 		meaning,
-		pictures: input.selections[index].pictures.map(
-			({ description, source }) => ({
-				description,
-				duration: source.sourceOut - source.sourceIn,
-			}),
-		),
+		pictures: selection.pictures.map(({ description, source }) => ({
+			description,
+			duration: source.sourceOut - source.sourceIn,
+		})),
 	}));
 	const result = await model({
 		prompt:
@@ -65,12 +82,12 @@ export async function planSemanticCaptions({
 		signal,
 	});
 	const { captions } = (result ?? {}) as { captions?: unknown };
-	if (!Array.isArray(captions) || captions.length !== input.segments.length)
+	if (!Array.isArray(captions) || captions.length !== rows.length)
 		throw new SemanticTimelineError(
 			"CAPTION_RANGE",
 			"字幕分卡未返回所有文案段。",
 		);
-	return input.segments.map(({ id, text, range }, index) => {
+	return rows.map(({ segment: { id, text, range } }, index) => {
 		const plan = captions[index];
 		const cards: unknown[] = Array.isArray(plan?.cards) ? plan.cards : [];
 		if (

@@ -11,11 +11,19 @@ import {
 	type TimelineWindow,
 } from "../../../../../../rust/ad-script/semantic-cut";
 import {
+	assembleSemanticCopyEdit,
+	completeSemanticCopyEdit,
+	planSemanticCopyEdit,
+	semanticCopyPictureKey,
+	type SemanticCopyRevision,
+} from "../../../../../../rust/ad-script/semantic-copy-edit";
+import {
 	locateSemanticPictureEdit,
 	planSemanticPictureEdit,
 	semanticPictureEditSearch,
 } from "../../../../../../rust/ad-script/semantic-picture-edit";
-import { api } from "../ad-library/client";
+import type { SemanticCaptionPlan } from "../../../../../../rust/ad-script/semantic-timeline";
+import { api, ApiError } from "../ad-library/client";
 import {
 	publishSemanticVersion,
 	readLatestSemanticVersion,
@@ -25,7 +33,7 @@ import {
 	type SavedSemanticVersion,
 	type SemanticRun,
 } from "./semantic-ledger";
-import { delivered } from "./semantic-run";
+import { delivered, semanticCall } from "./semantic-run";
 
 export const displaySecond = (seconds: number) =>
 	Number(seconds.toFixed(3)).toString();
@@ -79,6 +87,132 @@ async function scopedSelection({
 	};
 	await saveSemanticRun(run);
 	return receipt.selection;
+}
+
+async function prepareCopyEdit({
+	run,
+	baseline,
+	signal,
+	status,
+}: {
+	run: SemanticRun;
+	baseline: SavedSemanticVersion;
+	signal: AbortSignal;
+	status: (message: string) => void;
+}) {
+	const edition = run.edit!;
+	if (edition.request.kind !== "copy" || !edition.range)
+		throw new Error("改稿缺少原文范围。");
+	status("正在复核改稿范围和受影响文案段…");
+	const revision = await semanticCall<SemanticCopyRevision>({
+		input: {
+			action: "reanalyze",
+			projectId: run.projectId,
+			productId: run.productId,
+			skuId: run.skuId,
+			baseline: baseline.arrangement,
+			copyRevision: run.copyRevision,
+			criteriaRevision: run.copyRevision,
+			range: edition.range,
+			replacement: edition.request.replacement,
+		},
+		signal,
+	});
+	const verified = new Set<string>();
+	for (const segment of baseline.arrangement.segments) {
+		if (!revision.affectedSegmentIds.includes(segment.id)) continue;
+		for (const picture of segment.selection.pictures) {
+			try {
+				await api.command({
+					projectId: run.projectId,
+					name: "inspect_semantic_picture",
+					signal,
+					input: {
+						taskId: run.taskId,
+						skuId: run.skuId,
+						source: picture.source,
+					},
+				});
+				verified.add(
+					semanticCopyPictureKey({
+						segmentId: segment.id,
+						pictureId: picture.id,
+					}),
+				);
+			} catch (cause) {
+				signal.throwIfAborted();
+				if (
+					!(cause instanceof ApiError) ||
+					!["QUERY_CHANGED", "INVALID_SELECTION"].includes(
+						cause.body.code ?? "",
+					)
+				)
+					throw cause;
+			}
+		}
+	}
+	const plan = planSemanticCopyEdit({
+		baseline: baseline.arrangement,
+		revision,
+		verifiedPictures: verified,
+	});
+	const results: SegmentSelection[] = [];
+	for (const segment of plan.searchSegments) {
+		status("正在核对改稿新增的画面要求…");
+		const original = baseline.arrangement.segments.find(
+			({ id }) => id === segment.id,
+		);
+		const window = original && {
+			startSec: 0,
+			endSec: original.timeline.endSec - original.timeline.startSec,
+		};
+		results.push(
+			await scopedSelection({
+				run,
+				manuscript: revision.copy.text,
+				segment,
+				copyRevision: revision.copy.revision,
+				signal,
+				window,
+			}),
+		);
+	}
+	const selections = completeSemanticCopyEdit({
+		baseline: baseline.arrangement,
+		plan,
+		results,
+	});
+	let captions: SemanticCaptionPlan[] = [];
+	if (revision.changedTextSegmentIds.length) {
+		status("正在更新受影响段的字幕…");
+		const result = await semanticCall<{
+			captions: SemanticCaptionPlan[];
+			skill: { version: string };
+		}>({
+			input: {
+				action: "captions",
+				projectId: run.projectId,
+				taskId: run.taskId,
+				revision: baseline.arrangement.revision + 1,
+				copy: revision.copy,
+				segments: revision.segments,
+				selections,
+				captionSegmentIds: revision.changedTextSegmentIds,
+			},
+			signal,
+		});
+		if (run.n4SkillVersion && run.n4SkillVersion !== result.skill.version)
+			throw new Error("查片与字幕使用的 N4 版本不一致，请重新开始调整。");
+		captions = result.captions;
+	}
+	edition.changedSegments = revision.affectedSegmentIds;
+	edition.summary = `已复核 ${revision.affectedSegmentIds.length} 个文案段，复用了仍符合要求且来源有效的画面。`;
+	run.arrangement = assembleSemanticCopyEdit({
+		baseline: baseline.arrangement,
+		edit: revision,
+		selections,
+		captions,
+	});
 }
 
 async function preparePictureEdit({
@@ -214,7 +348,7 @@ export async function executeSemanticRevision({
 			};
 			edit.summary = `已按 V${edit.request.sourceVersion} 的画面、字幕与原文恢复。`;
 		} else if (edit.request.kind === "copy")
-			throw new Error("找不到可执行的文案调整步骤。");
+			await prepareCopyEdit({ run, baseline, signal, status });
 		else await preparePictureEdit({ run, baseline, signal, status });
 		await saveSemanticRun(run);
 	}

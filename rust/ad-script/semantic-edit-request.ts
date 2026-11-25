@@ -127,6 +127,18 @@ export function semanticEditRequest(
 		};
 	}
 	if (/[？?]/u.test(text.replace(quote, "…"))) return;
+	const copy =
+		/^(?:把|将)?(?:文案(?:里|中的)?\s*)?[「『“‘"']([^」』”’"']+)[」』”’"']\s*(?:改成|改为|替换为|换成)\s*[「『“‘"']([^」』”’"']*)[」』”’"']$/u.exec(
+			text,
+		);
+	if (copy)
+		return { kind: "copy", original: copy[1], replacement: copy[2], preview };
+	const remove =
+		/^(?:从文案(?:中|里))?(?:删掉|删除|去掉)(?:文案(?:里的|中的)?\s*)?[「『“‘"']([^」』”’"']+)[」』”’"']$/u.exec(
+			text,
+		);
+	if (remove)
+		return { kind: "copy", original: remove[1], replacement: "", preview };
 	const shorter =
 		/^(?:把|将)?(.+?)缩(?:短)?到\s*(\d+(?:\.\d+)?|[一二三四五六七八九十两])\s*秒$/u.exec(
 			text,
