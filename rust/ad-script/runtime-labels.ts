@@ -20,6 +20,7 @@ const operations: Record<ToolName, string> = {
 	timeline_restore: "恢复历史时间线",
 	timeline_generate: "生成初剪",
 	timeline_replace_shot: "更换镜头素材",
+	timeline_revise_copy: "保存局部文案调整",
 	timeline_reorder: "调整镜头顺序",
 	timeline_update_subtitle: "更新镜头字幕",
 	asset_list: "查看原片列表",

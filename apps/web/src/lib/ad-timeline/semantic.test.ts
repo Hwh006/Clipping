@@ -1,16 +1,24 @@
 import { describe, expect, mock, test } from "bun:test";
 import type { EditorCore } from "@/core";
 import type { MediaAsset } from "@/media/types";
+import type { TProjectSettings } from "@/project/types";
 import type { TScene } from "@/timeline/types";
+import {
+	buildLibraryAudioElement,
+	buildTextElement,
+} from "@/timeline/element-utils";
 import { buildDefaultScene } from "@/timeline/scenes";
 import { assembleSemanticTimeline } from "../../../../../rust/ad-script/semantic-timeline";
 import type {
 	SemanticCopy,
 	SemanticSegment,
+	SemanticVideoVersion,
 	SegmentSelection,
 	VerifiedPicture,
 } from "../../../../../rust/ad-script/semantic-cut";
 import { generateSemanticTimeline, readSemanticTimeline } from "./semantic";
+import { publishSemanticRevision } from "./semantic-revision";
+import { timelineRevision } from "./receipt";
 import type { AdTimelineClip } from "./types";
 
 function fixture() {
@@ -155,7 +163,11 @@ function fixture() {
 	let active = main.id;
 	const project = {
 		metadata: { id: projectId },
-		settings: { canvasSize: { width: 1080, height: 1920 } },
+		settings: {
+			canvasSize: { width: 1080, height: 1920 },
+			background: { type: "color", color: "#000000" },
+			fps: { numerator: 30, denominator: 1 },
+		} satisfies TProjectSettings,
 	};
 	const save = mock(async () => {
 		saved = structuredClone(scenes);
@@ -165,6 +177,13 @@ function fixture() {
 			getActive: () => project,
 			getActiveOrNull: () => project,
 			saveCurrentProject: save,
+			updateSettings: async ({
+				settings,
+			}: {
+				settings: Partial<TProjectSettings>;
+			}) => {
+				project.settings = { ...project.settings, ...settings };
+			},
 		},
 		media: { getAssets: () => assets },
 		playback: { pause: () => {}, seek: () => {} },
@@ -191,6 +210,8 @@ function fixture() {
 		save,
 		saved: () => saved,
 		current: () => scenes,
+		assets,
+		picture,
 		content,
 		write: {
 			// eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- fixture implements the editor methods exercised by native generation
@@ -202,6 +223,30 @@ function fixture() {
 			mediaTaskId: taskId,
 			expected: { projectId, taskId, copyRevision, arrangementRevision },
 		},
+	};
+}
+
+function savedVersion({
+	receipt,
+	scene,
+	arrangement,
+	number,
+}: {
+	receipt: Awaited<ReturnType<typeof generateSemanticTimeline>>;
+	scene: TScene;
+	arrangement: ReturnType<typeof assembleSemanticTimeline>;
+	number: number;
+}): SemanticVideoVersion<{ scene: TScene; settings: TProjectSettings }> {
+	return {
+		format: "semantic-cut-v1",
+		number,
+		operationId: receipt.generation.operationId,
+		sceneId: scene.id,
+		revision: receipt.revision,
+		createdAt: 1,
+		arrangement,
+		segmentElements: receipt.segmentElements,
+		snapshot: { scene, settings: receipt.generation.settings },
 	};
 }
 
@@ -282,5 +327,329 @@ describe("native semantic timeline", () => {
 		await generateSemanticTimeline(write);
 		expect(current()).toHaveLength(2);
 		expect(save).toHaveBeenCalledTimes(2);
+	});
+
+	test("fixed replacement and gap insertion preserve original elements, captions and manual overlays", async () => {
+		const { write, save, saved, assets, picture, current } = fixture();
+		const v1 = await generateSemanticTimeline(write);
+		const source = savedVersion({
+			receipt: v1,
+			scene: saved()[1],
+			arrangement: write.arrangement,
+			number: 1,
+		});
+		const { editor } = write;
+		const live = structuredClone(current()[1]);
+		const overlay = buildTextElement({
+			startTime: 0,
+			raw: { name: "制作说明", params: { content: "备注" }, duration: 1 },
+		});
+		if (overlay.type !== "text") throw new Error("fixture subtitle");
+		live.tracks.overlay.push({
+			id: "note",
+			name: "备注",
+			type: "text",
+			hidden: false,
+			elements: [{ ...overlay, id: "note-text" }],
+		});
+		live.tracks.audio.push({
+			id: "base-audio",
+			name: "已有音轨",
+			type: "audio",
+			muted: false,
+			elements: [
+				{
+					id: "audio-note",
+					...buildLibraryAudioElement({
+						sourceUrl: "/music",
+						name: "配乐",
+						startTime: 20,
+						duration: 40,
+					}),
+				},
+			],
+		});
+		editor.scenes.setScenes({
+			scenes: [current()[0], live],
+			activeSceneId: live.id,
+		});
+		const target = v1.segmentElements[0].pictures[0];
+		const plan = structuredClone(write.arrangement);
+		plan.revision++;
+		const segment = plan.segments[0];
+		const newPicture = picture({ id: "a", targetId: "target0", start: 4 });
+		newPicture.source.sourceFingerprint = "replacement";
+		segment.selection.pictures[0] = newPicture;
+		const inspect = mock(write.resolveClip);
+		const baseline = {
+			sceneId: source.sceneId,
+			revision: timelineRevision(live.tracks),
+		};
+		const args = {
+			editor,
+			baseline,
+			source,
+			arrangement: plan,
+			sceneId: "edited",
+			operationId: "replace",
+			mediaTaskId: write.mediaTaskId,
+			scope: {
+				kind: "picture" as const,
+				segmentId: segment.id,
+				elementId: target.elementId,
+			},
+			resolveClip: inspect,
+		};
+		const replacement = await publishSemanticRevision(args);
+		expect(await publishSemanticRevision(args)).toEqual(replacement);
+		expect(inspect).toHaveBeenCalledTimes(1);
+		expect(save).toHaveBeenCalledTimes(2);
+		expect(replacement.segmentElements[0].pictures[0].source.sourceIn).toBe(4);
+		expect(replacement.segmentElements[0].pictures[1]).toEqual(
+			v1.segmentElements[0].pictures[1],
+		);
+		expect(replacement.segmentElements[2]).toEqual(v1.segmentElements[2]);
+		expect(saved()[2].tracks.overlay).toEqual(live.tracks.overlay);
+		expect(saved()[2].tracks.audio).toEqual(live.tracks.audio);
+		expect(saved()[1].tracks.main.elements).toEqual(live.tracks.main.elements);
+
+		const edited = savedVersion({
+			receipt: replacement,
+			scene: saved()[2],
+			arrangement: plan,
+			number: 2,
+		});
+		const fill = structuredClone(plan);
+		fill.revision++;
+		const gap = fill.segments[1];
+		const inserted = picture({ id: "fish", targetId: "target1", start: 1 });
+		assets.push({
+			...assets[0],
+			id: "editor-fish",
+			name: "fish.mp4",
+			adSource: {
+				sourceUrl: "/source/fish",
+				key: "/source/fish",
+				sourceAssetId: inserted.source.assetId,
+				sourceName: inserted.source.sourceName,
+				skuId: fill.copy.skuId,
+				offset: 0,
+			},
+		});
+		gap.selection.pictures = [inserted];
+		gap.selection.coverage = [
+			{ targetId: "target1", status: "covered", pictureIds: [inserted.id] },
+		];
+		gap.pictures = [
+			{
+				pictureId: inserted.id,
+				timeline: {
+					startSec: gap.timeline.startSec,
+					endSec: gap.timeline.startSec + 0.5,
+				},
+			},
+		];
+		const receipt = await publishSemanticRevision({
+			...args,
+			baseline: edited,
+			source: edited,
+			arrangement: fill,
+			operationId: "fill",
+			sceneId: "filled",
+			scope: { kind: "picture", segmentId: gap.id },
+		});
+		expect(receipt.segmentElements[1].pictures).toHaveLength(1);
+		expect(receipt.segmentElements[1].subtitles).toEqual(
+			v1.segmentElements[1].subtitles,
+		);
+		expect(receipt.segmentElements[2]).toEqual(v1.segmentElements[2]);
+		expect(edited.segmentElements[1].pictures).toEqual([]);
+		const latest = savedVersion({
+			receipt,
+			scene: saved()[3],
+			arrangement: fill,
+			number: 3,
+		});
+		const fromV1 = structuredClone(fill);
+		fromV1.revision++;
+		fromV1.segments[0].selection.pictures[0] =
+			write.arrangement.segments[0].selection.pictures[0];
+		const fromHistory = await publishSemanticRevision({
+			...args,
+			baseline: latest,
+			source: latest,
+			reference: source,
+			arrangement: fromV1,
+			sceneId: "quoted-history",
+			operationId: "reference",
+		});
+		expect(fromHistory.segmentElements[0].pictures[0].source).toEqual(
+			target.source,
+		);
+		expect(inspect).toHaveBeenCalledTimes(2);
+		const unsafe = structuredClone(plan);
+		unsafe.segments[0].pictures[1].timeline = { startSec: 0.6, endSec: 1.1 };
+		await expect(
+			publishSemanticRevision({
+				...args,
+				arrangement: unsafe,
+				sceneId: "other-moved",
+				operationId: "scope",
+			}),
+		).rejects.toThrow("会改动其他已采用画面");
+		await expect(
+			publishSemanticRevision({
+				...args,
+				baseline: { ...baseline, revision: "stale" },
+				sceneId: "danger",
+				operationId: "stale",
+			}),
+		).rejects.toThrow("时间线已被修改");
+		expect(save).toHaveBeenCalledTimes(4);
+	});
+
+	test("copy edit keeps unaffected caption element identities when their manuscript offsets shift", async () => {
+		const { write, save, saved } = fixture();
+		const before = await generateSemanticTimeline(write);
+		const source = savedVersion({
+			receipt: before,
+			scene: saved()[1],
+			arrangement: write.arrangement,
+			number: 1,
+		});
+		const next = structuredClone(write.arrangement);
+		next.revision++;
+		next.copy.revision++;
+		next.copy.text = "看" + next.copy.text;
+		next.segments.forEach((segment, index) => {
+			segment.selection.copyRevision = next.copy.revision;
+			segment.range = {
+				start: segment.range.start + (index === 0 ? 0 : 1),
+				end: segment.range.end + 1,
+			};
+			segment.text = next.copy.text.slice(
+				segment.range.start,
+				segment.range.end,
+			);
+			segment.subtitles[0] = { ...segment.subtitles[0], range: segment.range };
+		});
+		const inspect = mock(write.resolveClip);
+		const receipt = await publishSemanticRevision({
+			editor: write.editor,
+			source,
+			baseline: source,
+			arrangement: next,
+			sceneId: "copy",
+			operationId: "revise",
+			mediaTaskId: write.mediaTaskId,
+			resolveClip: inspect,
+			scope: { kind: "copy", segmentIds: [next.segments[0].id] },
+		});
+		expect(receipt.shots[0].subtitles?.[0].text).toBe(next.segments[0].text);
+		expect(receipt.segmentElements[2].subtitles[0]).toEqual({
+			...before.segmentElements[2].subtitles[0],
+			range: next.segments[2].range,
+		});
+		expect(receipt.segmentElements[2].pictures).toEqual(
+			before.segmentElements[2].pictures,
+		);
+		expect(inspect).not.toHaveBeenCalled();
+		expect(save).toHaveBeenCalledTimes(2);
+	});
+
+	test("historical restore clones the old saved snapshot, and identifies an unavailable source without publishing", async () => {
+		const { write, save, saved, assets } = fixture();
+		const generated = await generateSemanticTimeline(write);
+		const v1 = savedVersion({
+			receipt: generated,
+			scene: saved()[1],
+			arrangement: write.arrangement,
+			number: 1,
+		});
+		const plan = structuredClone(write.arrangement);
+		plan.revision++;
+		const { editor } = write;
+		const inspect = mock(write.resolveClip);
+		const run = {
+			editor,
+			baseline: v1,
+			source: v1,
+			arrangement: plan,
+			sceneId: "restored",
+			operationId: "restore",
+			mediaTaskId: write.mediaTaskId,
+			kind: "restore" as const,
+			resolveClip: inspect,
+		};
+		const restored = await publishSemanticRevision(run);
+		expect(restored.segmentElements).toEqual(generated.segmentElements);
+		expect(restored.generation.settings).toEqual(v1.snapshot.settings);
+		expect(inspect).not.toHaveBeenCalled();
+		expect(save).toHaveBeenCalledTimes(2);
+		assets.splice(0, 1);
+		await expect(
+			publishSemanticRevision({
+				...run,
+				sceneId: "unavailable",
+				operationId: "missing",
+				resolveClip: async () => {
+					throw new Error("gone");
+				},
+			}),
+		).rejects.toThrow("0.00 秒处的「a.mp4」");
+		expect(save).toHaveBeenCalledTimes(2);
+		expect(saved().map(({ id }) => id)).toContain("restored");
+	});
+
+	test("manual changes during source reads keep the current scene and prevent stale publication", async () => {
+		const { write, picture, save, saved, current } = fixture();
+		const { editor } = write;
+		const receipt = await generateSemanticTimeline(write);
+		const source = savedVersion({
+			receipt,
+			scene: saved()[1],
+			arrangement: write.arrangement,
+			number: 1,
+		});
+		const next = structuredClone(write.arrangement);
+		next.revision++;
+		next.segments[0].selection.pictures[0] = picture({
+			id: "a",
+			targetId: "target0",
+			start: 3,
+		});
+		const operation = publishSemanticRevision({
+			editor,
+			source,
+			baseline: source,
+			mediaTaskId: write.mediaTaskId,
+			arrangement: next,
+			sceneId: "stale-edit",
+			operationId: "stale-after-read",
+			scope: {
+				kind: "picture",
+				segmentId: next.segments[0].id,
+				elementId: receipt.segmentElements[0].pictures[0].elementId,
+			},
+			resolveClip: async (candidate) => {
+				const live = current()[1];
+				const changed = {
+					...live,
+					tracks: {
+						...live.tracks,
+						main: { ...live.tracks.main, muted: true },
+					},
+				};
+				editor.scenes.setScenes({
+					scenes: [current()[0], changed],
+					activeSceneId: live.id,
+				});
+				return write.resolveClip(candidate);
+			},
+		});
+		await expect(operation).rejects.toThrow("时间线已被修改");
+		expect(current()[1].tracks.main.muted).toBe(true);
+		expect(current()).toHaveLength(2);
+		expect(save).toHaveBeenCalledTimes(1);
 	});
 });

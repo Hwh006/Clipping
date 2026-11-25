@@ -61,6 +61,7 @@ export interface WaitingSlot {
 	field:
 		| "detail"
 		| "historyShot"
+		| "semanticTarget"
 		| "multiProject"
 		| "storyboard"
 		| "projectName"
@@ -73,6 +74,7 @@ export interface WaitingSlot {
 	request: string;
 	shotChoiceBase?: { taskId: string; revision: number };
 	historyChoice?: { taskId: string; revision: number; version: number; source: string; target: string; side: "source" | "target" };
+	semanticChoice?: { taskId: string; revision: string; version: number; side: "source" | "target" | "copy"; targetElementId?: string };
 	modelField?: string;
 	choices?: SlotChoice[];
 }

@@ -17,9 +17,11 @@ export class MediaManager {
 	async addMediaAsset({
 		projectId,
 		asset,
+		updateProjectFrameRate = true,
 	}: {
 		projectId: string;
 		asset: Omit<MediaAsset, "id">;
+		updateProjectFrameRate?: boolean;
 	}): Promise<MediaAsset | null> {
 		const newAsset: MediaAsset = {
 			...asset,
@@ -31,9 +33,10 @@ export class MediaManager {
 
 		try {
 			await storageService.saveMediaAsset({ projectId, mediaAsset: newAsset });
-			this.editor.project.ratchetFpsForImportedMedia({
-				importedAssets: [newAsset],
-			});
+			if (updateProjectFrameRate)
+				this.editor.project.ratchetFpsForImportedMedia({
+					importedAssets: [newAsset],
+				});
 			return newAsset;
 		} catch (error) {
 			console.error("Failed to save media asset:", error);

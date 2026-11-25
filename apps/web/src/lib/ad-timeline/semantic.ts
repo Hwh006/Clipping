@@ -1,10 +1,6 @@
-import { api } from "@/components/editor/ad-library/client";
 import type { EditorCore } from "@/core";
 import type { MediaAsset } from "@/media/types";
-import {
-	buildElementFromMedia,
-	buildTextElement,
-} from "@/timeline/element-utils";
+import type { TProjectSettings } from "@/project/types";
 import { buildDefaultScene } from "@/timeline/scenes";
 import type {
 	SceneTracks,
@@ -13,12 +9,11 @@ import type {
 	VideoElement,
 } from "@/timeline/types";
 import { generateUUID } from "@/utils/id";
-import { mediaTimeFromSeconds, roundMediaTime, TICKS_PER_SECOND } from "@/wasm";
+import { TICKS_PER_SECOND } from "@/wasm";
 import {
 	validateSemanticArrangement,
 	type SemanticArrangement,
 	type SemanticVideoVersion,
-	type VerifiedPicture,
 } from "../../../../../rust/ad-script/semantic-cut";
 import {
 	durationConflict,
@@ -26,33 +21,36 @@ import {
 } from "../../../../../rust/ad-script/duration-constraint";
 import { validateSemanticReady } from "../../../../../rust/ad-script/semantic-timeline";
 import { publishAdTimeline } from "./index";
-import { checkProject, importAdClip } from "./media";
+import { checkProject } from "./media";
+import {
+	buildSemanticPicture,
+	buildSemanticSubtitle,
+	importSemanticPicture,
+	semanticTick,
+	type SemanticClipProvider,
+} from "./semantic-elements";
 import { describeScene, timelineRevision } from "./receipt";
-import type {
-	AdTimelineClip,
-	AdTimelineReceipt,
-	SemanticGenerationMarker,
-} from "./types";
+import type { AdTimelineReceipt, SemanticGenerationMarker } from "./types";
 
 export type SemanticTimelineReceipt = Omit<AdTimelineReceipt, "generation"> & {
 	generation: SemanticGenerationMarker;
 	segmentElements: SemanticVideoVersion<unknown>["segmentElements"];
 };
 
-const tick = 1 / TICKS_PER_SECOND;
-const timingTolerance = 1.5 * tick;
-const mediaTime = (seconds: number) => mediaTimeFromSeconds({ seconds });
+const timingTolerance = 1.5 * semanticTick;
 
 export function readSemanticTimeline({
 	scene,
 	arrangement,
 	operationId,
 	assets = [],
+	liveRevision,
 }: {
 	scene: TScene;
 	arrangement: SemanticArrangement;
 	operationId: string;
 	assets?: MediaAsset[];
+	liveRevision?: string;
 }): SemanticTimelineReceipt {
 	const marker = scene.tracks.main.adSemanticGeneration;
 	const revision = timelineRevision(scene.tracks);
@@ -63,13 +61,15 @@ export function readSemanticTimeline({
 		marker.copyRevision !== arrangement.copy.revision ||
 		marker.arrangementRevision !== arrangement.revision ||
 		marker.operationId !== operationId ||
-		marker.revision !== revision ||
+		(liveRevision ?? marker.revision) !== revision ||
 		scene.tracks.main.adSkuId !== arrangement.copy.skuId
 	)
 		throw new Error("已保存时间线的操作、编排或修订不匹配，请核对生成结果。");
 	const text = scene.tracks.overlay.flatMap((track) =>
 		track.type === "text"
-			? track.elements.filter((element) => element.ad?.role === "subtitle")
+			? track.elements.filter(
+					(element) => element.ad?.role === "subtitle" && element.ad.copyRange,
+				)
 			: [],
 	);
 	const pictureCount = arrangement.segments.reduce(
@@ -81,7 +81,9 @@ export function readSemanticTimeline({
 		0,
 	);
 	if (
-		scene.tracks.main.elements.length !== pictureCount ||
+		scene.tracks.main.elements.filter(
+			(element) => element.ad?.role === "picture" && element.ad.pictureId,
+		).length !== pictureCount ||
 		text.length !== subtitleCount
 	)
 		throw new Error("已保存时间线的素材或字幕数量与编排不一致。");
@@ -91,13 +93,15 @@ export function readSemanticTimeline({
 			const selected = segment.selection.pictures[index];
 			const element = scene.tracks.main.elements.find(
 				(item) =>
-					item.ad?.rowId === segment.id &&
+					item.ad?.role === "picture" &&
+					item.ad.rowId === segment.id &&
 					item.ad.pictureId === picture.pictureId,
 			);
 			if (
 				!element ||
 				element.type !== "video" ||
 				element.ad?.clipId !== selected.source.clipId ||
+				(element.retime && element.retime.rate !== 1) ||
 				seen.has(element.id)
 			)
 				throw new Error(
@@ -107,6 +111,7 @@ export function readSemanticTimeline({
 			if (
 				asset &&
 				(asset.adSource?.sourceAssetId !== selected.source.assetId ||
+					asset.adSource?.skuId !== selected.source.skuId ||
 					asset.adSource?.offset !== 0)
 			)
 				throw new Error(
@@ -124,7 +129,7 @@ export function readSemanticTimeline({
 				Math.abs(endSec - picture.timeline.endSec) > timingTolerance ||
 				selected.evidence.some(
 					({ frameAtSec }) =>
-						frameAtSec < sourceIn - tick || frameAtSec >= sourceOut,
+						frameAtSec < sourceIn - semanticTick || frameAtSec >= sourceOut,
 				)
 			)
 				throw new Error(
@@ -177,11 +182,16 @@ export function readSemanticTimeline({
 			duration: segment.timeline.endSec - segment.timeline.startSec,
 			gap: !segment.pictures.length,
 			queryFailed: false,
-			segments:
-				shot?.segments.map((el, i) => ({
-					...el,
-					sourceName: segment.selection.pictures[i].source.sourceName,
-				})) ?? [],
+			segments: segmentElements[index].pictures.flatMap(
+				({ elementId, source }) => {
+					const actualPicture = shot?.segments.find(
+						(element) => element.elementId === elementId,
+					);
+					return actualPicture
+						? [{ ...actualPicture, sourceName: source.sourceName }]
+						: [];
+				},
+			),
 			subtitles: segmentElements[index].subtitles.map(
 				({ elementId, range, timeline }) => ({
 					elementId,
@@ -201,8 +211,10 @@ export function readSemanticTimeline({
 	};
 }
 
-interface GenerateSemanticTimelineInput {
-	editor: EditorCore;
+interface GenerateSemanticTimelineInput extends Omit<
+	SemanticClipProvider,
+	"projectId" | "updateProjectFrameRate"
+> {
 	sceneId: string;
 	operationId: string;
 	arrangement: SemanticArrangement;
@@ -213,12 +225,8 @@ interface GenerateSemanticTimelineInput {
 		arrangementRevision: number;
 		durationConstraint?: DurationConstraint;
 	};
-	mediaTaskId: string;
-	excludedAssetIds?: string[];
 	title?: string;
 	audioTracks?: SceneTracks["audio"];
-	signal?: AbortSignal;
-	resolveClip?: (picture: VerifiedPicture) => Promise<AdTimelineClip>;
 }
 
 const pending = new Map<
@@ -239,15 +247,37 @@ export async function generateSemanticTimeline(
 		arrangement.revision !== expected.arrangementRevision
 	)
 		throw new Error("文案直剪的项目、任务或编排修订已改变，请重新核对。");
-	checkProject({ editor, projectId: arrangement.projectId });
-	const key = JSON.stringify([arrangement.projectId, sceneId]);
+	return runSemanticSceneOperation({
+		editor,
+		projectId: arrangement.projectId,
+		sceneId,
+		operationId,
+		execute: () => writeSemanticTimeline(input),
+	});
+}
+
+export function runSemanticSceneOperation({
+	editor,
+	projectId,
+	sceneId,
+	operationId,
+	execute,
+}: {
+	editor: EditorCore;
+	projectId: string;
+	sceneId: string;
+	operationId: string;
+	execute: () => Promise<SemanticTimelineReceipt>;
+}): Promise<SemanticTimelineReceipt> {
+	checkProject({ editor, projectId });
+	const key = JSON.stringify([projectId, sceneId]);
 	const existing = pending.get(key);
 	if (existing) {
 		if (existing.operationId !== operationId)
 			throw new Error("该场景正在由另一项操作写入。");
 		return existing.job;
 	}
-	const job = writeSemanticTimeline(input).finally(() => pending.delete(key));
+	const job = execute().finally(() => pending.delete(key));
 	pending.set(key, { operationId, job });
 	return job;
 }
@@ -302,119 +332,40 @@ async function writeSemanticTimeline({
 	const canvas = settings.canvasSize;
 	const pictures: VideoElement[] = [];
 	const subtitles: TextElement[] = [];
+	const provider = {
+		editor,
+		projectId,
+		mediaTaskId,
+		excludedAssetIds,
+		signal,
+		resolveClip,
+	};
 	for (const segment of arrangement.segments) {
-		for (const [index, planned] of segment.pictures.entries()) {
+		for (const [index, placement] of segment.pictures.entries()) {
 			const picture = segment.selection.pictures[index];
-			const { source } = picture;
-			const clip = resolveClip
-				? await resolveClip(picture)
-				: (
-						await api.command<{ clip: AdTimelineClip }>({
-							projectId,
-							name: "inspect_semantic_picture",
-							input: {
-								taskId: mediaTaskId,
-								skuId: copy.skuId,
-								excludedAssetIds,
-								source,
-							},
-							signal,
-						})
-					).clip;
-			if (
-				!clip ||
-				clip.outputKind !== "clip_index" ||
-				!clip.sourceUrl ||
-				clip.id !== source.clipId ||
-				clip.skuId !== source.skuId ||
-				clip.sourceAssetId !== source.assetId ||
-				clip.sourceIn !== source.sourceIn ||
-				clip.sourceOut !== source.sourceOut
-			)
-				throw new Error(`采用片段 ${picture.id} 的原片、时码或规格已改变。`);
-			const asset = await importAdClip({ editor, projectId, clip, signal });
-			if (
-				asset.adSource?.offset !== 0 ||
-				asset.adSource.sourceAssetId !== source.assetId ||
-				!asset.duration
-			)
-				throw new Error(`未能核对「${source.sourceName}」的完整已导入原片。`);
-			const sourceDuration = mediaTime(asset.duration);
-			const trimStart = mediaTime(source.sourceIn);
-			const startTime = mediaTime(planned.timeline.startSec);
-			const duration = roundMediaTime({
-				time: mediaTime(planned.timeline.endSec) - startTime,
+			const { asset, tags } = await importSemanticPicture({
+				provider,
+				picture,
 			});
-			const trimEnd = roundMediaTime({
-				time: sourceDuration - trimStart - duration,
-			});
-			if (
-				duration <= 0 ||
-				trimEnd < 0 ||
-				picture.evidence.some(
-					({ frameAtSec }) =>
-						frameAtSec < trimStart / TICKS_PER_SECOND - tick ||
-						frameAtSec >= (trimStart + duration) / TICKS_PER_SECOND,
-				)
-			)
-				throw new Error(
-					`「${source.sourceName}」的可解码区间无法保留采用片段及证据。`,
-				);
-			const base = buildElementFromMedia({
-				mediaId: asset.id,
-				mediaType: "video",
-				name: picture.description,
-				duration: sourceDuration,
-				startTime,
-			});
-			if (base.type !== "video") throw new Error("视频轨元素无效。");
-			pictures.push({
-				...base,
-				id: generateUUID(),
-				trimStart,
-				trimEnd,
-				duration,
-				ad: {
-					role: "picture",
+			pictures.push(
+				buildSemanticPicture({
+					picture,
 					rowId: segment.id,
-					pictureId: picture.id,
-					clipId: clip.id,
-					tags: clip.tags,
-				},
-			});
+					timeline: placement.timeline,
+					asset,
+					tags,
+				}),
+			);
 		}
-		for (const { range, timeline } of segment.subtitles) {
-			const content = copy.text.slice(range.start, range.end);
-			const startTime = mediaTime(timeline.startSec);
-			const duration = roundMediaTime({
-				time: mediaTime(timeline.endSec) - startTime,
-			});
-			if (duration <= 0)
-				throw new Error(`文案段 ${segment.id} 的字幕时间窗过短。`);
-			const subtitle = buildTextElement({
-				startTime,
-				raw: {
-					name: `字幕 · ${content}`,
-					duration,
-					params: {
-						content,
-						fontSize: Math.min(4.5, (canvas.width / canvas.height) * 6.2),
-						fontFamily: "Arial",
-						color: "#ffffff",
-						fontWeight: "bold",
-						"background.enabled": true,
-						"background.color": "#151515",
-						"transform.positionY": canvas.height * 0.31,
-					},
-				},
-			});
-			if (subtitle.type !== "text") throw new Error("字幕轨元素无效。");
-			subtitles.push({
-				...subtitle,
-				id: generateUUID(),
-				ad: { role: "subtitle", rowId: segment.id, copyRange: range },
-			});
-		}
+		for (const card of segment.subtitles)
+			subtitles.push(
+				buildSemanticSubtitle({
+					card,
+					content: copy.text.slice(card.range.start, card.range.end),
+					rowId: segment.id,
+					canvas,
+				}),
+			);
 	}
 	signal?.throwIfAborted();
 	checkProject({ editor, projectId });
@@ -443,6 +394,29 @@ async function writeSemanticTimeline({
 		},
 	];
 	scene.tracks.audio = audioTracks;
+	return publishSemanticScene({
+		editor,
+		scene,
+		arrangement,
+		operationId,
+		settings,
+	});
+}
+
+export async function publishSemanticScene({
+	editor,
+	scene,
+	arrangement,
+	operationId,
+	settings,
+}: {
+	editor: EditorCore;
+	scene: TScene;
+	arrangement: SemanticArrangement;
+	operationId: string;
+	settings: TProjectSettings;
+}) {
+	const { projectId, taskId, copy } = arrangement;
 	const revision = timelineRevision(scene.tracks);
 	scene.tracks = {
 		...scene.tracks,
@@ -450,7 +424,7 @@ async function writeSemanticTimeline({
 			...scene.tracks.main,
 			adSemanticGeneration: {
 				projectId,
-				taskId: arrangement.taskId,
+				taskId,
 				copyRevision: copy.revision,
 				arrangementRevision: arrangement.revision,
 				operationId,
@@ -459,12 +433,11 @@ async function writeSemanticTimeline({
 			},
 		},
 	};
-	const assets = editor.media.getAssets();
 	const receipt = readSemanticTimeline({
 		scene,
 		arrangement,
 		operationId,
-		assets,
+		assets: editor.media.getAssets(),
 	});
 	await publishAdTimeline({ editor, scene, seek: 0 });
 	return receipt;

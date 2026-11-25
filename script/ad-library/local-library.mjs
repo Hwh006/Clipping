@@ -373,7 +373,7 @@ async function openLibrary() {
 	}
 	async function selectSegment(body, projectId, signal, aiProfile) {
 		const scope = semanticScope(body, projectId);
-		const { segment, manuscript, copyRevision, contextSegments, window } = body;
+		const { segment, manuscript, copyRevision, contextSegments, window, replaceSource } = body;
 		const taskId = body.productionTaskId ?? scope.taskId;
 		if (typeof taskId !== "string" || !taskId.trim() || taskId.length > 256 ||
 			!Number.isSafeInteger(copyRevision) || copyRevision < 0 ||
@@ -391,7 +391,10 @@ async function openLibrary() {
 				target.tags.some((tag) => typeof tag !== "string" || !tag.trim())) ||
 			new Set(segment.targets.map(({ id }) => id)).size !== segment.targets.length ||
 			(contextSegments != null && (!Array.isArray(contextSegments) || contextSegments.length > 150)) ||
-			(window != null && (!Number.isFinite(window.startSec) || !Number.isFinite(window.endSec) || window.startSec < 0 || window.endSec <= window.startSec)))
+			(window != null && (!Number.isFinite(window.startSec) || !Number.isFinite(window.endSec) || window.startSec < 0 || window.endSec <= window.startSec)) ||
+			(replaceSource != null && (typeof replaceSource.assetId !== "string" || !replaceSource.assetId.trim() ||
+				!Number.isFinite(replaceSource.sourceIn) || !Number.isFinite(replaceSource.sourceOut) ||
+				replaceSource.sourceIn < 0 || replaceSource.sourceOut <= replaceSource.sourceIn)))
 			throw error("采用稿范围、段修订或画面目标不完整。", 422);
 		const key = [projectId, taskId, segment.id];
 		const activeKey = JSON.stringify(key);
@@ -400,17 +403,22 @@ async function openLibrary() {
 		try {
 			const skill = activateDialogueSkill("clip-selection", "v3.2");
 			const profile = await media.execute(library, "getMediaProfile", {}, { aiProfile });
-			const inputHash = createHash("sha256").update(JSON.stringify([scope, copyRevision, manuscript, segment, contextSegments, window,
+			const inputHash = createHash("sha256").update(JSON.stringify([scope, copyRevision, manuscript, segment, contextSegments, window, replaceSource,
 				skill.version, skill.body, profile.modelId, profile.aiRevision])).digest("hex");
 			const past = loadSemanticSelection.get(...key, inputHash);
 			const result = await selectSemanticSegment({
-				scope: { projectId, taskId, copyRevision }, segment, manuscript, contextSegments, window, signal, skill,
+				scope: { projectId, taskId, copyRevision }, segment, manuscript, contextSegments, window, replaceSource, signal, skill,
 				prior: past ? JSON.parse(past.receipt) : undefined,
 				checkpoint: (receipt) => saveSemanticSelection.run(...key, inputHash, JSON.stringify(receipt)),
 				search: ({ terms, tags, signal }) => command("clip_search", { ...scope, terms, tags }, projectId, signal),
 				readFrames: ({ asset, times, supplement, window, signal }) => readSelectionFrames({ ...scope,
 					assetId: asset.assetId, publishedRunId: asset.publishedRunId, times, supplement, window }, projectId, signal),
-				inspect: (index, source) => inspectSemanticSource(index, source, projectId),
+				inspect: (index, source) => {
+					if (replaceSource && source.assetId === replaceSource.assetId &&
+						Math.abs(source.sourceIn - replaceSource.sourceIn) < 1e-6 && Math.abs(source.sourceOut - replaceSource.sourceOut) < 1e-6)
+						throw Object.assign(error("请采用不同于待替换区间的画面。", 422), { code: "INVALID_SELECTION" });
+					return inspectSemanticSource(index, source, projectId);
+				},
 				decide: (args) => requestLunaStructured({ ...args, profile, schemaName: "semantic_segment_step",
 					resolveDeepSeekKey: async (reference) => (await deepseekCredential(reference)).key }),
 			});

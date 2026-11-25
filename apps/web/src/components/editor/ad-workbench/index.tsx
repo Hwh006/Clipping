@@ -122,6 +122,8 @@ import { ChatSidebar, type ChatTurn } from "./chat-sidebar";
 import { dispatchProjectChat, resumeProjectChat } from "./project-chat";
 import { handleSemanticChat } from "./semantic-chat";
 import { executeSemanticRun } from "./semantic-run";
+import { handleSemanticRevisionChat } from "./semantic-revision-chat";
+import { executeSemanticRevision } from "./semantic-revision-run";
 import { describeSemanticVersion, readSemanticRun, readSemanticVersion, type SavedSemanticVersion, type SemanticCard } from "./semantic-ledger";
 import "./workbench.css";
 
@@ -1827,6 +1829,8 @@ export function AdWorkbench({
 		images,
 		pendingBrief,
 		selectedSlot,
+		semanticCards,
+		semanticProposal,
 		targetProjectId: scope,
 		targetProjectName,
 		runId,
@@ -1853,6 +1857,11 @@ export function AdWorkbench({
 					await reload();
 					return projectReply;
 				}
+				const revision = await handleSemanticRevisionChat({
+					turn: { message, messageId, chatId, targetProjectId: scope, signal: activeSignal, selectedSlot, semanticCards, semanticProposal },
+					editor, engine, status: setStatus,
+				});
+				if (revision) return revision;
 				const preview = previewTimelineRequest(message);
 				const fixed = copyReply === undefined && !preview ? fixedChatPlan(message) : undefined;
 				if (fixed?.action === "unsupported" || fixed?.action === "export_guide")
@@ -3075,7 +3084,7 @@ export function AdWorkbench({
 		if (semantic) {
 			if (semantic.chatId !== chatId || sourceProjectId !== projectId) throw Error("请在这个对话的目标项目中恢复文案直剪。");
 			return work({ label: "正在恢复文案直剪…", aiOperationId: sourceId, external: signal,
-				fn: (activeSignal) => executeSemanticRun({ run: semantic, editor, signal: activeSignal, status: setStatus }) });
+				fn: (activeSignal) => (semantic.edit ? executeSemanticRevision : executeSemanticRun)({ run: semantic, editor, signal: activeSignal, status: setStatus }) });
 		}
 		const checkpoint = await readDraftCheckpoint(sourceId);
 		if (!checkpoint) return work({ label: "正在核对项目任务…", external: signal, fn: async (activeSignal) => {

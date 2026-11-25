@@ -1,0 +1,442 @@
+import { expect, test } from "bun:test";
+import {
+	historicalPictureSelection,
+	locateSemanticPictureEdit,
+	planSemanticPictureEdit,
+	semanticPictureEditSearch,
+	type SemanticPictureEditTarget,
+} from "./semantic-picture-edit";
+import {
+	SEMANTIC_CUT_FORMAT,
+	type ArrangedSegment,
+	type SegmentSelection,
+	type SemanticVideoVersion,
+	type VerifiedPicture,
+} from "./semantic-cut";
+
+const copy = {
+	text: "厨剪处理鸡肉鱼蟹。\n另一次剪蟹真方便。",
+	skuId: "sku",
+	revision: 1,
+	source: "user" as const,
+	retain: [],
+};
+
+function picture({
+	id,
+	targetIds,
+	duration = 2,
+	description,
+}: {
+	id: string;
+	targetIds: string[];
+	duration?: number;
+	description?: string;
+}): VerifiedPicture {
+	const identity = { assetId: "asset-" + id, publishedRunId: "pub-" + id };
+	return {
+		id,
+		targetIds,
+		description: description ?? id,
+		reason: "已验证完整画面",
+		source: {
+			...identity,
+			sourceName: `${id}.MP4`,
+			skuId: copy.skuId,
+			clipId: `clip-${id}`,
+			sourceFingerprint: `fingerprint-${id}`,
+			sourceIn: 6,
+			sourceOut: 6 + duration,
+		},
+		evidence: [
+			{
+				...identity,
+				id: 1,
+				frameRef: "frame",
+				requestedAtSec: 6,
+				frameAtSec: 6,
+			},
+		],
+	};
+}
+
+function fixture(): SemanticVideoVersion<null> {
+	const offset = copy.text.indexOf("另");
+	const specs = [
+		{
+			id: "food",
+			start: 0,
+			end: 7,
+			range: { start: 0, end: offset },
+			positions: [0, 4],
+			pictures: [
+				picture({
+					id: "chicken",
+					targetIds: ["chicken"],
+					description: "剪切整鸡",
+				}),
+				picture({ id: "crab", targetIds: ["crab"], description: "剪开蟹壳" }),
+			],
+			goals: [
+				["chicken", "剪鸡"],
+				["fish", "剪鱼"],
+				["crab", "剪蟹"],
+			],
+		},
+		{
+			id: "close",
+			start: 7,
+			end: 9,
+			range: { start: offset, end: copy.text.length },
+			positions: [7],
+			pictures: [
+				picture({
+					id: "another-crab",
+					targetIds: ["second-crab"],
+					description: "剪断蟹腿",
+				}),
+			],
+			goals: [["second-crab", "剪蟹"]],
+		},
+	];
+	const segments = specs.map(
+		({
+			id,
+			start,
+			end,
+			range,
+			positions,
+			pictures,
+			goals,
+		}): ArrangedSegment => {
+			const timeline = {
+				startSec: start,
+				endSec: end,
+				basis: "estimated" as const,
+			};
+			return {
+				id,
+				range,
+				text: copy.text.slice(range.start, range.end),
+				meaning: id === "food" ? "食材操作" : "使用感受",
+				criteriaRevision: 1,
+				targets: goals.map(([targetId, description]) => ({
+					id: targetId,
+					description,
+					level: "must",
+					tags: [],
+				})),
+				timeline,
+				subtitles: [{ range, timeline }],
+				pictures: pictures.map(({ id }, index) => ({
+					pictureId: id,
+					timeline: {
+						startSec: positions[index],
+						endSec: positions[index] + 2,
+					},
+				})),
+				selection: {
+					projectId: "project",
+					taskId: "task",
+					copyRevision: copy.revision,
+					segmentId: id,
+					criteriaRevision: 1,
+					publishRevision: "catalog",
+					pictures,
+					coverage: goals.map(([targetId]) => {
+						const item = pictures.find(({ targetIds }) =>
+							targetIds.includes(targetId),
+						);
+						return item
+							? { targetId, status: "covered" as const, pictureIds: [item.id] }
+							: {
+									targetId,
+									status: "missing" as const,
+									detail: "未找到真实剪鱼",
+								};
+					}),
+				},
+			};
+		},
+	);
+	const arrangement = {
+		format: SEMANTIC_CUT_FORMAT,
+		projectId: "project",
+		taskId: "task",
+		revision: 1,
+		copy,
+		segments,
+	} as const;
+	return {
+		...arrangement,
+		arrangement,
+		format: SEMANTIC_CUT_FORMAT,
+		number: 2,
+		operationId: "operation",
+		sceneId: "scene",
+		revision: "stored-scene",
+		createdAt: 0,
+		snapshot: null,
+		segmentElements: segments.map((segment) => ({
+			segmentId: segment.id,
+			pictures: segment.pictures.map(({ pictureId, timeline }, index) => ({
+				pictureId,
+				timeline,
+				elementId: `element-${pictureId}`,
+				source: segment.selection.pictures[index].source,
+			})),
+			subtitles: segment.subtitles.map((item) => ({
+				...item,
+				elementId: `sub-${segment.id}`,
+			})),
+		})),
+	};
+}
+
+function answer({
+	version,
+	target,
+	duration,
+	id = "candidate",
+}: {
+	version: ReturnType<typeof fixture>;
+	target: SemanticPictureEditTarget;
+	duration: number;
+	id?: string;
+}): SegmentSelection {
+	const { segment } = semanticPictureEditSearch({ version, target });
+	const targetIds = segment.targets.map(({ id }) => id);
+	return {
+		projectId: version.arrangement.projectId,
+		taskId: version.arrangement.taskId,
+		segmentId: segment.id,
+		criteriaRevision: segment.criteriaRevision,
+		copyRevision: copy.revision,
+		publishRevision: "new-catalog",
+		pictures: [picture({ id, targetIds, duration })],
+		coverage: targetIds.map((targetId) => ({
+			targetId,
+			status: "covered",
+			pictureIds: [id],
+		})),
+	};
+}
+
+test("同一描述有两条时返回各自的真实元素和时码，缺鱼时不会定位到别的食材", () => {
+	const version = fixture();
+	const matches = locateSemanticPictureEdit({
+		version,
+		kind: "replace",
+		query: "剪螃蟹",
+	});
+	expect(matches.map(({ timeline }) => timeline.startSec)).toEqual([4, 7]);
+	expect(
+		locateSemanticPictureEdit({
+			version,
+			kind: "replace",
+			query: "剪蟹",
+			atSec: 5,
+		})[0],
+	).toMatchObject({ elementId: "element-crab", description: "剪开蟹壳" });
+	expect(
+		locateSemanticPictureEdit({ version, kind: "replace", query: "剪鱼" }),
+	).toEqual([]);
+	expect(
+		locateSemanticPictureEdit({ version, kind: "fill", query: "剪蟹" }),
+	).toEqual([]);
+});
+
+test("同窗换片只替换目标来源，未授权写入的方案可重复计算", () => {
+	const version = fixture();
+	const before = structuredClone(version);
+	const target = locateSemanticPictureEdit({
+		version,
+		kind: "replace",
+		elementId: "element-crab",
+	})[0];
+	const selection = answer({ version, target, duration: 2 });
+	const proposed = planSemanticPictureEdit({
+		version,
+		target,
+		selection,
+		requestedSeconds: 2,
+	});
+	expect(proposed.changes).toEqual({
+		segmentId: "food",
+		pictureIds: ["crab"],
+		elementId: "element-crab",
+	});
+	expect(proposed.arrangement.revision).toBe(2);
+	expect(proposed.arrangement.segments[0].criteriaRevision).toBeGreaterThan(
+		version.number,
+	);
+	expect(proposed.arrangement.segments[0].selection.criteriaRevision).toBe(
+		selection.criteriaRevision,
+	);
+	expect(proposed.arrangement.segments[0].pictures).toEqual(
+		version.arrangement.segments[0].pictures,
+	);
+	expect(proposed.arrangement.segments[0].subtitles).toEqual(
+		version.arrangement.segments[0].subtitles,
+	);
+	expect(proposed.arrangement.segments[0].selection.pictures[0]).toEqual(
+		version.arrangement.segments[0].selection.pictures[0],
+	);
+	expect(
+		proposed.arrangement.segments[0].selection.pictures[1].source.sourceName,
+	).toBe("candidate.MP4");
+	expect(proposed.arrangement.segments[1]).toBe(
+		version.arrangement.segments[1],
+	);
+	expect(version).toEqual(before);
+	expect(planSemanticPictureEdit({ version, target, selection })).toEqual(
+		proposed,
+	);
+});
+
+test("原窗超长、过期片段及同一旧区间均不给出写入方案", () => {
+	const version = fixture();
+	const target = locateSemanticPictureEdit({
+		version,
+		kind: "replace",
+		elementId: "element-crab",
+	})[0];
+	const longer = answer({ version, target, duration: 3 });
+	expect(() =>
+		planSemanticPictureEdit({ version, target, selection: longer }),
+	).toThrow("核验候选为 3 秒，原窗口为 2 秒");
+	expect(() =>
+		planSemanticPictureEdit({
+			version,
+			target,
+			selection: longer,
+			requestedSeconds: 1.5,
+		}),
+	).toThrow("指定时长为 1.5 秒");
+	const repeated = answer({ version, target, duration: 2, id: "crab" });
+	expect(() =>
+		planSemanticPictureEdit({ version, target, selection: repeated }),
+	).toThrow("不同的已核对区间");
+	expect(() =>
+		semanticPictureEditSearch({
+			version: { ...version, revision: "manual" },
+			target,
+		}),
+	).toThrow("发生变化");
+	const shortened = answer({ version, target, duration: 1.5 });
+	const edited = planSemanticPictureEdit({
+		version,
+		target,
+		selection: shortened,
+		requestedSeconds: 1.5,
+	});
+	expect(edited.arrangement.segments[0].pictures[1].timeline).toEqual({
+		startSec: 4,
+		endSec: 5.5,
+	});
+	expect(edited.arrangement.segments[1].timeline.startSec).toBe(7);
+});
+
+test("补鱼只在本段空窗写入，放不下和读帧失败都保留原版缺项", () => {
+	const version = fixture();
+	const target = locateSemanticPictureEdit({
+		version,
+		kind: "fill",
+		query: "剪鱼",
+	})[0];
+	expect(semanticPictureEditSearch({ version, target })).toMatchObject({
+		window: { startSec: 0, endSec: 2 },
+		segment: { targets: [{ id: "fish" }] },
+	});
+	const failed = answer({ version, target, duration: 2 });
+	failed.coverage = [
+		{
+			targetId: "fish",
+			status: "blocked",
+			code: "FRAMES_NOT_FOUND",
+			detail: "鱼原片取帧失败",
+		},
+	];
+	failed.pictures = [];
+	expect(() =>
+		planSemanticPictureEdit({ version, target, selection: failed }),
+	).toThrow("鱼原片取帧失败");
+	const output = planSemanticPictureEdit({
+		version,
+		target,
+		selection: answer({ version, target, duration: 2, id: "fish-new" }),
+	});
+	const draft = output.arrangement.segments[0];
+	expect(draft.pictures.map(({ timeline }) => timeline.startSec)).toEqual([
+		0, 2, 4,
+	]);
+	expect(draft.selection.coverage[1]).toEqual({
+		targetId: "fish",
+		status: "covered",
+		pictureIds: output.changes.pictureIds,
+	});
+	expect(draft.subtitles).toBe(version.arrangement.segments[0].subtitles);
+	expect(version.arrangement.segments[0].selection.coverage[1].status).toBe(
+		"missing",
+	);
+	expect(() =>
+		planSemanticPictureEdit({
+			version,
+			target,
+			selection: answer({ version, target, duration: 3 }),
+		}),
+	).toThrow("原窗最长空位为 2 秒");
+});
+
+test("旧版来源和当前写入目标独立校验，只替换引用位置", () => {
+	const current = fixture();
+	const source = {
+		...fixture(),
+		number: 1,
+		sceneId: "historic",
+		revision: "historic-rev",
+	};
+	const target = locateSemanticPictureEdit({
+		version: current,
+		kind: "replace",
+		elementId: "element-crab",
+	})[0];
+	const sourceTarget = locateSemanticPictureEdit({
+		version: source,
+		kind: "replace",
+		elementId: "element-another-crab",
+	})[0];
+	if (target.kind !== "replace" || sourceTarget.kind !== "replace")
+		throw Error("验收夹具需要明确的当前与历史片段");
+	const selection = historicalPictureSelection({
+		current,
+		target,
+		source,
+		sourceTarget,
+	});
+	expect(selection).toMatchObject({
+		taskId: "task",
+		segmentId: "food",
+		pictures: [
+			{ targetIds: ["crab"], source: { sourceName: "another-crab.MP4" } },
+		],
+	});
+	const result = planSemanticPictureEdit({
+		version: current,
+		target,
+		selection,
+	});
+	expect(result.changes).toMatchObject({ elementId: "element-crab" });
+	expect(result.arrangement.segments[1]).toBe(current.arrangement.segments[1]);
+	expect(() =>
+		historicalPictureSelection({
+			current,
+			target,
+			source: {
+				...source,
+				arrangement: { ...source.arrangement, taskId: "other" },
+			},
+			sourceTarget,
+		}),
+	).toThrow("项目、任务或商品规格不一致");
+});

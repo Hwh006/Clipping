@@ -69,6 +69,7 @@ type ShotReference = { taskId: string; revision: number; shotId: string };
 interface Reply extends ProjectReply {
 	semanticCard?: SemanticCard;
 	semanticQueued?: boolean;
+	semanticProposal?: string;
 	shotReference?: ShotReference;
 	waitingSlot?: WaitingSlot;
 	choices?: SlotChoice[];
@@ -147,7 +148,9 @@ export interface ChatTurn {
 	linkedTaskId?: string;
 	images?: { dataUrl: string }[];
 	pendingBrief?: PendingAdBrief;
-	selectedSlot?: { field: WaitingSlot["field"]; id: string };
+	selectedSlot?: { field: WaitingSlot["field"]; id: string; semanticChoice?: WaitingSlot["semanticChoice"] };
+	semanticCards?: SemanticCard[];
+	semanticProposal?: string;
 	messageId: string;
 	choice?: { pending: PendingProjectChoice; projectId: string };
 }
@@ -925,6 +928,8 @@ function ProjectChat({
 					else if (index < 0)
 						immediate = { text: "原目标镜头已移除，请重新指定镜头。" };
 					else message = "第 " + (index + 1) + " 镜，" + slot.request;
+				} else if (slot.field === "semanticTarget" && typeof candidate !== "boolean") {
+					message = slot.request;
 				} else if (!base.brief && typeof candidate !== "boolean") {
 					message = slot.request + "，指定" + candidate.label;
 				} else if (slot.modelField && typeof candidate === "boolean") {
@@ -1113,7 +1118,9 @@ function ProjectChat({
 					linkedTaskId: chosenDraft ?? (startsProduction ? undefined : binding?.draftId),
 					images: images.map(({ dataUrl }) => ({ dataUrl })),
 					pendingBrief: candidate && base?.brief ? base.brief : undefined,
-					selectedSlot: candidate && typeof candidate !== "boolean" && slot ? { field: slot.field, id: candidate.id } : undefined,
+					selectedSlot: candidate && typeof candidate !== "boolean" && slot ? { field: slot.field, id: candidate.id, semanticChoice: slot.semanticChoice } : undefined,
+					semanticCards: chat.messages.flatMap((item) => item.projectId === targetId && item.semanticCard ? [item.semanticCard] : []),
+					semanticProposal: chat.messages.findLast((item) => item.projectId === targetId && item.role === "assistant" && item.state === "done")?.semanticProposal,
 				})));
 			runner.signal.throwIfAborted();
 			const draft = result.taskId

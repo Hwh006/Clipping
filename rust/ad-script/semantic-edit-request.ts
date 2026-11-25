@@ -1,0 +1,153 @@
+export type SemanticLocation = {
+	query?: string;
+	atSec?: number;
+	segmentNumber?: number;
+};
+
+export type SemanticEditRequest =
+	| {
+			kind: "replace" | "fill";
+			target: SemanticLocation;
+			preview: boolean;
+			requestedSeconds?: number;
+	  }
+	| {
+			kind: "reference";
+			target: SemanticLocation;
+			source: SemanticLocation;
+			sourceVersion: number;
+			preview: boolean;
+	  }
+	| { kind: "restore"; sourceVersion: number; preview: boolean }
+	| { kind: "copy"; original: string; replacement: string; preview: boolean }
+	| { kind: "sources"; target: SemanticLocation; sourceVersion?: number };
+
+const version = /[VvＶｖ]\s*(\d+)/u;
+const quote = /[「『“‘"']([^」』”’"']+)[」』”’"']/gu;
+const ordinal = [
+	"零",
+	"一",
+	"二",
+	"三",
+	"四",
+	"五",
+	"六",
+	"七",
+	"八",
+	"九",
+	"十",
+];
+
+export function confirmsSemanticEdit(message: string) {
+	return /^(?:请)?(?:确认执行(?:这个|该|刚才的)?(?:方案)?|应用(?:这个|该|刚才的|这版)?方案|确认换片|确认补片)[。！!\s]*$/u.test(
+		message.trim(),
+	);
+}
+
+function number(raw: string): number {
+	if (raw === "两") return 2;
+	return /\d/u.test(raw) ? Number(raw) : ordinal.indexOf(raw);
+}
+
+function location(raw: string): SemanticLocation {
+	const time =
+		/(?:成片|位置|时间点|第)?\s*(\d+(?:\.\d+)?)\s*(?:秒|s)(?:钟|处|那个)?/iu.exec(
+			raw,
+		);
+	const segment = /第\s*([\d一二三四五六七八九十]+)\s*(?:个)?段/u.exec(raw);
+	const atSec = time ? Number(time[1]) : undefined;
+	const segmentNumber = segment
+		? number(segment[1])
+		: /开场|开头/u.test(raw)
+			? 1
+			: undefined;
+	const query = raw
+		.replace(time?.[0] ?? "", "")
+		.replace(segment?.[0] ?? "", "")
+		.replace(
+			/^(?:把|将|请|当前|成片|开场|开头|缺失的|缺的|找到|的|处|那里|在)+/u,
+			"",
+		)
+		.replace(
+			/(?:这个|那个)?(?:那一段|这一段|那段|这段|的画面|画面|那条|这条|的片段|片段)$/u,
+			"",
+		)
+		.replace(/^[「『“‘"'，,\s]+|[」』”’"'，,\s]+$/gu, "");
+	return {
+		...(query && query !== "的" ? { query } : {}),
+		...(atSec === undefined ? {} : { atSec }),
+		...(segmentNumber && segmentNumber > 0 ? { segmentNumber } : {}),
+	};
+}
+
+export function semanticEditRequest(
+	message: string,
+): SemanticEditRequest | undefined {
+	const source = message.trim().replace(/[。！!]+$/u, "");
+	if (
+		!source ||
+		source.includes("\n") ||
+		/(?:假如|如果|示例|举例|引用文案|(?:不要|别|无需|不用|暂不)[^，,。；]{0,24}(?:改|换|补|恢复|回到))/u.test(
+			source.replace(quote, "…"),
+		)
+	)
+		return;
+	const history = source.match(version);
+	const sourceVersion = history ? Number(history[1]) : undefined;
+	if (
+		sourceVersion !== undefined &&
+		(!Number.isSafeInteger(sourceVersion) || sourceVersion < 1)
+	)
+		return;
+	const preview =
+		/只看|先看|仅看|先给(?:我)?(?:一个|一下)?(?:换片|修改|调整)?方案|预览(?:方案|换片)|只做方案|不要写入/u.test(
+			source.replace(quote, "…"),
+		);
+	const text = source
+		.replace(/^(?:麻烦|请|帮我|先|现在)+/u, "")
+		.replace(
+			/^(?:只看|仅看|先看|预览)(?:一下)?\s*(?:换片方案|修改方案|换片|方案)?[：:，,\s]*/u,
+			"",
+		)
+		.replace(/[，,\s]*(?:只看方案|先看方案|只做方案|不要写入)$/u, "");
+	if (/^(?:怎么看|怎么|怎样|如何|能否|能不能|可不可以|为什么)/u.test(text))
+		return;
+	if (
+		/^(?:查询|查看|看一下|告诉我|说一下)?(?:这段|这里|当前|第.{1,8}段|[Vv]\s*\d+).{0,24}(?:用了哪|用的哪|用的是哪|画面来源|原片(?:来源|时码)|用了什么原片)/u.test(
+			text,
+		)
+	) {
+		const before = text.split(
+			/用了哪|用的哪|用的是哪|画面来源|原片(?:来源|时码)|用了什么原片/u,
+		)[0];
+		return {
+			kind: "sources",
+			target: location(before.replace(version, "")),
+			sourceVersion,
+		};
+	}
+	if (/[？?]/u.test(text.replace(quote, "…"))) return;
+	const shorter =
+		/^(?:把|将)?(.+?)缩(?:短)?到\s*(\d+(?:\.\d+)?|[一二三四五六七八九十两])\s*秒$/u.exec(
+			text,
+		);
+	if (shorter && number(shorter[2]) > 0)
+		return {
+			kind: "replace",
+			target: location(shorter[1]),
+			requestedSeconds: number(shorter[2]),
+			preview,
+		};
+	const replace =
+		/^(?:把|将)?(.+?)换(?:掉|个画面|另一条|一条|一个画面)$|^(?:换掉|替换|给我换)(.+)$/u.exec(
+			text,
+		);
+	if (replace)
+		return {
+			kind: "replace",
+			target: location(replace[1] ?? replace[2]),
+			preview,
+		};
+	if (preview && /换片方案/u.test(source))
+		return { kind: "replace", target: {}, preview: true };
+}

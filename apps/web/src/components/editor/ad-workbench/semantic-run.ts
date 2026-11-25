@@ -28,7 +28,7 @@ import {
 	type SemanticRun,
 } from "./semantic-ledger";
 
-async function semanticCall<T>({
+export async function semanticCall<T>({
 	input,
 	signal,
 }: {
@@ -46,7 +46,7 @@ async function semanticCall<T>({
 	return value;
 }
 
-async function delivered({
+export async function delivered({
 	projectId,
 	card,
 }: {

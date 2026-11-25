@@ -32,12 +32,14 @@ export async function importAdClip({
 	clip,
 	segment = false,
 	signal,
+	updateProjectFrameRate,
 }: {
 	editor: EditorCore;
 	projectId: string;
 	clip: AdTimelineClip;
 	segment?: boolean;
 	signal?: AbortSignal;
+	updateProjectFrameRate?: boolean;
 }): Promise<MediaAsset> {
 	signal?.throwIfAborted();
 	checkProject({ editor, projectId });
@@ -98,6 +100,7 @@ export async function importAdClip({
 	const url = URL.createObjectURL(file);
 	const asset = await editor.media.addMediaAsset({
 		projectId,
+		updateProjectFrameRate,
 		asset: {
 			file,
 			url,

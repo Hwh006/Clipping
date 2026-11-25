@@ -3,6 +3,7 @@ import { storyboardDatabase } from "./task-store";
 import {
 	SEMANTIC_CUT_FORMAT,
 	type SegmentSelection,
+	type CopyRange,
 	type SemanticArrangement,
 	type SemanticCopy,
 	type SemanticSegment,
@@ -10,10 +11,29 @@ import {
 } from "../../../../../../rust/ad-script/semantic-cut";
 import type { DurationConstraint } from "../../../../../../rust/ad-script/duration-constraint";
 import type { CopyRequest } from "../../../../../../rust/ad-script/copy";
+import type { SemanticEditRequest } from "../../../../../../rust/ad-script/semantic-edit-request";
 
 export type CopySource =
 	| { mode: "adopt"; copy: Omit<SemanticCopy, "skuId" | "revision"> }
 	| CopyRequest;
+
+export type SemanticRevisionRequest = Exclude<
+	SemanticEditRequest,
+	{ kind: "sources" }
+>;
+
+export interface SemanticRevisionCheckpoint {
+	request: SemanticRevisionRequest;
+	baselineVersion: number;
+	baselineSceneId: string;
+	baselineRevision: string;
+	target?: { segmentId: string; elementId?: string; targetId?: string };
+	sourceElementId?: string;
+	range?: CopyRange;
+	summary?: string;
+	proposalId?: string;
+	changedSegments?: string[];
+}
 
 export interface SemanticRun {
 	projectId: string;
@@ -36,9 +56,12 @@ export interface SemanticRun {
 	n4SkillVersion?: string;
 	selectionTraces?: Record<string, unknown>;
 	arrangement?: SemanticArrangement;
+	edit?: SemanticRevisionCheckpoint;
 }
 
-export type SavedSemanticVersion = SemanticVideoVersion<PublishedTimeline>;
+export type SavedSemanticVersion = SemanticVideoVersion<PublishedTimeline> & {
+	edit?: SemanticRevisionCheckpoint & { instruction: string };
+};
 
 export interface SemanticCard {
 	taskId: string;
@@ -90,6 +113,23 @@ export function readSemanticVersion(key: {
 	number: number;
 }) {
 	return read<SavedSemanticVersion>(versionKey(key));
+}
+
+export async function readLatestSemanticVersion({
+	projectId,
+	taskId,
+}: {
+	projectId: string;
+	taskId: string;
+}) {
+	const number = await read<number>([
+		"semantic-version-count",
+		projectId,
+		taskId,
+	]);
+	return number
+		? readSemanticVersion({ projectId, taskId, number })
+		: undefined;
 }
 
 export function readSemanticPublication({
@@ -217,7 +257,15 @@ export async function publishSemanticVersion({
 			const counter = ["semantic-version-count", projectId, taskId];
 			const request = store.get(counter);
 			request.onsuccess = () => {
-				const number = (request.result ?? 0) + 1;
+				const latest = request.result ?? 0;
+				if (run.edit && latest !== run.edit.baselineVersion) {
+					error = new Error(
+						"同一制作任务已有更新的成功版本，请重新核对调整范围。",
+					);
+					tx.abort();
+					return;
+				}
+				const number = latest + 1;
 				card = { taskId, sceneId, number, operationId };
 				const version: SavedSemanticVersion = {
 					format: SEMANTIC_CUT_FORMAT,
@@ -229,6 +277,9 @@ export async function publishSemanticVersion({
 					arrangement,
 					snapshot,
 					segmentElements,
+					...(run.edit && {
+						edit: { ...run.edit, instruction: run.instruction },
+					}),
 					...(sourceVersionNumber === undefined ? {} : { sourceVersionNumber }),
 				};
 				store.add(version, versionKey({ projectId, taskId, number }));
