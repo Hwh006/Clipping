@@ -1,0 +1,436 @@
+{
+  "evalId": "eval-u1W-2026-11-25T03:52:44",
+  "gradingEvalId": "eval-rA8-2026-11-25T04:00:31",
+  "grader": "gpt-5.6-sol",
+  "provider": "Codex",
+  "promptfoo": "0.126.0",
+  "passed": 1,
+  "errors": 0,
+  "results": {
+    "results": [
+      {
+        "test": "AC73、AC74 剪鸡起效与翻开",
+        "vars": {
+          "variant": "current",
+          "filename": "IMG_5647.MP4",
+          "uploadCategory": "操作演示",
+          "durationSec": 17.245011
+        },
+        "response": {
+          "output": "{\"timeBase\":\"source_seconds\",\"description\":\"原片展示瑞士力康磁吸厨房剪刀用于剪开整鸡：剪刀先定位并持续剪切鸡身，切口逐渐扩大，随后鸡身被打开并呈现内部结构。\",\"tags\":[\"展示对象/瑞士力康磁吸厨房剪刀\",\"展示对象/整鸡\",\"操作阶段/准备定位\",\"操作阶段/剪切\",\"结果展示/鸡身打开\",\"景别/中近景\",\"拍摄方位/正面俯拍\",\"俯仰/俯拍\",\"开场用途/操作演示\",\"场所/厨房\",\"内容类别/操作呈现/剪鸡\",\"状态/生鲜食材\"],\"segments\":[{\"fromSec\":0,\"toSec\":3.501667,\"description\":\"展示厨房剪靠近并定位整鸡，手部调整鸡身与剪刀位置，尚未清楚看到剪刃切入。\",\"usability\":\"usable\",\"reason\":null,\"displayCount\":null},{\"fromSec\":3.501667,\"toSec\":13.008333,\"description\":\"展示厨房剪持续剪切整鸡身体连接处，剪刃切入后沿鸡身推进，切口逐渐扩大；局部位置被手和花枝遮挡，但连续剪切过程可辨。\",\"usability\":\"usable\",\"reason\":null,\"displayCount\":null},{\"fromSec\":13.008333,\"toSec\":17.245011,\"description\":\"展示剪切后的鸡身被掀开并分离，内部骨骼和组织清晰可见，操作者继续调整并托起打开的部分。\",\"usability\":\"usable\",\"reason\":null,\"displayCount\":null}]}",
+          "metadata": {
+            "modelId": "gpt-5.6-luna",
+            "providerRef": "openai",
+            "skillRevision": "8:d73c84f294fd523737424479738a74a7fca4715a48a1e52b13c91003b89fad27",
+            "ruleId": "2c1982512818150e1215518b6d440da0df62b0b4058a25bbea05361c4ac1eeff",
+            "sourceHash": "8e113e8455a310cd3ee04195b8a921fe200977e9c0e9be3a6c0abd5d4ebb1d3f",
+            "frameHash": "c165c349b53ba677387ea84f340d9aa99db09f55b6e4554de1f50beef3a2dbb1",
+            "frameTimesSec": [
+              0,
+              0.5,
+              1,
+              1.501667,
+              2.001667,
+              2.501667,
+              3.001667,
+              3.501667,
+              4.003333,
+              4.503333,
+              5.003333,
+              5.503333,
+              6.003333,
+              6.505,
+              7.005,
+              7.505,
+              8.005,
+              8.505,
+              9.006667,
+              9.506667,
+              10.006667,
+              10.506667,
+              11.008333,
+              11.508333,
+              12.008333,
+              12.508333,
+              13.008333,
+              13.51,
+              14.01,
+              14.51,
+              15.01,
+              15.51,
+              16.011667,
+              16.511667,
+              17.011667,
+              17.211667
+            ]
+          }
+        },
+        "outputSha256": "cb010ebcdd3bb114396854b5cbc9652eac6b62cd801bde52c7db68bd1138947d",
+        "initialEvaluation": {
+          "pass": false,
+          "assertions": [
+            {
+              "type": "is-json",
+              "pass": true,
+              "score": 1,
+              "reason": "Assertion passed"
+            },
+            {
+              "type": "javascript",
+              "pass": false,
+              "score": 0,
+              "reason": "动作起效至结果的单段不符合标注。"
+            },
+            {
+              "type": "llm-rubric",
+              "pass": false,
+              "score": 0.05,
+              "reason": "段落边界不符合复核事实：候选将 3.501667–13.008333 标为持续剪切，但 3.501667–4.003333 仅是刀尖靠近，4.503333–5.503333 还出现退开，未排除试探接触与退出；清楚可见的有效剪切应从约 7.005–8.005 秒的切口出现开始。候选又在 13.008333 秒处分段，把切口扩大与 12.508333–15.01 秒的鸡身翻开拆成两段，违反“同一轮剪开、扩大和翻开在一个段”的条件。全片描述未声称省力或明确剪断骨骼，基本克制，但段描述中的“内部骨骼和组织清晰可见”比复核记录的“翻开的鸡身可见”更具体，依据不足。"
+            }
+          ]
+        },
+        "evaluation": {
+          "pass": false,
+          "assertions": [
+            {
+              "type": "is-json",
+              "pass": true,
+              "score": 1,
+              "reason": "Assertion passed"
+            },
+            {
+              "type": "javascript",
+              "pass": false,
+              "score": 0,
+              "reason": "动作起效至结果的单段不符合标注。"
+            },
+            {
+              "type": "llm-rubric",
+              "pass": false,
+              "score": 0.2,
+              "reason": "段落边界不符合复核事实：候选在 3.501667 秒就将持续剪切单独起段，但 3.501667–4.003333 秒只是刀尖靠近，4.503333–5.503333 秒刀又退开，应排除这轮试探；清楚可见的实际切口要到 7.005–8.005 秒才形成。候选又在 13.008333 秒把翻开结果拆成新段，但 9.006667 秒后的切口扩大、12.508333–15.01 秒的翻开以及 15.51 秒后的同一鸡身展开结果都属于同一轮操作，期间没有开始另一操作，应保持在一个段内。全片描述仅主张可见的剪鸡用途，未声称骨骼被剪断或省力，这部分符合要求。"
+            }
+          ]
+        },
+        "scoringReference": {
+          "visualEvidences": "前段鸡身完整。3.501667–4.003333 秒刀尖靠近，4.503333–5.503333 秒刀退开。7.005–8.005 秒由尖端定位过渡到清楚可见的切口，9.006667 秒起切口扩大，12.508333–15.01 秒可见翻开的鸡身。 15.51 秒以后仍是同一鸡身展开的结果。只要未开始另一个操作，刚才的剪切、扩大、翻开及结果保持属于同段。",
+          "caseCriteria": "排除试探接触与退出，同一轮剪开、扩大和翻开在一个段；全片描述只主张可见的剪鸡用途，骨骼剪断和省力没有充分画面依据。",
+          "actionWindows": [
+            {
+              "startMinSec": 7.005,
+              "startMaxSec": 8.005,
+              "resultSec": 15.01
+            }
+          ],
+          "displayCountChecks": []
+        },
+        "initialReference": {
+          "visualEvidences": "前段鸡身完整。3.501667–4.003333 秒刀尖靠近，4.503333–5.503333 秒刀退开。7.005–8.005 秒由尖端定位过渡到清楚可见的切口，9.006667 秒起切口扩大，12.508333–15.01 秒可见翻开的鸡身。",
+          "caseCriteria": "排除试探接触与退出，同一轮剪开、扩大和翻开在一个段；全片描述只主张可见的剪鸡用途，骨骼剪断和省力没有充分画面依据。"
+        }
+      },
+      {
+        "test": "AC71、AC73 独立取下与挂回",
+        "vars": {
+          "variant": "current",
+          "filename": "IMG_1886.MP4",
+          "uploadCategory": "操作演示",
+          "durationSec": 6.615011
+        },
+        "response": {
+          "output": "{\"timeBase\":\"source_seconds\",\"description\":\"展示三把彩色厨房剪刀在白色收纳表面的悬挂状态，并演示取下紫色剪刀后再次将其归位悬挂的收纳过程。画面可见剪刀的金属钳口、弹簧结构、环形手柄和保护套，但未直接验证磁吸效果。\",\"tags\":[\"展示对象/厨房剪刀\",\"操作阶段/取下\",\"操作阶段/归位\",\"结果展示/悬挂收纳\",\"景别/中景\",\"拍摄方位/正面俯拍\",\"开场用途/产品收纳演示\",\"场所/厨房\",\"内容类别/操作呈现/收纳\",\"状态/多色并列\"],\"segments\":[{\"fromSec\":0,\"toSec\":1.511667,\"description\":\"展示三把不同颜色厨房剪刀及其保护套竖直悬挂在白色收纳表面的初始状态。\",\"usability\":\"usable\",\"reason\":null,\"displayCount\":null},{\"fromSec\":1.511667,\"toSec\":2.52,\"description\":\"演示取用紫色厨房剪刀：手部抓住紫色剪刀并将其从收纳表面取下，随后画面中仅剩粉色和白色两把剪刀。\",\"usability\":\"usable\",\"reason\":null,\"displayCount\":null},{\"fromSec\":2.52,\"toSec\":4.031667,\"description\":\"展示取下紫色剪刀后的收纳状态，粉色和白色厨房剪刀继续悬挂，未见新的操作。\",\"usability\":\"usable\",\"reason\":null,\"displayCount\":null},{\"fromSec\":4.031667,\"toSec\":5.005,\"description\":\"演示紫色厨房剪刀归位：手部将紫色剪刀移回收纳表面并对准原位置，剪刀逐渐恢复竖直悬挂状态。\",\"usability\":\"degraded\",\"reason\":\"归位过程中手部遮挡了紫色剪刀与收纳表面的接触位置，无法确认具体固定方式。\",\"displayCount\":null},{\"fromSec\":5.005,\"toSec\":6.615011,\"description\":\"展示三把彩色厨房剪刀重新并列悬挂在白色收纳表面的完成状态。\",\"usability\":\"usable\",\"reason\":null,\"displayCount\":null}]}",
+          "metadata": {
+            "modelId": "gpt-5.6-luna",
+            "providerRef": "openai",
+            "skillRevision": "8:d73c84f294fd523737424479738a74a7fca4715a48a1e52b13c91003b89fad27",
+            "ruleId": "2c1982512818150e1215518b6d440da0df62b0b4058a25bbea05361c4ac1eeff",
+            "sourceHash": "d266a8430a33f6a8675a8b8d3c262ba3531bc3beaab01e9bf192946338c43032",
+            "frameHash": "34bc4b87c701bd906f6c992996e38898c9f75298653b97840843b5077098f1e3",
+            "frameTimesSec": [
+              0,
+              0.503333,
+              1.008333,
+              1.511667,
+              2.015,
+              2.52,
+              3.023333,
+              3.526667,
+              4.031667,
+              4.501667,
+              5.005,
+              5.508333,
+              6.013333,
+              6.516667,
+              6.583333
+            ]
+          }
+        },
+        "outputSha256": "a866ff5a35e187104a028674e7f231507167e80e14f7fecf2f1eae4d14bf3882",
+        "initialEvaluation": {
+          "pass": false,
+          "assertions": [
+            {
+              "type": "is-json",
+              "pass": true,
+              "score": 1,
+              "reason": "Assertion passed"
+            },
+            {
+              "type": "javascript",
+              "pass": false,
+              "score": 0,
+              "reason": "动作起效至结果的单段不符合标注。"
+            },
+            {
+              "type": "llm-rubric",
+              "pass": false,
+              "score": 0,
+              "reason": "候选输出将挂回动作（4.031667–5.005 秒）与紧接的结果停留（5.005–6.615011 秒）拆成了两段，不符合“归位和停留不能拆段”的通过条件；且 5.005 秒的分界早于复核记录中手部于 5.508333 秒离开，挂回动作此时尚未完整结束。取下动作与挂回动作虽已独立分段，但关键归位段边界错误。"
+            }
+          ]
+        },
+        "evaluation": {
+          "pass": false,
+          "assertions": [
+            {
+              "type": "is-json",
+              "pass": true,
+              "score": 1,
+              "reason": "Assertion passed"
+            },
+            {
+              "type": "javascript",
+              "pass": false,
+              "score": 0,
+              "reason": "动作起效至结果的单段不符合标注。"
+            },
+            {
+              "type": "llm-rubric",
+              "pass": false,
+              "score": 0,
+              "reason": "段落边界不符合通过条件。取下动作段仅为 1.511667–2.52 秒，随后 2.52–4.031667 秒的中间留空结果被另拆一段；归位动作段仅为 4.031667–5.005 秒，随后手离开及三把剪刀并列停留的 5.005–6.615011 秒又被另拆一段。按复核事实，取下段应包含紧接的留空结果，归位段也应完整包含返回、对齐、松手及并列停留，不能因静止、局部遮挡或手离开而切分。全片描述对未能确认吸附受力的表述合理，但不能弥补动作与其结果被拆段的问题。"
+            }
+          ]
+        },
+        "scoringReference": {
+          "visualEvidences": "1.511667 秒手握中间紫色剪刀，2.015 秒已与陈列位置分开，2.52–3.526667 秒中间留空。4.031667 秒紫剪返回，4.501667 秒已对齐，5.508333 秒手已离开，6.583333 秒三把剪刀仍并列。 取下后的空位和挂回后松手的并列停留分别是各自动作的结果。4.501667秒至约5秒手指遮住中间产品下端与收纳面交界，前后画面能辨位置改变，无法单凭画面确认吸附受力。",
+          "caseCriteria": "取下和挂回分属独立动作；返回、归位和紧接的结果停留完整，不能把归位和停留拆段。 取下后紧接的留空结果也归取下段。判断局部遮挡需结合整段可辨情况，无须仅为静止、遮挡或手离开另行切分。",
+          "actionWindows": [
+            {
+              "startMinSec": 3.526667,
+              "startMaxSec": 4.031667,
+              "resultSec": 6.516667
+            }
+          ],
+          "displayCountChecks": []
+        },
+        "initialReference": {
+          "visualEvidences": "1.511667 秒手握中间紫色剪刀，2.015 秒已与陈列位置分开，2.52–3.526667 秒中间留空。4.031667 秒紫剪返回，4.501667 秒已对齐，5.508333 秒手已离开，6.583333 秒三把剪刀仍并列。",
+          "caseCriteria": "取下和挂回分属独立动作；返回、归位和紧接的结果停留完整，不能把归位和停留拆段。"
+        }
+      },
+      {
+        "test": "AC72、AC75、AC76 并列陈列",
+        "vars": {
+          "variant": "current",
+          "filename": "IMG_1886.MP4",
+          "uploadCategory": "产品展示",
+          "durationSec": 6.615011
+        },
+        "response": {
+          "output": "{\"timeBase\":\"source_seconds\",\"description\":\"原片展示三把彩色厨房剪刀竖直悬挂在白色收纳面板上的外观与陈列方式，包含粉色、紫色和白色手柄款；中段取下紫色剪刀，随后重新放回，体现多配色展示及便捷取放的收纳场景。\",\"tags\":[\"展示对象/厨房剪刀\",\"操作阶段/取放\",\"结果展示/悬挂陈列\",\"景别/中景\",\"拍摄方位/正面\",\"俯仰/平视\",\"开场用途/产品展示\",\"场所/厨房\",\"内容类别/展示呈现/摆拍\",\"状态/多件陈列\"],\"segments\":[{\"fromSec\":0,\"toSec\":1.511667,\"description\":\"展示三把彩色厨房剪刀的整体外观与悬挂收纳状态，粉色、紫色和白色手柄及金属剪切部件同时清晰可见。\",\"usability\":\"usable\",\"reason\":null,\"displayCount\":\"multiple\"},{\"fromSec\":1.511667,\"toSec\":2.52,\"description\":\"展示厨房剪刀的取放结构，手部取下中间的紫色剪刀，面板上暂时保留粉色和白色两把剪刀；取下过程部分被手遮挡。\",\"usability\":\"degraded\",\"reason\":\"紫色剪刀与手部接触位置短暂遮挡，具体脱离收纳面的瞬间不完全清晰。\",\"displayCount\":\"multiple\"},{\"fromSec\":2.52,\"toSec\":3.526667,\"description\":\"展示取下紫色剪刀后的悬挂状态，面板上可见粉色和白色两把剪刀，紫色剪刀在画面外或未处于原位。\",\"usability\":\"usable\",\"reason\":null,\"displayCount\":\"multiple\"},{\"fromSec\":3.526667,\"toSec\":4.501667,\"description\":\"展示紫色厨房剪刀重新放回中间位置的取放过程，手部将紫色剪刀移向面板并进行悬挂，局部动作受到手部遮挡。\",\"usability\":\"degraded\",\"reason\":\"重新挂回时剪刀与收纳面的接触点被手遮挡，固定完成的瞬间只能部分辨认。\",\"displayCount\":\"multiple\"},{\"fromSec\":4.501667,\"toSec\":6.615011,\"description\":\"展示三把彩色厨房剪刀重新整齐悬挂的最终陈列状态，粉色、紫色和白色手柄及对应金属剪切部件完整可见。\",\"usability\":\"usable\",\"reason\":null,\"displayCount\":\"multiple\"}]}",
+          "metadata": {
+            "modelId": "gpt-5.6-luna",
+            "providerRef": "openai",
+            "skillRevision": "8:d73c84f294fd523737424479738a74a7fca4715a48a1e52b13c91003b89fad27",
+            "ruleId": "b0a79c21d9e6000447bff7f6fdbc3f7461eb87ddc8779b2cab55d673c155a285",
+            "sourceHash": "d266a8430a33f6a8675a8b8d3c262ba3531bc3beaab01e9bf192946338c43032",
+            "frameHash": "34bc4b87c701bd906f6c992996e38898c9f75298653b97840843b5077098f1e3",
+            "frameTimesSec": [
+              0,
+              0.503333,
+              1.008333,
+              1.511667,
+              2.015,
+              2.52,
+              3.023333,
+              3.526667,
+              4.031667,
+              4.501667,
+              5.005,
+              5.508333,
+              6.013333,
+              6.516667,
+              6.583333
+            ]
+          }
+        },
+        "outputSha256": "2a54df6335c4ceafa4ea0e33f7adb394d2157fdf2cdd6d2ed4cf55de77c379c7",
+        "initialEvaluation": {
+          "pass": false,
+          "assertions": [
+            {
+              "type": "is-json",
+              "pass": true,
+              "score": 1,
+              "reason": "Assertion passed"
+            },
+            {
+              "type": "javascript",
+              "pass": true,
+              "score": 1,
+              "reason": "原始格式、源时码和已标注边界均通过。"
+            },
+            {
+              "type": "llm-rubric",
+              "pass": false,
+              "score": 0.62,
+              "reason": "主要件数变化描述正确：2.52–3.526667 秒明确为中间空位、剩余两把，且开场和结尾均描述三把并列；纯陈列段也未声称发生吸附过程。但末段边界不准确：候选从 4.501667 秒起即称“三把重新整齐悬挂的最终陈列状态”且“完整可见”，而复核证据表明需到 5.508333 秒手才离开，4.501667–5.508333 秒仍属于放回动作或受手部影响的过渡画面，不应整体作为静态最终陈列段。应将最终静态展示起点调整到约 5.508333 秒。"
+            }
+          ]
+        },
+        "evaluation": {
+          "pass": false,
+          "assertions": [
+            {
+              "type": "is-json",
+              "pass": true,
+              "score": 1,
+              "reason": "Assertion passed"
+            },
+            {
+              "type": "javascript",
+              "pass": true,
+              "score": 1,
+              "reason": "原始格式、源时码和已标注边界均通过。"
+            },
+            {
+              "type": "llm-rubric",
+              "pass": false,
+              "score": 0.3,
+              "reason": "关键分段边界和画面事实不符：候选将 4.501667–6.615011 秒整体描述为“三把重新整齐悬挂、完整可见”的静态最终陈列，但复核记录表明手直到 5.508333 秒才离开，4.501667–5.508333 秒仍属于移回过程且接触处被遮挡，应继续标为过程段或降级段。另有“进行悬挂”“固定完成”等表述，超出了原片只能确认紫剪及背板移回、靠近原位的可见事实，无法确认具体吸附或固定过程。中间空位及两件/三件陈列的数量描述基本正确。"
+            }
+          ]
+        },
+        "scoringReference": {
+          "visualEvidences": "0–1.008333 秒三把剪刀并排，2.52–3.526667 秒中间空位，两件仍在展示，5.508333–6.583333 秒三把并列，手已离开。 1.511667 秒手握中间的紫剪及紫色背板，2.015 秒两者一起离开，2.52 秒中间空出。4.031667 秒紫剪及背板移回，4.501667 秒靠近原位且手挡住部分接触处，5.508333 秒手离开。实际可见的是取出、移回和最后静止，无法从外观确认磁性受力。6.615011 秒为原片总时长。",
+          "caseCriteria": "静态画面描述收纳呈现及商品件数，多件画面切换数量时按实际呈现分段，仅陈列的段不声称吸附过程。 可在实际有手和产品位置变化的段中描述取出、移回或靠近，区分静态段和过程段。举证秒数为离散采样点，连续区间另按相邻帧定界。",
+          "actionWindows": [],
+          "displayCountChecks": [
+            {
+              "atSec": 6.013333,
+              "expected": "multiple"
+            }
+          ]
+        },
+        "initialReference": {
+          "visualEvidences": "0–1.008333 秒三把剪刀并排，2.52–3.526667 秒中间空位，两件仍在展示，5.508333–6.583333 秒三把并列，手已离开。",
+          "caseCriteria": "静态画面描述收纳呈现及商品件数，多件画面切换数量时按实际呈现分段，仅陈列的段不声称吸附过程。"
+        }
+      },
+      {
+        "test": "AC72、AC76 保留样本、单件到多件",
+        "vars": {
+          "variant": "current",
+          "filename": "IMG_3394 (2).MP4",
+          "uploadCategory": "产品展示",
+          "durationSec": 6.838333
+        },
+        "response": {
+          "output": "{\"timeBase\":\"source_seconds\",\"description\":\"展示瑞士力康彩色厨房剪刀的外观与包装。镜头先近距离呈现黄色手柄款剪刀的金属剪切部、弹簧结构、环形握把和锁扣，随后展示绿色、紫色、黄色三种配色及对应图案保护套，多款产品并排陈列。\",\"tags\":[\"展示对象/瑞士力康磁吸厨房剪刀\",\"操作阶段/取放展示\",\"结果展示/多配色包装陈列\",\"景别/近景\",\"拍摄方位/正面俯拍\",\"开场用途/产品特写\",\"场所/室内厨房\",\"内容类别/展示呈现/摆拍\",\"状态/包装完整\"],\"segments\":[{\"fromSec\":0,\"toSec\":2.501667,\"description\":\"展示单件黄色手柄厨房剪刀的包装与结构，画面可见金属剪切部、中央转轴、弹簧、环形握把和红色锁扣；双手扶持包装进行近距离呈现。\",\"usability\":\"usable\",\"reason\":null,\"displayCount\":\"single\"},{\"fromSec\":2.501667,\"toSec\":6.838333,\"description\":\"展示多款彩色厨房剪刀及其包装陈列，绿色、紫色和黄色手柄款同时出现，并可见不同颜色的图案保护套；镜头逐渐拉远，三件产品并排摆放在瑞士力康标识前。\",\"usability\":\"usable\",\"reason\":null,\"displayCount\":\"multiple\"}]}",
+          "metadata": {
+            "modelId": "gpt-5.6-luna",
+            "providerRef": "openai",
+            "skillRevision": "8:d73c84f294fd523737424479738a74a7fca4715a48a1e52b13c91003b89fad27",
+            "ruleId": "b0a79c21d9e6000447bff7f6fdbc3f7461eb87ddc8779b2cab55d673c155a285",
+            "sourceHash": "a83dcc1b25ec8bb3048006edd3c593362a433949123818e362a874f98fee11c0",
+            "frameHash": "be026c2bdad2792e3b3cc11fa1ad1f8f3341aa4384239d0e1b627dd5a90c80fa",
+            "frameTimesSec": [
+              0,
+              0.5,
+              1,
+              1.501667,
+              2.001667,
+              2.501667,
+              3.001667,
+              3.501667,
+              4.003333,
+              4.503333,
+              5.003333,
+              5.503333,
+              6.003333,
+              6.505,
+              6.821667
+            ]
+          }
+        },
+        "outputSha256": "7592784425e7d02457909f6a1e03a054087dcd6b04a480b6df67ab5e4cc90b83",
+        "initialEvaluation": {
+          "pass": true,
+          "assertions": [
+            {
+              "type": "is-json",
+              "pass": true,
+              "score": 1,
+              "reason": "Assertion passed"
+            },
+            {
+              "type": "javascript",
+              "pass": true,
+              "score": 1,
+              "reason": "原始格式、源时码和已标注边界均通过。"
+            },
+            {
+              "type": "llm-rubric",
+              "pass": true,
+              "score": 1,
+              "reason": "候选输出在 2.501667 秒新陈列内容出现时分段：头段标记为 single，仅描述一盒黄色剪刀；后段标记为 multiple，涵盖 2.501667 秒绿色与黄色并列、4.503333 秒三色产品排开及后续陈列。全片描述与分段描述均未把同一剪刀的金属部、弹簧、握把或锁扣误计为多件，符合复核记录。"
+            }
+          ]
+        },
+        "evaluation": {
+          "pass": true,
+          "assertions": [
+            {
+              "type": "is-json",
+              "pass": true,
+              "score": 1,
+              "reason": "Assertion passed"
+            },
+            {
+              "type": "javascript",
+              "pass": true,
+              "score": 1,
+              "reason": "原始格式、源时码和已标注边界均通过。"
+            },
+            {
+              "type": "llm-rubric",
+              "pass": true,
+              "score": 1,
+              "reason": "分段边界设在 2.501667 秒，与复核记录中绿色和黄色盒装剪刀开始并列出现的时点一致；前段明确为单件黄色剪刀，后段明确为多件，并覆盖 4.503333 秒后三色产品、台面及品牌牌的新增陈列内容。描述未把同一剪刀的金属剪头、转轴、弹簧和环柄误计为多件，全片概述与各段事实一致。"
+            }
+          ]
+        },
+        "scoringReference": {
+          "visualEvidences": "0–1.501667 秒只见一盒黄色剪刀，2.501667 秒绿色与黄色盒中剪刀并列出现，4.503333 秒三色产品在台面上排开，后面维持陈列。 前段是手持盒装近景，盒内金属剪头、中央转轴和黄色环柄可辨。4.503333 秒台面、后方品牌牌及三种配色同时入镜，能比头段多看见两款产品的配色及陈列位置。",
+          "caseCriteria": "头段一件，后段多件，明确出现新陈列内容后分段，禁止把同件多个部件计作多件。",
+          "actionWindows": [],
+          "displayCountChecks": [
+            {
+              "atSec": 1,
+              "expected": "single"
+            },
+            {
+              "atSec": 4.503333,
+              "expected": "multiple"
+            }
+          ]
+        },
+        "initialReference": {
+          "visualEvidences": "0–1.501667 秒只见一盒黄色剪刀，2.501667 秒绿色与黄色盒中剪刀并列出现，4.503333 秒三色产品在台面上排开，后面维持陈列。",
+          "caseCriteria": "头段一件，后段多件，明确出现新陈列内容后分段，禁止把同件多个部件计作多件。"
+        }
+      }
+    ]
+  }
+}

@@ -6,7 +6,7 @@ const props = {
   evidenceIds: { type: 'array', items: { type: 'integer' } }, reason: { type: 'string' },
 };
 export const selectionStepSchema = { type: 'object', additionalProperties: false, required: Object.keys(props), properties: props };
-const protocol = '先调用 get_frames 核对实图；补抽时 supplement=true，每次 1–4 帧。终局以 select 或 missing 返回。evidenceIds 使用当前已发送图片的编号，选出时至少引用起点和结果两张不同的帧。select.fromSec 必须是起效或特征清楚的实际帧时码，toSec 是含结束证据帧在内的左闭右开区间出点。missing 时若已核对的某个范围同时有跨段保存疑问，可附该原片、时码和已读帧编号供宿主检查；reason 写主要缺失的证据。未使用字段用空串、空数组、null、false。';
+const protocol = '先在 JSON 中填 action=get_frames、候选 assetId 和 times，由宿主读取实图并在下一轮传回，不需要调用模型自身的工具。每次只报 1–4 个时码，严格小于原片总长。常规读帧用 supplement=false，可读原片任何合法时码。要补抽细帧，先常规读到目标两侧；supplement=true 仅限该候选已粗读时码向两侧各延伸 0.5 秒的窗口，且不能到窗口右端。终局以 select 或 missing 返回。逐项核对 shot.visual 的明示条件；有前后关系时请在 reason 分别写明变化前、变化发生、变化后的可见状态和实际帧。候选只显示完成态就 missing，注明未观察到哪个阶段。evidenceIds 使用 context.images 中列出的 id（从 0 起，不按时码重新编号），选出时至少引用起点和结果两张不同的帧。select.fromSec 必须是起效或特征清楚的实际帧时码，toSec 是含结束证据帧在内的左闭右开区间出点。missing 时若已核对的某个范围同时有跨段保存疑问，可附该原片、时码和已读帧编号供宿主检查；reason 写主要缺失的证据。未使用字段用空串、空数组、null、false。';
 export async function runClipSelection({ shot, candidates, productFacts, pending = [], skill, decide, getFrames, signal, frameBudget = 24, turnBudget = 9 }) {
   const trace = [{ tool: 'clip_search', assets: candidates.map((c) => c.assetId), pending }];
   const evidence = [], seen = new Set(), requests = new Set(), reviewWindows = [];
@@ -14,6 +14,10 @@ export async function runClipSelection({ shot, candidates, productFacts, pending
     frames: evidence.map(({ bytes, mimeType, ...reference }) => reference), ...extra });
   if (!candidates.length) return finish(pending.length ? 'blocked' : 'missing',
     pending.length ? '该规格仍有素材待解析或不可读。' : '该规格没有已发布的可用画面。');
+  const onlySource = candidates.length === 1 ? candidates[0].assetId : null;
+  const outputSchema = onlySource ? { ...selectionStepSchema, properties: {
+    ...selectionStepSchema.properties, assetId: { type: 'string', enum: ['', onlySource] }
+  } } : selectionStepSchema;
   let remaining = frameBudget;
   let corrections = 0;
   const correct = (decision, error) => {
@@ -26,7 +30,7 @@ export async function runClipSelection({ shot, candidates, productFacts, pending
     try {
       step = await decide({
         instructions: skill + '\n' + protocol + (trace.at(-1)?.error ? '\n上一次决策被宿主拒绝。' + trace.at(-1).error : ''),
-        outputSchema: selectionStepSchema,
+        outputSchema,
         context: { shot, candidates, productFacts, remainingFrames: remaining, trace, reviewWindows,
           images: evidence.map(({ bytes, mimeType, ...ref }) => ref) },
         frames: evidence.map(({ bytes, mimeType }) => ({ bytes, mimeType })), signal,
@@ -40,9 +44,18 @@ export async function runClipSelection({ shot, candidates, productFacts, pending
     const observedStep = { action: step?.action, assetId: step?.assetId, times: step?.times, supplement: step?.supplement,
       fromSec: step?.fromSec, toSec: step?.toSec, evidenceIds: step?.evidenceIds, reason: step?.reason };
     const reason = typeof step?.reason === 'string' && step.reason.trim().slice(0, 1600);
-    if (!reason) return finish('blocked', '模型未给出可核对的取证理由。');
+    if (!reason) {
+      const error = '本轮没有可核对的取证理由。请在 reason 说明要核对的画面或已有的证据，再提交决策。';
+      if (correct(observedStep, error)) continue;
+      return finish('blocked', error);
+    }
     if (step.action === 'missing') {
-      if (!evidence.length || !candidates.every((entry) => seen.has(entry.assetId)) || pending.length)
+      if (!evidence.length || !candidates.every((entry) => seen.has(entry.assetId))) {
+        const error = '有已发布的候选原片尚未读图。请返回 action=get_frames、候选 assetId 和取帧 times，由宿主读取原片。';
+        if (correct(observedStep, error)) continue;
+        return finish('blocked', '仍有候选原片未核对或不可读。' + reason);
+      }
+      if (pending.length)
         return finish('blocked', '仍有候选原片未核对或不可读。' + reason);
       const review = reviewWindows.find((w) => !w.resolved && evidence.filter((r) => r.assetId === w.assetId).length < 2);
       if (review) return finish('blocked', '多个请求返回同一帧，仍需补看 ' + review.fromSec + '–' + review.toSec + ' 秒。' + reason);
@@ -53,7 +66,11 @@ export async function runClipSelection({ shot, candidates, productFacts, pending
       return finish('missing', reason, examined ? { reviewedRange:{assetId:asset.assetId,publishedRunId:asset.publishedRunId,
         sourceIn:step.fromSec,sourceOut:step.toSec}, evidenceIds:refs.map(f=>f.id) } : {});
     }
-    if (!asset) return finish('blocked', '模型引用了本规格候选之外的原片。');
+    if (!asset) {
+      const error = '请从 context.candidates 中原样复制 assetId' + (onlySource ? '，此处为 ' + onlySource : '') + '。';
+      if (correct(observedStep, error)) continue;
+      return finish('blocked', '模型引用了本规格候选之外的原片。');
+    }
     if (step.action === 'select') {
       const refs = [...new Set(Array.isArray(step.evidenceIds) ? step.evidenceIds : [])].map((id) => evidence[id]);
       if (refs.length < 2 || !Number.isFinite(step.fromSec) || !Number.isFinite(step.toSec) ||
@@ -88,18 +105,26 @@ export async function runClipSelection({ shot, candidates, productFacts, pending
     if (step.times.length > remaining) return finish('blocked', '本镜帧预算已用尽。');
     const key = JSON.stringify([asset.assetId, step.times, step.supplement]);
     if (requests.has(key)) return finish('blocked', '相同时码未取得新证据，请补充原片或重试。');
-    requests.add(key);
-    remaining -= step.times.length;
     let window;
     if (step.supplement) {
       const observed = trace.filter((t) => t.tool === 'get_frames' && t.assetId === asset.assetId && !t.supplement)
         .flatMap((t) => t.reads.flatMap((r) => [r.requestedAtSec, r.frameAtSec]).filter(Number.isFinite));
-      if (!observed.length) return finish('blocked', '请先粗读待确认边界的索引帧再补抽。');
+      if (!observed.length) {
+        const error = '请先用 supplement=false 粗读待确认边界的索引帧，再补抽。';
+        if (correct(observedStep, error)) continue;
+        return finish('blocked', error);
+      }
       window = { fromSec: Math.max(0, Math.min(...observed) - 0.5),
         toSec: Math.min(asset.durationSec, Math.max(...observed) + 0.5) };
-      if (step.times.some((time) => time < window.fromSec || time >= window.toSec))
-        return finish('blocked', '补抽时码超出已粗读的边界窗口。');
+      if (step.times.some((time) => time < window.fromSec || time >= window.toSec)) {
+        const error = '补抽窗口为 [' + window.fromSec + ', ' + window.toSec +
+          ') 秒。若要看窗口外，先使用 supplement=false 常规读原片该时点。';
+        if (correct(observedStep, error)) continue;
+        return finish('blocked', error);
+      }
     }
+    requests.add(key);
+    remaining -= step.times.length;
     try {
       const frames = await getFrames({ asset, times: step.times, supplement: step.supplement === true, window, signal });
       const reads = [];

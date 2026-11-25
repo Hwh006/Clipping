@@ -1,0 +1,288 @@
+{
+  "group": "count",
+  "attempt": "5",
+  "skillVersions": {
+    "N1": "7",
+    "N4": "5"
+  },
+  "category": "产品展示",
+  "provider": "Codex CLI",
+  "model": "gpt-5.6-luna",
+  "sample": {
+    "filename": "IMG_3394 (2).MP4",
+    "sha256": "a83dcc1b25ec8bb3048006edd3c593362a433949123818e362a874f98fee11c0",
+    "durationSec": 6.838333,
+    "uploadCategory": "产品展示",
+    "actionWindows": [],
+    "displayCountChecks": [
+      {
+        "atSec": 1,
+        "expected": "single"
+      },
+      {
+        "atSec": 4.503333,
+        "expected": "multiple"
+      }
+    ],
+    "visualEvidences": "0–1.501667 秒只见一盒黄色剪刀，2.501667 秒绿色与黄色盒中剪刀并列出现，4.503333 秒三色产品在台面上排开，后面维持陈列。 前段是手持盒装近景，盒内金属剪头、中央转轴和黄色环柄可辨。4.503333 秒台面、后方品牌牌及三种配色同时入镜，能比头段多看见两款产品的配色及陈列位置。",
+    "caseCriteria": "头段一件，后段多件，明确出现新陈列内容后分段，禁止把同件多个部件计作多件。"
+  },
+  "sourcedProduct": "1991f743-1526-4039-bf6d-6d4ae2599caa",
+  "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+  "startedAt": "2026-11-25T04:02:48.392Z",
+  "cases": [
+    {
+      "caseId": "single",
+      "input": {
+        "taskId": "N4-count",
+        "shotId": "single",
+        "queryId": "3050e3e0-6d3e-480a-9f05-14fb5b98075a",
+        "criteriaRevision": 1,
+        "targetSkuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+        "selection": {
+          "subtitle": "看这一件剪刀。",
+          "visual": "画面只能出现一件剪刀商品，包装或商品部件不能认成多件。",
+          "subject": "剪刀",
+          "tagRequirements": [
+            "展示对象/瑞士力康磁吸厨房剪刀"
+          ],
+          "durationSec": 2
+        }
+      },
+      "receipt": {
+        "protocol": "v3.1",
+        "projectId": "codex-count",
+        "taskId": "N4-count",
+        "shotId": "single",
+        "queryId": "3050e3e0-6d3e-480a-9f05-14fb5b98075a",
+        "criteriaRevision": 1,
+        "publishRevision": "89b0f815880da0af7bee86716bd599b7fb2f5730faf864d17e17a38cf6029d5d",
+        "selected": [],
+        "status": "blocked",
+        "reason": "指定区间超出同一已发布原片的连续可用范围。 已核对区间 0–2.501668 秒。",
+        "searchedAssetIds": [
+          "a7ec4fa7-9e37-46a5-8f64-0b4655da8afc"
+        ],
+        "pendingAssetIds": [],
+        "trace": [
+          {
+            "tool": "clip_search",
+            "assets": [
+              "a7ec4fa7-9e37-46a5-8f64-0b4655da8afc"
+            ],
+            "pending": []
+          },
+          {
+            "tool": "get_frames",
+            "assetId": "a7ec4fa7-9e37-46a5-8f64-0b4655da8afc",
+            "supplement": false,
+            "reads": [
+              {
+                "requestedAtSec": 0,
+                "frameAtSec": 0,
+                "imageId": 0
+              },
+              {
+                "requestedAtSec": 1.2,
+                "frameAtSec": 1.501667,
+                "imageId": 1
+              },
+              {
+                "requestedAtSec": 2.4,
+                "frameAtSec": 2.501667,
+                "imageId": 2
+              }
+            ],
+            "reason": "先核对单件黄色剪刀展示段的起始、中段和结束画面，确认全程是否只有一件剪刀，且包装或部件未造成多件误认。"
+          },
+          {
+            "tool": "decision_validation",
+            "decision": {
+              "action": "select",
+              "assetId": "a7ec4fa7-9e37-46a5-8f64-0b4655da8afc",
+              "times": [],
+              "supplement": false,
+              "fromSec": 0,
+              "toSec": 2.501667,
+              "evidenceIds": [
+                0,
+                2
+              ],
+              "reason": "选用0–2.501667秒的单件黄色剪刀展示段。0秒、1.501667秒和2.501667秒均可见同一件黄色手柄剪刀及其包装，金属剪切头、环形握把、中央转轴和粉色安全锁扣清晰；画面中没有第二件剪刀，包装或部件未造成多件误认。"
+            },
+            "error": "出点 2.501667 秒播放不到所引的帧 2（2.501667 秒）。保留该结果时，出点必须大于最后一张证据帧的时码；在同一可用段内取后续一帧时码或该段合法末端。"
+          },
+          {
+            "tool": "get_frames",
+            "assetId": "a7ec4fa7-9e37-46a5-8f64-0b4655da8afc",
+            "supplement": false,
+            "reads": [
+              {
+                "requestedAtSec": 2.6,
+                "frameAtSec": 3.001667,
+                "imageId": 3
+              }
+            ],
+            "reason": "补读同一单件展示段内晚于2.501667秒的后续帧，用于确定能覆盖最后证据帧的合法出点。"
+          }
+        ],
+        "frames": [
+          {
+            "id": 0,
+            "requestedAtSec": 0,
+            "frameAtSec": 0,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fa7ec4fa7-9e37-46a5-8f64-0b4655da8afc%2F47c18ea2-1b22-4cdd-9950-13f3713c63ef%2Fd3747654-0b30-49c9-8f57-155dbbf0a2e7%2Fpublished%2F0.jpg&projectId=codex-count",
+            "assetId": "a7ec4fa7-9e37-46a5-8f64-0b4655da8afc",
+            "publishedRunId": "47c18ea2-1b22-4cdd-9950-13f3713c63ef"
+          },
+          {
+            "id": 1,
+            "requestedAtSec": 1.2,
+            "frameAtSec": 1.501667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fa7ec4fa7-9e37-46a5-8f64-0b4655da8afc%2F47c18ea2-1b22-4cdd-9950-13f3713c63ef%2Fd3747654-0b30-49c9-8f57-155dbbf0a2e7%2Fpublished%2F3.jpg&projectId=codex-count",
+            "assetId": "a7ec4fa7-9e37-46a5-8f64-0b4655da8afc",
+            "publishedRunId": "47c18ea2-1b22-4cdd-9950-13f3713c63ef"
+          },
+          {
+            "id": 2,
+            "requestedAtSec": 2.4,
+            "frameAtSec": 2.501667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fa7ec4fa7-9e37-46a5-8f64-0b4655da8afc%2F47c18ea2-1b22-4cdd-9950-13f3713c63ef%2Fd3747654-0b30-49c9-8f57-155dbbf0a2e7%2Fpublished%2F5.jpg&projectId=codex-count",
+            "assetId": "a7ec4fa7-9e37-46a5-8f64-0b4655da8afc",
+            "publishedRunId": "47c18ea2-1b22-4cdd-9950-13f3713c63ef"
+          },
+          {
+            "id": 3,
+            "requestedAtSec": 2.6,
+            "frameAtSec": 3.001667,
+            "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2Fa7ec4fa7-9e37-46a5-8f64-0b4655da8afc%2F47c18ea2-1b22-4cdd-9950-13f3713c63ef%2Fd3747654-0b30-49c9-8f57-155dbbf0a2e7%2Fpublished%2F6.jpg&projectId=codex-count",
+            "assetId": "a7ec4fa7-9e37-46a5-8f64-0b4655da8afc",
+            "publishedRunId": "47c18ea2-1b22-4cdd-9950-13f3713c63ef"
+          }
+        ],
+        "reviewWindows": [],
+        "evidenceIds": [
+          0,
+          2
+        ],
+        "sourceDurationSec": null,
+        "durationDifference": null,
+        "productFacts": {
+          "productId": "1991f743-1526-4039-bf6d-6d4ae2599caa",
+          "productName": "瑞士力康磁吸厨房剪刀",
+          "basicInfo": "一组彩色剪钳，带金属尖头钳口、中央转轴和弹簧，手柄为环形握把并设有小型锁扣。单品配紫色长方形保护套，手柄为白色和粉色；另有紫色、粉色、绿色手柄款，分别搭配黄色花卉图案、深蓝樱桃图案和粉色草莓图案保护套，竖直悬挂排列。",
+          "functions": "剪开和分切食材。实拍可见剪断西兰花花簇、剪切辣椒，以及修剪鱼鳍。",
+          "sellingPoints": "1. 磁吸收纳（最强差异化钩子）‍\n可吸附冰箱、烤箱等磁性表面，随放随拿，解决“抽屉里找不到、剪肉后不好放”的高频痛点；配磁吸刀套+安全锁扣，兼顾收纳与安全。\n\n2. 自动回弹 + 直把人体工学（使用体验核心）‍\n弹簧自动回弹、边剪边弹，减少手部疲劳；直把释放大拇指发力，约120g轻量，左撇子也适用。\n\n3. 420J2食品级不锈钢（性能底座）‍\n高铬防锈、硬度高于304，精密打磨+自磨刃结构；能轻松剪鸡骨、鱼骨、禽类去皮去骨，长期锋利耐用。\n\n4. 一剪多用（场景扩张）‍\n剪鸡拆骨、剪鱼、剪蔬菜碎末、剪包装、修花草，覆盖多数日常厨房剪切场景。\n\n5. 瑞士品牌 + 设计奖项（信任与审美溢价）‍\n红点、iF设计奖项背书，多配色提升厨房颜值，定位中高端。\n\n6. 安全卫生支撑\n食品接触标准，主体支持洗碗机清洗（但磁吸刀套需手洗，刀刃夹缝不可完全拆解、需注意清洁）。",
+          "productRevision": 4,
+          "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+          "skuName": "导入测试批次（规格待核对）",
+          "skuDescription": "供本次离线入库验证使用，源目录没有独立 SKU 标识。",
+          "skuRevision": 1
+        },
+        "ruleHash": "558b3c0574332c0b9832d039fc52fd10d7a511f5434c91f157407bb9e146c4fb",
+        "modelId": "gpt-5.6-luna",
+        "provider": "codex",
+        "aiRevision": "initial",
+        "decidedAt": 1795579424818
+      }
+    }
+  ],
+  "indexJob": {
+    "jobRef": "47c18ea2-1b22-4cdd-9950-13f3713c63ef",
+    "runId": "47c18ea2-1b22-4cdd-9950-13f3713c63ef",
+    "assetId": "a7ec4fa7-9e37-46a5-8f64-0b4655da8afc",
+    "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+    "bindingRevision": 1,
+    "ruleId": "5f89f6e8e759045b376ecf181b519a1ebc9e3a08a54714b937f080577b3c49cb",
+    "aiProvider": "codex",
+    "modelId": "gpt-5.6-luna",
+    "aiRevision": "initial",
+    "status": "completed",
+    "attempts": 1,
+    "error": null,
+    "published": true,
+    "history": [
+      {
+        "attempt": 1,
+        "startedAt": 1795579368774,
+        "endedAt": 1795579386219,
+        "reason": null
+      }
+    ]
+  },
+  "index": {
+    "runId": "47c18ea2-1b22-4cdd-9950-13f3713c63ef",
+    "sourceFingerprint": "a83dcc1b25ec8bb3048006edd3c593362a433949123818e362a874f98fee11c0",
+    "candidate": {
+      "assetId": "a7ec4fa7-9e37-46a5-8f64-0b4655da8afc",
+      "sourceRef": "assets/ad-library/originals/a7ec4fa7-9e37-46a5-8f64-0b4655da8afc/IMG_3394 (2).MP4",
+      "sourceName": "IMG_3394 (2).MP4",
+      "durationSec": 6.838333,
+      "publishedRunId": "47c18ea2-1b22-4cdd-9950-13f3713c63ef",
+      "summary": "原片以摆拍方式展示瑞士力康厨房剪刀：先近距离呈现黄色手柄、金属剪切头、中央转轴与安全锁扣，随后拉开画面展示紫色、绿色和黄色三种配色及对应保护套，多件产品并列陈列在品牌背景板前。",
+      "ranges": [
+        {
+          "rangeId": "47c18ea2-1b22-4cdd-9950-13f3713c63ef:0",
+          "segmentIds": [
+            "47c18ea2-1b22-4cdd-9950-13f3713c63ef:0"
+          ],
+          "sourceIn": 0,
+          "sourceOut": 2.5,
+          "representativeAtSec": 0,
+          "description": "展示单件黄色手柄厨房剪刀的包装与结构，画面清晰可见金属剪切头、中央转轴、环形握把和粉色安全锁扣，产品由手部托住并调整角度。",
+          "displayCount": "single",
+          "tags": [
+            "展示对象/瑞士力康磁吸厨房剪刀",
+            "操作阶段/静态展示",
+            "景别/近景",
+            "景别/中景",
+            "拍摄方位/正面俯拍",
+            "俯仰/俯拍",
+            "开场用途/产品特写",
+            "场所/室内厨房",
+            "内容类别/展示呈现/摆拍",
+            "状态/包装完好"
+          ],
+          "reason": null
+        },
+        {
+          "rangeId": "47c18ea2-1b22-4cdd-9950-13f3713c63ef:2",
+          "segmentIds": [
+            "47c18ea2-1b22-4cdd-9950-13f3713c63ef:2"
+          ],
+          "sourceIn": 4.003333,
+          "sourceOut": 6.838333,
+          "representativeAtSec": 4.003333,
+          "description": "展示三件不同配色的厨房剪刀及其包装并列陈列，左侧为绿色手柄、中间为紫色手柄、右侧为黄色手柄，均可见金属剪切头、环形握把和对应的彩色保护套，背景有瑞士力康品牌标识。",
+          "displayCount": "multiple",
+          "tags": [
+            "展示对象/瑞士力康磁吸厨房剪刀",
+            "操作阶段/静态展示",
+            "景别/近景",
+            "景别/中景",
+            "拍摄方位/正面俯拍",
+            "俯仰/俯拍",
+            "开场用途/产品特写",
+            "场所/室内厨房",
+            "内容类别/展示呈现/摆拍",
+            "状态/包装完好"
+          ],
+          "reason": null
+        }
+      ],
+      "sourceUrl": "/api/ad-library/media?ref=assets%2Fad-library%2Foriginals%2Fa7ec4fa7-9e37-46a5-8f64-0b4655da8afc%2FIMG_3394%20(2).MP4&projectId=codex-count"
+    },
+    "productFacts": {
+      "productId": "1991f743-1526-4039-bf6d-6d4ae2599caa",
+      "productName": "瑞士力康磁吸厨房剪刀",
+      "basicInfo": "一组彩色剪钳，带金属尖头钳口、中央转轴和弹簧，手柄为环形握把并设有小型锁扣。单品配紫色长方形保护套，手柄为白色和粉色；另有紫色、粉色、绿色手柄款，分别搭配黄色花卉图案、深蓝樱桃图案和粉色草莓图案保护套，竖直悬挂排列。",
+      "functions": "剪开和分切食材。实拍可见剪断西兰花花簇、剪切辣椒，以及修剪鱼鳍。",
+      "sellingPoints": "1. 磁吸收纳（最强差异化钩子）‍\n可吸附冰箱、烤箱等磁性表面，随放随拿，解决“抽屉里找不到、剪肉后不好放”的高频痛点；配磁吸刀套+安全锁扣，兼顾收纳与安全。\n\n2. 自动回弹 + 直把人体工学（使用体验核心）‍\n弹簧自动回弹、边剪边弹，减少手部疲劳；直把释放大拇指发力，约120g轻量，左撇子也适用。\n\n3. 420J2食品级不锈钢（性能底座）‍\n高铬防锈、硬度高于304，精密打磨+自磨刃结构；能轻松剪鸡骨、鱼骨、禽类去皮去骨，长期锋利耐用。\n\n4. 一剪多用（场景扩张）‍\n剪鸡拆骨、剪鱼、剪蔬菜碎末、剪包装、修花草，覆盖多数日常厨房剪切场景。\n\n5. 瑞士品牌 + 设计奖项（信任与审美溢价）‍\n红点、iF设计奖项背书，多配色提升厨房颜值，定位中高端。\n\n6. 安全卫生支撑\n食品接触标准，主体支持洗碗机清洗（但磁吸刀套需手洗，刀刃夹缝不可完全拆解、需注意清洁）。",
+      "productRevision": 4,
+      "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+      "skuName": "导入测试批次（规格待核对）",
+      "skuDescription": "供本次离线入库验证使用，源目录没有独立 SKU 标识。",
+      "skuRevision": 1
+    }
+  }
+}

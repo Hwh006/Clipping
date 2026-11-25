@@ -57,6 +57,27 @@ export function lockedConditions(shots: AdShot[], copy: AdoptedCopy, catalog: Ad
 }
 type Locked = ReturnType<typeof lockedConditions>[number];
 type Condition = Pick<AdShot, "id" | "subtitle" | "voiceover" | "duration" | "tags" | "visual" | "subject"> & { catalogTags: true };
+export function includeVisualRequirements(visual: string, requirements: string[]) {
+	let result = visual.trim();
+	const ending = /[。！？；;!?]+$/u;
+	for (const need of requirements) {
+		if (result.includes(need)) continue;
+		// The model may join verbatim requirements with semicolons instead of their original stops.
+		const wording = need.trim().replace(ending, "");
+		const clauses = result.split(/(?<=[。！？；;!?])/u);
+		const index = clauses.findIndex((clause) => clause.trim().replace(ending, "") === wording);
+		if (index >= 0 && wording && ending.test(need)) {
+			clauses[index] = clauses[index].replace(clauses[index].trim(), () => need);
+			const restored = clauses.join("");
+			if (requirements.every((other) => !result.includes(other) || restored.includes(other))) {
+				result = restored;
+				continue;
+			}
+		}
+		result += (result && !ending.test(result) ? "；" : "") + need;
+	}
+	return result;
+}
 export function readConditions(raw: unknown, locked: Locked[]): Condition[] {
 	const rows = (raw as { rows?: unknown } | null)?.rows;
 	if (!Array.isArray(rows) || rows.length !== locked.length) throw new Error("分镜数量与锁定稿不一致。");
@@ -71,7 +92,6 @@ export function readConditions(raw: unknown, locked: Locked[]): Condition[] {
 			typeof row.subject !== "string" || !row.subject.trim() || row.subject.length > 1500 ||
 			typeof row.visual !== "string" || !row.visual.trim() || row.visual.length > 1500)
 			throw new Error("第 " + (i + 1) + " 镜字段、锁定字幕、顺序、估时或目录标签无效。");
-		const extra = lock.requirements.filter((need) => !row.visual.includes(need));
-		return { ...row, visual: [row.visual.trim(), ...extra].join("；") };
+		return { ...row, visual: includeVisualRequirements(row.visual, lock.requirements) };
 	});
 }

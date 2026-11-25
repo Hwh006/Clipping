@@ -25,7 +25,7 @@
 
 AC52 的 N1 双供应商路由已实际运行。在隔离配置中分别选择 Codex 与 DeepSeek，经 Classic 的上传、绑定和解析任务向两家模型提交同一段程序生成的 2 秒色卡。两次使用各自绑定时的服务及配置修订，均首次成功发布。Codex 使用 `gpt-5.6-luna`，DeepSeek 使用 `deepseek-flash`；实际源帧均为 0、0.5、1、1.5、1.875 秒，两者发布的产品展示段均为单件。[模型、配置修订、真实索引与发布回执](./synthetic-providers.json)
 
-T23 指定实拍样本尚无真实模型回包或评分。自动审批拒绝将实拍画面及商品上下文发送至外部 Codex 模型。实拍证据已覆盖本地逐帧复核、固定响应的工作台联调、schema 校准和评测配置验证。DeepSeek 同样尚无这组实拍样本的双跑结果。
+T23 已用三条指定实拍素材完成 Codex 同样本对照和独立评分。v6 基线和生产 v7 各通过 2/4，两条展示类用例通过，两条操作类均未能准确给出完整动作区间。实验 v8 通过 1/4，加图内源时码通过 0/4，生产沿用 v7。详见[逐原片时码、四轮完整回包和评分](./codex-ab/README.md)。本次授权仅覆盖 Codex。
 
 ## 复现
 
@@ -41,4 +41,4 @@ N1_VARIANT=baseline promptfoo validate config -c script/evals/n1/promptfooconfig
 N1_VARIANT=current promptfoo validate config -c script/evals/n1/promptfooconfig.mjs
 ```
 
-双跑使用同一组原片、商品快照、被测模型和独立评分模型。两轮分别设置 `N1_VARIANT=baseline` 与 `N1_VARIANT=current`。被测模型由 `N1_MODEL` 指定，默认 Codex `gpt-5.6-luna`。独立评分模型由 `N1_GRADER` 指定，默认 Codex `gpt-6-luna`。执行命令为 `promptfoo eval -c script/evals/n1/promptfooconfig.mjs -o <本轮独立结果.json> --no-cache --no-share`。每个回包记录源指纹、实际帧集指纹、时码和规则 ID。
+双跑使用同一组原片、商品快照、被测模型和独立评分模型。两轮分别设置 `N1_VARIANT=baseline` 与 `N1_VARIANT=current`。被测模型由 `N1_MODEL` 指定，默认 Codex `gpt-5.6-luna`。独立评分模型由 `N1_GRADER` 指定，默认 Codex `gpt-5.6-sol`。执行命令为 `promptfoo eval -c script/evals/n1/promptfooconfig.mjs -o <本轮独立结果.json> --no-cache --no-share`。每个回包记录源指纹、实际帧集指纹、时码和规则 ID。

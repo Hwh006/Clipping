@@ -60,6 +60,71 @@ test('Continuous proof rejects cross-source, cross-publication and unavailable g
     assert.throws(() => validateContinuousRange({ ...interval, ranges: [matches[0], { ...matches[1], ...change }, matches[2]] }));
   assert.throws(() => validateContinuousRange({ ...interval, toSec: 6.01, ranges: matches }));
 });
+test('A blank reason and an early missing decision receive bounded correction before frame reads', async () => {
+  const attempts = [];
+  const { tools, db } = setup({ model: async ({ context, frames, instructions }) => {
+    if (frames.length) return selected;
+    attempts.push(context.trace.at(-1).tool);
+    if (attempts.length === 1) return { ...read, reason: ' ' };
+    if (attempts.length === 2) {
+      assert.match(instructions, /请在 reason 说明/);
+      return { action: 'missing', reason: '没有内置取帧工具' };
+    }
+    assert.match(instructions, /返回 action=get_frames.*由宿主读取原片/);
+    return read;
+  } });
+  try {
+    const receipt = await tools.select('p', input, token, {});
+    assert.equal(receipt.status, 'selected');
+    assert.deepEqual(attempts, ['clip_search', 'decision_validation', 'decision_validation']);
+    assert.deepEqual(receipt.trace.map((step) => step.tool), ['clip_search', 'decision_validation', 'decision_validation', 'get_frames']);
+  } finally {
+    db.close();
+  }
+});
+test('model sees only allowed source IDs and retries a mistyped ID before reading pixels', async () => {
+  let calls = 0;
+  const { tools, db } = setup({ model: async ({ outputSchema, instructions }) => {
+    assert.deepEqual(outputSchema.properties.assetId.enum, ['', assetId]);
+    if (++calls === 1) return { ...read, assetId: 'other' };
+    if (calls === 2) {
+      assert.match(instructions, /原样复制 assetId/);
+      return read;
+    }
+    return selected;
+  } });
+  try {
+    const receipt = await tools.select('p', input, token, {});
+    assert.equal(receipt.status, 'selected');
+    assert.deepEqual(receipt.trace.map(step => step.tool), ['clip_search', 'decision_validation', 'get_frames']);
+  } finally {
+    db.close();
+  }
+});
+test('supplement outside the inspected window can be corrected with a coarse read within the same budget', async () => {
+  const steps = [
+    { ...read, times: [1] },
+    { ...read, times: [3], supplement: true },
+    { ...read, times: [3, 4] },
+    selected,
+  ];
+  const { tools, db } = setup({ model: async ({ instructions, context }) => {
+    if (steps.length === 2) {
+      assert.match(instructions, /补抽窗口/);
+      assert.match(instructions, /0\.5, 1\.5/);
+      assert.equal(context.remainingFrames, 23);
+    }
+    return steps.shift();
+  } });
+  try {
+    const receipt = await tools.select('p', input, token, {});
+    assert.equal(receipt.status, 'selected');
+    assert.deepEqual(receipt.trace.map(step => step.tool),
+      ['clip_search', 'get_frames', 'decision_validation', 'get_frames']);
+  } finally {
+    db.close();
+  }
+});
 test('block stale queries, accept identical shot ids in two separate production tasks', async () => {
   let release;
   const wait = new Promise((resolve) => release = resolve);

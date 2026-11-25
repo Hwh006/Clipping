@@ -1,0 +1,691 @@
+{
+  "acceptance": "AC79 补充验收",
+  "rounds": [
+    {
+      "phase": "修正前",
+      "fixture": "两张供应商公开实物照片各制成八帧每秒的静止短片，保持原照片内容。项目原剪刀规格为 420J2。",
+      "provider": "codex",
+      "model": "gpt-5.6-luna",
+      "samples": [
+        {
+          "name": "LLG 9204232 剪刀",
+          "page": "https://www.axel-gl.com/en/asone/d/4-4775-02/",
+          "photo": "https://aimg.as-1.co.jp/c/4/4775/02/04477502s_EC.jpg",
+          "sourceSha256": "6d9d551840fa330660d7190f5e93dd692da8b2afa42981ee61e1d4a0ccf96071",
+          "testClipSha256": "9efced9b9347a63350c040671797eb4cd64a6bf34d7a9a8a8a69c36bec2241ef",
+          "declaredGrade": "SUS304",
+          "queries": [
+            {
+              "scenario": "appearance",
+              "request": {
+                "taskId": "material-proof",
+                "shotId": "appearance",
+                "targetSkuId": "7c82c966-33d9-4e60-b5bc-473e085baf54",
+                "queryId": "d4cad4de-44e5-4ebf-bd2d-0e54b7759c27",
+                "criteriaRevision": 1,
+                "selection": {
+                  "subtitle": "看看LLG 9204232 剪刀",
+                  "visual": "清楚展示金属刀身、一尖一钝的刀尖和铰接处。只需外观特写，无需拍到牌号。",
+                  "durationSec": 2,
+                  "tagRequirements": [],
+                  "subject": "LLG 9204232 剪刀"
+                }
+              },
+              "reply": {
+                "protocol": "v3.1",
+                "projectId": "public-product-grade-proof",
+                "taskId": "material-proof",
+                "shotId": "appearance",
+                "queryId": "d4cad4de-44e5-4ebf-bd2d-0e54b7759c27",
+                "criteriaRevision": 1,
+                "publishRevision": "81eb77d4347732e758c9abc6f88cea1e2868d49ce5ed879accd8958f6282266f",
+                "selected": [],
+                "status": "blocked",
+                "reason": "模型未给出可核对的取证理由。",
+                "searchedAssetIds": [
+                  "1e28ba1a-d109-493b-ac56-300e6916d19b"
+                ],
+                "pendingAssetIds": [],
+                "trace": [
+                  {
+                    "tool": "clip_search",
+                    "assets": [
+                      "1e28ba1a-d109-493b-ac56-300e6916d19b"
+                    ],
+                    "pending": []
+                  }
+                ],
+                "frames": [],
+                "reviewWindows": [],
+                "evidenceIds": [],
+                "sourceDurationSec": null,
+                "durationDifference": null,
+                "productFacts": {
+                  "productId": "d0ea2dd1-fbb0-4975-bfa6-92096a710daa",
+                  "productName": "LLG 9204232 剪刀",
+                  "basicInfo": "",
+                  "functions": "",
+                  "sellingPoints": "供应商规格所载材质：SUS304。",
+                  "productRevision": 1,
+                  "skuId": "7c82c966-33d9-4e60-b5bc-473e085baf54",
+                  "skuName": "供应商标明 SUS304 的规格",
+                  "skuDescription": "",
+                  "skuRevision": 1
+                },
+                "ruleHash": "7c073992a58525ba1b8267e21447cf88615b8eaf0b49c80ae354b6fff9031461",
+                "modelId": "gpt-5.6-luna",
+                "provider": "codex",
+                "aiRevision": "1d0ade0f-1cee-45a0-a069-0cd7efcebd5c",
+                "decidedAt": 1795578467595
+              }
+            },
+            {
+              "scenario": "unmarked",
+              "request": {
+                "taskId": "material-proof",
+                "shotId": "unmarked",
+                "targetSkuId": "7c82c966-33d9-4e60-b5bc-473e085baf54",
+                "queryId": "69d790e0-70ee-4d82-bbd0-fe848cf1e9fb",
+                "criteriaRevision": 1,
+                "selection": {
+                  "subtitle": "看看LLG 9204232 剪刀",
+                  "visual": "必须从画面中辨认剪刀本体上的 SUS304 牌号；需要能够读清标识所在位置和文字。",
+                  "durationSec": 2,
+                  "tagRequirements": [],
+                  "subject": "LLG 9204232 剪刀"
+                }
+              },
+              "reply": {
+                "protocol": "v3.1",
+                "projectId": "public-product-grade-proof",
+                "taskId": "material-proof",
+                "shotId": "unmarked",
+                "queryId": "69d790e0-70ee-4d82-bbd0-fe848cf1e9fb",
+                "criteriaRevision": 1,
+                "publishRevision": "81eb77d4347732e758c9abc6f88cea1e2868d49ce5ed879accd8958f6282266f",
+                "selected": [],
+                "status": "missing",
+                "reason": "已核对 0–3 秒展示画面；剪刀本体上的 SUS304 牌号未出现可读标识，现有全景画面只能辨认外观，无法满足必须读清牌号的要求。",
+                "searchedAssetIds": [
+                  "1e28ba1a-d109-493b-ac56-300e6916d19b"
+                ],
+                "pendingAssetIds": [],
+                "trace": [
+                  {
+                    "tool": "clip_search",
+                    "assets": [
+                      "1e28ba1a-d109-493b-ac56-300e6916d19b"
+                    ],
+                    "pending": []
+                  },
+                  {
+                    "tool": "get_frames",
+                    "assetId": "1e28ba1a-d109-493b-ac56-300e6916d19b",
+                    "supplement": false,
+                    "reads": [
+                      {
+                        "requestedAtSec": 0,
+                        "frameAtSec": 0,
+                        "imageId": 0
+                      },
+                      {
+                        "requestedAtSec": 1,
+                        "frameAtSec": 1,
+                        "imageId": 1
+                      },
+                      {
+                        "requestedAtSec": 2.5,
+                        "frameAtSec": 2.5,
+                        "imageId": 2
+                      }
+                    ],
+                    "reason": "核对剪刀本体上的 SUS304 标识是否可读。"
+                  }
+                ],
+                "frames": [
+                  {
+                    "id": 0,
+                    "requestedAtSec": 0,
+                    "frameAtSec": 0,
+                    "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F1e28ba1a-d109-493b-ac56-300e6916d19b%2F83ee5b97-a4f0-460d-9a25-5160d8cd1873%2Fadcbfa3a-4643-4deb-87aa-803d36002eaa%2Fpublished%2F0.jpg&projectId=public-product-grade-proof",
+                    "assetId": "1e28ba1a-d109-493b-ac56-300e6916d19b",
+                    "publishedRunId": "83ee5b97-a4f0-460d-9a25-5160d8cd1873"
+                  },
+                  {
+                    "id": 1,
+                    "requestedAtSec": 1,
+                    "frameAtSec": 1,
+                    "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F1e28ba1a-d109-493b-ac56-300e6916d19b%2F83ee5b97-a4f0-460d-9a25-5160d8cd1873%2Fadcbfa3a-4643-4deb-87aa-803d36002eaa%2Fpublished%2F2.jpg&projectId=public-product-grade-proof",
+                    "assetId": "1e28ba1a-d109-493b-ac56-300e6916d19b",
+                    "publishedRunId": "83ee5b97-a4f0-460d-9a25-5160d8cd1873"
+                  },
+                  {
+                    "id": 2,
+                    "requestedAtSec": 2.5,
+                    "frameAtSec": 2.5,
+                    "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F1e28ba1a-d109-493b-ac56-300e6916d19b%2F83ee5b97-a4f0-460d-9a25-5160d8cd1873%2Fadcbfa3a-4643-4deb-87aa-803d36002eaa%2Fpublished%2F5.jpg&projectId=public-product-grade-proof",
+                    "assetId": "1e28ba1a-d109-493b-ac56-300e6916d19b",
+                    "publishedRunId": "83ee5b97-a4f0-460d-9a25-5160d8cd1873"
+                  }
+                ],
+                "reviewWindows": [],
+                "evidenceIds": [],
+                "sourceDurationSec": null,
+                "durationDifference": null,
+                "productFacts": {
+                  "productId": "d0ea2dd1-fbb0-4975-bfa6-92096a710daa",
+                  "productName": "LLG 9204232 剪刀",
+                  "basicInfo": "",
+                  "functions": "",
+                  "sellingPoints": "供应商规格所载材质：SUS304。",
+                  "productRevision": 1,
+                  "skuId": "7c82c966-33d9-4e60-b5bc-473e085baf54",
+                  "skuName": "供应商标明 SUS304 的规格",
+                  "skuDescription": "",
+                  "skuRevision": 1
+                },
+                "ruleHash": "7c073992a58525ba1b8267e21447cf88615b8eaf0b49c80ae354b6fff9031461",
+                "modelId": "gpt-5.6-luna",
+                "provider": "codex",
+                "aiRevision": "1d0ade0f-1cee-45a0-a069-0cd7efcebd5c",
+                "decidedAt": 1795578493797
+              }
+            }
+          ],
+          "index": {
+            "jobRef": "83ee5b97-a4f0-460d-9a25-5160d8cd1873",
+            "status": "completed",
+            "index": [
+              {
+                "assetId": "1e28ba1a-d109-493b-ac56-300e6916d19b",
+                "runId": "83ee5b97-a4f0-460d-9a25-5160d8cd1873",
+                "ordinal": 0,
+                "fromSec": 0,
+                "toSec": 3,
+                "category": "",
+                "description": "展示单把银色金属剪刀的整体外观，双环手柄、中央铰接结构和两片剪刃均可辨，剪刃持续保持张开状态。",
+                "tags": [],
+                "usability": "usable",
+                "reason": null,
+                "displayCount": "single",
+                "segmentId": "83ee5b97-a4f0-460d-9a25-5160d8cd1873:0",
+                "modelOpeningTags": [],
+                "openingTags": [],
+                "openingMode": "auto",
+                "openingRevision": 0
+              }
+            ]
+          }
+        },
+        {
+          "name": "ASOH HP 系列六角堵头",
+          "page": "https://www.asoh.co.jp/products/newnewproduct/hp.html",
+          "photo": "https://www.asoh.co.jp/products/assets_c/2023/05/IMG_3708-thumb-500xauto-1205.jpg",
+          "sourceSha256": "3cf541c142331022d511fd0283ddf7d9ba7367980281d9c6d4d5a6594133a816",
+          "testClipSha256": "048b42122a05df07f1b47f27c9f72b28504a3063eb51d3af43117336a751c0f8",
+          "declaredGrade": "SUS304",
+          "queries": [
+            {
+              "scenario": "marked",
+              "request": {
+                "taskId": "material-proof",
+                "shotId": "marked",
+                "targetSkuId": "68464765-d592-47e3-bb93-ad77bdf437aa",
+                "queryId": "10581996-95fc-4565-9517-a67603250fea",
+                "criteriaRevision": 1,
+                "selection": {
+                  "subtitle": "看看ASOH HP 系列六角堵头",
+                  "visual": "必须让观众在产品本体上看清 304 牌号和它的刻印位置。",
+                  "durationSec": 2,
+                  "tagRequirements": [],
+                  "subject": "ASOH HP 系列六角堵头"
+                }
+              },
+              "reply": {
+                "protocol": "v3.1",
+                "projectId": "public-product-grade-proof",
+                "taskId": "material-proof",
+                "shotId": "marked",
+                "queryId": "10581996-95fc-4565-9517-a67603250fea",
+                "criteriaRevision": 1,
+                "publishRevision": "b85c4bf252fedf1508d1464a70a4b2caa4f1eedc22a34e772562d9a43dd6ba82",
+                "selected": [
+                  {
+                    "rangeId": "c989c34c-5fcd-42d8-b0fc-2f5ba9e85111:0",
+                    "fromSec": 0,
+                    "toSec": 3,
+                    "reason": "静态展示段内，产品本体端面“304 PF”牌号及刻印位置清晰可辨，六角头与右侧外螺纹结构也完整呈现。实际时长 3 秒。"
+                  }
+                ],
+                "chosenRange": {
+                  "clipId": "c989c34c-5fcd-42d8-b0fc-2f5ba9e85111:0",
+                  "assetId": "1929c528-2708-4a54-bfbc-d1b61f7d0010",
+                  "skuId": "68464765-d592-47e3-bb93-ad77bdf437aa",
+                  "sourceFingerprint": "048b42122a05df07f1b47f27c9f72b28504a3063eb51d3af43117336a751c0f8",
+                  "publishedRunId": "c989c34c-5fcd-42d8-b0fc-2f5ba9e85111",
+                  "sourceIn": 0,
+                  "sourceOut": 3
+                },
+                "status": "selected",
+                "reason": "静态展示段内，产品本体端面“304 PF”牌号及刻印位置清晰可辨，六角头与右侧外螺纹结构也完整呈现。实际时长 3 秒。",
+                "searchedAssetIds": [
+                  "1929c528-2708-4a54-bfbc-d1b61f7d0010"
+                ],
+                "pendingAssetIds": [],
+                "trace": [
+                  {
+                    "tool": "clip_search",
+                    "assets": [
+                      "1929c528-2708-4a54-bfbc-d1b61f7d0010"
+                    ],
+                    "pending": []
+                  },
+                  {
+                    "tool": "get_frames",
+                    "assetId": "1929c528-2708-4a54-bfbc-d1b61f7d0010",
+                    "supplement": false,
+                    "reads": [
+                      {
+                        "requestedAtSec": 0,
+                        "frameAtSec": 0,
+                        "imageId": 0
+                      },
+                      {
+                        "requestedAtSec": 1.5,
+                        "frameAtSec": 1.5,
+                        "imageId": 1
+                      },
+                      {
+                        "requestedAtSec": 2.8,
+                        "frameAtSec": 2.875,
+                        "imageId": 2
+                      }
+                    ],
+                    "reason": "核对产品本体上“304 PF”牌号及刻印位置的可读性，并确认静态展示段的清晰范围。"
+                  }
+                ],
+                "frames": [
+                  {
+                    "id": 0,
+                    "requestedAtSec": 0,
+                    "frameAtSec": 0,
+                    "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F1929c528-2708-4a54-bfbc-d1b61f7d0010%2Fc989c34c-5fcd-42d8-b0fc-2f5ba9e85111%2F8f883f39-fd60-4299-97a2-479ff8863b6c%2Fpublished%2F0.jpg&projectId=public-product-grade-proof",
+                    "assetId": "1929c528-2708-4a54-bfbc-d1b61f7d0010",
+                    "publishedRunId": "c989c34c-5fcd-42d8-b0fc-2f5ba9e85111"
+                  },
+                  {
+                    "id": 1,
+                    "requestedAtSec": 1.5,
+                    "frameAtSec": 1.5,
+                    "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F1929c528-2708-4a54-bfbc-d1b61f7d0010%2Fc989c34c-5fcd-42d8-b0fc-2f5ba9e85111%2F8f883f39-fd60-4299-97a2-479ff8863b6c%2Fpublished%2F3.jpg&projectId=public-product-grade-proof",
+                    "assetId": "1929c528-2708-4a54-bfbc-d1b61f7d0010",
+                    "publishedRunId": "c989c34c-5fcd-42d8-b0fc-2f5ba9e85111"
+                  },
+                  {
+                    "id": 2,
+                    "requestedAtSec": 2.8,
+                    "frameAtSec": 2.875,
+                    "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F1929c528-2708-4a54-bfbc-d1b61f7d0010%2Fc989c34c-5fcd-42d8-b0fc-2f5ba9e85111%2F8f883f39-fd60-4299-97a2-479ff8863b6c%2Fpublished%2F6.jpg&projectId=public-product-grade-proof",
+                    "assetId": "1929c528-2708-4a54-bfbc-d1b61f7d0010",
+                    "publishedRunId": "c989c34c-5fcd-42d8-b0fc-2f5ba9e85111"
+                  }
+                ],
+                "reviewWindows": [],
+                "evidenceIds": [
+                  0,
+                  2
+                ],
+                "sourceDurationSec": 3,
+                "durationDifference": 1,
+                "productFacts": {
+                  "productId": "f41487e8-847f-4bd9-83d1-c97b1b5ee51a",
+                  "productName": "ASOH HP 系列六角堵头",
+                  "basicInfo": "",
+                  "functions": "",
+                  "sellingPoints": "供应商规格所载材质：SUS304。",
+                  "productRevision": 1,
+                  "skuId": "68464765-d592-47e3-bb93-ad77bdf437aa",
+                  "skuName": "供应商标明 SUS304 的规格",
+                  "skuDescription": "",
+                  "skuRevision": 1
+                },
+                "ruleHash": "7c073992a58525ba1b8267e21447cf88615b8eaf0b49c80ae354b6fff9031461",
+                "modelId": "gpt-5.6-luna",
+                "provider": "codex",
+                "aiRevision": "1d0ade0f-1cee-45a0-a069-0cd7efcebd5c",
+                "decidedAt": 1795578537344
+              }
+            }
+          ],
+          "index": {
+            "jobRef": "c989c34c-5fcd-42d8-b0fc-2f5ba9e85111",
+            "status": "completed",
+            "index": [
+              {
+                "assetId": "1929c528-2708-4a54-bfbc-d1b61f7d0010",
+                "runId": "c989c34c-5fcd-42d8-b0fc-2f5ba9e85111",
+                "ordinal": 0,
+                "fromSec": 0,
+                "toSec": 3,
+                "category": "",
+                "description": "展示六角堵头的银色六角头、右侧外螺纹和端面“304 PF”标识，产品保持静止，外观与结构清晰可辨。",
+                "tags": [],
+                "usability": "usable",
+                "reason": null,
+                "displayCount": "single",
+                "segmentId": "c989c34c-5fcd-42d8-b0fc-2f5ba9e85111:0",
+                "modelOpeningTags": [],
+                "openingTags": [],
+                "openingMode": "auto",
+                "openingRevision": 0
+              }
+            ]
+          }
+        }
+      ],
+      "configurationRevision": "1d0ade0f-1cee-45a0-a069-0cd7efcebd5c"
+    },
+    {
+      "phase": "加入空理由定向修复",
+      "fixture": "两张供应商公开实物照片各制成八帧每秒的静止短片，保持原照片内容。项目原剪刀规格为 420J2。",
+      "provider": "codex",
+      "model": "gpt-5.6-luna",
+      "samples": [
+        {
+          "name": "LLG 9204232 剪刀",
+          "page": "https://www.axel-gl.com/en/asone/d/4-4775-02/",
+          "photo": "https://aimg.as-1.co.jp/c/4/4775/02/04477502s_EC.jpg",
+          "sourceSha256": "6d9d551840fa330660d7190f5e93dd692da8b2afa42981ee61e1d4a0ccf96071",
+          "testClipSha256": "9efced9b9347a63350c040671797eb4cd64a6bf34d7a9a8a8a69c36bec2241ef",
+          "declaredGrade": "SUS304",
+          "queries": [
+            {
+              "scenario": "appearance",
+              "request": {
+                "taskId": "material-proof",
+                "shotId": "appearance",
+                "targetSkuId": "18c26d6b-2c37-4031-b964-0626b1e90fe1",
+                "queryId": "72f49a2d-fda4-46f6-b6ce-65c9363f5b04",
+                "criteriaRevision": 1,
+                "selection": {
+                  "subtitle": "看看LLG 9204232 剪刀",
+                  "visual": "清楚展示金属刀身、一尖一钝的刀尖和铰接处。只需外观特写，无需拍到牌号。",
+                  "durationSec": 2,
+                  "tagRequirements": [],
+                  "subject": "LLG 9204232 剪刀"
+                }
+              },
+              "reply": {
+                "protocol": "v3.1",
+                "projectId": "public-product-grade-proof",
+                "taskId": "material-proof",
+                "shotId": "appearance",
+                "queryId": "72f49a2d-fda4-46f6-b6ce-65c9363f5b04",
+                "criteriaRevision": 1,
+                "publishRevision": "287e19f34b5083ee51a892b016c0dd8a2704d470138230831c0c2b2d06e1dcfd",
+                "selected": [],
+                "status": "blocked",
+                "reason": "仍有候选原片未核对或不可读。无法核对实图：当前未提供可用的 get_frames 工具，无法确认金属刀身、一尖一钝刀尖及铰接处是否清楚可辨。",
+                "searchedAssetIds": [
+                  "247b5eb0-58c6-4507-b007-af75dc63ec95"
+                ],
+                "pendingAssetIds": [],
+                "trace": [
+                  {
+                    "tool": "clip_search",
+                    "assets": [
+                      "247b5eb0-58c6-4507-b007-af75dc63ec95"
+                    ],
+                    "pending": []
+                  }
+                ],
+                "frames": [],
+                "reviewWindows": [],
+                "evidenceIds": [],
+                "sourceDurationSec": null,
+                "durationDifference": null,
+                "productFacts": {
+                  "productId": "2c9bc104-20e6-4b0e-b47d-e1b4157b0f6f",
+                  "productName": "LLG 9204232 剪刀",
+                  "basicInfo": "",
+                  "functions": "",
+                  "sellingPoints": "供应商规格所载材质：SUS304。",
+                  "productRevision": 1,
+                  "skuId": "18c26d6b-2c37-4031-b964-0626b1e90fe1",
+                  "skuName": "供应商标明 SUS304 的规格",
+                  "skuDescription": "",
+                  "skuRevision": 1
+                },
+                "ruleHash": "7c073992a58525ba1b8267e21447cf88615b8eaf0b49c80ae354b6fff9031461",
+                "modelId": "gpt-5.6-luna",
+                "provider": "codex",
+                "aiRevision": "121db8fa-b5fc-4da9-8bac-1ad8010ea9ea",
+                "decidedAt": 1795578598661
+              }
+            }
+          ],
+          "index": {
+            "jobRef": "0a033642-0b9e-48ac-9d26-b31d6986915a",
+            "status": "completed",
+            "index": [
+              {
+                "assetId": "247b5eb0-58c6-4507-b007-af75dc63ec95",
+                "runId": "0a033642-0b9e-48ac-9d26-b31d6986915a",
+                "ordinal": 0,
+                "fromSec": 0,
+                "toSec": 3,
+                "category": "",
+                "description": "展示剪刀的整体结构与金属外观：双环手柄、铰接部位和交叉刀刃均清晰可见，产品保持静止，未呈现开合或剪切结果。",
+                "tags": [],
+                "usability": "usable",
+                "reason": null,
+                "displayCount": "single",
+                "segmentId": "0a033642-0b9e-48ac-9d26-b31d6986915a:0",
+                "modelOpeningTags": [],
+                "openingTags": [],
+                "openingMode": "auto",
+                "openingRevision": 0
+              }
+            ]
+          }
+        }
+      ],
+      "configurationRevision": "121db8fa-b5fc-4da9-8bac-1ad8010ea9ea"
+    },
+    {
+      "phase": "加入宿主读帧协议和未取帧提前结束的定向修复",
+      "fixture": "两张供应商公开实物照片各制成八帧每秒的静止短片，保持原照片内容。项目原剪刀规格为 420J2。",
+      "provider": "codex",
+      "model": "gpt-5.6-luna",
+      "samples": [
+        {
+          "name": "LLG 9204232 剪刀",
+          "page": "https://www.axel-gl.com/en/asone/d/4-4775-02/",
+          "photo": "https://aimg.as-1.co.jp/c/4/4775/02/04477502s_EC.jpg",
+          "sourceSha256": "6d9d551840fa330660d7190f5e93dd692da8b2afa42981ee61e1d4a0ccf96071",
+          "testClipSha256": "9efced9b9347a63350c040671797eb4cd64a6bf34d7a9a8a8a69c36bec2241ef",
+          "declaredGrade": "SUS304",
+          "queries": [
+            {
+              "scenario": "appearance",
+              "request": {
+                "taskId": "material-proof",
+                "shotId": "appearance",
+                "targetSkuId": "03e58735-82ce-4ec7-ae21-11857d3c421f",
+                "queryId": "407eb5bd-2864-4ead-b14d-8235ba0b87ad",
+                "criteriaRevision": 1,
+                "selection": {
+                  "subtitle": "看看LLG 9204232 剪刀",
+                  "visual": "清楚展示金属刀身、一尖一钝的刀尖和铰接处。只需外观特写，无需拍到牌号。",
+                  "durationSec": 2,
+                  "tagRequirements": [],
+                  "subject": "LLG 9204232 剪刀"
+                }
+              },
+              "reply": {
+                "protocol": "v3.1",
+                "projectId": "public-product-grade-proof",
+                "taskId": "material-proof",
+                "shotId": "appearance",
+                "queryId": "407eb5bd-2864-4ead-b14d-8235ba0b87ad",
+                "criteriaRevision": 1,
+                "publishRevision": "606cae847c7787a5c1527df8f284ef811ee8b955ec99f9e6f015dfa6307c5f1d",
+                "selected": [
+                  {
+                    "rangeId": "c0bd35cb-25d5-4689-8147-8393dcf928f2:0",
+                    "fromSec": 0,
+                    "toSec": 3,
+                    "reason": "选出：静态展示镜中，0–2.875秒持续清晰呈现银色金属刀身、一尖一钝的刀尖、交叉刀刃及中央铰接螺钉；无须证明牌号。实际时长3秒，较预计2秒超出1秒。"
+                  }
+                ],
+                "chosenRange": {
+                  "clipId": "c0bd35cb-25d5-4689-8147-8393dcf928f2:0",
+                  "assetId": "59657bf1-7791-426c-a273-c68f3da71345",
+                  "skuId": "03e58735-82ce-4ec7-ae21-11857d3c421f",
+                  "sourceFingerprint": "9efced9b9347a63350c040671797eb4cd64a6bf34d7a9a8a8a69c36bec2241ef",
+                  "publishedRunId": "c0bd35cb-25d5-4689-8147-8393dcf928f2",
+                  "sourceIn": 0,
+                  "sourceOut": 3
+                },
+                "status": "selected",
+                "reason": "选出：静态展示镜中，0–2.875秒持续清晰呈现银色金属刀身、一尖一钝的刀尖、交叉刀刃及中央铰接螺钉；无须证明牌号。实际时长3秒，较预计2秒超出1秒。",
+                "searchedAssetIds": [
+                  "59657bf1-7791-426c-a273-c68f3da71345"
+                ],
+                "pendingAssetIds": [],
+                "trace": [
+                  {
+                    "tool": "clip_search",
+                    "assets": [
+                      "59657bf1-7791-426c-a273-c68f3da71345"
+                    ],
+                    "pending": []
+                  },
+                  {
+                    "tool": "get_frames",
+                    "assetId": "59657bf1-7791-426c-a273-c68f3da71345",
+                    "supplement": false,
+                    "reads": [
+                      {
+                        "requestedAtSec": 0,
+                        "frameAtSec": 0,
+                        "imageId": 0
+                      },
+                      {
+                        "requestedAtSec": 1.5,
+                        "frameAtSec": 1.5,
+                        "imageId": 1
+                      },
+                      {
+                        "requestedAtSec": 2.9,
+                        "frameAtSec": 2.875,
+                        "imageId": 2
+                      }
+                    ],
+                    "reason": "检查剪刀整体外观、金属刀身、一尖一钝的刀尖及铰接处在候选区间内是否持续清晰可辨。"
+                  }
+                ],
+                "frames": [
+                  {
+                    "id": 0,
+                    "requestedAtSec": 0,
+                    "frameAtSec": 0,
+                    "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F59657bf1-7791-426c-a273-c68f3da71345%2Fc0bd35cb-25d5-4689-8147-8393dcf928f2%2F92469a6d-54cf-4d04-bf5c-dc521df73725%2Fpublished%2F0.jpg&projectId=public-product-grade-proof",
+                    "assetId": "59657bf1-7791-426c-a273-c68f3da71345",
+                    "publishedRunId": "c0bd35cb-25d5-4689-8147-8393dcf928f2"
+                  },
+                  {
+                    "id": 1,
+                    "requestedAtSec": 1.5,
+                    "frameAtSec": 1.5,
+                    "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F59657bf1-7791-426c-a273-c68f3da71345%2Fc0bd35cb-25d5-4689-8147-8393dcf928f2%2F92469a6d-54cf-4d04-bf5c-dc521df73725%2Fpublished%2F3.jpg&projectId=public-product-grade-proof",
+                    "assetId": "59657bf1-7791-426c-a273-c68f3da71345",
+                    "publishedRunId": "c0bd35cb-25d5-4689-8147-8393dcf928f2"
+                  },
+                  {
+                    "id": 2,
+                    "requestedAtSec": 2.9,
+                    "frameAtSec": 2.875,
+                    "frameRef": "/api/ad-library/media?ref=assets%2Fad-library%2Fframes%2F59657bf1-7791-426c-a273-c68f3da71345%2Fc0bd35cb-25d5-4689-8147-8393dcf928f2%2F92469a6d-54cf-4d04-bf5c-dc521df73725%2Fpublished%2F6.jpg&projectId=public-product-grade-proof",
+                    "assetId": "59657bf1-7791-426c-a273-c68f3da71345",
+                    "publishedRunId": "c0bd35cb-25d5-4689-8147-8393dcf928f2"
+                  }
+                ],
+                "reviewWindows": [],
+                "evidenceIds": [
+                  0,
+                  1,
+                  2
+                ],
+                "sourceDurationSec": 3,
+                "durationDifference": 1,
+                "productFacts": {
+                  "productId": "5e36cc53-79f1-4268-a3a7-2ae70c5f0ff1",
+                  "productName": "LLG 9204232 剪刀",
+                  "basicInfo": "",
+                  "functions": "",
+                  "sellingPoints": "供应商规格所载材质：SUS304。",
+                  "productRevision": 1,
+                  "skuId": "03e58735-82ce-4ec7-ae21-11857d3c421f",
+                  "skuName": "供应商标明 SUS304 的规格",
+                  "skuDescription": "",
+                  "skuRevision": 1
+                },
+                "ruleHash": "7c073992a58525ba1b8267e21447cf88615b8eaf0b49c80ae354b6fff9031461",
+                "modelId": "gpt-5.6-luna",
+                "provider": "codex",
+                "aiRevision": "3bdd77fd-a1c0-415a-a6ca-a3a1a01228bb",
+                "decidedAt": 1795578649732
+              }
+            }
+          ],
+          "index": {
+            "jobRef": "c0bd35cb-25d5-4689-8147-8393dcf928f2",
+            "status": "completed",
+            "index": [
+              {
+                "assetId": "59657bf1-7791-426c-a273-c68f3da71345",
+                "runId": "c0bd35cb-25d5-4689-8147-8393dcf928f2",
+                "ordinal": 0,
+                "fromSec": 0,
+                "toSec": 3,
+                "category": "",
+                "description": "展示剪刀整体外观与结构：银色金属剪刀平放在白色背景上，双圆环手柄、长条形刀柄、中央连接螺钉及两片交叉刀刃均清晰可见，画面中为一件独立产品。",
+                "tags": [],
+                "usability": "usable",
+                "reason": null,
+                "displayCount": "single",
+                "segmentId": "c0bd35cb-25d5-4689-8147-8393dcf928f2:0",
+                "modelOpeningTags": [],
+                "openingTags": [],
+                "openingMode": "auto",
+                "openingRevision": 0
+              }
+            ]
+          }
+        }
+      ],
+      "configurationRevision": "3bdd77fd-a1c0-415a-a6ca-a3a1a01228bb"
+    }
+  ],
+  "review": [
+    {
+      "case": "外观",
+      "result": "通过",
+      "source": "AS ONE 的 LLG 9204232 商品照片",
+      "observation": "可核对刀身、两种刀尖、中心铰接螺钉。修正后在 0、1.5、2.875 秒取帧，保存 0–3 秒。"
+    },
+    {
+      "case": "档案有 SUS304，画面无牌号",
+      "result": "通过",
+      "source": "同一 LLG 9204232 商品照片",
+      "observation": "档案确认材质。已核对 0、1、2.5 秒，画面上未见牌号，返回缺可读标识。"
+    },
+    {
+      "case": "档案和画面均明确 304",
+      "result": "补充样本通过",
+      "source": "ASOH HP 系列六角堵头产品实拍",
+      "observation": "清晰看见头部 304 PF 字样，实际引用其本体照片并保存 0–3 秒。补充样本是六角堵头，AC79 覆盖所需的 304 刀身正例仍待实拍。"
+    }
+  ]
+}

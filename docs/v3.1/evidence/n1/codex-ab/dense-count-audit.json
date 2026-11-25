@@ -1,0 +1,114 @@
+{
+  "source": "IMG_3394 (2).MP4",
+  "originalChecksAtSec": [
+    1,
+    4.503333
+  ],
+  "method": "对归档的原始回包进行事后时间点查询；基线无展示数量字段。2.001667 秒可见被部分挡住的绿色手柄，2.101667 秒绿色剪刀清楚可辨。",
+  "results": [
+    {
+      "variant": "baseline-v6",
+      "candidateSha256": "7b5e865ba7baaa157b293f6e2a38057c4c35b1b6751b4eff0762b8400c8f403e",
+      "checks": [
+        {
+          "sourceSec": 1.901667,
+          "expected": "single",
+          "candidateInterval": [
+            0,
+            2.501667
+          ],
+          "actual": null,
+          "pass": null
+        },
+        {
+          "sourceSec": 2.101667,
+          "expected": "multiple",
+          "candidateInterval": [
+            0,
+            2.501667
+          ],
+          "actual": null,
+          "pass": null
+        }
+      ]
+    },
+    {
+      "variant": "current-v7",
+      "candidateSha256": "080484a62fd2d278ef83a902e77011cb8edfdf37a32dc4de955f499438de24b2",
+      "checks": [
+        {
+          "sourceSec": 1.901667,
+          "expected": "single",
+          "candidateInterval": [
+            0,
+            2.5
+          ],
+          "actual": "single",
+          "pass": true
+        },
+        {
+          "sourceSec": 2.101667,
+          "expected": "multiple",
+          "candidateInterval": [
+            0,
+            2.5
+          ],
+          "actual": "single",
+          "pass": false
+        }
+      ]
+    },
+    {
+      "variant": "outcome-v8",
+      "candidateSha256": "7592784425e7d02457909f6a1e03a054087dcd6b04a480b6df67ab5e4cc90b83",
+      "checks": [
+        {
+          "sourceSec": 1.901667,
+          "expected": "single",
+          "candidateInterval": [
+            0,
+            2.501667
+          ],
+          "actual": "single",
+          "pass": true
+        },
+        {
+          "sourceSec": 2.101667,
+          "expected": "multiple",
+          "candidateInterval": [
+            0,
+            2.501667
+          ],
+          "actual": "single",
+          "pass": false
+        }
+      ]
+    },
+    {
+      "variant": "outcome-v8-pts",
+      "candidateSha256": "e0ceadce0280151710ed1705856cd09225f9cf51cc286b14a9ba3d9de06de95c",
+      "checks": [
+        {
+          "sourceSec": 1.901667,
+          "expected": "single",
+          "candidateInterval": [
+            0,
+            2.001667
+          ],
+          "actual": "single",
+          "pass": true
+        },
+        {
+          "sourceSec": 2.101667,
+          "expected": "multiple",
+          "candidateInterval": [
+            2.001667,
+            4.003333
+          ],
+          "actual": "multiple",
+          "pass": true
+        }
+      ]
+    }
+  ]
+}

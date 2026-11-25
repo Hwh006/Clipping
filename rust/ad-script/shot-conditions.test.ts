@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { lineShot } from "./copy";
-import { lockedConditions, manuscriptRows, readConditions } from "./shot-conditions";
+import { includeVisualRequirements, lockedConditions, manuscriptRows, readConditions } from "./shot-conditions";
 import { shotIssues } from "./search";
 import type { AdCatalog } from "./types";
 
@@ -35,4 +35,9 @@ test("未分行的语义切分可逐字还原，长原句可正常进入剪辑",
 test("重复文本引起实拍要求指代不唯一时明确询问", () => {
 	const same = { ...copy, text: "松手\n松手", visualNeeds: [{ line: "松手", requirement: "看锁扣", clipId: "" }] };
 	expect(() => lockedConditions(manuscriptRows(same).map((line, i) => lineShot(line, scope, i)), same, catalog, "")).toThrow("多处");
+});
+test("模型用分号连接要求时恢复原句标点，保留其它画面细节", () => {
+	const requirements = ["手离开后，紫剪仍挂着。", "前后是同一把紫剪。", "要看清中间紫剪"];
+	expect(includeVisualRequirements("手离开后，紫剪仍挂着；前后是同一把紫剪；三把并排。", requirements))
+		.toBe("手离开后，紫剪仍挂着。前后是同一把紫剪。三把并排。要看清中间紫剪");
 });

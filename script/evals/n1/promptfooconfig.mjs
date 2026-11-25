@@ -4,7 +4,7 @@ const variant = process.env.N1_VARIANT || 'current';
 if (!['current', 'baseline'].includes(variant)) throw Error('N1_VARIANT must be current or baseline');
 const modelId = process.env.N1_MODEL || 'gpt-5.6-luna';
 const providerRef = modelId.startsWith('deepseek') ? 'deepseek' : 'openai';
-const graderModel = process.env.N1_GRADER || 'gpt-6-luna';
+const graderModel = process.env.N1_GRADER || 'gpt-5.6-sol';
 if (modelId === graderModel) throw Error('Use a distinct grading model.');
 const schema = read(variant === 'current' ? 'schemas/index-analysis.json' : 'schemas/baseline-index.json');
 

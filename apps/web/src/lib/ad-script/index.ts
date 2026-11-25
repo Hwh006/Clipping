@@ -1,5 +1,5 @@
 // Framework-independent storyboard rules are shared with local tooling.
-import { manuscriptRows, lockedConditions } from "../../../../../rust/ad-script/shot-conditions";
+import { includeVisualRequirements, manuscriptRows, lockedConditions } from "../../../../../rust/ad-script/shot-conditions";
 import { aiRequestHeaders } from "@/lib/ad-runtime/ai-settings-client";
 export * from "../../../../../rust/ad-script/types";
 export {
@@ -136,7 +136,7 @@ async function lineDraft({
 		shots = shots.map((shot, i) => {
 			if (!pending[i]) return shot;
 			const visual = shot.stale ? shot.voiceover : shot.visual || shot.voiceover;
-			return { ...shot, subtitle: shot.voiceover, visual: [visual, ...locked[i].requirements.filter((need) => !visual.includes(need))].join("；"),
+			return { ...shot, subtitle: shot.voiceover, visual: includeVisualRequirements(visual, locked[i].requirements),
 				subject: shot.subject || "无", stale: shot.search ? true : shot.stale, catalogTags: true };
 		});
 	}

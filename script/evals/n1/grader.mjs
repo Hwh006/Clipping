@@ -1,4 +1,4 @@
-import { analyzeLunaWithCodex } from '../../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/luna-codex.mjs';
+import { runCodexStructured } from '../../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/luna-codex.mjs';
 import { object } from '../../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/luna-schema.mjs';
 
 const outputSchema = object({
@@ -14,7 +14,7 @@ export default class RubricProvider {
 		return 'N1-rubric-' + this.modelId;
 	}
 	async callApi(prompt) {
-		const output = await analyzeLunaWithCodex({
+		const output = await runCodexStructured({
 			modelId: this.modelId,
 			frames: [],
 			prompt,

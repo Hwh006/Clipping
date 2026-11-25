@@ -104,7 +104,9 @@ test("clip-selection activation carries the search and boundary rules beside the
 	assert.match(prompt, /只展示实物（默认）/);
 	assert.match(prompt, /字幕提到牌号，不等于这一镜要证牌号/);
 	assert.match(prompt, /以商品资料为准，本镜展示刀身外观/);
-	assert.match(prompt, /不交降级区间冒充/);
+	assert.match(prompt, /同一原片的当前发布版本，索引中的可用段连续覆盖/);
+	assert.match(prompt, /不要为了过校验截掉动作起点或结果/);
+	assert.doesNotMatch(prompt, /现行校验只认单段|IMG_5647/);
 	// N3 交付里有画面要点，是选段判定的输入之一
 	assert.match(prompt, /N3 交来六项/);
 	assert.match(prompt, /一句画面要点 `visual`/);
