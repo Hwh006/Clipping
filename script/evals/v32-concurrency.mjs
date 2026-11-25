@@ -22,6 +22,12 @@ const sourceFile = fileURLToPath(
 	),
 );
 const copy = "推荐厨房剪刀展示弹簧开合";
+const foodCopy = "展示剪鸡、剪鱼和剪蟹的过程";
+const foodTargets = [
+	{ id: "chicken", description: "剪鸡" },
+	{ id: "fish", description: "剪鱼" },
+	{ id: "crab", description: "剪蟹" },
+].map((target) => ({ ...target, level: "must", tags: [] }));
 const product = {
 	id: "concurrency-product",
 	name: "并发测试剪刀",
@@ -38,6 +44,7 @@ const settings = {
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const context = await browser.newContext();
 const prepared = [];
+const captioned = [];
 const selectionCalls = [];
 const selectionCheckpoints = new Map();
 const selectionTraces = [];
@@ -46,6 +53,7 @@ let publication = 1;
 let newTasksEnabled = true;
 let blockInitialSecondSegment;
 let competing;
+let foodSearch = "frame-error";
 
 async function reached(gate, description) {
 	const timeout = AbortSignal.timeout(15000);
@@ -134,17 +142,35 @@ await context.route("**/api/ad-runtime/semantic", async (route) => {
 	const input = route.request().postDataJSON();
 	if (input.action === "prepare") {
 		prepared.push(input);
-		assert.equal(input.request.copy.text, copy);
-		const segments = ["推荐", "弹簧"].map((meaning, index) => ({
-			id: `s${index + 1}`,
-			text: copy.slice(6 * index, 6 * (index + 1)),
-			meaning,
-			range: { start: 6 * index, end: 6 * (index + 1) },
-			criteriaRevision: input.criteriaRevision,
-			targets: [
-				{ id: `t${index + 1}`, description: meaning, level: "must", tags: [] },
-			],
-		}));
+		const adopted = input.request.copy.text;
+		assert.ok([copy, foodCopy].includes(adopted));
+		const segments =
+			adopted === foodCopy
+				? [
+						{
+							id: "food",
+							text: foodCopy,
+							meaning: "食材操作",
+							range: { start: 0, end: foodCopy.length },
+							criteriaRevision: input.criteriaRevision,
+							targets: foodTargets,
+						},
+					]
+				: ["推荐", "弹簧"].map((meaning, index) => ({
+						id: `s${index + 1}`,
+						text: copy.slice(6 * index, 6 * (index + 1)),
+						meaning,
+						range: { start: 6 * index, end: 6 * (index + 1) },
+						criteriaRevision: input.criteriaRevision,
+						targets: [
+							{
+								id: `t${index + 1}`,
+								description: meaning,
+								level: "must",
+								tags: [],
+							},
+						],
+					}));
 		return route.fulfill({
 			json: {
 				copy: { ...input.request.copy, skuId, revision: input.copyRevision },
@@ -154,6 +180,7 @@ await context.route("**/api/ad-runtime/semantic", async (route) => {
 		});
 	}
 	assert.equal(input.action, "captions");
+	captioned.push(input.projectId);
 	return route.fulfill({
 		json: {
 			captions: input.segments.map(({ id: segmentId, range }) => ({
@@ -201,57 +228,60 @@ await context.route("**/api/ad-library/**", async (route) => {
 	}
 	if (action !== "select_semantic_segment")
 		return route.fulfill({ json: { assets: [] } });
-	const { segment, taskId, copyRevision, window } = input;
+	const { segment, copyRevision, window } = input;
+	const taskId = input.productionTaskId ?? input.taskId;
+	const adjustment = Boolean(input.productionTaskId || input.replaceSource);
 	selectionCalls.push({
 		segmentId: segment.id,
 		taskId,
 		copyRevision,
-		adjustment: Boolean(window),
+		adjustment,
 	});
-	if (blockInitialSecondSegment && !window && segment.id === "s2") {
+	if (blockInitialSecondSegment && !adjustment && segment.id === "s2") {
 		const gate = blockInitialSecondSegment;
 		gate.entered.resolve();
 		await gate.release.promise;
 		await route.abort().catch(() => {});
 		return;
 	}
-	if (window && competing) {
+	if (adjustment && competing) {
 		competing.waiting.push(segment.id);
 		if (competing.waiting.length === 2) competing.entered.resolve();
 		await competing.release.promise;
 	}
-	const assetId = `${window ? "alternate" : "original"}-${segment.id}`;
+	const food = segment.id === "food";
+	const assetId = `${adjustment ? "alternate" : "original"}-${segment.id}`;
 	const targetId = segment.targets[0].id;
-	const publishedRunId = `fixture-index-${!window && segment.id === "s1" ? publication : 1}`;
-	const sourceIn = window ? 2 : 0;
-	const range = {
-		rangeId: `clip-${assetId}`,
-		sourceIn,
-		sourceOut: sourceIn + 0.5,
-		description: segment.meaning + "画面",
-		tags: [],
-	};
+	const publishedRunId = `fixture-index-${!adjustment && segment.id === "s1" ? publication : 1}`;
+	const candidate = (assetId, sourceIn, description) => ({
+		assetId,
+		publishedRunId,
+		sourceName: `${assetId}.mp4`,
+		durationSec: 3,
+		ranges: [
+			{
+				rangeId: `clip-${assetId}`,
+				sourceIn,
+				sourceOut: sourceIn + 0.5,
+				description,
+				tags: [],
+			},
+		],
+	});
+	const candidates = food
+		? [candidate("chicken", 0, "剪鸡画面"), candidate("crab", 2, "剪蟹画面")]
+		: [candidate(assetId, adjustment ? 2 : 0, segment.meaning + "画面")];
 	const index = {
 		queryStatus: "succeeded",
 		publishRevision: `fixture-publication-${publication}`,
-		candidates: [
-			{
-				assetId,
-				publishedRunId,
-				sourceName: `${assetId}.mp4`,
-				durationSec: 3,
-				ranges: [range],
-			},
-		],
-		matches: [
-			{
-				assetId,
-				publishRevision: publishedRunId,
-				segmentId: range.rangeId,
-				skuId,
-				sourceFingerprint: `fingerprint-${assetId}`,
-			},
-		],
+		candidates,
+		matches: candidates.map(({ assetId, ranges }) => ({
+			assetId,
+			publishRevision: publishedRunId,
+			segmentId: ranges[0].rangeId,
+			skuId,
+			sourceFingerprint: `fingerprint-${assetId}`,
+		})),
 	};
 	const projectId = url.searchParams.get("projectId");
 	const key = JSON.stringify([
@@ -260,6 +290,7 @@ await context.route("**/api/ad-library/**", async (route) => {
 		copyRevision,
 		segment.id,
 		window,
+		input.replaceSource,
 	]);
 	const result = await selectSemanticSegment({
 		scope: { projectId, taskId, copyRevision },
@@ -270,19 +301,27 @@ await context.route("**/api/ad-library/**", async (route) => {
 		checkpoint: (receipt) => selectionCheckpoints.set(key, receipt),
 		signal: new AbortController().signal,
 		skill: { version: "11", body: "固定模型回包测试。" },
-		search: async () => index,
+		search: async () =>
+			food && foodSearch === "index-error" ? { queryStatus: "failed" } : index,
 		inspect: (currentIndex, source) =>
 			semanticSource({
 				index: currentIndex,
 				source,
 				current: () => true,
-				validateContinuousRange: ({ fromSec, toSec }) => {
+				validateContinuousRange: ({ assetId, fromSec, toSec }) => {
+					const [range] = candidates.find(
+						(row) => row.assetId === assetId,
+					).ranges;
 					assert.ok(fromSec >= range.sourceIn && toSec <= range.sourceOut);
 					return [range.rangeId];
 				},
 			}),
-		readFrames: async ({ times }) => {
+		readFrames: async ({ asset: { assetId }, times }) => {
 			frameReads.push({ segmentId: segment.id, assetId, publishedRunId });
+			if (food && foodSearch === "frame-error" && times.includes(2.15))
+				throw Object.assign(new Error("剪鱼候选取帧失败"), {
+					code: "FRAMES_NOT_FOUND",
+				});
 			return times.map((time) => ({
 				requestedAtSec: time,
 				frameAtSec: time,
@@ -290,8 +329,35 @@ await context.route("**/api/ad-library/**", async (route) => {
 				bytes: Buffer.from([1, 2, 3]),
 			}));
 		},
-		decide: async ({ context }) =>
-			context.images.length
+		decide: async ({ context: { activeTarget, feedback, images } }) => {
+			const framesOf = (id) => images.filter(({ assetId }) => assetId === id);
+			const read = ({ assetId, ranges }, offsets) => ({
+				action: "get_frames",
+				assetId,
+				publishedRunId,
+				times: offsets.map((offset) => ranges[0].sourceIn + offset),
+			});
+			if (food && activeTarget.id === "fish") {
+				const unread = candidates.find(
+					({ assetId }) => !framesOf(assetId).length,
+				);
+				return unread && !feedback
+					? read(unread, [0.15, 0.35])
+					: {
+							action: "resolve",
+							outcome: "missing",
+							detail: "已核对授权区间，未找到剪鱼实拍。",
+						};
+			}
+			const target = food
+				? candidates.find(({ assetId }) => assetId === activeTarget.id)
+				: candidates[0];
+			const {
+				assetId,
+				ranges: [range],
+			} = target;
+			const evidence = framesOf(assetId);
+			return evidence.length
 				? {
 						action: "resolve",
 						outcome: "covered",
@@ -299,22 +365,18 @@ await context.route("**/api/ad-library/**", async (route) => {
 							{
 								assetId,
 								publishedRunId,
-								sourceIn,
+								sourceIn: range.sourceIn,
 								sourceOut: range.sourceOut,
 								description: range.description,
 								reason: "固定回包中的已核对帧",
-								evidenceIds: context.images.map(({ id }) => id),
+								evidenceIds: evidence.map(({ id }) => id),
 							},
 						],
 					}
-				: {
-						action: "get_frames",
-						assetId,
-						publishedRunId,
-						times: [sourceIn + 0.1, sourceIn + 0.3],
-					},
+				: read(target, [0.1, 0.3]);
+		},
 	});
-	assert.equal(result.selection.coverage[0]?.status, "covered");
+	if (!food) assert.equal(result.selection.coverage[0]?.status, "covered");
 	selectionTraces.push({
 		segmentId: segment.id,
 		targetId,
@@ -359,10 +421,17 @@ async function durable(page, projectId) {
 					row?.projectId === projectId && row?.operationId && row?.request,
 			) ?? [];
 		const versions =
-			data?.filter((row) => row?.format === "semantic-cut-v1") ?? [];
+			data?.filter(
+				(row) =>
+					row?.format === "semantic-cut-v1" &&
+					row.arrangement.projectId === projectId,
+			) ?? [];
+		const operationIds = new Set(runs.map(({ operationId }) => operationId));
 		const publications =
-			data?.filter((row) => row?.number && row?.operationId && !row?.format) ??
-			[];
+			data?.filter(
+				(row) =>
+					row?.number && operationIds.has(row.operationId) && !row?.format,
+			) ?? [];
 		const messages =
 			chats?.flatMap((chat) =>
 				chat.messages.filter((message) => message.projectId === projectId),
@@ -426,6 +495,7 @@ function countCards(state, number) {
 
 let first;
 let second;
+let foodPage;
 try {
 	first = await context.newPage();
 	await first.goto(origin + "/projects", { waitUntil: "domcontentloaded" });
@@ -654,6 +724,83 @@ try {
 	assert.deepEqual(recovered.scenes, lost.scenes);
 	assert.deepEqual(recovered.versions, lost.versions);
 
+	foodPage = await context.newPage();
+	await foodPage.goto(editorUrl, { waitUntil: "domcontentloaded" });
+	await foodPage.getByRole("button", { name: "查看视频 V3" }).waitFor();
+	await foodPage.getByRole("button", { name: "新建项目", exact: true }).click();
+	await foodPage.waitForURL(
+		(url) => url.pathname.startsWith("/editor/") && url.href !== editorUrl,
+	);
+	const foodProjectId = new URL(foodPage.url()).pathname.split("/").at(-1);
+	await enableCodex(foodPage);
+	await send(foodPage, "文案：\n" + foodCopy);
+	await waitForReply(foodPage, "done", "采用稿已保存");
+	await send(foodPage, "用这段文案生成视频，商品是并发测试剪刀。");
+	await waitForReply(foodPage, "error", "剪鱼候选取帧失败");
+	const interrupted = await durable(foodPage, foodProjectId);
+	const [foodRun] = interrupted.runs;
+	assert.ok(foodRun);
+	const [checked] = foodRun.selections;
+	assert.deepEqual(
+		checked.coverage.map(({ status }) => status),
+		["covered", "blocked", "covered"],
+	);
+	assert.deepEqual(
+		checked.pictures.map(({ source }) => source.assetId),
+		["chicken", "crab"],
+	);
+	function assertNoFoodVersion(state) {
+		assert.equal(state.versions.length, 0);
+		assert.equal(state.publications.length, 0);
+		assert.equal(countCards(state, 1), 0);
+		assert.ok(!state.scenes.some(({ id }) => id === foodRun.sceneId));
+		assert.ok(!captioned.includes(foodProjectId));
+	}
+	assertNoFoodVersion(interrupted);
+
+	foodSearch = "index-error";
+	await foodPage.reload({ waitUntil: "domcontentloaded" });
+	await recovery(foodPage).click();
+	await foodPage
+		.getByRole("alert")
+		.filter({ hasText: /素材查询未返回可用发布索引/ })
+		.waitFor();
+	const staleIndex = await durable(foodPage, foodProjectId);
+	assertNoFoodVersion(staleIndex);
+	assert.deepEqual(staleIndex.runs[0].selections, [checked]);
+	assert.equal(staleIndex.runs[0].operationId, foodRun.operationId);
+	assert.ok(
+		staleIndex.runs[0].selectionTraces.food.trace.some(
+			({ code }) => code === "INDEX_UNAVAILABLE",
+		),
+	);
+
+	foodSearch = "confirmed-missing";
+	await recovery(foodPage).click();
+	await waitForReply(foodPage, "done", "初剪待补，已保存视频 V1");
+	await foodPage
+		.getByText(/未找到剪鱼实拍/)
+		.first()
+		.waitFor();
+	const completed = await durable(foodPage, foodProjectId);
+	assert.equal(completed.versions.length, 1);
+	assert.equal(completed.publications.length, 1);
+	assert.equal(countCards(completed, 1), 1);
+	const [foodVersion] = completed.versions;
+	assert.equal(foodVersion.operationId, foodRun.operationId);
+	assert.equal(foodVersion.sceneId, foodRun.sceneId);
+	const [{ selection: foodSelection }] = foodVersion.arrangement.segments;
+	assert.deepEqual(foodSelection.pictures, checked.pictures);
+	assert.deepEqual(
+		foodSelection.coverage.map(({ status }) => status),
+		["covered", "missing", "covered"],
+	);
+	assert.equal(
+		completed.scenes.filter(({ id }) => id === foodRun.sceneId).length,
+		1,
+	);
+	assert.equal(captioned.filter((id) => id === foodProjectId).length, 1);
+
 	console.log(
 		JSON.stringify({
 			projectId,
@@ -680,12 +827,28 @@ try {
 				cardsBefore: countCards(lost, 3),
 				cardsAfter: countCards(recovered, 3),
 			},
+			technicalRecovery: {
+				projectId: foodProjectId,
+				operationId: foodRun.operationId,
+				afterFrameError: {
+					versions: interrupted.versions.length,
+					coverage: checked.coverage,
+				},
+				afterIndexError: {
+					versions: staleIndex.versions.length,
+					evidenceRetained: true,
+				},
+				afterRecovery: {
+					versions: completed.versions.length,
+					coverage: foodSelection.coverage,
+				},
+			},
 			selectionCalls,
 			frameReads,
 		}),
 	);
 } catch (error) {
-	for (const page of [first, second].filter(Boolean))
+	for (const page of [first, second, foodPage].filter(Boolean))
 		console.error(
 			(
 				await replies(page)
@@ -699,5 +862,6 @@ try {
 } finally {
 	blockInitialSecondSegment?.release.resolve();
 	competing?.release.resolve();
+	await context.close();
 	await browser.close();
 }

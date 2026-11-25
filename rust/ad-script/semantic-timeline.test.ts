@@ -182,6 +182,16 @@ test("已有配音按可靠时码保留字幕位置，缺时码、证据超窗�
 		endSec: 2.5,
 	});
 	expect(aligned.segments[0].timeline.basis).toBe("audio-aligned");
+	const lastCaptionEnd = aligned.segments.at(-1)!.timeline.endSec;
+	expect(() =>
+		assembleSemanticTimeline({
+			...input,
+			hasNarration: true,
+			audioAlignment: alignment,
+			narrationEndSec: lastCaptionEnd + 3,
+			durationConstraint: { kind: "maximum", seconds: lastCaptionEnd + 1 },
+		}),
+	).toThrow("至多");
 	expect(() =>
 		assembleSemanticTimeline({ ...input, hasNarration: true }),
 	).toThrow("缺少可靠");
@@ -192,7 +202,9 @@ test("已有配音按可靠时码保留字幕位置，缺时码、证据超窗�
 		}),
 	).toThrow("至多2 秒");
 	input.selections[0].pictureOffsets![1].startSec = 3;
-	expect(() => assembleSemanticTimeline(input)).toThrow("时间窗");
+	expect(() => assembleSemanticTimeline(input)).toThrow(
+		"超出估算时间窗 0.333 秒",
+	);
 });
 
 test("技术中断和确认无片不可能生成，待补段可生成，原文空白和识别字符串不被吞掉", () => {

@@ -660,7 +660,7 @@ export async function selectSemanticSegment({
 			if (coverage.has(target.id)) {
 				trace.push({ targetId: target.id, ...coverage.get(target.id) });
 				checkpoint?.(makeReceipt());
-			} else if (frameFailure && remaining && turns >= turnBudget) {
+			} else if (frameFailure) {
 				coverage.set(target.id, {
 					targetId: target.id,
 					status: "blocked",

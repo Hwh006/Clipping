@@ -141,6 +141,7 @@ export interface ImageElement extends BaseTimelineElement {
 
 export interface TextElement extends BaseTimelineElement {
 	type: "text";
+	subtitleTimingSource?: "imported";
 	hidden?: boolean;
 	effects?: Effect[];
 }

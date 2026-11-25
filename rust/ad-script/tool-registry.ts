@@ -314,7 +314,11 @@ export function acceptsConfirmation(
 	if (!source.id) return false;
 	if (input?.format === SEMANTIC_CUT_FORMAT && semanticRevisionTools.some((entry) => entry === name)) {
 		if (entry !== "chat" || source.kind !== "user-message") return false;
+		if (input.expandedEndSec !== undefined &&
+			(name !== "timeline_replace_shot" || typeof input.expandedEndSec !== "number" ||
+				!Number.isFinite(input.expandedEndSec) || input.expandedEndSec <= 0)) return false;
 		if (typeof input.proposalId === "string" && input.proposalId && confirmsSemanticEdit(source.text ?? "")) return true;
+		if (input.expandedEndSec !== undefined) return false;
 		const command = semanticEditRequest(source.text ?? "");
 		if (!command || command.kind === "sources" || command.preview) return false;
 		if (name === "timeline_restore") return command.kind === "restore";

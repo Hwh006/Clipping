@@ -284,3 +284,116 @@ test("失败、预算与已查完分开，停止后保留已核对区间并只�
 	assert.equal(fresh.selection.coverage[0].status, "pending");
 	assert.equal(fresh.selection.pictures.length, 0);
 });
+
+test("索引或取帧中断保留鸡蟹证据，剪鱼续查完成后才能转为确认缺片", async () => {
+	const chicken = candidate("chicken");
+	const crab = candidate("crab");
+	const search = async () => publication([chicken, crab]);
+	const missing = {
+		action: "resolve",
+		outcome: "missing",
+		detail: "已核对鸡和蟹素材，缺鱼",
+	};
+	const frameError = Object.assign(new Error("剪鱼候选取帧失败"), {
+		code: "FRAMES_NOT_FOUND",
+	});
+	let checkpoint;
+	const save = (receipt) => {
+		checkpoint = receipt;
+	};
+	const first = await run({
+		search,
+		checkpoint: save,
+		readFrames: async (args) => {
+			if (args.times.includes(0.75)) throw frameError;
+			return frameRead(args);
+		},
+		decide: async ({ context }) => {
+			const id = context.activeTarget.id;
+			if (id === "fish")
+				return context.feedback ? missing : read(chicken, [0.75, 2.75]);
+			const asset = id === "chicken" ? chicken : crab;
+			const seen = context.images.filter(
+				({ assetId }) => assetId === asset.assetId,
+			);
+			return seen.length
+				? cover(
+						pick(
+							asset,
+							seen.map(({ id }) => id),
+						),
+					)
+				: read(asset);
+		},
+	});
+	assert.deepEqual(
+		first.selection.coverage.map(({ status }) => status),
+		["covered", "blocked", "covered"],
+	);
+	assert.deepEqual(first.selection.coverage[1], {
+		targetId: "fish",
+		status: "blocked",
+		code: frameError.code,
+		detail: frameError.message,
+	});
+	const pictures = first.selection.pictures;
+	assert.deepEqual(
+		pictures.map(({ source }) => source.assetId),
+		["chicken", "crab"],
+	);
+
+	const unavailable = await run({
+		prior: checkpoint,
+		checkpoint: save,
+		search: async () => ({ queryStatus: "failed" }),
+		decide: async () => assert.fail("索引失效时不能继续决策"),
+	});
+	assert.equal(unavailable.invalidated, true);
+	assert.ok(
+		unavailable.selection.coverage.every(
+			({ status, code }) =>
+				status === "blocked" && code === "INDEX_UNAVAILABLE",
+		),
+	);
+	assert.deepEqual(checkpoint, first.selection);
+
+	const exhausted = await run({
+		search,
+		prior: checkpoint,
+		checkpoint: save,
+		frameBudget: 2,
+		turnBudget: 1,
+		readFrames: async () => {
+			throw frameError;
+		},
+		decide: async ({ context }) => {
+			assert.equal(context.activeTarget.id, "fish");
+			return read(chicken);
+		},
+	});
+	assert.deepEqual(exhausted.selection.coverage, first.selection.coverage);
+	assert.deepEqual(exhausted.selection.pictures, pictures);
+
+	const completed = await run({
+		search,
+		prior: checkpoint,
+		checkpoint: save,
+		decide: async ({ context }) => {
+			assert.equal(context.activeTarget.id, "fish");
+			const unread = [chicken, crab].find(
+				(asset) =>
+					!context.images.some(({ assetId }) => assetId === asset.assetId),
+			);
+			return unread ? read(unread) : missing;
+		},
+	});
+	assert.deepEqual(
+		completed.selection.coverage.map(({ status }) => status),
+		["covered", "missing", "covered"],
+	);
+	assert.deepEqual(completed.selection.pictures, pictures);
+	assert.deepEqual(
+		completed.trace.find(({ tool }) => tool === "checkpoint_resume")?.targetIds,
+		["chicken", "crab"],
+	);
+});

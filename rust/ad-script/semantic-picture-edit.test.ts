@@ -4,6 +4,7 @@ import {
 	locateSemanticPictureEdit,
 	planSemanticPictureEdit,
 	semanticPictureEditSearch,
+	SemanticPictureEditError,
 	type SemanticPictureEditTarget,
 } from "./semantic-picture-edit";
 import {
@@ -335,6 +336,64 @@ test("原窗超长、过期片段及同一旧区间均不给出写入方案", ()
 		endSec: 5.5,
 	});
 	expect(edited.arrangement.segments[1].timeline.startSec).toBe(7);
+});
+
+test("超窗后只按复用原起点的准确范围使用段内空位", () => {
+	const version = fixture();
+	const target = locateSemanticPictureEdit({
+		version,
+		kind: "replace",
+		elementId: "element-crab",
+	})[0];
+	const selection = answer({ version, target, duration: 3 });
+	let proposal: unknown;
+	try {
+		planSemanticPictureEdit({
+			version,
+			target,
+			selection,
+			requestedSeconds: 3,
+		});
+	} catch (error) {
+		if (!(error instanceof SemanticPictureEditError)) throw error;
+		proposal = error.expansion;
+	}
+	expect(proposal).toEqual({
+		picture: selection.pictures[0],
+		before: { startSec: 4, endSec: 6 },
+		after: { startSec: 4, endSec: 7 },
+	});
+	const result = planSemanticPictureEdit({
+		version,
+		target,
+		selection,
+		expandedEndSec: 7,
+	});
+	expect(result.arrangement.segments[0].pictures[1].timeline).toEqual({
+		startSec: 4,
+		endSec: 7,
+	});
+	expect(result.arrangement.segments[0].subtitles).toEqual(
+		version.arrangement.segments[0].subtitles,
+	);
+	expect(result.arrangement.segments[1]).toBe(version.arrangement.segments[1]);
+	expect(() =>
+		planSemanticPictureEdit({
+			version,
+			target,
+			selection,
+			expandedEndSec: 6.5,
+		}),
+	).toThrow();
+	const tooLong = answer({ version, target, duration: 4 });
+	expect(() =>
+		planSemanticPictureEdit({
+			version,
+			target,
+			selection: tooLong,
+			expandedEndSec: 8,
+		}),
+	).toThrow();
 });
 
 test("补鱼只在本段空窗写入，放不下和读帧失败都保留原版缺项", () => {

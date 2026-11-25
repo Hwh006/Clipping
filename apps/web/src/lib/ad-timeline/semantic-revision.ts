@@ -44,7 +44,12 @@ type SavedVersion = SemanticVideoVersion<{
 	settings: TProjectSettings;
 }>;
 type RevisionScope =
-	| { kind: "picture"; segmentId: string; elementId?: string }
+	| {
+			kind: "picture";
+			segmentId: string;
+			elementId?: string;
+			expandedEndSec?: number;
+	  }
 	| { kind: "copy"; segmentIds: string[] };
 
 interface PublishRevision extends Omit<
@@ -142,11 +147,47 @@ function compareWindow({
 	);
 }
 
+export function semanticPictureExpansionImpact({
+	scene,
+	elementId,
+	window,
+}: {
+	scene: TScene;
+	elementId: string;
+	window: TimelineWindow;
+}) {
+	const { main, overlay, audio } = scene.tracks;
+	const addedStart = mediaTime(window.startSec);
+	const addedEnd = mediaTime(window.endSec);
+	return [main, ...overlay, ...audio].flatMap((track) =>
+		track.elements.flatMap((element) => {
+			const { id, name, startTime, duration, type } = element;
+			const endTime = startTime + duration;
+			if (id === elementId || startTime >= addedEnd || endTime <= addedStart)
+				return [];
+			return [
+				{
+					main: track === main,
+					type: type === "text" ? "字幕" : type === "audio" ? "音轨" : "画面",
+					name,
+					timeline: {
+						startSec: startTime / TICKS_PER_SECOND,
+						endSec: endTime / TICKS_PER_SECOND,
+					},
+				},
+			];
+		}),
+	);
+}
+
 function appliedScope({
 	source,
 	arrangement,
 	scope,
-}: Pick<PublishRevision, "source" | "arrangement" | "scope">) {
+	live,
+}: Pick<PublishRevision, "source" | "arrangement" | "scope"> & {
+	live: TScene;
+}) {
 	if (!scope) return;
 	const previous = source.arrangement;
 	const affected = new Set(
@@ -223,15 +264,30 @@ function appliedScope({
 		({ pictureId }) =>
 			!keeping.some((picture) => picture.pictureId === pictureId),
 	);
+	const expanded = scope.expandedEndSec;
+	if (expanded !== undefined && !Number.isFinite(expanded))
+		throw new Error("确认的延长时间无效，请重新查看方案。");
 	if (
 		target &&
 		(remaining.length !== 1 ||
 			mediaTime(remaining[0].timeline.startSec) !==
 				mediaTime(target.timeline.startSec) ||
 			mediaTime(remaining[0].timeline.endSec) >
-				mediaTime(target.timeline.endSec))
+				mediaTime(expanded ?? target.timeline.endSec))
 	)
 		throw new Error("替换画面放不进原时间窗，请核对受影响画面和时间。");
+	if (
+		expanded !== undefined &&
+		(!target ||
+			mediaTime(expanded) <= mediaTime(target.timeline.endSec) ||
+			mediaTime(remaining[0].timeline.endSec) !== mediaTime(expanded) ||
+			semanticPictureExpansionImpact({
+				scene: live,
+				elementId: target.elementId,
+				window: { startSec: target.timeline.endSec, endSec: expanded },
+			}).some(({ main }) => main))
+	)
+		throw new Error("确认的延长时间范围或主轨空间已变化，请重新查看方案。");
 }
 
 function preservedShape(arrangement: SemanticArrangement) {
@@ -607,7 +663,7 @@ async function writeSemanticRevision(input: PublishRevision) {
 			canonical(readback.segmentElements) !== canonical(source.segmentElements)
 		)
 			throw new Error("已采用画面或字幕的位置与确认目标不同，请重新核对。");
-		appliedScope({ source, arrangement, scope });
+		appliedScope({ source, arrangement, scope, live });
 		scene.tracks = await editNativeTracks({ input, live, provider });
 	}
 	signal?.throwIfAborted();

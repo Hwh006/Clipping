@@ -26,6 +26,7 @@ export interface SemanticTimelineInput extends Pick<
 	selections: SegmentSelection[];
 	durationConstraint?: DurationConstraint;
 	hasNarration?: boolean;
+	narrationEndSec?: number;
 	audioAlignment?: {
 		segmentId: string;
 		timeline: TimelineWindow;
@@ -36,6 +37,10 @@ export interface SemanticTimelineInput extends Pick<
 export interface SemanticCaptionPlan {
 	segmentId: string;
 	ranges: CopyRange[];
+}
+
+export function estimateSemanticSegmentSeconds(segment: SemanticSegment) {
+	return segment.estimatedSeconds ?? countSubtitleCharacters(segment.text) / 6;
 }
 
 export class SemanticTimelineError extends Error {
@@ -186,7 +191,7 @@ export function assembleSemanticTimeline(
 			? { ...aligned.timeline, basis: "audio-aligned" }
 			: {
 					startSec: segmentStart,
-					endSec: segmentStart + (segment.estimatedSeconds ?? characters / 6),
+					endSec: segmentStart + estimateSemanticSegmentSeconds(segment),
 					basis: "estimated",
 				};
 		const proposed = selection.pictureOffsets;
@@ -211,7 +216,9 @@ export function assembleSemanticTimeline(
 			)
 				throw new SemanticTimelineError(
 					"WINDOW_CONFLICT",
-					`文案段 ${segment.id} 的画面需放至 ${Number(end.toFixed(3))} 秒，段窗结束于 ${Number(timeline.endSec.toFixed(3))} 秒。请核对选段或时间窗。`,
+					end > timeline.endSec + 1e-8
+						? `文案段 ${segment.id} 的画面超出${aligned ? "配音" : "估算"}时间窗 ${+(end - timeline.endSec).toFixed(3)} 秒，需放至 ${+end.toFixed(3)} 秒，当前窗结束于 ${+timeline.endSec.toFixed(3)} 秒。请核对选段后继续。`
+						: `文案段 ${segment.id} 的画面位置无效或重叠。请核对选段后继续。`,
 					picture.targetIds,
 				);
 			const actualStart = Math.max(pictureEnd, startSec);
@@ -230,7 +237,7 @@ export function assembleSemanticTimeline(
 		return { ...segment, timeline, selection, subtitles, pictures };
 	});
 	const conflict = durationConflict(
-		[{ duration: previousEnd }],
+		[{ duration: Math.max(previousEnd, input.narrationEndSec ?? 0) }],
 		durationConstraint,
 	);
 	if (conflict)

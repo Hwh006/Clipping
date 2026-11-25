@@ -110,10 +110,16 @@ export function Captions() {
 
 	const insertCaptions = ({
 		captions,
+		timingSource,
 	}: {
 		captions: CaptionChunk[];
+		timingSource?: "imported";
 	}): boolean => {
-		const trackId = insertCaptionChunksAsTextTrack({ editor, captions });
+		const trackId = insertCaptionChunksAsTextTrack({
+			editor,
+			captions,
+			timingSource,
+		});
 		return trackId !== null;
 	};
 
@@ -182,7 +188,9 @@ export function Captions() {
 
 			dispatch({ type: "update_step", step: "Importing subtitles..." });
 
-			if (!insertCaptions({ captions: result.captions })) {
+			if (
+				!insertCaptions({ captions: result.captions, timingSource: "imported" })
+			) {
 				dispatch({ type: "fail", error: "No captions were generated" });
 				return;
 			}

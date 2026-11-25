@@ -1,5 +1,24 @@
 import { productionRequest } from "./production-request";
 
+const narrationSource =
+	"(?:(?:时间线(?:上|里)?|项目(?:中|里)?|当前|选中|现有|已有|原有|原来|这条)的?)*(?:配音|口播音轨)";
+const useNarration = new RegExp(
+	`(?:沿用|保留|使用|复用|用)${narrationSource}|(?:已|现)有(?:一条|一段)?(?:配音|口播音轨)`,
+	"u",
+);
+const skipNarration = new RegExp(
+	`(?:不要|别|无需)(?:沿用|保留|使用|复用|用)?${narrationSource}|(?:没有|无|不(?:沿用|保留|使用|复用|用))${narrationSource}`,
+	"u",
+);
+
+export function requestsExistingNarration(instruction: string) {
+	const text = instruction.replace(
+		/「[^」]*」|“[^”]*”|『[^』]*』|"[^"\n]*"/gu,
+		"…",
+	);
+	return !skipNarration.test(text) && useNarration.test(text);
+}
+
 /** Only surrounding user instructions can authorize generation, never the manuscript itself. */
 export function requestsSemanticCutInstruction(instruction: string): boolean {
 	const text = instruction

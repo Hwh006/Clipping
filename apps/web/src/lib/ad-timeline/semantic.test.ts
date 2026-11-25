@@ -8,6 +8,7 @@ import {
 	buildTextElement,
 } from "@/timeline/element-utils";
 import { buildDefaultScene } from "@/timeline/scenes";
+import { TICKS_PER_SECOND } from "@/wasm";
 import { assembleSemanticTimeline } from "../../../../../rust/ad-script/semantic-timeline";
 import type {
 	SemanticCopy,
@@ -17,7 +18,10 @@ import type {
 	VerifiedPicture,
 } from "../../../../../rust/ad-script/semantic-cut";
 import { generateSemanticTimeline, readSemanticTimeline } from "./semantic";
-import { publishSemanticRevision } from "./semantic-revision";
+import {
+	publishSemanticRevision,
+	semanticPictureExpansionImpact,
+} from "./semantic-revision";
 import { timelineRevision } from "./receipt";
 import type { AdTimelineClip } from "./types";
 
@@ -374,6 +378,24 @@ describe("native semantic timeline", () => {
 			activeSceneId: live.id,
 		});
 		const target = v1.segmentElements[0].pictures[0];
+		expect(
+			semanticPictureExpansionImpact({
+				scene: live,
+				elementId: target.elementId,
+				window: {
+					startSec: 30 / TICKS_PER_SECOND,
+					endSec: 45 / TICKS_PER_SECOND,
+				},
+			}),
+		).toContainEqual({
+			main: false,
+			type: "音轨",
+			name: "配乐",
+			timeline: {
+				startSec: 20 / TICKS_PER_SECOND,
+				endSec: 60 / TICKS_PER_SECOND,
+			},
+		});
 		const plan = structuredClone(write.arrangement);
 		plan.revision++;
 		const segment = plan.segments[0];

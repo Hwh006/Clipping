@@ -10,9 +10,11 @@ import type { SubtitleCue } from "./types";
 export function insertCaptionChunksAsTextTrack({
 	editor,
 	captions,
+	timingSource,
 }: {
 	editor: EditorCore;
 	captions: SubtitleCue[];
+	timingSource?: "imported";
 }): string | null {
 	if (captions.length === 0) {
 		return null;
@@ -25,11 +27,10 @@ export function insertCaptionChunksAsTextTrack({
 		(caption, index) =>
 			new InsertElementCommand({
 				placement: { mode: "explicit", trackId },
-				element: buildSubtitleTextElement({
-					index,
-					caption,
-					canvasSize,
-				}),
+				element: {
+					...buildSubtitleTextElement({ index, caption, canvasSize }),
+					...(timingSource && { subtitleTimingSource: timingSource }),
+				},
 			}),
 	);
 	editor.command.execute({

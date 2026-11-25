@@ -6,18 +6,23 @@ import {
 	generateSemanticTimeline,
 	readSemanticTimeline,
 } from "@/lib/ad-timeline/semantic";
+import {
+	readSemanticNarrationSource,
+	resolveSemanticNarration,
+} from "@/lib/ad-timeline/semantic-narration";
 import { storageService } from "@/services/storage/service";
 import {
 	assembleSemanticTimeline,
+	estimateSemanticSegmentSeconds,
 	type SemanticCaptionPlan,
 } from "../../../../../../rust/ad-script/semantic-timeline";
 import {
-	countSubtitleCharacters,
 	SEMANTIC_CUT_FORMAT,
 	validateSegmentSelection,
 	type SegmentSelection,
 } from "../../../../../../rust/ad-script/semantic-cut";
 import { semanticCreationClosed } from "../../../../../../rust/ad-script/semantic-availability";
+import { requestsExistingNarration } from "../../../../../../rust/ad-script/semantic-request";
 import { api } from "../ad-library/client";
 import {
 	describeSemanticVersion,
@@ -136,6 +141,8 @@ export async function executeSemanticRun({
 		(await storageService.loadProject({ id: projectId }))?.project.scenes.some(
 			({ id }) => id === sceneId,
 		);
+	const needsNarration =
+		!hasSavedScene && requestsExistingNarration(run.instruction);
 	const event = (summary: string) =>
 		appendRunEvent({
 			projectId,
@@ -145,6 +152,17 @@ export async function executeSemanticRun({
 	if (!hasSavedScene) {
 		if (!(await isSemanticCreationEnabled(signal)))
 			throw new Error(semanticCreationClosed);
+		if (needsNarration) {
+			const narration = readSemanticNarrationSource({
+				editor,
+				source: run.narrationSource,
+			});
+			if (narration.source && !run.narrationSource) {
+				run.narrationSource = narration.source;
+				await saveSemanticRun(run);
+			}
+			if (narration.status === "waiting") throw new Error(narration.reason);
+		}
 		const lookup = await api.command<{
 			taskId: string;
 			status: string;
@@ -184,6 +202,24 @@ export async function executeSemanticRun({
 		);
 	}
 	const { copy, segments } = run.prepared;
+	const readNarration = () => {
+		if (!needsNarration) return;
+		const narration = resolveSemanticNarration({
+			editor,
+			copy,
+			segments,
+			source: run.narrationSource,
+		});
+		if (narration.status === "waiting") throw new Error(narration.reason);
+		return narration;
+	};
+	const narration = readNarration();
+	if (
+		narration &&
+		run.arrangement &&
+		narration.fingerprint !== run.narrationFingerprint
+	)
+		throw new Error("配音或字幕的时码已改变。请用当前配音重新发起文案直剪。");
 	if (!run.arrangement) {
 		const prior = new Map(
 			(run.selections ?? []).map((selection) => [
@@ -192,14 +228,24 @@ export async function executeSemanticRun({
 			]),
 		);
 		const selections: SegmentSelection[] = [];
+		let endSec = 0;
 		for (const [index, segment] of segments.entries()) {
 			signal.throwIfAborted();
+			const estimatedSeconds = estimateSemanticSegmentSeconds(segment);
+			if (!Number.isFinite(estimatedSeconds) || estimatedSeconds <= 0)
+				throw new Error(`第 ${index + 1} 段缺少可用的原文估时。请核对采用稿。`);
+			const window = narration?.audioAlignment[index].timeline ?? {
+				startSec: endSec,
+				endSec: endSec + estimatedSeconds,
+			};
+			endSec = window.endSec;
 			status(`正在核对第 ${index + 1}/${segments.length} 段画面…`);
 			const reply = await api.command<{
 				selection: SegmentSelection;
 				skillVersion: string;
 				trace: unknown;
 				mediaModel?: unknown;
+				invalidated?: boolean;
 			}>({
 				projectId,
 				name: "select_semantic_segment",
@@ -209,12 +255,8 @@ export async function executeSemanticRun({
 					skuId,
 					copyRevision: copy.revision,
 					manuscript: copy.text,
-					segment: {
-						...segment,
-						estimatedSeconds:
-							segment.estimatedSeconds ??
-							countSubtitleCharacters(segment.text) / 6,
-					},
+					segment: { ...segment, estimatedSeconds },
+					window,
 					contextSegments: segments.filter(({ id }) =>
 						segment.contextSegmentIds?.includes(id),
 					),
@@ -229,7 +271,7 @@ export async function executeSemanticRun({
 				segment,
 			);
 			selections.push(reply.selection);
-			prior.set(segment.id, reply.selection);
+			if (!reply.invalidated) prior.set(segment.id, reply.selection);
 			run.selections = [...prior.values()];
 			run.selectionTraces = {
 				...run.selectionTraces,
@@ -283,6 +325,11 @@ export async function executeSemanticRun({
 			segments,
 			selections,
 			durationConstraint: run.durationConstraint,
+			...(narration && {
+				hasNarration: true,
+				audioAlignment: narration.audioAlignment,
+				narrationEndSec: narration.endSec,
+			}),
 		};
 		const plan = await semanticCall<{
 			captions: SemanticCaptionPlan[];
@@ -296,6 +343,7 @@ export async function executeSemanticRun({
 			...input,
 			captions: plan.captions,
 		});
+		run.narrationFingerprint = narration?.fingerprint;
 		await saveSemanticRun(run);
 		await event(`N4 v${plan.skill.version}，已核对原文字幕及成片时间`);
 	}
@@ -322,6 +370,15 @@ export async function executeSemanticRun({
 		signal.throwIfAborted();
 		if (!(await isSemanticCreationEnabled(signal)))
 			throw new Error(semanticCreationClosed);
+		const verifyNarration =
+			narration &&
+			(() => {
+				if (readNarration()?.fingerprint !== narration.fingerprint)
+					throw new Error(
+						"配音或字幕的时码已改变。请用当前配音重新发起文案直剪。",
+					);
+			});
+		verifyNarration?.();
 		const savedProject = (await storageService.loadProject({ id: projectId }))
 			?.project;
 		const mountedSceneIds = new Set(
@@ -339,6 +396,8 @@ export async function executeSemanticRun({
 			operationId,
 			arrangement,
 			mediaTaskId: taskId,
+			audioTracks: narration?.audioTracks,
+			beforePublish: verifyNarration,
 			signal,
 			expected: {
 				projectId,

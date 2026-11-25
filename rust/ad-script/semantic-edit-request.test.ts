@@ -58,6 +58,23 @@ test("换片预览、直接授权和方案确认彼此独立", () => {
 			{ ...input, proposalId: "previous" },
 		),
 	).toBe(true);
+	const expansion = { ...input, expandedEndSec: 7 };
+	expect(
+		acceptsConfirmation(
+			"timeline_replace_shot",
+			"chat",
+			{ ...user, text: execute },
+			expansion,
+		),
+	).toBe(false);
+	expect(
+		acceptsConfirmation(
+			"timeline_replace_shot",
+			"chat",
+			{ ...user, text: "确认执行方案" },
+			{ ...expansion, proposalId: "previous" },
+		),
+	).toBe(true);
 });
 
 test("局部改稿保持用户引用和替换文字的精确边界", () => {

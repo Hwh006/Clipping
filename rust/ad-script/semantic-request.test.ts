@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+	requestsExistingNarration,
 	requestsSemanticCutInstruction,
 	semanticCutRequest,
 } from "./semantic-request";
@@ -29,4 +30,20 @@ test("文案可以先保存，只有原始的明确制作请求可以生成", ()
 		"先只看方案，再用原稿生成视频",
 	])
 		expect(requestsSemanticCutInstruction(text)).toBe(false);
+});
+
+test("只有明确沿用现有配音的制作指令才使用音轨对齐", () => {
+	for (const instruction of [
+		"用这段文案生成视频，沿用时间线上的现有配音。",
+		"已有一条口播音轨，直接生成视频。",
+	])
+		expect(requestsExistingNarration(instruction)).toBe(true);
+	for (const instruction of [
+		"用这段文案生成视频，使用背景音乐。",
+		"用原稿生成视频，不使用项目里现有配音。",
+		"用原稿生成视频，不要用现有配音。",
+		"用原稿生成视频，字幕写『已有配音』。",
+		"准备新配音，按原稿生成视频。",
+	])
+		expect(requestsExistingNarration(instruction)).toBe(false);
 });

@@ -1,7 +1,10 @@
 import type { EditorCore } from "@/core";
 import { issueEditorConfirmation, runEditorTool } from "@/lib/ad-runtime/host";
 import { readSemanticTimeline } from "@/lib/ad-timeline/semantic";
-import { publishSemanticRevision } from "@/lib/ad-timeline/semantic-revision";
+import {
+	publishSemanticRevision,
+	semanticPictureExpansionImpact,
+} from "@/lib/ad-timeline/semantic-revision";
 import { timelineRevision } from "@/lib/ad-timeline/receipt";
 import { storageService } from "@/services/storage/service";
 import {
@@ -22,6 +25,7 @@ import {
 	locateSemanticPictureEdit,
 	planSemanticPictureEdit,
 	semanticPictureEditSearch,
+	SemanticPictureEditError,
 } from "../../../../../../rust/ad-script/semantic-picture-edit";
 import type { SemanticCaptionPlan } from "../../../../../../rust/ad-script/semantic-timeline";
 import { api, ApiError } from "../ad-library/client";
@@ -245,7 +249,15 @@ async function preparePictureEdit({
 		"requestedSeconds" in command ? command.requestedSeconds : undefined;
 	const editInput = { version: baseline, target, requestedSeconds };
 	const { segment, window } = semanticPictureEditSearch(editInput);
+	const plan = ({
+		selection,
+		expandedEndSec,
+	}: {
+		selection: SegmentSelection;
+		expandedEndSec?: number;
+	}) => planSemanticPictureEdit({ ...editInput, selection, expandedEndSec });
 	let selection: SegmentSelection;
+	let retryWider: (() => Promise<SegmentSelection>) | undefined;
 	if (command.kind === "reference") {
 		if (!reference || !edit.sourceElementId)
 			throw new Error("找不到选定历史版本的原片区间。");
@@ -270,7 +282,9 @@ async function preparePictureEdit({
 		status(
 			kind === "fill"
 				? "正在核对待补目标的最新原片…"
-				: "正在查找原窗口内能放下的替换画面…",
+				: requestedSeconds === undefined
+					? "正在查找原窗口内能放下的替换画面…"
+					: "正在核对指定时长的替换画面…",
 		);
 		const replaced =
 			target.kind === "replace"
@@ -278,18 +292,82 @@ async function preparePictureEdit({
 						.find(({ id }) => id === target.segmentId)
 						?.selection.pictures.find(({ id }) => id === target.pictureId)
 				: undefined;
-		selection = await scopedSelection({
-			run,
-			segment,
-			window,
-			manuscript: baseline.arrangement.copy.text,
-			copyRevision: baseline.arrangement.copy.revision,
-			signal,
-			replaceSource:
-				requestedSeconds === undefined ? replaced?.source : undefined,
-		});
+		const search = (window?: TimelineWindow) =>
+			scopedSelection({
+				run,
+				segment,
+				window,
+				manuscript: baseline.arrangement.copy.text,
+				copyRevision: baseline.arrangement.copy.revision,
+				signal,
+				replaceSource:
+					requestedSeconds === undefined ? replaced?.source : undefined,
+			});
+		selection = await search(window);
+		if (kind === "replace" && requestedSeconds === undefined) {
+			retryWider = () => {
+				status("原时间窗内暂未找到替换，正在核对是否有更长的可用片段…");
+				return search();
+			};
+		}
 	}
-	const result = planSemanticPictureEdit({ ...editInput, selection });
+	let result: ReturnType<typeof plan>;
+	try {
+		try {
+			result = plan({ selection });
+		} catch (cause) {
+			if (
+				!(cause instanceof SemanticPictureEditError) ||
+				cause.code !== "NO_CANDIDATE" ||
+				!retryWider
+			)
+				throw cause;
+			selection = await retryWider();
+			result = plan({ selection });
+		}
+	} catch (cause) {
+		if (
+			!(cause instanceof SemanticPictureEditError) ||
+			!cause.expansion ||
+			target.kind !== "replace"
+		)
+			throw cause;
+		const { picture, before, after } = cause.expansion;
+		const range = ({ startSec, endSec }: TimelineWindow) =>
+			`${displaySecond(startSec)}–${displaySecond(endSec)} 秒`;
+		const impact = semanticPictureExpansionImpact({
+			scene: baseline.snapshot.scene,
+			elementId: target.elementId,
+			window: { startSec: before.endSec, endSec: after.endSec },
+		});
+		const currentSegment = baseline.arrangement.segments.find(
+			({ id }) => id === target.segmentId,
+		)!;
+		const details = [
+			`原画面「${target.description}」占成片 ${range(before)}。替换候选「${picture.description}」来自 ${picture.source.sourceName} 原片 ${range({ startSec: picture.source.sourceIn, endSec: picture.source.sourceOut })}，将占成片 ${range(after)}，需要延长 ${displaySecond(after.endSec - before.endSec)} 秒。`,
+			...impact.map(
+				({ type, name, timeline, main }) =>
+					`受影响${type}「${name.trim()}」在成片 ${range(timeline)}${main ? "（占用主轨）" : "（与延长画面同时播放）"}。`,
+			),
+			...(after.endSec > currentSegment.timeline.endSec
+				? [
+						`本段结束于 ${displaySecond(currentSegment.timeline.endSec)} 秒，延长会越过本段时间窗。`,
+					]
+				: []),
+		].join("\n");
+		if (
+			after.endSec > currentSegment.timeline.endSec ||
+			impact.some(({ main }) => main)
+		) {
+			return `${details}\n请先指明允许调整的范围，例如允许顺延哪段或应保留哪条音轨的位置。时间线等待你的决定。`;
+		}
+		result = plan({ selection, expandedEndSec: after.endSec });
+		edit.request = { ...edit.request, preview: true };
+		edit.expandedEndSec = after.endSec;
+		edit.summary = details;
+		run.arrangement = result.arrangement;
+		return;
+	}
 	const revised = result.arrangement.segments.find(
 		({ id }) => id === target.segmentId,
 	)!;
@@ -374,7 +452,19 @@ export async function executeSemanticRevision({
 			edit.summary = `已按 V${edit.request.sourceVersion} 的画面、字幕与原文恢复。`;
 		} else if (edit.request.kind === "copy")
 			await prepareCopyEdit({ run, baseline, signal, status });
-		else await preparePictureEdit({ run, baseline, reference, signal, status });
+		else {
+			const waiting = await preparePictureEdit({
+				run,
+				baseline,
+				reference,
+				signal,
+				status,
+			});
+			if (waiting) {
+				await checkBaseline();
+				return { text: waiting };
+			}
+		}
 		await saveSemanticRun(run);
 	}
 	const arrangement = run.arrangement!;
@@ -407,6 +497,9 @@ export async function executeSemanticRevision({
 		...(edit.target && { target: edit.target }),
 		...(reference && { sourceVersion: reference.number }),
 		...(edit.proposalId && { proposalId: edit.proposalId }),
+		...(edit.expandedEndSec !== undefined && {
+			expandedEndSec: edit.expandedEndSec,
+		}),
 	};
 	const identity = {
 		name,
@@ -463,6 +556,7 @@ export async function executeSemanticRevision({
 								kind: "picture",
 								segmentId: edit.target.segmentId,
 								elementId: edit.target.elementId,
+								expandedEndSec: edit.expandedEndSec,
 							}
 						: undefined,
 		});

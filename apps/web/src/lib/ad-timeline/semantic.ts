@@ -227,6 +227,7 @@ interface GenerateSemanticTimelineInput extends Omit<
 	};
 	title?: string;
 	audioTracks?: SceneTracks["audio"];
+	beforePublish?: () => void;
 }
 
 const pending = new Map<
@@ -292,6 +293,7 @@ async function writeSemanticTimeline({
 	excludedAssetIds = [],
 	title,
 	audioTracks = [],
+	beforePublish,
 	signal,
 	resolveClip,
 }: GenerateSemanticTimelineInput) {
@@ -302,8 +304,16 @@ async function writeSemanticTimeline({
 		selections: arrangement.segments.map(({ selection }) => selection),
 	});
 	const { projectId, copy } = arrangement;
+	const endSec = Math.max(
+		arrangement.segments.at(-1)!.timeline.endSec,
+		...audioTracks.flatMap(({ elements }) =>
+			elements.map(
+				({ startTime, duration }) => (startTime + duration) / TICKS_PER_SECOND,
+			),
+		),
+	);
 	const conflict = durationConflict(
-		[{ duration: arrangement.segments.at(-1)!.timeline.endSec }],
+		[{ duration: endSec }],
 		expected.durationConstraint,
 	);
 	if (conflict) throw new Error(conflict);
@@ -394,6 +404,7 @@ async function writeSemanticTimeline({
 		},
 	];
 	scene.tracks.audio = audioTracks;
+	beforePublish?.();
 	return publishSemanticScene({
 		editor,
 		scene,

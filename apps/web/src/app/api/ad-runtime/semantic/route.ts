@@ -45,6 +45,7 @@ const range = z.object({
 });
 const revision = z.number().int().nonnegative();
 const text = z.string().max(20000);
+const timeline = z.object({ startSec: z.number().nonnegative(), endSec: z.number().positive() });
 const copyData = z.object({
 	text: text.refine((value) => Boolean(value.trim())),
 	source: z.enum(["user", "compose", "optimize"]),
@@ -97,6 +98,16 @@ const captions = z.object({
 	segments: z.array(z.custom<SemanticSegment>()).min(1).max(150),
 	selections: z.array(z.custom<SegmentSelection>()).min(1).max(150),
 	captionSegmentIds: z.array(id).max(150).optional(),
+	hasNarration: z.boolean().optional(),
+	narrationEndSec: z.number().positive().optional(),
+	audioAlignment: z.array(z.object({
+		segmentId: id,
+		timeline,
+		subtitles: z.array(z.object({
+			range,
+			timeline,
+		})).min(1).max(5000),
+	})).min(1).max(150).optional(),
 	durationConstraint: z
 		.object({
 			kind: z.enum(["minimum", "maximum", "exact"]),

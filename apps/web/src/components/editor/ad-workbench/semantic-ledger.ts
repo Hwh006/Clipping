@@ -12,6 +12,7 @@ import {
 import type { DurationConstraint } from "../../../../../../rust/ad-script/duration-constraint";
 import type { CopyRequest } from "../../../../../../rust/ad-script/copy";
 import type { SemanticEditRequest } from "../../../../../../rust/ad-script/semantic-edit-request";
+import type { SemanticNarrationSource } from "@/lib/ad-timeline/semantic-narration";
 
 export type CopySource =
 	| { mode: "adopt"; copy: Omit<SemanticCopy, "skuId" | "revision"> }
@@ -32,6 +33,7 @@ export interface SemanticRevisionCheckpoint {
 	range?: CopyRange;
 	summary?: string;
 	proposalId?: string;
+	expandedEndSec?: number;
 	changedSegments?: string[];
 }
 
@@ -55,6 +57,8 @@ export interface SemanticRun {
 	selections?: SegmentSelection[];
 	n4SkillVersion?: string;
 	selectionTraces?: Record<string, unknown>;
+	narrationSource?: SemanticNarrationSource;
+	narrationFingerprint?: string;
 	arrangement?: SemanticArrangement;
 	edit?: SemanticRevisionCheckpoint;
 }

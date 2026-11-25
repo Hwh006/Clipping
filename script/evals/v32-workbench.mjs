@@ -69,6 +69,7 @@ const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage();
 const calls = [];
 let newTasksEnabled = true;
+let replacementSeconds = 0.5;
 page.on("pageerror", (error) => console.error(error));
 await page.addInitScript(() => {
 	localStorage.setItem("hasSeenOnboarding", "true");
@@ -129,7 +130,11 @@ const selection = ({ projectId, taskId, copyRevision, segment, window }) => {
 		const id = target.id + ":picture";
 		pictures.push({
 			id,
-			source: { ...picked, sourceIn, sourceOut: sourceIn + 0.5 },
+			source: {
+				...picked,
+				sourceIn,
+				sourceOut: sourceIn + (window ? replacementSeconds : 0.5),
+			},
 			description: target.description + (window ? "（调整夹具）" : "（夹具）"),
 			reason: "固定回包证据",
 			targetIds: [target.id],
@@ -294,17 +299,44 @@ await page.route("**/api/ad-library/**", async (route) => {
 			json: { taskId: input.taskId, status: "resolved", targetSkuId: skuId },
 		});
 	if (action === "select_semantic_segment") {
-		if (input.window) {
+		const adjustment = !Array.isArray(input.contextSegments);
+		if (adjustment) {
 			assert.equal(input.segment.id, "seg-3");
 			assert.equal(input.segment.targets.length, 1);
 			calls.push(`${action}:${input.segment.targets[0].description}`);
-		} else calls.push(action);
+		} else {
+			assert.equal(input.window.endSec - input.window.startSec > 0, true);
+			assert.ok(
+				Math.abs(
+					input.window.endSec -
+						input.window.startSec -
+						input.segment.estimatedSeconds,
+				) < 1e-8,
+			);
+			calls.push(action);
+		}
+		const result = selection({
+			...input,
+			window: adjustment ? (input.window ?? { startSec: 0 }) : undefined,
+			projectId: url.searchParams.get("projectId"),
+		});
+		if (
+			replacementSeconds === 1.5 &&
+			input.window &&
+			input.segment.targets[0].description === "剪鸡"
+		) {
+			result.pictures = [];
+			result.coverage = [
+				{
+					targetId: input.segment.targets[0].id,
+					status: "missing",
+					detail: "原窗无已核对的剪鸡区间",
+				},
+			];
+		}
 		return route.fulfill({
 			json: {
-				selection: selection({
-					...input,
-					projectId: url.searchParams.get("projectId"),
-				}),
+				selection: result,
 				skillVersion: "11",
 				trace: [],
 			},
@@ -846,6 +878,46 @@ try {
 		"reanalyze",
 		"captions",
 	]);
+	replacementSeconds = 1.5;
+	await send(
+		"把剪鸡那段换掉",
+		/延长 1 秒[\s\S]*受影响画面「剪蟹（夹具）」在成片 7–7\.5 秒（占用主轨）[\s\S]*请先指明允许调整的范围/,
+	);
+	assert.equal(
+		calls.filter((call) => call === "select_semantic_segment:剪鸡").length,
+		2,
+	);
+	const expansionBlocked = await replyRows.last().innerText();
+	assert.deepEqual(await savedState(projectId), state);
+	await send(
+		"把剪蟹那段换掉",
+		/V6 的调整方案[\s\S]*原片 2\.5–4 秒[\s\S]*成片 7–8\.5 秒[\s\S]*受影响字幕[\s\S]*发送「确认执行方案」/,
+	);
+	const expansionProposal = await replyRows.last().innerText();
+	assert.deepEqual(await savedState(projectId), state);
+	const searchCountBeforeExpansion = calls.length;
+	await send("确认执行方案", /已保存视频 V7/);
+	assert.equal(calls.length, searchCountBeforeExpansion);
+	const expandedState = await savedState(projectId);
+	const v7 = expandedState.versions.find(({ number }) => number === 7);
+	assert.equal(expandedState.scenes.length, state.scenes.length + 1);
+	assert.deepEqual(
+		expandedState.versions.find(({ number }) => number === 6),
+		v6,
+	);
+	assert.deepEqual(v7.segmentElements[2].pictures[1].timeline, {
+		startSec: 7,
+		endSec: 8.5,
+	});
+	assert.deepEqual(
+		v7.segmentElements[2].subtitles,
+		v6.segmentElements[2].subtitles,
+	);
+	assert.deepEqual(
+		v7.snapshot.scene.tracks.audio,
+		v6.snapshot.scene.tracks.audio,
+	);
+	state = expandedState;
 	const legacyTaskId = "v31-published-fixture";
 	const legacySubtitle = "旧版分镜字幕";
 	await page.evaluate(
@@ -996,6 +1068,11 @@ try {
 			exports,
 			liveSettings,
 			settingsAfterEdit,
+			overWindowReplacement: {
+				blocked: expansionBlocked,
+				proposal: expansionProposal,
+				version: v7.number,
+			},
 			creationStop: {
 				blockedNewTask: true,
 				existingSemanticVersion: 6,
@@ -1014,5 +1091,6 @@ try {
 	console.error((await page.locator("body").innerText()).slice(-4200));
 	throw error;
 } finally {
+	await page.context().close();
 	await browser.close();
 }

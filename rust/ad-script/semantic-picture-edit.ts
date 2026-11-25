@@ -45,6 +45,12 @@ type EditRequest = {
 	requestedSeconds?: number;
 };
 
+export type SemanticPictureExpansion = {
+	picture: VerifiedPicture;
+	before: TimelineWindow;
+	after: TimelineWindow;
+};
+
 export class SemanticPictureEditError extends Error {
 	constructor(
 		readonly code:
@@ -54,6 +60,7 @@ export class SemanticPictureEditError extends Error {
 			| "WINDOW_CONFLICT"
 			| "HISTORY_MISMATCH",
 		message: string,
+		readonly expansion?: SemanticPictureExpansion,
 	) {
 		super(message);
 	}
@@ -308,7 +315,7 @@ function fitEdit({ version, target, requestedSeconds }: EditRequest) {
 		(requestedSeconds !== undefined &&
 			(!Number.isFinite(requestedSeconds) ||
 				requestedSeconds <= 0 ||
-				requestedSeconds > maxSeconds + tolerance))
+				(active.kind === "fill" && requestedSeconds > maxSeconds + tolerance)))
 	) {
 		const effect =
 			active.kind === "replace"
@@ -394,7 +401,10 @@ function changedCoverage({
 }
 
 export function planSemanticPictureEdit(
-	request: EditRequest & { selection: SegmentSelection },
+	request: EditRequest & {
+		selection: SegmentSelection;
+		expandedEndSec?: number;
+	},
 ) {
 	const { version, selection, requestedSeconds } = request;
 	const { active, segment, windows, maxSeconds } = fitEdit(request);
@@ -421,30 +431,56 @@ export function planSemanticPictureEdit(
 				"NO_CANDIDATE",
 				"没有一条不同的已核对区间能保留这个片段的全部画面要求。",
 			);
+		const index = arranged.findIndex(
+			({ pictureId }) => pictureId === active.pictureId,
+		);
+		const original = arranged[index].timeline;
+		const startSec = original.startSec;
+		const maximumEndSec = Math.min(
+			segment.timeline.endSec,
+			arranged[index + 1]?.timeline.startSec ?? segment.timeline.endSec,
+		);
+		const fitsRequested = (picture: VerifiedPicture) =>
+			requestedSeconds === undefined ||
+			near(sourceSpan(picture), requestedSeconds);
 		const next = options.find(
 			(picture) =>
-				sourceSpan(picture) <= maxSeconds + tolerance &&
-				(requestedSeconds === undefined ||
-					near(sourceSpan(picture), requestedSeconds)),
+				fitsRequested(picture) &&
+				(request.expandedEndSec === undefined
+					? sourceSpan(picture) <= maxSeconds + tolerance
+					: request.expandedEndSec > original.endSec + tolerance &&
+						request.expandedEndSec <= maximumEndSec + tolerance &&
+						near(startSec + sourceSpan(picture), request.expandedEndSec)),
 		);
 		if (!next) {
+			const longer = options
+				.filter(
+					(picture) =>
+						fitsRequested(picture) &&
+						sourceSpan(picture) > maxSeconds + tolerance,
+				)
+				.sort((left, right) => sourceSpan(left) - sourceSpan(right))[0];
 			const lengths = [
 				...new Set(options.map((item) => seconds(sourceSpan(item)))),
 			].join("、");
 			throw new SemanticPictureEditError(
 				"WINDOW_CONFLICT",
 				`「${active.description}」核验候选为 ${lengths} 秒，${requestedSeconds === undefined ? `原窗口为 ${seconds(maxSeconds)}` : `指定时长为 ${seconds(requestedSeconds)}`} 秒。请核对原窗、候选或调整范围。`,
+				longer && {
+					picture: longer,
+					before: original,
+					after: { startSec, endSec: startSec + sourceSpan(longer) },
+				},
 			);
 		}
-		const index = arranged.findIndex(
-			({ pictureId }) => pictureId === active.pictureId,
-		);
-		const { startSec, endSec } = arranged[index].timeline;
 		arranged[index] = {
 			pictureId: oldPicture.id,
 			timeline: {
 				startSec,
-				endSec: Math.min(endSec, startSec + sourceSpan(next)),
+				endSec: Math.min(
+					request.expandedEndSec ?? original.endSec,
+					startSec + sourceSpan(next),
+				),
 			},
 			picture: { ...next, id: oldPicture.id },
 		};

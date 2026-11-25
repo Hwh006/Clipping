@@ -85,6 +85,39 @@ test("N4 v11 生成阶段装载正式参考，按语义回包逐字还原字幕�
 		segment.subtitles.map(({ range }) => text.slice(range.start, range.end)),
 	).toEqual(cards);
 	expect(segment.subtitles.at(-1)?.timeline.endSec).toBeCloseTo(22 / 6);
+	const shift = ({
+		startSec,
+		endSec,
+	}: {
+		startSec: number;
+		endSec: number;
+	}) => ({ startSec: startSec + 0.25, endSec: endSec + 0.25 });
+	const imported = {
+		...input,
+		hasNarration: true,
+		audioAlignment: [
+			{
+				segmentId: segment.id,
+				timeline: shift(segment.timeline),
+				subtitles: segment.subtitles.map(({ range, timeline }) => ({
+					range,
+					timeline: shift(timeline),
+				})),
+			},
+		],
+	};
+	const timedCaptions = await planSemanticCaptions({
+		input: imported,
+		skill,
+		signal,
+		model: async () => {
+			throw new Error("已对齐字幕不可交给模型重新分卡");
+		},
+	});
+	expect(
+		assembleSemanticTimeline({ ...imported, captions: timedCaptions })
+			.segments[0].subtitles,
+	).toEqual(imported.audioAlignment[0].subtitles);
 	await expect(
 		planSemanticCaptions({
 			input,
