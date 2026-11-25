@@ -279,6 +279,37 @@ test("N4 从命中段向前后读帧，再用采用区间内的帧跨索引重�
 	}]);
 });
 
+test("同段超估时只复核当前目标，保留已选画面及无法缩短的证据", async () => {
+	const chicken = candidate("chicken");
+	const crab = candidate("crab", undefined, true);
+	const first = { ...pick(chicken, [0, 1]), sourceOut: 2.5 };
+	const overlong = { ...pick(crab, [2, 3]), sourceOut: 2.503 };
+	for (const canFit of [true, false]) {
+		const result = await run({
+			segment: { ...segment, targets: [target("chicken"), target("crab")] },
+			window: { startSec: 6, endSec: 10 },
+			search: async () => publication([chicken, crab]),
+			decide: async ({ context }) => {
+				const { activeTarget, images, placementReview, remainingPlacementSec } = context;
+				if (activeTarget.id === "chicken")
+					return images.length ? cover(first) : read(chicken, [0.5, 2]);
+				assert.equal(remainingPlacementSec, 2);
+				if (images.length === 2) return read(crab, [1, 2.1]);
+				if (!placementReview) return cover(overlong);
+				assert.ok(placementReview.overBySec > 0);
+				assert.deepEqual(placementReview.pictures, [overlong]);
+				return cover({ ...overlong, sourceOut: 2.5, evidenceIds: canFit ? [2, 3] : [2, 1] });
+			},
+		});
+		assert.deepEqual(result.selection.coverage.map(({ status }) => status), ["covered", "covered"]);
+		assert.deepEqual(result.selection.pictures.map(({ source }) => source.sourceOut), [
+			2.5,
+			canFit ? 2.5 : 2.503,
+		]);
+		assert.equal(result.trace.find(({ tool }) => tool === "placement_review").accepted, canFit);
+	}
+});
+
 test("失败、预算与已查完分开，停止后保留已核对区间并只重跑改版原片", async () => {
 	const chicken = candidate("chicken");
 	const crab = candidate("crab");

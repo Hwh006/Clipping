@@ -32,11 +32,26 @@ function object(properties) {
 
 const protocol = `当前轮只处理 activeTarget。已有相关候选时先读帧。候选不足时用 action=clip_search 提交简短可见线索 terms，由宿主沿用本目标标签和任务范围。
 候选的 N1 描述和索引段用于定位。命中动作后，沿同一原片对照命中点前后的实际画面，判断动作起点、过程及结果。N4 按实际画面自主确定 sourceIn/sourceOut，可在授权原片的连续可用范围内跨相邻索引段重剪。placementDurationSec 表示这段成片可用的秒数，为 null 时表示未提供。它限制画面时长和成片摆放位置。原片 8–14 秒的画面可放入 8 秒的成片段，采用时长为 6 秒。
+remainingPlacementSec 是扣除已核对画面后剩余的时长。同段还有其他目标时，为它们留出时间。对用途展示，优先保留能辨认对象和真实操作的短区间。若明确要求某个阶段或结果，缩短后仍须保留相关证据。使用实际秒数，不将成片时长向上取整。
 选择 get_frames 时复制候选 assetId、publishedRunId 和 1–4 个有效原片时码。若相关的起手、操作或结果分布在相邻索引段，粗读各相关段的内部时码，确认它们是否属于同一次动作。向动作前后扩大已读范围时，用 supplement=false 继续读取原片，包括命中索引段之外。已粗读窗口内需要更密的帧时用 supplement=true。实际图片按 context.images 顺序提供，以 frameAtSec 判断实际时码。粗读可能返回请求时码之后的索引帧。若要看边界前的动作却读到了边界后的帧，请向前调取帧时码，或在已粗读窗口内用 supplement=true 读取。目标要求包含准备动作时，须看到动作起效之前的实帧再确认完整。
 以 resolve 返回当前目标的 covered、partial 或 missing。covered/partial 交一条或多条按播放顺序排列的 pictures。evidenceIds 只填采用区间 [sourceIn, sourceOut) 内同一原片及发布版本的实帧 id，至少两个不同时刻，覆盖每个采用的索引段。出点须晚于最后引用帧的实际时码。用于比较的范围外前后帧留作上下文。partial 另填未覆盖详情。没有可用范围时提交 missing 加说明，仅可在核对过授权范围的可用候选后使用。宿主记录工具失败、预算和停止状态。startOffsetSec 表示相对本段起点的位置，暂不确定填 null。闲置字段使用空串、空数组或 false。`;
 
 const sameSource = (a, b) =>
 	a.assetId === b.assetId && a.publishedRunId === b.publishedRunId;
+const samePlacement = (a, b) =>
+	sameSource(a.source, b.source) &&
+	a.source.sourceIn === b.source.sourceIn &&
+	a.source.sourceOut === b.source.sourceOut &&
+	(a.startOffsetSec ?? null) === (b.startOffsetSec ?? null);
+const pictureSeconds = ({ source }) => source.sourceOut - source.sourceIn;
+
+function totalPictureSeconds(accepted, proposed = []) {
+	const distinct = [...accepted];
+	for (const picture of proposed)
+		if (!distinct.some((item) => samePlacement(item, picture)))
+			distinct.push(picture);
+	return distinct.reduce((total, picture) => total + pictureSeconds(picture), 0);
+}
 const inRange = (time, from, to) =>
 	Number.isFinite(time) && time >= from && time < to;
 const usableText = (value, max = 1600) =>
@@ -192,6 +207,7 @@ export async function selectSemanticSegment({
 	let imageId = 0;
 	let pictureId = 0;
 	let turns = 0;
+	const placementDurationSec = window ? window.endSec - window.startSec : null;
 	const makeReceipt = () => {
 		const byOffset = [...pictures].sort(
 			(a, b) => a.startOffsetSec - b.startOffsetSec,
@@ -355,7 +371,7 @@ export async function selectSemanticSegment({
 					(a, b) =>
 						a.assetId.localeCompare(b.assetId) || a.frameAtSec - b.frameAtSec,
 				);
-				const step = await decide({
+				const request = {
 					instructions: skill.body + "\n" + protocol,
 					outputSchema: object(fields),
 					signal,
@@ -364,7 +380,11 @@ export async function selectSemanticSegment({
 						segment,
 						activeTarget: target,
 						contextSegments,
-						placementDurationSec: window ? window.endSec - window.startSec : null,
+						placementDurationSec,
+						remainingPlacementSec:
+							placementDurationSec == null
+								? null
+								: Math.max(0, placementDurationSec - totalPictureSeconds(pictures)),
 						replaceSource,
 						product: index.productFacts,
 						candidates: scopedCandidates(index),
@@ -386,7 +406,8 @@ export async function selectSemanticSegment({
 						bytes,
 						mimeType,
 					})),
-				});
+				};
+				const step = await decide(request);
 				signal.throwIfAborted();
 				try {
 					if (step?.action === "clip_search") {
@@ -600,22 +621,72 @@ export async function selectSemanticSegment({
 							});
 							break;
 						}
-						const selected = step.pictures.map((source) =>
+						const review = (source) =>
 							reviewPicture({
 								source,
 								frames,
 								inspect: (value) => inspect(index, value),
-							}),
-						);
+							});
+						let selected = step.pictures.map(review);
+						let detail = step.detail;
+						const requiredSec = totalPictureSeconds(pictures, selected);
+						if (
+							placementDurationSec != null &&
+							requiredSec > placementDurationSec + 1e-8 &&
+							turns < turnBudget
+						) {
+							turns++;
+							const placementReview = {
+								requiredSec,
+								overBySec: requiredSec - placementDurationSec,
+								pictures: step.pictures,
+							};
+							const record = {
+								targetId: target.id,
+								tool: "placement_review",
+								windowSec: placementDurationSec,
+								requiredSec,
+								accepted: false,
+							};
+							try {
+								const result = await decide({
+									...request,
+									instructions: request.instructions + "\n正在复核一个已通过画面证据检查但超出成片窗的选段。直接以 resolve 尝试在已读实帧中找同等覆盖、更短的播放范围，给出区间内的证据和实际描述。如果无法保留覆盖与证据，请原样返回。使用自主确定的原片起止点，保持此前已通过的目标区间。",
+									context: {
+										...request.context,
+										remainingTurns: turnBudget - turns,
+										feedback: "采用画面的合计时长超出当前成片窗，请在保留证据的前提下复核。",
+										placementReview,
+									},
+								});
+								if (
+									result?.action === "resolve" &&
+									result.outcome === step.outcome &&
+									(result.outcome !== "partial" || usableText(result.detail)) &&
+									Array.isArray(result.pictures) &&
+									result.pictures.length > 0 &&
+									result.pictures.length <= 8
+								) {
+									const recut = result.pictures.map(review);
+									const duration = totalPictureSeconds(pictures, recut);
+									if (duration <= placementDurationSec + 1e-8) {
+										selected = recut;
+										detail = result.detail;
+										record.accepted = true;
+										record.revisedSec = duration;
+									}
+								}
+							} catch (failure) {
+								signal.throwIfAborted();
+								if (failure.code === "QUERY_CHANGED" || failure.extra?.code === "QUERY_CHANGED")
+									throw failure;
+								record.error = failure.message;
+							}
+							trace.push(record);
+						}
 						const ids = new Set();
 						for (const item of selected) {
-							const shared = pictures.find(
-								(picture) =>
-									sameSource(item.source, picture.source) &&
-									item.source.sourceIn === picture.source.sourceIn &&
-									item.source.sourceOut === picture.source.sourceOut &&
-									item.startOffsetSec === (picture.startOffsetSec ?? null),
-							);
+							const shared = pictures.find((picture) => samePlacement(item, picture));
 							if (shared) {
 								if (!shared.targetIds.includes(target.id))
 									shared.targetIds.push(target.id);
@@ -634,7 +705,7 @@ export async function selectSemanticSegment({
 							status: step.outcome,
 							pictureIds: [...ids],
 							...(step.outcome === "partial"
-								? { detail: step.detail.trim() }
+								? { detail: detail.trim() }
 								: {}),
 						});
 					}
