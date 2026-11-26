@@ -35,9 +35,11 @@ import { requestsCurrentCut, type AdCatalog, type PendingAdBrief } from "@/lib/a
 import type { PendingProjectChoice, ProjectReply } from "./project-chat";
 import { bindCreatedProduction, chooseProduction, productionTarget, type ProductionBinding } from "../../../../../../rust/ad-script/production";
 import { planPiProjectBatch } from "../../../../../../rust/ad-script/pi-project-batch";
+import { projectReferencesInText, verifiedProjectReferences } from "../../../../../../rust/ad-script/project-references";
 import { semanticCutRequest } from "../../../../../../rust/ad-script/semantic-request";
 import { suppliedCopyReply } from "../../../../../../rust/ad-script/production-request";
 import { declinedCopy } from "../../../../../../rust/ad-script/copy";
+import { parseQueryRewrite, recentQueryTurns, resumeQuery, type QueryRewriteInput, type QueryRewriteResult } from "../../../../../../rust/ad-script/query-rewrite";
 import {
 	isIntent,
 	parseIntentRecognition,
@@ -71,6 +73,7 @@ import { imageDataUrl } from "@/media/image-data-url";
 import { readDraftCheckpoint, pauseTurn, pausedAt, continueTurn } from "@/lib/ad-runtime/storage";
 import { loadProjectQueue } from "./project-queue";
 import { readSemanticRun, type SemanticCard } from "./semantic-ledger";
+import { ProjectMentionOptions, useProjectMentionDraft } from "./project-mention-input";
 import "./chat-sidebar.css";
 
 type Role = "user" | "assistant";
@@ -111,6 +114,7 @@ interface ChatMessage extends Reply {
 	sourceMessageId?: string;
 	productionId?: string;
 	rawText?: string;
+	queryTurn?: { input: QueryRewriteInput; result?: QueryRewriteResult };
 	intentRecognition?: IntentRecognition;
 	images?: ChatImage[];
 	id: string;
@@ -459,7 +463,6 @@ function ProjectChat({
 	const [historyOpen, setHistoryOpen] = useState(false);
 	const [references, setReferences] = useState(false);
 	const [search, setSearch] = useState("");
-	const [text, setText] = useState("");
 	const [error, setError] = useState("");
 	const [activeRuns, setActiveRuns] = useState<Record<string, string>>({});
 	const live = Object.keys(activeRuns).at(-1) ?? "";
@@ -495,6 +498,7 @@ function ProjectChat({
 	const alive = useRef(true);
 	const call = useRef(0);
 	const textarea = useRef<HTMLTextAreaElement>(null);
+	const { text, setText, projectReferences, onTextChange, insertProjectReference } = useProjectMentionDraft(textarea);
 	const scroller = useRef<HTMLDivElement>(null);
 	const pref = "opencut-ad-chat:" + projectId;
 	const refresh = useCallback(async () => {
@@ -794,14 +798,17 @@ function ProjectChat({
 	async function send({
 		selection,
 		slotSelection,
+		retryRewrite,
 	}: {
 		selection?: {
 			pending: PendingProjectChoice;
 			projectId: string;
 		};
 		slotSelection?: SlotChoice;
+		retryRewrite?: ChatMessage;
 	} = {}) {
 		const latestReply = current?.messages.at(-1);
+		const retrySource = retryRewrite && current?.messages.find(({ id }) => id === retryRewrite.sourceMessageId);
 		const activeProduction = current?.currentProductionId
 			? current.productions?.[current.currentProductionId] : undefined;
 		const currentProduction = activeProduction && (!activeProduction.projectId || activeProduction.projectId === selectedId)
@@ -819,7 +826,7 @@ function ProjectChat({
 			!latestReply.waitingSlot
 				? latestReply.pendingProject
 				: undefined);
-		const ordinalReply = text
+		const ordinalReply = (retryRewrite ? "" : text)
 			.trim()
 			.match(/^(?:选择|选)?第?\s*(\d+)\s*(?:个|项)?$/);
 		const selected =
@@ -836,8 +843,8 @@ function ProjectChat({
 					!waiting?.candidates.some((item) => item.id === choice.projectId)))
 		)
 			return;
-		const attachments = choice ? [] : files;
-		const images = attachments.flatMap((f) =>
+		const attachments = choice || retryRewrite ? [] : files;
+		const images = retrySource?.images ?? attachments.flatMap((f) =>
 			f.kind === "image" ? [{ name: f.name, dataUrl: f.dataUrl }] : [],
 		);
 		const scripts = attachments.flatMap((f) =>
@@ -845,7 +852,8 @@ function ProjectChat({
 				? ["【附带脚本原文 · " + f.name + "】\n" + f.content]
 				: [],
 		);
-		const input =
+		const input = retrySource?.text ??
+			(
 			selection?.projectId === "cancel"
 				? "取消这个项目任务"
 				: slotSelection
@@ -859,17 +867,19 @@ function ProjectChat({
 							selection.projectId +
 							"）"
 						: [text.trim() ? text : "", ...scripts].filter(Boolean).join("\n\n") ||
-							(images.length ? "请查看本轮附带的参考图。" : "");
+							(images.length ? "请查看本轮附带的参考图。" : "")
+			);
 		if (
-			(selection || slotSelection ? busy || !loaded : !canSend) ||
+			(selection || slotSelection || retryRewrite ? busy || !loaded || !!live : !canSend) ||
 			!input ||
-			!current
+			!current ||
+			(retryRewrite && (!retrySource || !retryRewrite.queryTurn || retryRewrite.queryTurn.result || retryRewrite.id !== latestReply?.id))
 		)
 			return;
-		const messageId = crypto.randomUUID();
+		const messageId = retrySource?.id ?? crypto.randomUUID();
 		const sourceMessageId = choice?.pending.source.messageId ?? messageId;
 		const chat = current,
-			pendingId = crypto.randomUUID(),
+			pendingId = retryRewrite?.id ?? crypto.randomUUID(),
 			runner = new AbortController();
 		let targetId = selectedId;
 		let targetName = projects.find((p) => p.id === targetId)?.name ?? targetId;
@@ -884,7 +894,9 @@ function ProjectChat({
 		let sent = false;
 		try {
 			// Save the source before any catalog, intent, or provider call can fail.
-			await save({ chat, edit: (saved) => ({
+			await save({ chat, edit: (saved) => retryRewrite ? {
+				...saved, messages: saved.messages.map((item) => item.id === pendingId ? { ...item, text: "", state: "running" } : item),
+			} : ({
 				...saved, title: saved.messages.length ? saved.title : input.slice(0, 48),
 				messages: [...saved.messages, {
 					id: messageId, projectId: selectedId, runId, intent, role: "user", text: input, rawText: text,
@@ -894,7 +906,85 @@ function ProjectChat({
 			}) });
 			sent = true;
 			const available = await refreshProjects();
-			const base = boundWait;
+			const previousRewrite = retryRewrite ? undefined : latestReply?.queryTurn;
+			const clarification = previousRewrite?.result?.need_clarification ? previousRewrite : undefined;
+			const base = clarification ? undefined : boundWait;
+			let effectiveInput = input;
+			let trustedProjects: QueryRewriteInput["business_context"]["project_references"] = [];
+			if (!choice && !slotSelection) {
+				const prior = chat.messages.findLast((item) => item.role === "assistant" && item.state === "done" &&
+					item.projectId && (item.semanticTaskId || item.taskId || item.productionId));
+				const priorProject = available.find((project) => project.id === prior?.projectId);
+				const activeProject = available.find((project) => project.id === selectedId);
+				const openProject = available.find((project) => project.id === projectId);
+				const pending = base?.slot && chat.messages.findLast((item) => item.role === "assistant" &&
+					item.state === "done" && item.runId === base.runId && item.waitingSlot?.field === base.slot?.field);
+				const query = clarification ? resumeQuery(clarification.input.query, input) : input;
+				const replyOffset = query.length - input.length;
+				const draftReferences = [
+					...(clarification?.input.business_context.project_references ?? []),
+					...projectReferencesInText(input, projectReferences).map((ref) => ({
+						...ref, start: ref.start + replyOffset, end: ref.end + replyOffset,
+					})),
+				];
+				const rewriteInput: QueryRewriteInput = retryRewrite?.queryTurn?.input ?? {
+					query,
+					conversation_history: clarification?.input.conversation_history ?? recentQueryTurns(chat.messages),
+					business_context: clarification ? {
+						...clarification.input.business_context,
+						pending_question: { question: clarification.result!.clarification_question!, field: "query_rewrite" },
+					} : {
+						current_project: activeProject && {
+							projectId: activeProject.id, projectName: activeProject.name,
+							taskId: currentProduction?.taskId ?? chat.bindings[selectedId]?.draftId,
+							productionId: currentProduction?.id,
+						},
+						open_project: openProject && { projectId: openProject.id, projectName: openProject.name },
+						previous_task: prior && priorProject && {
+							projectId: priorProject.id, projectName: priorProject.name, taskId: prior.semanticTaskId ?? prior.taskId,
+							productionId: prior.productionId, version: prior.semanticCard?.number ?? prior.versionNumber,
+							request: chat.messages.find((item) => item.id === prior.sourceMessageId)?.text.slice(0, 22000),
+						},
+						pending_question: pending?.text.trim() && base?.slot ? {
+							question: pending.text.slice(0, 2000), field: base.slot.field,
+							request: base.slot.request, choices: base.slot.choices ?? base.choices,
+						} : undefined,
+					},
+				};
+				const refs = retryRewrite ? rewriteInput.business_context.project_references ?? [] : draftReferences;
+				trustedProjects = verifiedProjectReferences(rewriteInput.query, refs, available);
+				rewriteInput.business_context = { ...rewriteInput.business_context, project_references: refs };
+				await save({ chat, edit: (saved) => ({
+					...saved, messages: saved.messages.map((item) => item.id === pendingId
+						? { ...item, queryTurn: { input: rewriteInput } } : item),
+				}) });
+				setFiles([]);
+				setText("");
+				reportStatus(pendingId, "正在理解请求…");
+				bindAiOperation({ signal: runner.signal, operationId: messageId });
+				try {
+					if (refs.length !== trustedProjects.length)
+						throw new Error("引用的项目已不可用，请重新选择项目。");
+					const response = await fetch("/api/ad-runtime/query-rewrite", {
+						method: "POST", headers: await aiRequestHeaders(runner.signal),
+						body: JSON.stringify(rewriteInput), signal: runner.signal,
+					});
+					const raw = await response.json();
+					if (!response.ok) throw new Error(raw.error || "模型服务暂不可用。");
+					const result = parseQueryRewrite(raw, rewriteInput.query);
+					await save({ chat, edit: (saved) => ({
+						...saved, messages: saved.messages.map((item) => item.id === pendingId
+							? { ...item, queryTurn: { input: rewriteInput, result },
+								...(result.need_clarification ? { text: result.clarification_question, state: "done" as const } : {}) }
+							: item),
+					}) });
+					if (result.need_clarification) return;
+					effectiveInput = result.rewritten_query;
+				} catch (cause) {
+					throw new Error("Query 改写失败：" + (cause instanceof Error ? cause.message : "请重试原请求。"));
+				}
+				reportStatus(pendingId, "");
+			}
 			const slotReply = base?.slot && resumesSlot(base.slot, input);
 			const chosenSlot = slotSelection ?? (typeof slotReply === "object" ? slotReply : undefined);
 			const selectedIntent = chosenSlot && base?.slot?.intentChoices?.[Number(chosenSlot.id)];
@@ -902,16 +992,16 @@ function ProjectChat({
 			const storedIntent = (slotReply || slotSelection) ? base?.slot?.intentRecognition : undefined;
 			const resumedProjectIntent = storedIntent?.status === "recognized" &&
 				storedIntent.intents.every(({ intent }) => isIntent(intent)) ? storedIntent : undefined;
-			const originalRequest = productionRequest(chosenIntent?.user_request ?? input);
+			const originalRequest = productionRequest(chosenIntent?.user_request ?? effectiveInput);
 			const priorRequest = chosenIntent?.intent === "script_generate"
 				? productionRequest(base?.slot?.request ?? "")
 				: undefined;
 			const requestText = chosenIntent && priorRequest?.copy !== undefined && originalRequest.copy === undefined
 				? chosenIntent.user_request + "\n文案：" + priorRequest.copy
-				: chosenIntent?.user_request ?? input;
+				: chosenIntent?.user_request ?? effectiveInput;
 			const copyReply = base?.slot?.field === "copy" && suppliedCopyReply(input) !== undefined;
 			const selectedReply = choice || slotSelection;
-			const rule = selectedReply ? undefined : recognizeIntentByRules(input, available);
+			const rule = selectedReply ? undefined : recognizeIntentByRules(effectiveInput, available);
 			const directReply =
 				selectedReply || (slotReply && typeof slotReply !== "boolean") ||
 				(copyReply && !originalRequest.instruction.trim()) ||
@@ -931,7 +1021,7 @@ function ProjectChat({
 					method: "POST",
 					headers: await aiRequestHeaders(runner.signal),
 					body: JSON.stringify({
-						current_message: input,
+						current_message: effectiveInput,
 						conversation_history,
 						pending_question: pendingQuestion?.text.slice(0, 2000) || null,
 					}),
@@ -940,7 +1030,7 @@ function ProjectChat({
 				const result = await response.json();
 				if (!response.ok)
 					throw new Error("意图识别失败：" + (result.error || "模型服务暂不可用。"));
-				intentRecognition = parseIntentRecognition(result, input);
+				intentRecognition = parseIntentRecognition(result, effectiveInput);
 			}
 			const tasks = intentRecognition.intents;
 			const [primary, subsequent] = tasks;
@@ -950,12 +1040,12 @@ function ProjectChat({
 			const createsProject = intent === "project_create";
 			const followsProject = createsProject && tasks.length === 2 && subsequent?.intent === "script_generate";
 			if (createsProject) {
-				facts.projectName ??= nameForNewProject(primary?.user_request ?? input);
+				facts.projectName ??= nameForNewProject(primary?.user_request ?? effectiveInput);
 				facts.rest = followsProject ? subsequent?.user_request : undefined;
 			}
-			const generates = productionIntent(input, intentRecognition);
+			const generates = productionIntent(effectiveInput, intentRecognition);
 			const batch = tasks.length > 1 && !followsProject && !choice && !chosenIntent && !images.length
-				? planPiProjectBatch({ message: input, intents: tasks, projects: available }) : undefined;
+				? planPiProjectBatch({ message: effectiveInput, intents: tasks, projects: available }) : undefined;
 			if (batch?.kind === "batch") {
 				const items: ChatMessage[] = batch.tasks.map((entry) => {
 					const sourceId = crypto.randomUUID();
@@ -1065,7 +1155,9 @@ function ProjectChat({
 					? slotSelection
 					: !generates && intent !== "script_adjust" && (copyReply || resumesSlot(slot, input)));
 			const scope = !immediate && !choice && !candidate && !createsProject
-				? namedProjects(requestText, available)
+				? trustedProjects.length
+					? available.filter(({ id }) => trustedProjects.some(({ projectId }) => projectId === id))
+					: namedProjects(requestText, available)
 				: [];
 			if (choice && base?.project) {
 				runId = base.runId;
@@ -1767,6 +1859,11 @@ function ProjectChat({
 										{m.id in activeRuns && m.state === "running" && (
 											<Button size="sm" variant="ghost" onClick={() => stopRun(m.id)}>停止此任务</Button>
 										)}
+										{m.state === "error" && m.queryTurn && !m.queryTurn.result && m.id === current.messages.at(-1)?.id && (
+											<Button size="sm" variant="outline" disabled={working} onClick={() => void send({ retryRewrite: m })}>
+												重试原请求
+											</Button>
+										)}
 										{m.semanticWaiting && !(m.id in activeRuns) && current && (
 											<Button variant="outline" size="sm" disabled={working}
 												onClick={() => {
@@ -2001,8 +2098,13 @@ function ProjectChat({
 											value={search}
 											onChange={(e) => setSearch(e.target.value)}
 											aria-label="查找项目引用"
-											placeholder="搜索原片、规格或标签"
+											placeholder="搜索项目、原片、规格或标签"
 										/>
+										<ProjectMentionOptions projects={projects} search={search} onSelect={(project) => {
+											insertProjectReference(project);
+											setReferences(false);
+											setSearch("");
+										}} />
 										{refs.map(([label, ref]) => (
 											<button
 												key={ref}
@@ -2013,8 +2115,8 @@ function ProjectChat({
 												<span>{label}</span>
 											</button>
 										))}
-										{!refs.length && (
-											<p>没有匹配的项目素材。</p>
+										{!refs.length && !projects.some(({ name }) => name.trim() && name.toLowerCase().includes(search.trim().toLowerCase())) && (
+											<p>没有匹配的项目或素材。</p>
 										)}
 									</section>
 								)}
@@ -2072,7 +2174,7 @@ function ProjectChat({
 									disabled={!!live}
 									placeholder="输入采用稿、剪辑需求，或调整当前视频…"
 									value={text}
-									onChange={(e) => setText(e.target.value)}
+									onChange={onTextChange}
 									onKeyDown={(e) => {
 										if (
 											e.key === "Enter" &&
