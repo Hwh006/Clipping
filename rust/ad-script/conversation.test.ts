@@ -3,6 +3,7 @@ import {
 	anotherAdvertisement,
 	intentDimension,
 	intentDimensions,
+	isProjectNavigationOnly,
 	nameForNewProject,
 	readIntent,
 	resumesSlot,
@@ -76,40 +77,29 @@ test("纯新建不带需求时 rest 为空，建完不会瞎起草", () => {
 	expect(readIntent("再做一个广告").facts.rest).toBe("再做一个广告");
 });
 
-test("切换项目是独立意图：认引导词与已有项目，带实质动作的不算切换", () => {
-	const projects = [
-		{ id: "a", name: "项目2" },
-		{ id: "b", name: "厨房剪刀" },
-	];
-	for (const message of ["切换到项目2", "切到项目2", "打开项目2", "在项目2下继续"]) {
-		const reading = readIntent(message, projects);
-		expect(reading.intent).toBe("project_switch");
-		expect(reading.facts.projects?.map((p) => p.name)).toEqual(["项目2"]);
-	}
-	// 裸名字不是切换：它还要能被「项目名」槽位接住
-	expect(readIntent("项目2", projects).intent).toBe("fallback");
-	// 有实质动作时项目名只是限定语，意图仍是改稿
-	expect(readIntent("项目2的分镜改一下", projects).intent).not.toBe("project_switch");
-	expect(readIntent("用项目2来剪这条", projects).intent).not.toBe("project_switch");
+test("项目导航和具体动作可区分，文案内的导航用语作为内容", () => {
+	const projects = [{ id: "a", name: "项目2" }];
+	for (const message of ["切换到项目2", "切到项目2", "打开项目2"])
+		expect(isProjectNavigationOnly(message, projects)).toBe(true);
+	for (const message of ["在项目2下继续", "项目2的分镜改一下", "用项目2来剪这条", "文案：打开项目2"])
+		expect(isProjectNavigationOnly(message, projects)).toBe(false);
 });
 
-test("五个意图都有完整的维度：判定、必填、下游承接、副作用", () => {
+test("四个意图都有识别依据、承接动作和读写说明", () => {
 	expect(intentDimensions.map((dimension) => dimension.id).sort()).toEqual([
 		"fallback",
 		"project_create",
-		"project_switch",
 		"script_adjust",
 		"script_generate",
 	]);
 	for (const dimension of intentDimensions) {
 		expect(dimension.recognizer.length).toBeGreaterThan(0);
 		expect(dimension.handler.length).toBeGreaterThan(0);
-		expect(["read", "write"]).toContain(dimension.effect);
+		expect(["read", "write", "depends_on_request"]).toContain(dimension.effect);
 	}
 	expect(intentDimension("project_create").required).toContain("projectName");
 	expect(intentDimension("project_create").carriesRest).toBe(true);
-	expect(intentDimension("project_switch").required).toContain("project");
-	expect(intentDimension("project_switch").effect).toBe("read");
+	expect(intentDimension("fallback").effect).toBe("depends_on_request");
 });
 
 test("新视频保存多行原稿，稿内行动和附件不授权工程操作", async () => {

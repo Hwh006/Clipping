@@ -18,8 +18,6 @@ export type Intent =
 	| "script_adjust"
 	/** 新建项目（有副作用，建完要切过去） */
 	| "project_create"
-	/** 把本对话的作用对象切到另一个已有项目（不改内容） */
-	| "project_switch"
 	/** 兜底：解释、问答、查素材、导出引导、闲聊 */
 	| "fallback";
 /**
@@ -29,8 +27,6 @@ export type Intent =
 export interface IntentFacts {
 	/** project_create：要建的名字；取不到就是 undefined，需要追问一次 */
 	projectName?: string;
-	/** project_switch：命中的已有项目；多于一个时让用户选 */
-	projects?: ProjectChoice[];
 	/** 同一句里除项目操作之外剩下的需求，如「创建一个15秒的视频」 */
 	rest?: string;
 }
@@ -51,7 +47,7 @@ export interface IntentDimension {
 	optional: string[];
 	/** 下游承接：命中之后由谁接着执行 */
 	handler: string;
-	effect: "read" | "write";
+	effect: "read" | "write" | "depends_on_request";
 	/** 是否把同句剩余需求交给下一个意图继续做 */
 	carriesRest: boolean;
 }
@@ -149,13 +145,10 @@ export function nameForNewProject(text: string, bare = false) {
 			.replace(/^[「“"《]|[」”"》。]$/g, "");
 }
 /**
- * 把一句话读成「意图 + 维度」。意图只有五类，维度回答三件事：落在哪个项目上、缺什么要追问、
+ * 把一句话读成「意图 + 维度」。维度回答三件事：落在哪个项目上、缺什么要追问、
  * 同一句里还剩什么要做。`classifyConversation` 是它的薄封装，只取意图。
  */
-export function readIntent(
-	message: string,
-	projects: ProjectChoice[] = [],
-): IntentReading {
+export function readIntent(message: string): IntentReading {
 	if (asksForExplanation(message)) return { intent: "fallback", facts: {} };
 	const { instruction } = productionRequest(message);
 	if (anotherAdvertisement(instruction) || requestsSeparateVideo(instruction))
@@ -163,19 +156,10 @@ export function readIntent(
 			intent: "project_create",
 			facts: {
 				projectName: nameForNewProject(instruction),
-				rest: restAfterProject(message, []),
+				rest: restAfterProject(message),
 			},
 		};
 	message = instruction;
-	const switching = switchProject(message, projects);
-	if (switching.length)
-		return {
-			intent: "project_switch",
-			facts: {
-				projects: switching,
-				rest: restAfterProject(message, switching.map((p) => p.name)),
-			},
-		};
 	const fixed = fixedChatPlan(message);
 	if (fixed && fixed.action !== "amend") return { intent: "fallback", facts: {} };
 	if (/(?:临时|仅这次|这次).{0,18}(?:SKU|规格|款)/i.test(message))
@@ -196,21 +180,18 @@ export function readIntent(
 		return { intent: "script_adjust", facts: {} };
 	return { intent: "fallback", facts: {} };
 }
-export function classifyConversation(
-	message: string,
-	projects: ProjectChoice[] = [],
-): Intent {
-	return readIntent(message, projects).intent;
+export function classifyConversation(message: string): Intent {
+	return readIntent(message).intent;
 }
 /**
  * 项目操作之后剩下的需求。丢掉提到项目的那些分句；一句里没有别的分句时，
  * 只有本身带广告/视频/脚本字样才把原句交回去（「再做一个广告」整句就是需求，
  * 而「新建项目2」交回去只会被当成需求瞎起草）。
  */
-function restAfterProject(message: string, names: string[]): string | undefined {
+function restAfterProject(message: string): string | undefined {
 	const { instruction, copy, ambiguousBody } = productionRequest(message);
 	const clauses = instruction.split(/[，,。；;\n]+/).map((part) => part.trim()).filter(Boolean);
-	const kept = clauses.filter((clause) => !names.some((name) => clause.includes(name)) &&
+	const kept = clauses.filter((clause) =>
 		!anotherAdvertisement(clause) && !/^(?:项目名(?:称)?|名字|名称|命名)(?:为|是|叫|[：:])/.test(clause));
 	const video = requestsSeparateVideo(instruction) || /(?:再|另|起草|剪|生成|制作|做|撰写).{0,20}(?:广告|脚本|分镜|视频|短片)/.test(instruction);
 	const action = kept.join("，") || (video ? instruction.trim() : "");
@@ -237,18 +218,18 @@ function leftoverAfterProject(message: string, names: string[]) {
  * 「项目2的分镜改一下」「用项目2来剪这条」都还有实质动作，不算切换 —— 它们的意图是改稿，
  * 项目名只是限定语。
  */
-export function switchProject(
+export function isProjectNavigationOnly(
 	message: string,
 	projects: ProjectChoice[],
-): ProjectChoice[] {
+): boolean {
+	message = productionRequest(message).instruction.trim();
+	if (!/^(?:请|帮我|麻烦|我们|咱们|先|直接|现在|那就|就|\s)*(?:切换到?|切到|打开|进入|换到|转到)/u.test(message))
+		return false;
 	const targets = namedProjects(message, projects);
-	if (!targets.length) return [];
-	return leftoverAfterProject(
+	return targets.length > 0 && !leftoverAfterProject(
 		message,
 		targets.map((project) => project.name),
-	)
-		? []
-		: targets;
+	);
 }
 export function namedProjects(message: string, projects: ProjectChoice[]) {
 	if (parseProjectRequests(message, projects)) return [];
@@ -349,18 +330,6 @@ export const intentDimensions: IntentDimension[] = [
 		carriesRest: true,
 	},
 	{
-		id: "project_switch",
-		label: "切换项目",
-		purpose: "把本对话的作用对象切到另一个已有项目，不修改任何内容",
-		recognizer:
-			"switchProject()：切换/切到/打开/进入/改用/换成/用/在 + 已有项目名，且去掉项目名与引导词后没有别的动作",
-		required: ["project"],
-		optional: ["rest"],
-		handler: "namedProjects → 改 chat.selectedProjectId 与绑定；多个候选时挂 project 槽位追问",
-		effect: "read",
-		carriesRest: true,
-	},
-	{
 		id: "script_generate",
 		label: "视频制作 / 整条重做",
 		purpose: "按需求或采用稿开始或续接 V3.2 文案直剪",
@@ -385,13 +354,13 @@ export const intentDimensions: IntentDimension[] = [
 	},
 	{
 		id: "fallback",
-		label: "兜底",
-		purpose: "解释、问答、查素材、导出引导、闲聊；不写内容",
-		recognizer: "以上四类都不命中",
+		label: "其他请求",
+		purpose: "承接明确的问答、查询、导出指引或仅提交文案",
+		recognizer: "明确的只读请求、通用方案或仅提交文案；无法确定时交模型判断",
 		required: [],
 		optional: ["detail", "storyboard", "shot", "project"],
-		handler: "fixedChatPlan 的 answer/find/review/export_* 分支，或只读工具回合（5 个只读工具）",
-		effect: "read",
+		handler: "按请求答复、查来源、提供工作台指引或保存本任务采用稿",
+		effect: "depends_on_request",
 		carriesRest: false,
 	},
 ];

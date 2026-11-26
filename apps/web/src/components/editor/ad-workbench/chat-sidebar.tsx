@@ -39,6 +39,7 @@ import { semanticCutRequest } from "../../../../../../rust/ad-script/semantic-re
 import { suppliedCopyReply } from "../../../../../../rust/ad-script/production-request";
 import { declinedCopy } from "../../../../../../rust/ad-script/copy";
 import {
+	isIntent,
 	parseIntentRecognition,
 	productionIntent,
 	recognizedIntent,
@@ -53,6 +54,7 @@ import { fetchCatalog } from "./projection";
 import { loadTasks } from "./task-store";
 import {
 	classifyConversation,
+	isProjectNavigationOnly,
 	nameForNewProject,
 	namedProjects,
 	readIntent,
@@ -895,8 +897,11 @@ function ProjectChat({
 			const base = boundWait;
 			const slotReply = base?.slot && resumesSlot(base.slot, input);
 			const chosenSlot = slotSelection ?? (typeof slotReply === "object" ? slotReply : undefined);
-			const chosenIntent = chosenSlot && base?.slot?.intentChoices?.[Number(chosenSlot.id)];
-			const resumedProjectIntent = (slotReply || slotSelection) ? base?.slot?.intentRecognition : undefined;
+			const selectedIntent = chosenSlot && base?.slot?.intentChoices?.[Number(chosenSlot.id)];
+			const chosenIntent = selectedIntent && isIntent(selectedIntent.intent) ? selectedIntent : undefined;
+			const storedIntent = (slotReply || slotSelection) ? base?.slot?.intentRecognition : undefined;
+			const resumedProjectIntent = storedIntent?.status === "recognized" &&
+				storedIntent.intents.every(({ intent }) => isIntent(intent)) ? storedIntent : undefined;
 			const originalRequest = productionRequest(chosenIntent?.user_request ?? input);
 			const priorRequest = chosenIntent?.intent === "script_generate"
 				? productionRequest(base?.slot?.request ?? "")
@@ -906,15 +911,13 @@ function ProjectChat({
 				: chosenIntent?.user_request ?? input;
 			const copyReply = base?.slot?.field === "copy" && suppliedCopyReply(input) !== undefined;
 			const selectedReply = choice || slotSelection;
-			const explicitManuscript = semanticCutRequest(input);
-			const rule = selectedReply ? undefined : explicitManuscript.copy !== undefined && !explicitManuscript.instruction.trim()
-				? recognizedIntent("fallback", input) : recognizeIntentByRules(input, available);
+			const rule = selectedReply ? undefined : recognizeIntentByRules(input, available);
 			const directReply =
 				selectedReply || (slotReply && typeof slotReply !== "boolean") ||
 				(copyReply && !originalRequest.instruction.trim()) ||
 				(base?.slot?.field === "copy" && declinedCopy(input));
-			let intentRecognition = chosenIntent ? recognizedIntent(chosenIntent.intent, chosenIntent.user_request) :
-				resumedProjectIntent ?? rule ?? (directReply || engine === "local" ? recognizedIntent("fallback", input) : undefined);
+			let intentRecognition: IntentRecognition | undefined = chosenIntent ? recognizedIntent(chosenIntent.intent, chosenIntent.user_request) :
+				resumedProjectIntent ?? rule ?? (directReply ? recognizedIntent("fallback", input) : undefined);
 			if (!intentRecognition) {
 				const pendingQuestion = base?.slot && chat.messages.findLast((item) =>
 					item.projectId === selectedId && item.role === "assistant" && item.state === "done" &&
@@ -942,14 +945,10 @@ function ProjectChat({
 			const tasks = intentRecognition.intents;
 			const [primary, subsequent] = tasks;
 			intent = primary?.intent ?? "fallback";
-			const reading = readIntent((resumedProjectIntent && base?.slot?.request) || requestText, available);
+			const reading = readIntent((resumedProjectIntent && base?.slot?.request) || requestText);
 			if (reading.intent === intent) facts = reading.facts;
 			const createsProject = intent === "project_create";
-			const switchesProject = intent === "project_switch";
-			const projectIntent = createsProject || switchesProject;
-			const followsProject = projectIntent && tasks.length === 2 &&
-				(subsequent?.intent === "script_generate" ||
-					(switchesProject && (subsequent?.intent === "script_adjust" || subsequent?.intent === "fallback")));
+			const followsProject = createsProject && tasks.length === 2 && subsequent?.intent === "script_generate";
 			if (createsProject) {
 				facts.projectName ??= nameForNewProject(primary?.user_request ?? input);
 				facts.rest = followsProject ? subsequent?.user_request : undefined;
@@ -1030,6 +1029,8 @@ function ProjectChat({
 						choices: tasks.map((task, index) => ({ id: String(index), label: task.user_request })),
 					},
 				};
+			else if (intent === "fallback" && isProjectNavigationOnly(requestText, available))
+				immediate = { text: "请在工作台的项目选择器中切换项目。" };
 
 			let slot = base?.slot;
 			if (!slot && base?.brief) {
@@ -1057,25 +1058,15 @@ function ProjectChat({
 			}
 			// An independent request takes priority over an older pending question.
 			const candidate =
-				!immediate && (!projectIntent || resumedProjectIntent) && !chosenIntent &&
+				!immediate && (!createsProject || resumedProjectIntent) && !chosenIntent &&
 				slot &&
 				(resumedProjectIntent ? chosenSlot ?? slotReply :
 				 slotSelection && slot.choices?.some((c) => c.id === slotSelection.id)
 					? slotSelection
 					: !generates && intent !== "script_adjust" && (copyReply || resumesSlot(slot, input)));
-			let scope = !immediate && !choice && !candidate && !createsProject
+			const scope = !immediate && !choice && !candidate && !createsProject
 				? namedProjects(requestText, available)
 				: [];
-			if (!immediate && switchesProject && !candidate && !scope.length && primary) {
-				const named = available.filter(({ name }) => name.trim() && primary.user_request.includes(name));
-				const longest = Math.max(0, ...named.map(({ name }) => name.length));
-				scope = named.filter(({ name }) => name.length === longest);
-				if (!scope.length)
-					immediate = {
-						text: "请明确要切换到哪个已有项目。",
-						waitingSlot: { field: "project", request: input, intentRecognition, choices: available.map(({ id, name }) => ({ id, label: name })) },
-					};
-			}
 			if (choice && base?.project) {
 				runId = base.runId;
 				intent = "script_adjust";
@@ -1092,7 +1083,7 @@ function ProjectChat({
 					const previous = chat.messages.findLast((item) => item.role === "assistant" &&
 						item.projectId === selectedId && item.runId === runId && item.waitingSlot?.field === field);
 					const inherited = previous?.intentRecognition;
-					if (inherited?.status === "recognized") {
+					if (inherited?.status === "recognized" && inherited.intents.every(({ intent }) => isIntent(intent))) {
 						intentRecognition = inherited;
 						intent = inherited.intents[0].intent;
 					} else {
@@ -1151,7 +1142,6 @@ function ProjectChat({
 					waitingSlot: {
 						field: "project",
 						request: input,
-						...(switchesProject && { intentRecognition }),
 						choices: scope.map((p) => ({
 							id: p.id,
 							label: p.name + "（" + p.id + "）",
@@ -1167,12 +1157,6 @@ function ProjectChat({
 						text: "新广告的项目名称是什么？",
 						waitingSlot: { field: "projectName", request: input, intentRecognition },
 					};
-			}
-			/* 单纯切项目：认出了目标项目，句子里也没有别的动作，切完就回执，
-			   不要把「切换到项目2」再丢给模型答一遍。 */
-			if (intent === "project_switch" && (scope.length === 1 || (candidate && slot?.field === "project")) && !immediate && !followsProject) {
-				const name = available.find((p) => p.id === targetId)?.name ?? targetId;
-				immediate = { text: "已把本对话切到「" + name + "」。" };
 			}
 			targetName = available.find((p) => p.id === targetId)?.name ?? targetId;
 			const isProductionRequest = !immediate && (generates || intent === "script_generate");
@@ -1425,12 +1409,6 @@ function ProjectChat({
 							...bindings[selectedId],
 							pending: undefined,
 						};
-					const alsoSelect =
-						latest && (!record || c.currentProductionId === record.id) &&
-						c.selectedProjectId === selectedId &&
-						(isNewProject ||
-							scope.length === 1 ||
-							(candidate && slot?.field === "project"));
 					return {
 						...c,
 						...(record && latest ? {
@@ -1440,7 +1418,6 @@ function ProjectChat({
 							} },
 						} : {}),
 						bindings,
-						selectedProjectId: alsoSelect ? targetId : c.selectedProjectId,
 						projectIds: [...new Set([...c.projectIds, targetId])],
 						messages: c.messages.map((m) =>
 							m.id === pendingId
