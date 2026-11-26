@@ -1,5 +1,7 @@
 "use client";
 
+import { productionIntent } from "../../../../../../rust/ad-script/intent-recognition";
+
 import { reviewCaptionTags } from "@/lib/ad-runtime/tag-conflicts";
 import { readOperation, readDraftCheckpoint, updateDraftCheckpoint, type DraftCheckpoint } from "@/lib/ad-runtime/storage";
 import { rollbackGeneratedScene } from "@/lib/ad-timeline/rollback";
@@ -111,10 +113,8 @@ import { OrderPreview } from "./order-preview";
 import { api } from "../ad-library/client";
 import type { QueryResult } from "../ad-library/types";
 import {
-	classifyConversation,
 	quotedShotTargets,
 	mentionedShot,
-	readIntent,
 	type WaitingSlot,
 } from "@/lib/ad-script/conversation";
 import { storageService } from "@/services/storage/service";
@@ -1821,6 +1821,7 @@ export function AdWorkbench({
 	}
 	async function send({
 		message,
+		intentRecognition,
 		turns, shotReference,
 		signal,
 		chatId,
@@ -1841,9 +1842,11 @@ export function AdWorkbench({
 			label: "正在理解消息…",
 			aiOperationId: messageId,
 			fn: async (activeSignal) => {
+				const startSemanticCut = (!pendingBrief || pendingBrief.semanticCut === true) && productionIntent(message, intentRecognition);
+				const adjustment = intentRecognition.intents.some(({ intent }) => intent === "script_adjust");
 				const copyReply = pendingBrief && (pendingBrief.ambiguousBody !== undefined || pendingBrief.awaitingCopy)
 					? suppliedCopyReply(message) : undefined;
-				const projectReply = copyReply === undefined && await dispatchProjectChat({
+				const projectReply = !startSemanticCut && copyReply === undefined && await dispatchProjectChat({
 					turn: {
 						messageId,
 						conversationId: chatId,
@@ -1867,7 +1870,7 @@ export function AdWorkbench({
 				const fixed = copyReply === undefined && !preview ? fixedChatPlan(message) : undefined;
 				if (fixed?.action === "unsupported" || fixed?.action === "export_guide")
 					return { text: fixed.text, pendingBrief };
-				if (fixed?.action === "answer" && !timelineRequest(message) && !requestsShotDeletion(message)) return { text: fixed.text };
+				if (!startSemanticCut && fixed?.action === "answer" && !timelineRequest(message) && !requestsShotDeletion(message)) return { text: fixed.text };
 				let libraryError = "";
 				const live = await latestCatalog(scope).catch((e) => {
 					libraryError = messageOf(e);
@@ -1878,11 +1881,14 @@ export function AdWorkbench({
 					(t) => t.id === (linkedTaskId ?? draftId),
 				);
 				const routeSemantic = (text: string, brief = pendingBrief) => handleSemanticChat({
+					generate: startSemanticCut,
 					turn: { message: text, chatId, draftId, messageId, pendingBrief: brief, selectedSlot, targetProjectId: scope, images, signal: activeSignal },
 					projectId, catalog: live, current, engine, editor, status: setStatus,
 				});
 				const semantic = await routeSemantic(message);
 				if (semantic) return semantic;
+				if (adjustment && !current && semanticCards?.length && !preview && !timelineRequest(message))
+					return { text: "已识别为调整当前视频。请指出要改的文案段、成片时码或版本，以及具体改动。" };
 				if (copyReply !== undefined && pendingBrief) {
 					if (libraryError) throw Error(libraryError);
 					return draftInChat({ conversationId: chatId, traceId: messageId, live, signal: activeSignal, chatId: draftId, current, scope,
@@ -1891,15 +1897,14 @@ export function AdWorkbench({
 				if (
 					!current &&
 					!linkedTaskId &&
-					(classifyConversation(message) === "script_adjust" ||
-						asksForExplanation(message)) &&
+					(adjustment || asksForExplanation(message)) &&
 					scopedTasks.length === 1
 				)
 					current = scopedTasks[0];
 				if (
 					!current &&
 					!linkedTaskId &&
-					classifyConversation(message) === "script_adjust" &&
+					adjustment &&
 					scopedTasks.length > 1
 				)
 					return {
@@ -2162,9 +2167,9 @@ export function AdWorkbench({
 						return { taskId: next.id, text: blocked.length ? blocked.join("\n") + " 请指定保留的字幕或将冲突标签替换成哪一项。" : changes.message };
 					}
 				}
-				if (classifyConversation(message) === "script_adjust") {
+				if (adjustment) {
 					if (!current)
-						return { text: "本项目尚未起草分镜，请先提供需求或脚本。" };
+						return { text: "本项目还没有可调整的视频。请提供文案制作初剪，或切换到已有视频的项目。" };
 					if (shotNumber && !specified) return { text: missingShot };
 					const matches = quotedShotTargets(message, current.shots);
 					if (matches.length > 1)
@@ -2441,11 +2446,6 @@ export function AdWorkbench({
 				const currentWorkflow = () => ({
 					text: "V3.2 使用文案直剪。请提供采用稿并说明「用这段文案生成视频」，或告诉我需要拟写口播。",
 				});
-				const reading = readIntent(trimmed);
-				if (!fixed && !images?.length && reading.intent === "script_generate")
-					return currentWorkflow();
-				if (!fixed && !images?.length && reading.intent === "project_create" && reading.facts.rest)
-					return (await routeSemantic(reading.facts.rest)) ?? currentWorkflow();
 				const focus =
 					statedFocus(trimmed) ??
 					(/^采用建议[。！! ]*$/.test(trimmed) && current?.focusSuggested
@@ -2550,6 +2550,7 @@ export function AdWorkbench({
 						images,
 						signal: activeSignal,
 						context: {
+							intentRecognition,
 							storyboardId: current?.id,
 							storyboardRevision: current?.revision,
 							sceneId:
@@ -2710,6 +2711,8 @@ export function AdWorkbench({
 						pendingBrief,
 					};
 				if (plan.action === "draft") return currentWorkflow();
+				if (plan.action === "amend" && !adjustment && !selectedSlot)
+					return { text: "请明确要修改哪一处，以及希望做什么改动。" };
 				if (plan.action === "find") {
 					setStatus("正在按规格查找实拍片段…");
 					const target = plan.shotNumber

@@ -1,7 +1,7 @@
 "use client";
 
 import { previewCaptionUrl } from "@/lib/ad-script/preview-caption";
-import { AI_PROVIDER_EVENT, openAiSettings, saveAiSettings, useAiSettings, type AiProvider } from "@/lib/ad-runtime/ai-settings-client";
+import { aiRequestHeaders, bindAiOperation, AI_PROVIDER_EVENT, openAiSettings, saveAiSettings, useAiSettings, type AiProvider } from "@/lib/ad-runtime/ai-settings-client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -34,6 +34,14 @@ import { useOverlayOpenChange } from "@/components/ui/use-overlay-open-change";
 import { requestsCurrentCut, type AdCatalog, type PendingAdBrief } from "@/lib/ad-script";
 import type { PendingProjectChoice, ProjectReply } from "./project-chat";
 import { suppliedCopyReply } from "../../../../../../rust/ad-script/production-request";
+import { declinedCopy } from "../../../../../../rust/ad-script/copy";
+import {
+	parseIntentRecognition,
+	productionIntent,
+	recognizedIntent,
+	recognizeIntentByRules,
+	type IntentRecognition,
+} from "../../../../../../rust/ad-script/intent-recognition";
 import { editorTurnOperation, runEditorTool } from "@/lib/ad-runtime/host";
 import { useEditor } from "@/editor/use-editor";
 import { useProjectTabs } from "@/editor/project-tabs";
@@ -93,6 +101,7 @@ interface ChatMessage extends Reply {
 	sourceMessageId?: string;
 	productionId?: string;
 	rawText?: string;
+	intentRecognition?: IntentRecognition;
 	images?: ChatImage[];
 	id: string;
 	role: Role;
@@ -136,6 +145,7 @@ interface Chat {
 	messages: ChatMessage[];
 }
 export interface ChatTurn {
+	intentRecognition: IntentRecognition;
 	targetProjectId: string;
 	targetProjectName: string;
 	runId: string;
@@ -713,7 +723,10 @@ function ProjectChat({
 			? current.productions?.[current.currentProductionId] : undefined;
 		const currentProduction = activeProduction && (!activeProduction.projectId || activeProduction.projectId === selectedId)
 			? activeProduction : undefined;
-		const boundWait = currentProduction ? currentProduction.pending : current?.bindings[selectedId]?.pending;
+		const projectWait = current?.bindings[selectedId]?.pending;
+		const boundWait = projectWait?.slot?.field === "intent"
+			? projectWait
+			: currentProduction?.pending ?? projectWait;
 		const waiting =
 			boundWait?.project ??
 			(!boundWait &&
@@ -798,12 +811,84 @@ function ProjectChat({
 			}) });
 			sent = true;
 			const available = await refreshProjects();
-			/* 意图要在拿到项目清单之后再读：切换类意图要和已有项目名对上。 */
-			const copyReply = boundWait?.slot?.field === "copy" && suppliedCopyReply(input) !== undefined;
-			const reading = copyReply ? { intent: "fallback" as const, facts: {} } : readIntent(input, available);
-			intent = reading.intent;
-			facts = reading.facts;
 			const base = boundWait;
+			const slotReply = base?.slot && resumesSlot(base.slot, input);
+			const chosenSlot = slotSelection ?? (typeof slotReply === "object" ? slotReply : undefined);
+			const chosenIntent = chosenSlot && base?.slot?.intentChoices?.[Number(chosenSlot.id)];
+			const resumedProjectIntent = (slotReply || slotSelection) ? base?.slot?.intentRecognition : undefined;
+			const originalRequest = productionRequest(chosenIntent?.user_request ?? input);
+			const priorRequest = chosenIntent?.intent === "script_generate"
+				? productionRequest(base?.slot?.request ?? "")
+				: undefined;
+			const requestText = chosenIntent && priorRequest?.copy !== undefined && originalRequest.copy === undefined
+				? chosenIntent.user_request + "\n文案：" + priorRequest.copy
+				: chosenIntent?.user_request ?? input;
+			const copyReply = base?.slot?.field === "copy" && suppliedCopyReply(input) !== undefined;
+			const selectedReply = choice || slotSelection;
+			const rule = selectedReply ? undefined : recognizeIntentByRules(input, available);
+			const directReply =
+				selectedReply || (slotReply && typeof slotReply !== "boolean") ||
+				(copyReply && !originalRequest.instruction.trim()) ||
+				(base?.slot?.field === "copy" && declinedCopy(input));
+			let intentRecognition = chosenIntent ? recognizedIntent(chosenIntent.intent, chosenIntent.user_request) :
+				resumedProjectIntent ?? rule ?? (directReply || engine === "local" ? recognizedIntent("fallback", input) : undefined);
+			if (!intentRecognition) {
+				const pendingQuestion = base?.slot && chat.messages.findLast((item) =>
+					item.projectId === selectedId && item.role === "assistant" && item.state === "done" &&
+					item.runId === base.runId && item.waitingSlot?.field === base.slot?.field);
+				const conversation_history = chat.messages
+					.filter((item) => item.projectId === selectedId && item.state === "done" && item.text.trim())
+					.slice(-8)
+					.map(({ role, text }) => ({ role, text: text.slice(0, 22000) }));
+				bindAiOperation({ signal: runner.signal, operationId: messageId });
+				const response = await fetch("/api/ad-runtime/intent", {
+					method: "POST",
+					headers: await aiRequestHeaders(runner.signal),
+					body: JSON.stringify({
+						current_message: input,
+						conversation_history,
+						pending_question: pendingQuestion?.text.slice(0, 2000) || null,
+					}),
+					signal: runner.signal,
+				});
+				const result = await response.json();
+				if (!response.ok)
+					throw new Error("意图识别失败：" + (result.error || "模型服务暂不可用。"));
+				intentRecognition = parseIntentRecognition(result, input);
+			}
+			const tasks = intentRecognition.intents;
+			const [primary, subsequent] = tasks;
+			intent = primary?.intent ?? "fallback";
+			const reading = readIntent((resumedProjectIntent && base?.slot?.request) || requestText, available);
+			if (reading.intent === intent) facts = reading.facts;
+			const createsProject = intent === "project_create";
+			const switchesProject = intent === "project_switch";
+			const projectIntent = createsProject || switchesProject;
+			const followsProject = projectIntent && tasks.length === 2 &&
+				(subsequent?.intent === "script_generate" ||
+					(switchesProject && (subsequent?.intent === "script_adjust" || subsequent?.intent === "fallback")));
+			if (createsProject) {
+				facts.projectName ??= nameForNewProject(primary?.user_request ?? input);
+				facts.rest = followsProject ? subsequent?.user_request : undefined;
+			}
+			const generates = productionIntent(input, intentRecognition);
+			let immediate: Reply | undefined;
+			if (intentRecognition.status === "needs_clarification")
+				immediate = {
+					text: intentRecognition.clarification_question,
+					waitingSlot: { field: "intent", request: input },
+				};
+			else if (tasks.length > 1 && !followsProject)
+				immediate = {
+					text: "已识别到多项请求。请选择本轮先处理哪一项。",
+					waitingSlot: {
+						field: "intent",
+						request: input,
+						intentChoices: tasks,
+						choices: tasks.map((task, index) => ({ id: String(index), label: task.user_request })),
+					},
+				};
+
 			let slot = base?.slot;
 			if (!slot && base?.brief) {
 				const brief = base.brief;
@@ -828,32 +913,51 @@ function ProjectChat({
 				}
 				slot = { field, request: brief.query, choices };
 			}
-			/* 项目类意图不该被待填槽位吃掉：等文案时顺手说「切换到项目2」，
-			   仍然要按切项目处理，而不是当成对上一个问题的回答。 */
-			const projectIntent =
-				intent === "project_create" || intent === "project_switch";
+			// An independent request takes priority over an older pending question.
 			const candidate =
-				!projectIntent &&
+				!immediate && (!projectIntent || resumedProjectIntent) && !chosenIntent &&
 				slot &&
-				(slotSelection && slot.choices?.some((c) => c.id === slotSelection.id)
+				(resumedProjectIntent ? chosenSlot ?? slotReply :
+				 slotSelection && slot.choices?.some((c) => c.id === slotSelection.id)
 					? slotSelection
-					: copyReply || resumesSlot(slot, input));
-			const scope =
-				!choice && !candidate && intent !== "project_create"
-					? namedProjects(input, available)
-					: [];
-			let immediate: Reply | undefined;
+					: !generates && intent !== "script_adjust" && (copyReply || resumesSlot(slot, input)));
+			let scope = !immediate && !choice && !candidate && !createsProject
+				? namedProjects(requestText, available)
+				: [];
+			if (!immediate && switchesProject && !candidate && !scope.length && primary) {
+				const named = available.filter(({ name }) => name.trim() && primary.user_request.includes(name));
+				const longest = Math.max(0, ...named.map(({ name }) => name.length));
+				scope = named.filter(({ name }) => name.length === longest);
+				if (!scope.length)
+					immediate = {
+						text: "请明确要切换到哪个已有项目。",
+						waitingSlot: { field: "project", request: input, intentRecognition, choices: available.map(({ id, name }) => ({ id, label: name })) },
+					};
+			}
 			if (choice && base?.project) {
 				runId = base.runId;
 				intent = "script_adjust";
+				intentRecognition = recognizedIntent(intent, base.project.source.text);
 			}
-			let message = input;
+			let message = requestText;
 			let isNewProject = false;
 			let createdId: string | undefined;
 			let chosenDraft: string | undefined;
 			if (candidate && slot && base) {
 				runId = base.runId;
-				intent = classifyConversation(slot.request);
+				if (!resumedProjectIntent) {
+					const { field, request } = slot;
+					const previous = chat.messages.findLast((item) => item.role === "assistant" &&
+						item.projectId === selectedId && item.runId === runId && item.waitingSlot?.field === field);
+					const inherited = previous?.intentRecognition;
+					if (inherited?.status === "recognized") {
+						intentRecognition = inherited;
+						intent = inherited.intents[0].intent;
+					} else {
+						intent = base.brief?.semanticCut ? "script_generate" : classifyConversation(request);
+						intentRecognition = recognizedIntent(intent, request);
+					}
+				}
 				if (slot.field === "project" && typeof candidate !== "boolean") {
 					targetId = candidate.id;
 					message = slot.request;
@@ -905,38 +1009,38 @@ function ProjectChat({
 					waitingSlot: {
 						field: "project",
 						request: input,
+						...(switchesProject && { intentRecognition }),
 						choices: scope.map((p) => ({
 							id: p.id,
 							label: p.name + "（" + p.id + "）",
 						})),
 					},
 				};
-			else if (!choice && intent === "project_create") {
+			else if (!immediate && !choice && intent === "project_create") {
 				isNewProject = true;
 				if (!facts.projectName && requestsSeparateVideo(productionRequest(input).instruction))
 					facts.projectName = productionRequest(input).instruction.trim().slice(0, 48);
 				if (!facts.projectName)
 					immediate = {
 						text: "新广告的项目名称是什么？",
-						waitingSlot: { field: "projectName", request: input },
+						waitingSlot: { field: "projectName", request: input, intentRecognition },
 					};
 			}
 			/* 单纯切项目：认出了目标项目，句子里也没有别的动作，切完就回执，
 			   不要把「切换到项目2」再丢给模型答一遍。 */
-			if (intent === "project_switch" && scope.length === 1 && !immediate) {
+			if (intent === "project_switch" && (scope.length === 1 || (candidate && slot?.field === "project")) && !immediate && !followsProject) {
 				const name = available.find((p) => p.id === targetId)?.name ?? targetId;
 				immediate = { text: "已把本对话切到「" + name + "」。" };
 			}
 			targetName = available.find((p) => p.id === targetId)?.name ?? targetId;
-			const isProductionRequest = intent === "script_generate" ||
-				(intent === "project_create" && !!facts.rest && /广告|脚本|分镜|视频|短片/.test(input));
+			const isProductionRequest = !immediate && (generates || intent === "script_generate");
 			const linkedProduction = currentProduction?.projectId === targetId ? currentProduction :
 				Object.values(chat.productions ?? {}).find((task) => task.projectId === targetId);
-			productionId = candidate ? currentProduction?.id ?? linkedProduction?.id :
+			productionId = candidate && !resumedProjectIntent ? currentProduction?.id ?? linkedProduction?.id :
 				isProductionRequest && isNewProject ? runId :
-				(isProductionRequest || intent === "script_adjust") ? linkedProduction?.id ?? runId : undefined;
+				(!immediate && (isProductionRequest || intent === "script_adjust")) ? linkedProduction?.id ?? runId : undefined;
 			const startsProduction = productionId && !chat.productions?.[productionId];
-			const parsed = productionRequest(input);
+			const parsed = productionRequest(requestText);
 			await save({
 				chat,
 				edit: (c) => ({
@@ -957,7 +1061,7 @@ function ProjectChat({
 					} : {}),
 					title: c.messages.length ? c.title : input.slice(0, 48),
 					messages: c.messages.map((m) => (m.id === messageId || m.id === pendingId)
-						? { ...m, productionId, projectId: targetId, projectName: targetName, runId, intent }
+						? { ...m, productionId, projectId: targetId, projectName: targetName, runId, intent, intentRecognition }
 						: m),
 				}),
 			});
@@ -1054,7 +1158,7 @@ function ProjectChat({
 					}),
 				});
 				setPreference({ key: "opencut-ad-chat:" + targetId + ":active", value: chat.id });
-				if (!readIntent(message).facts.rest)
+				if (!facts.rest && !readIntent(message).facts.rest)
 					immediate = { text: "已创建项目「" + name + "」。" };
 			}
 			const binding = chat.bindings[targetId];
@@ -1062,6 +1166,7 @@ function ProjectChat({
 				immediate ??
 				(await navigator.locks.request("ad-chat-turn:" + messageId, () => onSend({
 					message,
+					intentRecognition,
 					shotReference: chat.messages.findLast((m) => m.role === "assistant" && m.state === "done" && m.projectId === targetId &&
 						(!productionId || m.productionId === productionId || (!m.productionId && m.shotReference?.taskId === binding?.draftId)))?.shotReference,
 					turns: chat.messages
@@ -1124,7 +1229,8 @@ function ProjectChat({
 						(intent !== "fallback" ||
 							/找.*素材|查找|查询|帮我导出|导出吗/.test(input));
 					const suspended =
-						prior.pending && independent
+						prior.pending && prior.pending.slot?.field !== "intent" &&
+						(independent || pending?.slot?.field === "intent")
 							? [...(prior.suspended ?? []), prior.pending]
 							: prior.suspended;
 					const bindings = {
@@ -1136,7 +1242,7 @@ function ProjectChat({
 							suspended,
 							pending: !latest ? prior.pending :
 								pending ??
-								(candidate || choice || independent
+								(candidate || choice || independent || boundWait?.slot?.field === "intent"
 									? undefined
 									: prior.pending),
 						},
@@ -1300,8 +1406,19 @@ function ProjectChat({
 				},
 			});
 		} catch (cause) {
-			if (alive.current)
-				setError(cause instanceof Error ? cause.message : "无法恢复项目任务。");
+			if (alive.current) {
+				const detail = cause instanceof Error ? cause.message : "无法恢复项目任务。";
+				if (!message.semanticQueued || runner.signal.aborted) setError(detail);
+				else await save({
+					chat,
+					edit: (saved) => ({
+						...saved,
+						messages: saved.messages.map((item) => item.id === message.id && item.state === "running"
+							? { ...item, text: detail, state: "error" }
+							: item),
+					}),
+				}).catch(() => setError(detail));
+			}
 		} finally {
 			controller.current = null;
 			if (alive.current) setLive("");
@@ -1549,8 +1666,7 @@ function ProjectChat({
 												</button>
 											)}
 										{m.waitingSlot?.choices &&
-											(current?.productions?.[current.currentProductionId ?? ""]?.pending ?? current?.bindings[selectedId]?.pending)?.slot?.field ===
-												m.waitingSlot.field &&
+											current?.bindings[selectedId]?.pending?.slot?.field === m.waitingSlot.field &&
 											current?.bindings[selectedId]?.pending?.runId ===
 												m.runId &&
 											m.projectId === selectedId &&

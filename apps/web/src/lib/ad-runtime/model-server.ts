@@ -56,25 +56,28 @@ function decodeImages(images: { dataUrl: string }[]) {
 }
 export async function runModel({
 	prompt,
+	systemPrompt,
 	signal,
 	outputSchema,
 	images = [],
 	route,
 }: {
 	prompt: string;
+	systemPrompt?: string;
 	signal: AbortSignal;
 	outputSchema: object;
 	images?: { dataUrl: string }[];
 	route?: AiRoute;
 }) {
+	const cliPrompt = systemPrompt ? systemPrompt + "\n\n" + prompt : prompt;
 	if (route) {
 		if (route.provider === "codex")
-			return runCodex({ prompt, signal, outputSchema, images, model: route.chatModel ?? null });
+			return runCodex({ prompt: cliPrompt, signal, outputSchema, images, model: route.chatModel ?? null });
 		const settings = localAiSettings();
 		const { key } = await settings.deepseekCredential(route.credentialRef);
 		if (!key) throw new Error("请在全局设置中添加 DeepSeek 密钥。");
 		return runChat({
-			prompt, signal, outputSchema, images,
+			prompt, systemPrompt, signal, outputSchema, images,
 			config: { baseUrl: settings.deepseekBase, apiKey: key, model: route.chatModel! },
 			serviceError: settings.deepseekError,
 		});
@@ -86,14 +89,14 @@ export async function runModel({
 		);
 	try {
 		return provider === "chat"
-			? await runChat({ prompt, signal, outputSchema, images })
-			: await runCodex({ prompt, signal, outputSchema, images });
+			? await runChat({ prompt, systemPrompt, signal, outputSchema, images })
+			: await runCodex({ prompt: cliPrompt, signal, outputSchema, images });
 	} catch (error) {
 		// Codex 未登录或额度用尽时，只要配了兼容端点就自动接过去，不打断工作台。
 		// 用户主动取消的情况不重试，否则会白跑一次请求。
 		if (provider === "codex" && !signal.aborted && chatConfig()) {
 			console.warn("[ad] Codex 调用失败，改用兼容端点重试", error);
-			return runChat({ prompt, signal, outputSchema, images });
+			return runChat({ prompt, systemPrompt, signal, outputSchema, images });
 		}
 		throw error;
 	}
@@ -122,6 +125,7 @@ function supportsImages(model: string) {
  */
 async function runChat({
 	prompt,
+	systemPrompt = "你是广告分镜规划器。",
 	signal,
 	outputSchema,
 	images,
@@ -129,6 +133,7 @@ async function runChat({
 	serviceError,
 }: {
 	prompt: string;
+	systemPrompt?: string;
 	signal: AbortSignal;
 	outputSchema: object;
 	images: { dataUrl: string }[];
@@ -170,7 +175,7 @@ async function runChat({
 				{
 					role: "system",
 					content:
-						"你是广告分镜规划器。只输出一个 JSON 对象，不要解释、不要 Markdown 代码块。输出的 JSON 必须严格符合以下 JSON Schema：\n" +
+						systemPrompt + "\n只输出一个 JSON 对象，不要解释、不要 Markdown 代码块。输出的 JSON 必须严格符合以下 JSON Schema：\n" +
 						JSON.stringify(outputSchema),
 				},
 				{ role: "user", content },

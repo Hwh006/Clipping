@@ -6,6 +6,7 @@ import {
 	requestText,
 	statedFocus,
 } from "./chat";
+import type { IntentRecognition, RecognizedIntent } from "./intent-recognition";
 import { productionRequest, requestsSeparateVideo } from "./production-request";
 import { parseProjectRequests, type ProjectChoice } from "./project-requests";
 
@@ -59,6 +60,7 @@ export interface SlotChoice {
 }
 export interface WaitingSlot {
 	field:
+		| "intent"
 		| "detail"
 		| "historyShot"
 		| "semanticTarget"
@@ -77,6 +79,8 @@ export interface WaitingSlot {
 	semanticChoice?: { taskId: string; revision: string; version: number; side: "source" | "target" | "copy"; targetElementId?: string };
 	modelField?: string;
 	choices?: SlotChoice[];
+	intentChoices?: RecognizedIntent[];
+	intentRecognition?: IntentRecognition;
 }
 /** 请求新建项目的动词与「项目」这个名词，两处共用，改一处即可。裸「建」「开」要求后面跟「个」，
  * 否则「公开项目」「建议项目」这类词会被当成新建请求。 */
@@ -357,12 +361,12 @@ export const intentDimensions: IntentDimension[] = [
 	},
 	{
 		id: "script_generate",
-		label: "起草 / 整篇重写",
-		purpose: "按需求或已有脚本生成一份新分镜",
+		label: "视频制作 / 整条重做",
+		purpose: "按需求或采用稿开始或续接 V3.2 文案直剪",
 		recognizer: "requestsNewStoryboard()、整篇/全部重写类说法（新建项目已归 project_create）",
 		required: [],
 		optional: ["product", "sku", "focus", "copy", "detail"],
-		handler: "startNewDraft → storyboard_draft → 镜头查片",
+		handler: "核对采用稿、商品和规格，再进入文案分段及查片编排",
 		effect: "write",
 		carriesRest: false,
 	},

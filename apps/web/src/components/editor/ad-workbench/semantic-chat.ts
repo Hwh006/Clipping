@@ -29,7 +29,9 @@ export async function handleSemanticChat({
 	engine,
 	editor,
 	status,
+	generate = false,
 }: {
+	generate?: boolean;
 	turn: Pick<
 		ChatTurn,
 		| "chatId"
@@ -60,14 +62,14 @@ export async function handleSemanticChat({
 		images,
 	} = turn;
 	const parsed = semanticCutRequest(message);
-	const startsWithCopy = parsed.generate && parsed.copy !== undefined;
+	const startsWithCopy = generate && parsed.copy !== undefined;
 	const pending = turn.pendingBrief?.semanticCut && !startsWithCopy
 		? turn.pendingBrief
 		: undefined;
-	if (turn.pendingBrief && !pending && !parsed.generate) return;
+	if (turn.pendingBrief && !pending && !generate) return;
 	if (
 		!pending &&
-		!parsed.generate &&
+		!generate &&
 		!(parsed.copy !== undefined && !parsed.instruction.trim())
 	)
 		return;
@@ -83,7 +85,7 @@ export async function handleSemanticChat({
 		supplied !== undefined
 			? { text: supplied, source: "user" as const, retain: retained }
 			: saved;
-	if (!pending && !parsed.generate) {
+	if (!pending && !generate) {
 		if (!manuscript?.text.trim() || manuscript.text.length > 20000)
 			throw new Error("请输入有效的采用稿。");
 		await saveSemanticManuscript({ ...projectKey, manuscript });
