@@ -349,6 +349,7 @@ function QueueRecovery({
 	disabled,
 	onRecover,
 	automatic,
+	label = "恢复项目任务",
 }: {
 	sourceId: string;
 	projectId: string;
@@ -356,6 +357,7 @@ function QueueRecovery({
 	disabled: boolean;
 	onRecover: (explicit: boolean) => void;
 	automatic: boolean;
+	label?: string;
 }) {
 	const [available, setAvailable] = useState(false);
 	const attempted = useRef(false);
@@ -386,7 +388,7 @@ function QueueRecovery({
 			disabled={disabled}
 			onClick={() => onRecover(true)}
 		>
-			恢复项目任务
+			{label}
 		</button>
 	) : null;
 }
@@ -507,6 +509,16 @@ function ProjectChat({
 	const current = chats.find((c) => c.id === activeId) ?? blank;
 	const latestTurnId = current?.messages.findLast((item) => item.role === "user")?.id;
 	const selectedId = current?.selectedProjectId ?? projectId;
+	async function openTaskProject({ chatId, targetId }: { chatId: string; targetId: string }) {
+		try {
+			await editor.project.prepareExit();
+			useProjectTabs.getState().open(targetId);
+			setPreference({ key: "opencut-ad-chat:" + targetId + ":active", value: chatId });
+			router.push("/editor/" + encodeURIComponent(targetId));
+		} catch (cause) {
+			if (alive.current) setError(cause instanceof Error ? cause.message : "无法打开任务所属项目。");
+		}
+	}
 	const [foreignCatalog, setForeignCatalog] = useState<{
 		projectId: string;
 		value: AdCatalog;
@@ -1297,12 +1309,8 @@ function ProjectChat({
 					};
 				},
 			});
-			/* 建完必须真的切过去：open 只是登记标签页，不会换掉当前编辑的项目，
-			   否则页面看上去和没建一样。prepareExit 先把未保存的改动落盘再跳。 */
-			if (createdId && createdId !== selectedId) {
-				await editor.project.prepareExit().catch(() => {});
-				router.push("/editor/" + createdId);
-			}
+			if ((createdId || result.semanticQueued) && targetId !== projectId)
+				await openTaskProject({ chatId: chat.id, targetId });
 		} catch (e) {
 			const stopped = runner.signal.aborted;
 			const detail = stopped
@@ -1472,6 +1480,8 @@ function ProjectChat({
 								{projects.map((entry) => (
 									<option key={entry.id} value={entry.id}>
 										{entry.name}
+										{entry.id === projectId ? "（当前编辑器）" :
+											projects.some((other) => other.id !== entry.id && other.name === entry.name) ? `（${entry.id.slice(0, 8)}）` : ""}
 									</option>
 								))}
 							</select>
@@ -1567,8 +1577,9 @@ function ProjectChat({
 								{!current?.messages.length && (
 									<p className="ad-chat-start">请开始对话</p>
 								)}
-								{current?.messages.filter((m) => !m.versionNumber || m.text || m.semanticCard).map((m) => (
-									<article
+								{current?.messages.filter((m) => !m.versionNumber || m.text || m.semanticCard).map((m) => {
+									const needsTarget = m.semanticQueued === true && m.projectId !== projectId;
+									return <article
 										className="ad-chat-message"
 										data-role={m.role}
 										data-project-id={m.projectId}
@@ -1590,9 +1601,9 @@ function ProjectChat({
 														<LoaderCircle className="animate-spin" size={13} />
 														{status || "正在处理…"}
 													</>
-												) : (
-													"此轮尚未收到执行结果。"
-												)}
+												) : needsTarget ? (
+													`任务等待在「${m.projectName ?? "目标项目"}」（${m.projectId.slice(0, 8)}）继续。`
+												) : m.text || "此轮尚未收到执行结果。"}
 											</p>
 										) : (
 											<p className="ad-chat-text">
@@ -1606,13 +1617,15 @@ function ProjectChat({
 											current && (
 												<QueueRecovery
 													projectId={m.projectId}
-													automatic={m.state === "running"}
+															automatic={m.state === "running" && !needsTarget}
 													sourceId={m.sourceMessageId}
 													chatId={current.id}
-													disabled={working || (m.semanticQueued === true && m.projectId !== projectId)}
-													onRecover={(explicit) =>
-														void recover({ chat: current, message: m, explicit })
-													}
+															disabled={working}
+															label={needsTarget ? (m.state === "running" ? "打开目标项目并继续" : "打开目标项目") : undefined}
+															onRecover={(explicit) => {
+																if (needsTarget) void openTaskProject({ chatId: current.id, targetId: m.projectId });
+																else void recover({ chat: current, message: m, explicit });
+															}}
 												/>
 											)}
 										{m.role === "assistant" && m.id === current.messages.at(-1)?.id && (
@@ -1753,8 +1766,8 @@ function ProjectChat({
 												<ChevronRight />
 											</button>
 										))}
-									</article>
-								))}
+									</article>;
+								})}
 							</div>
 							{media && (
 								<section className="ad-chat-preview">
