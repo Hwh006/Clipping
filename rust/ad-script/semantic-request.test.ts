@@ -27,9 +27,31 @@ test("文案可以先保存，只有原始的明确制作请求可以生成", ()
 		"他说「用这段文案生成视频」",
 		"如何根据文案生成视频",
 		"无需生成",
+		"帮我起草一份分镜脚本",
+		"生成视频要怎么做？",
+		"生成视频关键词",
+		"不要做一条广告",
+		"帮我看一下成片",
+		"怎么给广告剪一下",
 		"先只看方案，再用原稿生成视频",
 	])
 		expect(requestsSemanticCutInstruction(text)).toBe(false);
+});
+
+test("常见制作措辞走文案直剪，并保留后续提供的原稿", () => {
+	for (const text of [
+		"生成初剪",
+		"帮我做一条广告",
+		"我想制作一个短视频，商品是厨房剪刀。",
+		"根据这段文案剪一下",
+		"按照原稿制作广告片",
+	])
+		expect(semanticCutRequest(text).generate, text).toBe(true);
+	expect(semanticCutRequest("这是一行采用稿。\n用这段文案剪一下")).toEqual({
+		copy: "这是一行采用稿。",
+		instruction: "用这段文案剪一下",
+		generate: true,
+	});
 });
 
 test("只有明确沿用现有配音的制作指令才使用音轨对齐", () => {

@@ -22,7 +22,7 @@ export function requestsExistingNarration(instruction: string) {
 /** Only surrounding user instructions can authorize generation, never the manuscript itself. */
 export function requestsSemanticCutInstruction(instruction: string): boolean {
 	const text = instruction
-		.replace(/「[^」]*」|“[^”]*”|『[^』]*』|"[^"\n]*"/gu, "…")
+		.replace(/「[^」]*」|“[^”]*”|『[^』]*』|‘[^’]*’|"[^"\n]*"/gu, "…")
 		.trim();
 	if (
 		/怎么|怎样|如何|为什么|能否|能不能|可不可以|如果|假如|(?:不要|不用|无需|暂不|别)(?:生成|制作|剪|做)|只看方案|[？?]/u.test(
@@ -31,9 +31,10 @@ export function requestsSemanticCutInstruction(instruction: string): boolean {
 		/^(?:请|帮我|先|麻烦)*(?:解释|讨论|举例|示范|只看|只想了解)/u.test(text)
 	)
 		return false;
-	return /(?:用|按|根据|基于|采用).{0,22}(?:文案|采用稿|原稿|口播稿).{0,24}(?:生成|制作|剪|做).{0,14}(?:短?视频|初剪|粗剪|成片)|(?:直接|开始|继续)(?:生成|制作|剪)(?:视频|初剪|粗剪|成片)/u.test(
-		text,
-	);
+	const fromCopy = /(?:用|按|按照|根据|基于|采用).{0,22}(?:文案|采用稿|原稿|口播稿).{0,24}(?:生成|制作|剪|做).{0,14}(?:短?视频|初剪|粗剪|成片|广告片|宣传片)/u;
+	const shortCut = /^(?:请|帮我|麻烦|现在|直接|就)*(?:用|按|按照|根据).{0,16}(?:文案|采用稿|原稿|口播稿)(?:来)?(?:剪|做)一下(?:吧)?[。！!]?$/u;
+	const video = /^(?:那就|请|帮我|麻烦|我想|我要|现在|直接|开始|继续|再|另)*(?:生成|制作|剪辑|剪|做)(?:(?:一条|一个|一支|个|条|新的?|\d+秒的?))*?(?:广告视频|广告片|广告|短视频|视频|初剪|粗剪|成片|宣传片)(?=$|[\s，,。；;！!])/u;
+	return fromCopy.test(text) || shortCut.test(text) || video.test(text);
 }
 
 export function semanticCutRequest(message: string) {
@@ -45,7 +46,7 @@ export function semanticCutRequest(message: string) {
 		};
 	const lines = message.split(/\r?\n/);
 	const tail = lines.at(-1) ?? "";
-	if (lines.length > 2 && requestsSemanticCutInstruction(tail)) {
+	if (lines.length > 1 && requestsSemanticCutInstruction(tail)) {
 		return {
 			instruction: tail,
 			copy: lines.slice(0, -1).join(message.includes("\r\n") ? "\r\n" : "\n"),

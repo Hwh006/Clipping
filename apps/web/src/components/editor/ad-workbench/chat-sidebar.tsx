@@ -39,7 +39,7 @@ import { useEditor } from "@/editor/use-editor";
 import { useProjectTabs } from "@/editor/project-tabs";
 import { storageService } from "@/services/storage/service";
 import { fetchCatalog } from "./projection";
-import { loadTasks, type AdTask } from "./task-store";
+import { loadTasks } from "./task-store";
 import {
 	classifyConversation,
 	nameForNewProject,
@@ -169,8 +169,6 @@ export interface ChatSidebarProps {
 		signal: AbortSignal;
 	}) => Promise<Reply | undefined>;
 	captureFrame?: () => Promise<string>;
-	versionTasks: AdTask[];
-	onOpenTask: (input: { selected?: string; version?: number }) => void;
 	onOpenSemantic: (card: SemanticCard) => void;
 	collapsed: boolean;
 	onFold: (value: boolean) => void;
@@ -393,9 +391,7 @@ function ProjectChat({
 	onSend,
 	onResume,
 	onStop,
-	onOpenTask,
 	onOpenSemantic,
-	versionTasks,
 	collapsed,
 	onFold,
 	captureFrame,
@@ -523,39 +519,6 @@ function ProjectChat({
 			: foreignCatalog?.projectId === selectedId
 				? foreignCatalog.value
 				: undefined;
-	// Version and scene were committed together. Re-deliver a missing chat card after a reload.
-	useEffect(() => {
-		if (!loaded) return;
-		let active = true;
-		const deliver = async () => {
-			for (const task of versionTasks) {
-				if (!task.versions?.length) continue;
-				const owners = chats.filter((item) => item.messages.some((m) =>
-					m.projectId === task.projectId && m.taskId === task.id && !m.versionNumber));
-				const chat = task.conversationId ? owners.find((item) => item.id === task.conversationId) :
-					owners.length === 1 ? owners[0] : undefined;
-				if (!chat) continue;
-				const missing = task.versions.filter((v) => !chat.messages.some((m) =>
-					m.taskId === task.id && m.versionNumber === v.number));
-				if (!missing.length) continue;
-				await changeChat({ chat, edit: (saved) => {
-					const messages = [...saved.messages];
-					for (const v of missing) {
-						const cardId = "version/" + task.id + "/" + v.number;
-						if (!messages.some((m) => m.id === cardId)) messages.push({
-							id: cardId, role: "assistant", state: "done", intent: "fallback", text: "",
-							projectId: task.projectId, taskId: task.id, runId: v.operationId, versionNumber: v.number,
-						});
-					}
-					return { ...saved, messages };
-				}});
-				if (active) { channel.current?.postMessage("version"); await refresh(); }
-			}
-		};
-		void deliver().catch((cause) => { if (active) setError(String(cause)); });
-		return () => { active = false; };
-	}, [versionTasks, chats, loaded, refresh]);
-
 	const scriptMessage = current?.messages.findLast(
 		(message) =>
 			message.projectId === selectedId &&
@@ -1487,7 +1450,7 @@ function ProjectChat({
 								{!current?.messages.length && (
 									<p className="ad-chat-start">请开始对话</p>
 								)}
-								{current?.messages.map((m) => (
+								{current?.messages.filter((m) => !m.versionNumber || m.text || m.semanticCard).map((m) => (
 									<article
 										className="ad-chat-message"
 										data-role={m.role}
@@ -1663,37 +1626,6 @@ function ProjectChat({
 												else location.assign("/editor/" + encodeURIComponent(m.projectId) + "?videoTask=" + encodeURIComponent(m.semanticCard!.taskId) + "&videoVersion=" + m.semanticCard!.number);
 											}}><Film /><span>查看视频 V{m.semanticCard.number}</span><ChevronRight /></button>
 										)}
-										{m.taskId &&
-											(m.versionNumber || current?.messages.findLast(
-												(item) =>
-													item.projectId === m.projectId && !item.versionNumber &&
-													item.taskId &&
-													item.state === "done",
-											)?.id === m.id) && (
-												<button
-													className="ad-chat-card"
-													onClick={() => {
-														if (m.projectId === projectId) onOpenTask({ selected: m.taskId, version: m.versionNumber });
-														else {
-															setPreference({
-																key:
-																	"opencut-ad-chat:" + m.projectId + ":active",
-																value: current!.id,
-															});
-															location.assign(
-																"/editor/" +
-																	encodeURIComponent(m.projectId) +
-																	"?storyboard=" +
-																	encodeURIComponent(m.taskId!) + (m.versionNumber ? "&version=" + m.versionNumber : ""),
-															);
-														}
-													}}
-												>
-													<FileText />
-													<span>查看分镜脚本{m.versionNumber ? " V" + m.versionNumber : ""}</span>
-													<ChevronRight />
-												</button>
-											)}
 										{m.clips?.map((clip, i) => (
 											<button
 												className="ad-chat-card"
@@ -1847,7 +1779,7 @@ function ProjectChat({
 									rows={3}
 									aria-label="给剪辑 Agent 发消息"
 									disabled={!!live}
-									placeholder="描述剪辑需求，或追问当前分镜…"
+									placeholder="输入采用稿、剪辑需求，或调整当前视频…"
 									value={text}
 									onChange={(e) => setText(e.target.value)}
 									onKeyDown={(e) => {

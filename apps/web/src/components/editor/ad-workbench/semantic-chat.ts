@@ -63,7 +63,7 @@ export async function handleSemanticChat({
 		? turn.pendingBrief
 		: undefined;
 	const parsed = semanticCutRequest(message);
-	if (turn.pendingBrief && !pending) return;
+	if (turn.pendingBrief && !pending && !parsed.generate) return;
 	if (
 		!pending &&
 		!parsed.generate &&

@@ -683,6 +683,7 @@ export function AdWorkbench({
 		clarification?: string;
 		scope?: string;
 	}) {
+		if (!current) return { text: "请提供采用稿并使用 V3.2 文案直剪。已保存的旧分镜可从原链接查看。" };
 		const parsed = productionRequest(brief.query);
 		const { product, sku, skuCandidates, message } = resolveScope({
 			...brief,
@@ -1876,10 +1877,11 @@ export function AdWorkbench({
 				let current = scopedTasks.find(
 					(t) => t.id === (linkedTaskId ?? draftId),
 				);
-				const semantic = await handleSemanticChat({
-					turn: { message, chatId, draftId, messageId, pendingBrief, selectedSlot, targetProjectId: scope, images, signal: activeSignal },
+				const routeSemantic = (text: string, brief = pendingBrief) => handleSemanticChat({
+					turn: { message: text, chatId, draftId, messageId, pendingBrief: brief, selectedSlot, targetProjectId: scope, images, signal: activeSignal },
 					projectId, catalog: live, current, engine, editor, status: setStatus,
 				});
+				const semantic = await routeSemantic(message);
 				if (semantic) return semantic;
 				if (copyReply !== undefined && pendingBrief) {
 					if (libraryError) throw Error(libraryError);
@@ -2436,59 +2438,14 @@ export function AdWorkbench({
 							"。",
 					};
 				}
-				const startNewDraft = (query: string) => {
-					const parsed = productionRequest(query);
-					if (libraryError) throw new Error(libraryError);
-					const redraw = !!current && /重写|重新起草|重起草|重做整/.test(query);
-					const existingScript =
-						/\d+\s*(?:s|秒)?\s*[-–—]\s*\d+(?:\.\d+)?\s*(?:s|秒)|第[一二三四五六七八九十\d]+镜[：:]/.test(
-							message,
-						)
-							? message
-							: undefined;
-					return draftInChat({
-						conversationId: chatId,
-						traceId: messageId,
-						brief: {
-							operationId: runId + "/draft",
-							copy: redraw
-								? (current?.adoptedCopy?.text ??
-									current?.shots
-										.map((shot) => shot.voiceover || shot.subtitle)
-										.filter(Boolean)
-										.join("\n"))
-								: parsed.copy ?? copyFromMessage(query),
-							ambiguousBody: parsed.ambiguousBody,
-							query: redraw ? current!.query + "\n" + query : query,
-							existingScript:
-								existingScript ??
-								(redraw ? current!.existingScript : undefined),
-							focus:
-								statedFocus(parsed.instruction) ?? (redraw ? current!.focus : undefined),
-							productId: current?.productId,
-							skuId: current?.skuId,
-						},
-						live,
-						signal: activeSignal,
-						chatId: draftId,
-						current,
-						clarification: "",
-						scope,
-					});
-				};
-				// A complete new request takes priority over both the last task and any pending clarification.
+				const currentWorkflow = () => ({
+					text: "V3.2 使用文案直剪。请提供采用稿并说明「用这段文案生成视频」，或告诉我需要拟写口播。",
+				});
 				const reading = readIntent(trimmed);
 				if (!fixed && !images?.length && reading.intent === "script_generate")
-					return startNewDraft(trimmed);
-				/* 新建项目由对话侧栏先建好，这句话里剩下的部分才是广告需求；
-				   直接把它接给起草，别让模型再去理解「新建项目」这层壳。 */
-				if (
-					!fixed &&
-					!images?.length &&
-					reading.intent === "project_create" &&
-					reading.facts.rest
-				)
-					return startNewDraft(reading.facts.rest);
+					return currentWorkflow();
+				if (!fixed && !images?.length && reading.intent === "project_create" && reading.facts.rest)
+					return (await routeSemantic(reading.facts.rest)) ?? currentWorkflow();
 				const focus =
 					statedFocus(trimmed) ??
 					(/^采用建议[。！! ]*$/.test(trimmed) && current?.focusSuggested
@@ -2752,7 +2709,7 @@ export function AdWorkbench({
 						text: await describeExport({ sceneId: current?.sceneId, scope }),
 						pendingBrief,
 					};
-				if (plan.action === "draft") return startNewDraft(query);
+				if (plan.action === "draft") return currentWorkflow();
 				if (plan.action === "find") {
 					setStatus("正在按规格查找实拍片段…");
 					const target = plan.shotNumber
@@ -3162,8 +3119,6 @@ export function AdWorkbench({
 				onStop={() => abort.current?.abort()}
 				onSend={send}
 				onResume={resumeConversation}
-				versionTasks={tasks}
-				onOpenTask={selectTask}
 				onOpenSemantic={(card) => void openSemantic(card)}
 				collapsed={collapsed}
 				onFold={onFold}
