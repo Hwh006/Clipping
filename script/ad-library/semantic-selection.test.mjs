@@ -258,6 +258,24 @@ test("补抽前必须粗读，与采用范围同源且结果帧早于出点", as
 	assert.equal(result.selection.pictures.length, 0);
 });
 
+test("取帧时码因解码越过出点时，可在容差内引用并保留原出点", async () => {
+	const chicken = candidate("chicken");
+	const steps = [read(chicken, [0.5, 3]), cover(pick(chicken, [0, 1]))];
+	const result = await run({
+		segment: { ...segment, targets: [target("chicken")] },
+		search: async () => publication([chicken]),
+		decide: async () => steps.shift(),
+		readFrames: async (request) => frameRead(request).map((frame) => ({
+			...frame,
+			frameAtSec: frame.requestedAtSec === 3 ? 3.006667 : frame.frameAtSec,
+		})),
+	});
+	assert.equal(result.selection.coverage[0].status, "covered");
+	const [picture] = result.selection.pictures;
+	assert.equal(picture.source.sourceOut, 3);
+	assert.equal(picture.evidence[1].frameAtSec, 3.006667);
+});
+
 test("N4 从命中段向前后读帧，再用采用区间内的帧跨索引重剪", async () => {
 	const chicken = candidate("chicken", undefined, true);
 	chicken.durationSec = 6;

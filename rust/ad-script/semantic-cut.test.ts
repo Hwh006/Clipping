@@ -181,6 +181,22 @@ test("查完缺鱼与取帧失败可区分，保留其他目标结果，拒绝�
 	expect(() => validateSemanticArrangement(missing)).toThrow("采用稿修订");
 });
 
+test("保存回执接受 0.2 秒内的取帧偏差，保留采用区间", () => {
+	const value = arrangement();
+	const { source, evidence: [lastFrame] } = value.segments[0].selection.pictures[0];
+	lastFrame.requestedAtSec = source.sourceOut;
+	for (const actual of [12.006667, 12.2]) {
+		lastFrame.frameAtSec = actual;
+		validateSemanticArrangement(value);
+	}
+	expect(source.sourceOut).toBe(12);
+	lastFrame.frameAtSec = 12.200001;
+	expect(() => validateSemanticArrangement(value)).toThrow("实帧证据");
+	lastFrame.requestedAtSec = 12.01;
+	lastFrame.frameAtSec = 12.02;
+	expect(() => validateSemanticArrangement(value)).toThrow("实帧证据");
+});
+
 test("回执必须对应实际查片条件、发布索引和已采用画面", () => {
 	const stale = arrangement();
 	stale.segments[0].criteriaRevision++;

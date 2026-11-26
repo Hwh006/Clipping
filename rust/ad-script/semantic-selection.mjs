@@ -1,4 +1,4 @@
-import { sourceWindowsOverlap } from "./semantic-window.mjs";
+import { frameMatchesSourceWindow, sourceWindowsOverlap } from "./semantic-window.mjs";
 
 const fields = {
 	action: { type: "string", enum: ["clip_search", "get_frames", "resolve"] },
@@ -45,7 +45,7 @@ const protocol = `当前轮只处理 activeTarget。已有相关候选时先读�
 候选的 N1 描述和索引段用于定位。命中动作后，沿同一原片对照前后实帧，再确定可跨相邻索引段的 sourceIn/sourceOut。minPlacementDurationSec 是无配音段的最低画面时长，需要更长时可保留完整动作。maxPlacementDurationSec 有值时是配音或既有编辑窗的上限。null 表示未限制该端。
 remainingPlacementSec 是以段窗计算的未覆盖时长参考。查询时给后续目标留位置，最后一个目标可用相容实帧补齐。采用区间连续放置，startOffsetSec 不能留下空档。没有必要的局部定位时填 null，由工作台连续顺排。usedSources 是其他文案段已占用的原片区间，采用区间不得和这些内容重叠。同一原片的其他无重叠区间可继续取帧和选用。
 选择 get_frames 时复制候选 assetId、publishedRunId 和 1–4 个有效原片时码。若相关的起手、操作或结果分布在相邻索引段，粗读各相关段的内部时码，确认它们是否属于同一次动作。向动作前后扩大已读范围时，用 supplement=false 继续读取原片，包括命中索引段之外。已粗读窗口内需要更密的帧时用 supplement=true。实际图片按 context.images 顺序提供，以 frameAtSec 判断实际时码。粗读可能返回请求时码之后的索引帧。若要看边界前的动作却读到了边界后的帧，请向前调取帧时码，或在已粗读窗口内用 supplement=true 读取。目标要求包含准备动作时，须看到动作起效之前的实帧再确认完整。
-repair 有值时，按 reason 修正空档或字幕错位，cues 是各目标相对本段起点的实际字幕时窗。以 resolve 返回当前目标的 covered、partial 或 missing。操作画面交 covered 前，在 reason 写明每次「起效前实帧 → 起效实帧」「完成前实帧 → 结果实帧」的实际时码与可见变化。缺相邻对照时继续读帧。covered/partial 交一条或多条按播放顺序排列的 pictures。evidenceIds 只填采用区间 [sourceIn, sourceOut) 内同一原片及发布版本的实帧 id，至少两个不同时刻，覆盖每个采用的索引段。出点须晚于最后引用帧的实际时码。用于比较的范围外前后帧留作上下文。partial 另填未覆盖详情。没有可用范围时提交 missing 加说明，仅可在核对过授权范围的可用候选后使用。candidateDecisions 记录看过但排除的重要候选及其时码和理由。宿主记录工具失败、预算和停止状态。startOffsetSec 表示相对本段起点的位置，暂不确定填 null。闲置字段使用空串、空数组或 false。`;
+repair 有值时，按 reason 修正空档或字幕错位，cues 是各目标相对本段起点的实际字幕时窗。以 resolve 返回当前目标的 covered、partial 或 missing。操作画面交 covered 前，在 reason 写明每次「起效前实帧 → 起效实帧」「完成前实帧 → 结果实帧」的实际时码与可见变化。缺相邻对照时继续读帧。covered/partial 交一条或多条按播放顺序排列的 pictures。evidenceIds 填同一原片及发布版本、实际时码位于采用区间 [sourceIn, sourceOut) 的实帧 id，至少两个不同时刻，覆盖每个采用的索引段。请求时码在入点和出点之间（含两端），实际时码因取帧偏差越界且与请求时码相差不超过 0.2 秒时，仍可引用并保留实际时码。主动请求的范围外对照帧留作上下文。partial 另填未覆盖详情。没有可用范围时提交 missing 加说明，仅可在核对过授权范围的可用候选后使用。candidateDecisions 记录看过但排除的重要候选及其时码和理由。宿主记录工具失败、预算和停止状态。startOffsetSec 表示相对本段起点的位置，暂不确定填 null。闲置字段使用空串、空数组或 false。`;
 
 const sameSource = (a, b) =>
 	a.assetId === b.assetId && a.publishedRunId === b.publishedRunId;
@@ -162,9 +162,9 @@ function reviewPicture({ source, frames, inspect }) {
 		if (!ref) throw problem(`实帧 #${id} 未在本次读取中取得。`);
 		if (!sameSource(ref, source))
 			throw problem(`实帧 #${id} 来自其他原片或发布版本。`);
-		if (!inRange(ref.frameAtSec, source.sourceIn, source.sourceOut))
+		if (!frameMatchesSourceWindow(ref, source))
 			throw problem(
-				`实帧 #${id} 的实际时码 ${ref.frameAtSec} 秒超出采用区间 [${source.sourceIn}, ${source.sourceOut})。仅供比较的帧请从引用移除。若要保留末帧，出点须晚于该帧且符合授权范围与可用时长。`,
+				`实帧 #${id} 的实际时码 ${ref.frameAtSec} 秒超出采用区间 [${source.sourceIn}, ${source.sourceOut})，且请求时码 ${ref.requestedAtSec} 秒不满足 0.2 秒取帧容差。请引用区间内实帧或重新取帧。`,
 			);
 		refs.push(ref);
 	}

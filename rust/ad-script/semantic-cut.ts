@@ -1,6 +1,6 @@
 import type { AdoptedCopy, CopyVisualNeed } from "./copy";
 import type { ChosenRange, SelectionFrame } from "./types";
-import { sourceWindowsOverlap } from "./semantic-window.mjs";
+import { frameMatchesSourceWindow, sourceWindowsOverlap } from "./semantic-window.mjs";
 
 export const SEMANTIC_CUT_FORMAT = "semantic-cut-v1";
 
@@ -266,9 +266,7 @@ export function validateSegmentSelection(
 					frame.assetId !== source.assetId ||
 					frame.publishedRunId !== source.publishedRunId ||
 					!frame.frameRef ||
-					!Number.isFinite(frame.frameAtSec) ||
-					frame.frameAtSec < source.sourceIn ||
-					frame.frameAtSec >= source.sourceOut,
+					!frameMatchesSourceWindow(frame, source),
 			)
 		)
 			throw new Error(
