@@ -1832,6 +1832,7 @@ export function AdWorkbench({
 		productionId,
 		projectProductions,
 		reportStatus,
+		batchReadOnly,
 		turns, shotReference,
 		signal,
 		chatId,
@@ -1856,6 +1857,24 @@ export function AdWorkbench({
 			label: "正在理解消息…",
 			aiOperationId: messageId,
 			fn: async (activeSignal) => {
+				if (batchReadOnly) {
+					if (engine !== "local") {
+						const reply = await readWithPi({
+							turn: { message, chatId, messageId, targetProjectId: scope, semanticCards },
+							editor, signal: activeSignal,
+						});
+						if (reply) return reply;
+					}
+					const stored = (await storageService.loadProject({ id: scope }))?.project;
+					if (!stored) return { text: "已绑定的项目暂不可访问。" };
+					const scene = stored.scenes.find(({ id }) => id === stored.currentSceneId);
+					const operation = fixedChatPlan(message);
+					if (operation?.action === "export_check")
+						return { text: await describeExport({ sceneId: scene?.id, scope }) };
+					const versions = semanticCards?.map(({ number }) => "V" + number).join("、");
+					return { text: `项目「${stored.metadata.name}」当前场景为「${scene?.name ?? "无"}」。` +
+						(versions ? "此对话的保存版本：" + versions + "。" : "此对话下尚未找到已保存的视频版本。") };
+				}
 				const startSemanticCut = (!pendingBrief || pendingBrief.semanticCut === true) && productionIntent(message, intentRecognition);
 				const adjustment = intentRecognition.intents.some(({ intent }) => intent === "script_adjust");
 				const copyReply = pendingBrief && (pendingBrief.ambiguousBody !== undefined || pendingBrief.awaitingCopy)

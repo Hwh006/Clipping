@@ -34,6 +34,7 @@ import { useOverlayOpenChange } from "@/components/ui/use-overlay-open-change";
 import { requestsCurrentCut, type AdCatalog, type PendingAdBrief } from "@/lib/ad-script";
 import type { PendingProjectChoice, ProjectReply } from "./project-chat";
 import { bindCreatedProduction, chooseProduction, productionTarget, type ProductionBinding } from "../../../../../../rust/ad-script/production";
+import { planPiProjectBatch } from "../../../../../../rust/ad-script/pi-project-batch";
 import { semanticCutRequest } from "../../../../../../rust/ad-script/semantic-request";
 import { suppliedCopyReply } from "../../../../../../rust/ad-script/production-request";
 import { declinedCopy } from "../../../../../../rust/ad-script/copy";
@@ -99,6 +100,7 @@ type DraftFile =
 	| { kind: "image"; name: string; dataUrl: string }
 	| { kind: "script"; name: string; content: string };
 interface ChatMessage extends Reply {
+	projectBatch?: { message: string; order: number; parent: string; intent: "fallback" | "script_generate" };
 	versionNumber?: number;
 	projectId: string;
 	projectName?: string;
@@ -151,6 +153,7 @@ interface Chat {
 export interface ChatTurn {
 	productionId?: string;
 	reportStatus?: (status: string) => void;
+	batchReadOnly?: boolean;
 	projectProductions?: ProductionBinding[];
 	intentRecognition: IntentRecognition;
 	targetProjectId: string;
@@ -358,6 +361,7 @@ function QueueRecovery({
 	disabled,
 	onRecover,
 	automatic,
+	batchRegistered,
 	label = "恢复项目任务",
 }: {
 	sourceId: string;
@@ -366,6 +370,7 @@ function QueueRecovery({
 	disabled: boolean;
 	onRecover: (explicit: boolean) => void;
 	automatic: boolean;
+	batchRegistered?: boolean;
 	label?: string;
 }) {
 	const [available, setAvailable] = useState(false);
@@ -378,9 +383,9 @@ function QueueRecovery({
 		let active = true;
 		void Promise.all([loadProjectQueue(sourceId), readDraftCheckpoint(sourceId), pausedAt(sourceId), editorTurnOperation({ projectId, messageId: sourceId }), readSemanticRun({ projectId, operationId: sourceId })])
 			.then(([queue, checkpoint, paused, native, semantic]) => {
-				if (!active || (!native && queue?.conversationId !== chatId && checkpoint?.conversationId !== chatId && semantic?.chatId !== chatId)) return;
+				if (!active || (!batchRegistered && !native && queue?.conversationId !== chatId && checkpoint?.conversationId !== chatId && semantic?.chatId !== chatId)) return;
 				setAvailable(true);
-				if (automatic && !paused && !disabled && !attempted.current) {
+				if (automatic && (!batchRegistered || semantic?.chatId === chatId) && !paused && !disabled && !attempted.current) {
 					attempted.current = true;
 					callback.current(false);
 				}
@@ -389,7 +394,7 @@ function QueueRecovery({
 		return () => {
 			active = false;
 		};
-	}, [sourceId, chatId, projectId, disabled, automatic]);
+	}, [sourceId, chatId, projectId, disabled, automatic, batchRegistered]);
 	return available ? (
 		<button
 			type="button"
@@ -743,6 +748,55 @@ function ProjectChat({
 		(engine === "local" || Boolean(aiSettings)) &&
 		(!!text.trim() || files.length > 0) &&
 		(!hasImages || engine === "codex");
+	function sendBatchTurn({
+		chat, item, signal,
+	}: { chat: Chat; item: ChatMessage; signal: AbortSignal }) {
+		const pending = item.projectBatch;
+		const sourceId = item.sourceMessageId;
+		if (!pending || !sourceId) throw new Error("找不到已登记的项目子任务。");
+		const message = pending.message;
+		return onSend({
+			targetProjectId: item.projectId, targetProjectName: item.projectName ?? item.projectId,
+			intentRecognition: recognizedIntent(pending.intent, message),
+			messageId: sourceId, runId: item.runId, chatId: chat.id, message,
+			draftId: item.productionId ?? chat.bindings[item.projectId]?.draftId ?? chat.id,
+			productionId: item.productionId, batchReadOnly: pending.intent === "fallback",
+			turns: [], signal,
+			reportStatus: (detail) => reportStatus(item.id, detail),
+			semanticCards: chat.messages.flatMap((entry) =>
+				entry.projectId === item.projectId && entry.semanticCard ? [entry.semanticCard] : []),
+		});
+	}
+	async function saveBatchTurn({ chat, item, result, detail, stopped }: {
+		chat: Chat; item: ChatMessage; result?: Reply; detail?: string; stopped?: boolean;
+	}) {
+		await save({
+			chat,
+			edit: (saved) => {
+				const { productionId } = item;
+				const production = productionId ? saved.productions?.[productionId] : undefined;
+				return {
+					...saved,
+					...(production && result && {
+						productions: { ...saved.productions, [production.id]: {
+							...production,
+							taskId: result.semanticTaskId ?? production.taskId,
+							pending: result.waitingSlot || result.pendingBrief ? {
+								runId: item.runId, slot: result.waitingSlot, brief: result.pendingBrief, choices: result.choices,
+							} : undefined,
+						} },
+					}),
+					messages: saved.messages.map((entry) => entry.id === item.id ? {
+						...entry, semanticWaiting: false, semanticApproval: false, semanticDurationChoice: false,
+						...result,
+						text: result?.text ?? detail ?? entry.text,
+						state: stopped ? "stopped" : detail ? "error" : result?.semanticQueued ? "running" : "done",
+					} : entry),
+				};
+			},
+		});
+	}
+
 	async function send({
 		selection,
 		slotSelection,
@@ -757,7 +811,9 @@ function ProjectChat({
 		const activeProduction = current?.currentProductionId
 			? current.productions?.[current.currentProductionId] : undefined;
 		const currentProduction = activeProduction && (!activeProduction.projectId || activeProduction.projectId === selectedId)
-			? activeProduction : undefined;
+			? activeProduction : chooseProduction({
+				records: Object.values(current?.productions ?? {}), projectId: selectedId,
+			});
 		const projectWait = current?.bindings[selectedId]?.pending;
 		const boundWait = projectWait?.slot?.field === "intent"
 			? projectWait
@@ -907,6 +963,65 @@ function ProjectChat({
 				facts.rest = followsProject ? subsequent?.user_request : undefined;
 			}
 			const generates = productionIntent(input, intentRecognition);
+			const batch = tasks.length > 1 && !followsProject && !choice && !chosenIntent && !images.length
+				? planPiProjectBatch({ message: input, intents: tasks, projects: available }) : undefined;
+			if (batch?.kind === "batch") {
+				const items: ChatMessage[] = batch.tasks.map((entry) => {
+					const sourceId = messageId + "/project/" + entry.ordinal;
+					return {
+						id: crypto.randomUUID(), sourceMessageId: sourceId,
+						runId: sourceId, role: "assistant", projectId: entry.projectId,
+						projectName: entry.projectName, intent: entry.intent, text: "", state: "running",
+						productionId: entry.intent === "script_generate" ? sourceId : undefined,
+						projectBatch: { message: entry.message, order: entry.ordinal, parent: messageId, intent: entry.intent },
+					};
+				});
+				await save({ chat, edit: (saved) => ({
+					...saved,
+					projectIds: [...new Set([...saved.projectIds, ...items.map(({ projectId }) => projectId)])],
+					bindings: { ...Object.fromEntries(items.map(({ projectId }) => [projectId, { projectId }])), ...saved.bindings },
+					productions: {
+						...saved.productions,
+						...Object.fromEntries(items.filter((item) => item.productionId).map((item) => [item.productionId!, {
+							id: item.productionId!, originProjectId: selectedId, projectId: item.projectId, targetProjectId: item.projectId,
+							sourceMessageId: item.sourceMessageId!, request: item.projectBatch!.message,
+							copy: productionRequest(item.projectBatch!.message).copy, messages: [messageId], lastTurn: item.sourceMessageId!,
+						}])),
+					},
+					messages: [
+						...saved.messages.map((entry) => entry.id === pendingId ? {
+							...entry, state: "done" as const, text: "已按原话登记各项目的任务。",
+						} : entry),
+						...items,
+					],
+				}) });
+				setFiles([]);
+				setText("");
+				for (const item of items) {
+					if (runner.signal.aborted) {
+						await saveBatchTurn({ chat, item, stopped: true, detail: "此子任务尚未开始，可在目标项目继续。" });
+						continue;
+					}
+					const child = new AbortController();
+					controllers.current.set(item.id, {
+						chatId: chat.id, sourceId: item.sourceMessageId!, controller: child, productionId: item.productionId,
+					});
+					reportStatus(item.id, "");
+					const signal = AbortSignal.any([runner.signal, child.signal]);
+					try {
+						const result = await navigator.locks.request("ad-chat-turn:" + item.sourceMessageId, () =>
+							sendBatchTurn({ chat, item, signal }));
+						await saveBatchTurn({ chat, item, result });
+					} catch (error) {
+						await saveBatchTurn({ chat, item, stopped: signal.aborted,
+							detail: signal.aborted ? "已停止此项目任务，可继续原操作。" :
+								error instanceof Error ? error.message : "项目任务执行失败。" });
+					} finally {
+						finishRun(item.id);
+					}
+				}
+				return;
+			}
 			let immediate: Reply | undefined;
 			if (intentRecognition.status === "needs_clarification")
 				immediate = {
@@ -915,7 +1030,7 @@ function ProjectChat({
 				};
 			else if (tasks.length > 1 && !followsProject)
 				immediate = {
-					text: "已识别到多项请求。请选择本轮先处理哪一项。",
+					text: batch?.kind === "clarify" ? batch.text : "已识别到多项请求。请选择本轮先处理哪一项。",
 					waitingSlot: {
 						field: "intent",
 						request: input,
@@ -1424,6 +1539,8 @@ function ProjectChat({
 			const reply = await navigator.locks.request("ad-chat-turn:" + sourceId, { ifAvailable: true }, async (lock) => {
 				if (!lock) return null;
 				if (explicit) await continueTurn(sourceId);
+				if (message.projectBatch && !(await readSemanticRun({ projectId: message.projectId, operationId: sourceId })))
+					return sendBatchTurn({ chat, item: message, signal: runner.signal });
 				return onResume({
 				sourceId,
 				sourceProjectId: message.projectId,
@@ -1435,6 +1552,10 @@ function ProjectChat({
 			});
 			if (reply === null) return;
 			if (!reply) throw new Error("未找到本对话的任务记录。");
+			if (message.projectBatch) {
+				await saveBatchTurn({ chat, item: message, result: reply });
+				return;
+			}
 			await save({
 				chat,
 				edit: (saved) => {
@@ -1697,12 +1818,13 @@ function ProjectChat({
 												<QueueRecovery
 													projectId={m.projectId}
 															automatic={m.state === "running" && !needsTarget}
+												batchRegistered={Boolean(m.projectBatch)}
 													sourceId={m.sourceMessageId}
 													chatId={current.id}
 															disabled={working}
 															label={needsTarget ? (m.state === "running" ? "打开目标项目并继续" : "打开目标项目") : undefined}
 															onRecover={(explicit) => {
-																if (needsTarget) void openTaskProject({ chatId: current.id, targetId: m.projectId });
+																if (needsTarget || (m.projectBatch && m.projectId !== projectId)) void openTaskProject({ chatId: current.id, targetId: m.projectId });
 																else void recover({ chat: current, message: m, explicit });
 															}}
 												/>
