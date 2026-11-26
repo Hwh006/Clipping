@@ -1,3 +1,4 @@
+import { asksCopyOptimization } from "./copy";
 import { productionRequest } from "./production-request";
 
 const narrationSource =
@@ -58,4 +59,19 @@ export function semanticCutRequest(message: string) {
 		...parsed,
 		generate: requestsSemanticCutInstruction(parsed.instruction),
 	};
+}
+
+
+/** Drafting alone never authorizes the video generation stage. */
+export function semanticDraftIntent(instruction: string) {
+	const words = instruction.replace(/[「『“][^」』”]*[」』”]/gu, "…");
+	if (/^(?:如果|怎么|如何|能不能|是否)/u.test(words) ||
+		/(?:别|不要|不用|无需|先不)\s*(?:帮我)?(?:写|拟写|起草|撰写|优化)/u.test(words))
+		return;
+	const delegated = asksCopyOptimization(words) ||
+		/(?:写|拟写|起草|撰写|拟)(?:一(?:条|段|份|篇)|个)?[^，,。；;\n]{0,18}(?:文案|口播(?:稿)?)/u.test(words);
+	if (!delegated) return;
+	const cuts = words.split(/[，,。；;]|再|然后|接着|并且?/u).some((clause) => requestsSemanticCutInstruction(clause));
+	return cuts || /(?:并|再|然后|接着)(?:直接|继续)?(?:就)?(?:剪|生成|制作)(?:出来|成片|视频|广告)?[。！!]?$/u.test(words)
+		? "draft-and-cut" : "draft-only";
 }

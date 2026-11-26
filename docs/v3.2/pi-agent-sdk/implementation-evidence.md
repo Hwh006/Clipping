@@ -24,3 +24,15 @@ PI-C01 的 Node 固定接线通过。PI-C12 仍需用工作台 N4 的真实原�
 打开 V2 时指定读取 V1，返回 V1 保存的原片、源时码、成片时码和修订。实时轨道、最新保存版和指定保存版用各自选择器。历史原片不可用时保留可读元数据。旧 `sceneId` 输入不变。Pi 只读入口经本地 Node 连接工作台宿主，模型参数不能改变本轮绑定的工程。
 
 `bun test --preload ./script/opencut-wasm-test-preload.mjs apps/web/src/components/editor/ad-workbench/timeline-read.test.ts rust/ad-script/semantic-edit-request.test.ts rust/ad-script/turn-loop.test.ts` 13 项通过。PI-C04 的浏览器查询与前后工程读回仍待单独验收。
+
+## PI-T04 · 采用稿与查片 Skill
+
+| 阶段 | SDK 或工作台入口 | 实际宿主与规则 |
+| --- | --- | --- |
+| 任务核对 | `production_get_context`、`timeline_get` | 已绑定项目、商品、规格、N1 发布状态和已保存版本回读。N1 处理仍由素材 Workflow 执行。 |
+| 采用稿 | `adopt_manuscript`、仅拟稿入口 | `prepareSemanticManuscript`，采用用户原稿直接校验，拟写和优化加载 V3.2 N2 `ad-copy`。 |
+| 语义分析 | `analyze_manuscript` | `analyzeAdoptedManuscript`，校验同规格和采用稿修订后加载 V3.2 N3 `storyboard`。 |
+| 素材证据 | `clip_search`、`get_frames`、`resolve` | `selectSemanticSegment` 阶段内实际调用。素材宿主持有索引、原片范围、真实帧时码、补抽、区间去重及检查点。N4 `clip-selection` 正文和引用计算指纹，字幕核对同一指纹。 |
+| 编排与带授权写入 | `assemble_timeline`、`timeline_generate` | 沿用语义字幕、连续画面、时长、保存前核对和版本账本。工作台接线与回执见 PI-T05。 |
+
+分阶段稿件、意图和 N4 测试 10 项通过。N4 固定 SDK 测试捕获实际工具声明与图片，验证补帧前置、虚构证据拒绝、同一原片区间跨段去重及续接。原素材宿主选段回归 20 项通过。真实工作台与实拍仍按 PI-C05、PI-C06、PI-C15 和 PI-C16 验收。

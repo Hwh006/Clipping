@@ -6,11 +6,13 @@ import {
 	runModel,
 } from "@/lib/ad-runtime/model-server";
 import {
+	analyzeAdoptedManuscript,
+	prepareSemanticManuscript,
 	prepareSemanticCopy,
 	prepareSemanticCopyRevision,
 } from "@/lib/ad-runtime/semantic-copy-preparation";
 import { planSemanticCaptions } from "@/lib/ad-runtime/semantic-captions";
-import { skillRegistry } from "@/lib/ad-runtime/skills-server";
+import { readPiSegmentSkill } from "@/lib/ad-runtime/pi/segment-skill";
 import {
 	validateSegmentSelection,
 	validateSemanticSegments,
@@ -89,6 +91,11 @@ const prepare = z.object({
 		.optional(),
 	excludedAssetIds: z.array(id).max(1000).optional(),
 });
+const manuscript = prepare.extend({ action: z.literal("manuscript") });
+const analyze = prepare.omit({ request: true }).extend({
+	action: z.literal("analyze"),
+	copy: copyData.extend({ skuId: id, revision }),
+});
 const captions = z.object({
 	action: z.literal("captions"),
 	projectId: id,
@@ -98,6 +105,7 @@ const captions = z.object({
 	segments: z.array(z.custom<SemanticSegment>()).min(1).max(150),
 	selections: z.array(z.custom<SegmentSelection>()).min(1).max(150),
 	captionSegmentIds: z.array(id).max(150).optional(),
+	skillFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 	hasNarration: z.boolean().optional(),
 	narrationEndSec: z.number().positive().optional(),
 	audioAlignment: z.array(z.object({
@@ -128,9 +136,9 @@ export async function POST(request: Request) {
 		return Response.json({ error: "仅支持本地工作台调用。" }, { status: 403 });
 	try {
 		const input = z
-			.discriminatedUnion("action", [prepare, reanalyze, captions])
+			.discriminatedUnion("action", [prepare, manuscript, analyze, reanalyze, captions])
 			.parse(await readJson(request));
-		if (input.action === "prepare" && !newTasksEnabled())
+		if (["prepare", "analyze"].includes(input.action) && !newTasksEnabled())
 			return Response.json({ error: semanticCreationClosed }, { status: 409 });
 		const route = await localAiSettings().aiRouteForRequest(request);
 		const signal = request.signal;
@@ -150,16 +158,17 @@ export async function POST(request: Request) {
 			const response = await fetch(url, { cache: "no-store", signal });
 			if (!response.ok) throw new Error("无法读取当前项目的商品与素材目录。");
 			const catalog: AdCatalog = await response.json();
-			return Response.json(
-				input.action === "reanalyze"
-					? await prepareSemanticCopyRevision({
-							...input,
-							catalog,
-							signal,
-							model,
-						})
-					: await prepareSemanticCopy({ ...input, catalog, signal, model }),
-			);
+			const services = { catalog, signal, model };
+			if (input.action === "reanalyze")
+				return Response.json(await prepareSemanticCopyRevision({ ...input, ...services }));
+			if (input.action === "manuscript")
+				return Response.json(await prepareSemanticManuscript({ ...input, ...services }));
+			if (input.action === "analyze") {
+				if (input.copy.revision !== input.copyRevision)
+					throw new Error("N3 请求与采用稿修订不符。");
+				return Response.json(await analyzeAdoptedManuscript({ ...input, ...services }));
+			}
+			return Response.json(await prepareSemanticCopy({ ...input, ...services }));
 		}
 		validateSemanticSegments(input.copy, input.segments);
 		if (input.selections.length !== input.segments.length)
@@ -167,10 +176,9 @@ export async function POST(request: Request) {
 		input.selections.forEach((selection, index) =>
 			validateSegmentSelection(selection, input, input.segments[index]),
 		);
-		const skill = skillRegistry().activateDialogueSkill(
-			"clip-selection",
-			"v3.2",
-		);
+		const skill = readPiSegmentSkill();
+		if (input.skillFingerprint && input.skillFingerprint !== skill.fingerprint)
+			return Response.json({ error: "查片与字幕使用的 N4 规则正文或参考已改变，请重新核对证据。" }, { status: 409 });
 		const result = await planSemanticCaptions({
 			input,
 			skill: { ...skill, name: "clip-selection" },

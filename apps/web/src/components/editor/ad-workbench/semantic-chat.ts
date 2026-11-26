@@ -2,19 +2,19 @@ import type { EditorCore } from "@/core";
 import { resolveScope } from "../../../../../../rust/ad-script/search";
 import {
 	asksCopyOptimization,
-	declinedCopy,
 	retainedLines,
 } from "../../../../../../rust/ad-script/copy";
 import { readDurationConstraint } from "../../../../../../rust/ad-script/duration-constraint";
-import { semanticCutRequest } from "../../../../../../rust/ad-script/semantic-request";
+import { semanticCutRequest, semanticDraftIntent } from "../../../../../../rust/ad-script/semantic-request";
 import { resolveProductionManuscript, semanticTaskIdentity } from "../../../../../../rust/ad-script/production";
 import { suppliedCopyReply } from "../../../../../../rust/ad-script/production-request";
 import type { AdCatalog } from "../../../../../../rust/ad-script/types";
 import type { PendingAdBrief } from "../../../../../../rust/ad-script/chat";
 import type { WaitingSlot } from "../../../../../../rust/ad-script/conversation";
 import type { ChatTurn } from "./chat-sidebar";
-import { executeSemanticRun, isSemanticCreationEnabled } from "./semantic-run";
+import { executeSemanticRun, isSemanticCreationEnabled, semanticCall } from "./semantic-run";
 import { semanticCreationClosed } from "../../../../../../rust/ad-script/semantic-availability";
+import type { SemanticCopy } from "../../../../../../rust/ad-script/semantic-cut";
 import {
 	readSemanticManuscript,
 	reserveSemanticRun,
@@ -67,6 +67,7 @@ export async function handleSemanticChat({
 	} = turn;
 	const parsed = semanticCutRequest(message);
 	const startsWithCopy = generate && parsed.copy !== undefined;
+	const drafting = semanticDraftIntent(parsed.instruction);
 	const pending = turn.pendingBrief?.semanticCut && !startsWithCopy
 		? turn.pendingBrief
 		: undefined;
@@ -74,6 +75,7 @@ export async function handleSemanticChat({
 	if (
 		!pending &&
 		!generate &&
+		!drafting &&
 		!(parsed.copy !== undefined && !parsed.instruction.trim())
 	)
 		return;
@@ -92,6 +94,9 @@ export async function handleSemanticChat({
 		text: ownRecord.copy, source: "user" as const, retain: retainedLines(parsed.instruction),
 	} : undefined);
 	const instruction = pending?.query ?? parsed.instruction;
+	const delegated = semanticDraftIntent(instruction) ?? drafting;
+	const draftOnly = delegated === "draft-only" &&
+		(!pending?.awaitingCopy || semanticDraftIntent(pending.query) === "draft-only");
 	const supplied =
 		parsed.copy ??
 		(pending?.awaitingCopy ? suppliedCopyReply(message) : undefined);
@@ -101,13 +106,13 @@ export async function handleSemanticChat({
 		supplied !== undefined
 			? { text: supplied, source: "user" as const, retain: retained }
 			: saved;
-	if (!pending && !generate) {
+	if (!pending && !generate && !delegated) {
 		if (!manuscript?.text.trim() || manuscript.text.length > 20000)
 			throw new Error("请输入有效的采用稿。");
 		await saveSemanticManuscript({ ...projectKey, manuscript });
 		return { text: "采用稿已保存。可以说「用这段文案生成视频」开始制作。" };
 	}
-	if (!(await isSemanticCreationEnabled(signal)))
+	if (!draftOnly && !(await isSemanticCreationEnabled(signal)))
 		return { text: semanticCreationClosed };
 	if (engine === "local")
 		return {
@@ -117,6 +122,8 @@ export async function handleSemanticChat({
 		return {
 			text: "此入口使用采用稿和已发布的素材。请按文案明确画面要求后再生成。",
 		};
+	const wantsNewCopy = delegated && !asksCopyOptimization(instruction) &&
+		(supplied === undefined && !pending?.copy);
 	const request: CopySource | undefined =
 		asksCopyOptimization(instruction) && original
 			? {
@@ -126,7 +133,7 @@ export async function handleSemanticChat({
 					goal: instruction,
 					request: instruction,
 				}
-			: original?.trim()
+			: original?.trim() && !wantsNewCopy
 				? {
 						mode: "adopt",
 						copy:
@@ -134,8 +141,7 @@ export async function handleSemanticChat({
 								? manuscript
 								: { text: original, source: "user", retain: retained },
 					}
-				: declinedCopy(instruction) ||
-					  (pending?.awaitingCopy && declinedCopy(message))
+				: delegated && !asksCopyOptimization(instruction)
 					? {
 							mode: "compose",
 							original: "",
@@ -202,6 +208,17 @@ export async function handleSemanticChat({
 			} satisfies WaitingSlot,
 			choices,
 		};
+	}
+	if (draftOnly) {
+		status("正在按商品资料拟写文案…");
+		const { copy } = await semanticCall<{ copy: SemanticCopy }>({
+			input: {
+				action: "manuscript", projectId: targetProjectId, productId: scope.product.id,
+				skuId: scope.sku.id, copyRevision: 1, criteriaRevision: 1, request,
+			}, signal,
+		});
+		await saveSemanticManuscript({ ...projectKey, manuscript: copy });
+		return { text: copy.text };
 	}
 	if (request.mode === "adopt")
 		await saveSemanticManuscript({ ...projectKey, manuscript: request.copy });

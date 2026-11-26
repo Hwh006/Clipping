@@ -79,21 +79,7 @@ function scopedPublishedClips({
 	);
 }
 
-export async function prepareSemanticCopy({
-	request,
-	catalog,
-	productId,
-	skuId,
-	copyRevision,
-	criteriaRevision,
-	trialClipIds,
-	excludedAssetIds,
-	shotRequests = [],
-	signal,
-	model,
-	registry = skillRegistry(),
-	edit,
-}: {
+type PrepareCopyInput = {
 	request: SemanticManuscriptRequest;
 	catalog: AdCatalog;
 	productId: string;
@@ -107,35 +93,32 @@ export async function prepareSemanticCopy({
 	model: Model;
 	registry?: Registry;
 	edit?: { baseline: SemanticArrangement; range: CopyRange };
-}) {
-	signal.throwIfAborted();
+};
+
+function resolveManuscriptScope({
+	catalog, productId, skuId, excludedAssetIds,
+}: Pick<PrepareCopyInput, "catalog" | "productId" | "skuId" | "excludedAssetIds">) {
 	const product = catalog.products.find(
-		(item) =>
-			item.id === productId && (!item.status || item.status === "active"),
+		(item) => item.id === productId && (!item.status || item.status === "active"),
 	);
 	const sku = product?.skus.find((item) => item.id === skuId);
 	if (!product || !sku) throw new Error("商品或规格已不可用，请重新选择。");
-	if (
-		!Number.isSafeInteger(copyRevision) ||
-		copyRevision < 0 ||
-		!Number.isSafeInteger(criteriaRevision) ||
-		criteriaRevision < 0
-	)
-		throw new Error("采用稿及查片条件需要有效修订。");
-	const scopedClips = scopedPublishedClips({
-		catalog,
-		productId,
-		skuId,
-		excludedAssetIds,
-	});
-	const catalogTags = [
-		...new Set(
-			scopedClips.flatMap((clip) => [...clip.tags, ...(clip.assetTags ?? [])]),
-		),
-	];
+	const scopedClips = scopedPublishedClips({ catalog, productId, skuId, excludedAssetIds });
 	const sellingPoints = /待.*补充|待核对/.test(product.sellingPoints ?? "")
-		? ""
-		: (product.sellingPoints ?? "");
+		? "" : (product.sellingPoints ?? "");
+	return { product, sku, scopedClips, sellingPoints };
+}
+
+export async function prepareSemanticManuscript({
+	request, catalog, productId, skuId, copyRevision, trialClipIds,
+	excludedAssetIds, signal, model, registry = skillRegistry(),
+}: Omit<PrepareCopyInput, "criteriaRevision" | "edit" | "shotRequests">) {
+	signal.throwIfAborted();
+	if (!Number.isSafeInteger(copyRevision) || copyRevision < 0)
+		throw new Error("采用稿需要有效修订。");
+	const { product, sku, scopedClips, sellingPoints } = resolveManuscriptScope({
+		catalog, productId, skuId, excludedAssetIds,
+	});
 	const skills: { name: string; version: string }[] = [];
 	let adopted: Omit<SemanticCopy, "skuId" | "revision">;
 	if (request.mode === "adopt") {
@@ -178,6 +161,24 @@ export async function prepareSemanticCopy({
 			})),
 		}),
 	};
+	return { copy, skills };
+}
+
+export async function analyzeAdoptedManuscript({
+	copy, catalog, productId, skuId, criteriaRevision, excludedAssetIds,
+	shotRequests = [], signal, model, registry = skillRegistry(), edit,
+}: Omit<PrepareCopyInput, "request" | "copyRevision" | "trialClipIds"> & { copy: SemanticCopy }) {
+	signal.throwIfAborted();
+	if (copy.skuId !== skuId || !Number.isSafeInteger(criteriaRevision) || criteriaRevision < 0 ||
+		!Number.isSafeInteger(copy.revision) || copy.revision < 0 ||
+		!copy.text.trim() || copy.retain.some((line) => !copy.text.includes(line)))
+		throw new Error("采用稿、商品规格或查片条件修订不符。");
+	const { product, sku, scopedClips, sellingPoints } = resolveManuscriptScope({
+		catalog, productId, skuId, excludedAssetIds,
+	});
+	const catalogTags = [
+		...new Set(scopedClips.flatMap((clip) => [...clip.tags, ...(clip.assetTags ?? [])])),
+	];
 	const reviewScope = edit && scopeSemanticCopyEdit({ ...edit, copy });
 	const reusedTags = edit
 		? edit.baseline.segments.flatMap(({ targets }) =>
@@ -233,7 +234,13 @@ export async function prepareSemanticCopy({
 				},
 			}),
 	});
-	return { copy, segments, skills: [...skills, skill] };
+	return { copy, segments, skills: [skill] };
+}
+
+export async function prepareSemanticCopy(input: PrepareCopyInput) {
+	const adopted = await prepareSemanticManuscript(input);
+	const analyzed = await analyzeAdoptedManuscript({ ...input, copy: adopted.copy });
+	return { ...analyzed, skills: [...adopted.skills, ...analyzed.skills] };
 }
 
 export async function prepareSemanticCopyRevision({

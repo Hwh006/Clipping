@@ -1,0 +1,235 @@
+import type { Module } from "node:module";
+import { resolve } from "node:path";
+import { Type, type ImageContent } from "@earendil-works/pi-ai";
+import type { SegmentSelection } from "../../../../../../rust/ad-script/semantic-cut";
+import { localAiSettings } from "../ai-settings-server";
+import { resolvePiModel, type PiModelResolution } from "./model-provider";
+import { runOpenCutPi, type PiBusinessTool, type PiRunEvent } from "./session";
+import { readPiSegmentSkill } from "./segment-skill";
+
+type ReadyModel = Extract<PiModelResolution, { status: "ready" }>;
+type HostRequest = {
+	instructions: string;
+	context: Record<string, unknown> & {
+		images: Array<{ id: number }>;
+		feedback: string;
+		placementReview?: unknown;
+	};
+	frames: Array<{ bytes: Uint8Array; mimeType: string }>;
+};
+type HostDecision = Record<string, unknown> & { action: "clip_search" | "get_frames" | "resolve" };
+type HostResult = {
+	selection: SegmentSelection;
+	trace: unknown[];
+	skillVersion: string;
+	invalidated?: boolean;
+};
+
+type DriveSelection = (
+	decide: (request: HostRequest) => Promise<HostDecision>,
+	signal: AbortSignal,
+) => Promise<HostResult>;
+
+type EngineStep = {
+	kind: "step";
+	request: HostRequest;
+	resume: (decision: HostDecision) => void;
+	reject: (error: unknown) => void;
+};
+type EngineEvent = EngineStep | { kind: "result"; result: HostResult } | { kind: "failure"; error: unknown };
+
+const text = (maxLength: number) => Type.String({ maxLength });
+const candidate = Type.Object({
+	assetId: text(256), sourceIn: Type.Number(), sourceOut: Type.Number(), reason: text(500),
+}, { additionalProperties: false });
+const picture = Type.Object({
+	assetId: text(256), publishedRunId: text(256), sourceIn: Type.Number(), sourceOut: Type.Number(),
+	description: text(1600), reason: text(1600), evidenceIds: Type.Array(Type.Integer(), { minItems: 2, maxItems: 32 }),
+	startOffsetSec: Type.Optional(Type.Union([Type.Null(), Type.Number()])),
+}, { additionalProperties: false });
+const toolSpecs = [
+	{
+		name: "clip_search",
+		label: "查找来源片段",
+		description: "按本段目标补查当前规格的候选索引。只提供可见线索，宿主保留项目、任务、商品和索引范围。",
+		stages: ["evidence"],
+		parameters: Type.Object({ terms: Type.Array(text(100), { maxItems: 12 }) }, { additionalProperties: false }),
+	},
+	{
+		name: "get_frames",
+		label: "读取候选实帧",
+		description: "从当前候选原片读取 1–4 个源时码的实际帧。补帧只能先粗读同一原片，再在已授权的范围内加密。",
+		stages: ["evidence"],
+		parameters: Type.Object({
+			assetId: text(256), publishedRunId: text(256), times: Type.Array(Type.Number(), { minItems: 1, maxItems: 4 }),
+			supplement: Type.Boolean(),
+		}, { additionalProperties: false }),
+	},
+	{
+		name: "resolve",
+		label: "提交实际证据结论",
+		description: "提交当前目标的采用区间、画面变化和实帧编号。只有实际覆盖、合法部分覆盖或核对后确定缺片才能通过。",
+		stages: ["evidence", "placement_review"],
+		parameters: Type.Object({
+			outcome: Type.Union([Type.Literal("covered"), Type.Literal("partial"), Type.Literal("missing")]),
+			detail: text(1600), pictures: Type.Array(picture, { maxItems: 8 }),
+			candidateDecisions: Type.Optional(Type.Array(candidate, { maxItems: 24 })),
+		}, { additionalProperties: false }),
+	},
+] as const;
+
+const stageFor = ({ context }: HostRequest) => context.placementReview ? "placement_review" : "evidence";
+const problem = (code: string, message: string) => Object.assign(new Error(message), { code });
+
+/** Keep the existing selection engine in charge of source identity, authorization, and checkpoints. */
+export async function drivePiSegment({ run, ready, signal }: { run: DriveSelection; ready: ReadyModel; signal: AbortSignal }) {
+	const driver = new AbortController();
+	const live = AbortSignal.any([signal, driver.signal]);
+	live.throwIfAborted();
+	let mailbox = Promise.withResolvers<EngineEvent>();
+	const take = async () => {
+		const event = await mailbox.promise;
+		mailbox = Promise.withResolvers<EngineEvent>();
+		return event;
+	};
+	let current: EngineStep | undefined;
+	const events: PiRunEvent[] = [];
+	const sentImages = new Set<number>();
+	const newImages = ({ context, frames }: HostRequest): ImageContent[] => context.images.flatMap(({ id }, index) => {
+		if (sentImages.has(id)) return [];
+		const frame = frames[index];
+		if (!frame?.bytes.length) return [];
+		sentImages.add(id);
+		return [{ type: "image", mimeType: frame.mimeType, data: Buffer.from(frame.bytes).toString("base64") }];
+	});
+	const stop = () => current?.reject(live.reason);
+	live.addEventListener("abort", stop, { once: true });
+	const engine = run((request) => {
+		live.throwIfAborted();
+		return new Promise((resume, reject) => {
+			current = { kind: "step", request, resume, reject };
+			mailbox.resolve(current);
+		});
+	}, live);
+	void engine.then(
+		(result) => mailbox.resolve({ kind: "result", result }),
+		(error: unknown) => mailbox.resolve({ kind: "failure", error }),
+	);
+	try {
+		const first = await take();
+		if (first.kind === "failure") throw first.error;
+		if (first.kind === "result") return { ...first.result, pi: { reason: "checkpoint-or-empty", events } };
+		const initialInstructions = first.request.instructions;
+		let actionTaken = false;
+		let finished = false;
+		const tools: PiBusinessTool[] = toolSpecs.map((tool) => ({
+			...tool,
+			async execute({ args, signal: toolSignal, stage }) {
+				toolSignal.throwIfAborted();
+				if (!current || actionTaken || finished) throw new Error("请在上一条宿主回执后再发起下一次查证。");
+				actionTaken = true;
+				const interrupt = () => driver.abort(toolSignal.reason);
+				toolSignal.addEventListener("abort", interrupt, { once: true });
+				try {
+					const previous = current;
+					current = undefined;
+					previous.resume({ ...args as Record<string, unknown>, action: tool.name });
+					const event = await take();
+					if (event.kind === "failure") throw event.error;
+					if (event.kind === "result") {
+						finished = true;
+						return { status: "completed", nextStage: "resolved", value: {
+							coverage: event.result.selection.coverage,
+							publishRevision: event.result.selection.publishRevision,
+							invalidated: event.result.invalidated,
+						} };
+					}
+					const nextStage = stageFor(event.request);
+					const images = newImages(event.request);
+					return {
+						status: stage === nextStage && event.request.context.feedback ? "retryable" : "completed",
+						...(stage !== nextStage && { nextStage }),
+						value: {
+							...event.request.context,
+							newImageIds: event.request.context.images.filter(({ id }) =>
+								!previous.request.context.images.some((frame) => frame.id === id)).map(({ id }) => id),
+							...(event.request.instructions !== initialInstructions && {
+								instructions: event.request.instructions.slice(initialInstructions.length),
+							}),
+						},
+						images,
+					};
+				} finally {
+					toolSignal.removeEventListener("abort", interrupt);
+				}
+			},
+		}));
+		const result = await runOpenCutPi({
+			model: ready.model, modelRuntime: ready.modelRuntime, signal: live,
+			systemPrompt: initialInstructions + "\n每次只调用一个声明的业务工具，对照回执结果再决定下一步。使用工具参数表达原规则中的 action，不要用正文输出 JSON。回执 newImageIds 按本次图像顺序对应实际实帧，先前图像留在上下文中。仅收到完成回执后结束。",
+			message: JSON.stringify(first.request.context), images: newImages(first.request),
+			tools, initialStage: stageFor(first.request),
+			limits: { modelRounds: 25, toolCalls: 24, concurrency: 1, maxCost: 25 },
+			onEvent(event) {
+				if (event.type === "model_request") actionTaken = false;
+				events.push(event);
+			},
+		});
+		if (!finished && current) {
+			const code = result.reason.includes("budget") ? "SELECTION_BUDGET" : "PI_SELECTION_INTERRUPTED";
+			current.reject(problem(code, result.error ?? `Pi 查片未收到最终宿主回执（${result.reason}）。`));
+		}
+		return { ...await engine, pi: { reason: result.reason, events, used: result.used } };
+	} finally {
+		live.removeEventListener("abort", stop);
+		driver.abort();
+		current?.reject(driver.signal.reason);
+	}
+}
+
+type LocalLibrary = {
+	selectSegmentWithOrchestration(options: {
+		request: Request;
+		body: Record<string, unknown>;
+		projectId: string;
+		signal: AbortSignal;
+		orchestration: {
+			skill: ReturnType<typeof readPiSegmentSkill>;
+			decisionIdentity: string[];
+			drive: (run: DriveSelection) => ReturnType<typeof drivePiSegment>;
+		};
+	}): Promise<Awaited<ReturnType<typeof drivePiSegment>> & { mediaModel: unknown }>;
+};
+
+export async function selectPiSegment({ request, body, projectId, signal = request.signal, expectedSkillFingerprint }: {
+	request: Request;
+	body: Record<string, unknown>;
+	projectId: string;
+	signal?: AbortSignal;
+	expectedSkillFingerprint?: string;
+}) {
+	const route = await localAiSettings().aiRouteForRequest(request);
+	const ready = await resolvePiModel({ ...route, chatModel: route.mediaModel });
+	if (ready.status !== "ready")
+		throw Object.assign(problem("PI_MODEL_UNAVAILABLE", ready.reason), { status: 409 });
+	const skill = readPiSegmentSkill();
+	if (expectedSkillFingerprint && expectedSkillFingerprint !== skill.fingerprint)
+		throw Object.assign(problem("PI_SKILL_CHANGED", "N4 规则已更新，请重新核对本轮查片。"), { status: 409 });
+	const nodeModule = process.getBuiltinModule("node:module") as typeof Module;
+	const library: LocalLibrary = nodeModule.createRequire(resolve(process.cwd(), "package.json"))(
+		"../../script/ad-library/local-library.mjs",
+	);
+	const result = await library.selectSegmentWithOrchestration({
+		request, body, projectId, signal,
+		orchestration: {
+			skill,
+			decisionIdentity: ["pi", ready.model.provider, ready.model.id, skill.fingerprint],
+			drive: (run) => drivePiSegment({ run, ready, signal }),
+		},
+	});
+	return {
+		...result,
+		skillFingerprint: skill.fingerprint,
+		mediaModel: { id: ready.model.id, provider: ready.model.provider, revision: route.revision },
+	};
+}

@@ -389,7 +389,7 @@ async function openLibrary() {
 		const excludedAssetIds = stringList(body.excludedAssetIds, "排除素材");
 		return { protocol: "v3.2", taskId, skuId, excludedAssetIds };
 	}
-	async function selectSegment(body, projectId, signal, aiProfile) {
+	async function selectSegment(body, projectId, signal, aiProfile, orchestration) {
 		const scope = semanticScope(body, projectId);
 		const { segment, manuscript, copyRevision, contextSegments, window, replaceSource, usedSources = [], repair } = body;
 		const taskId = body.productionTaskId ?? scope.taskId;
@@ -432,13 +432,14 @@ async function openLibrary() {
 		if (runningSemanticSelections.has(activeKey)) throw error("本段查片仍在执行中。", 409);
 		runningSemanticSelections.add(activeKey);
 		try {
-			const skill = activateDialogueSkill("clip-selection", "v3.2");
+			const skill = orchestration?.skill ?? activateDialogueSkill("clip-selection", "v3.2");
 			const profile = await media.execute(library, "getMediaProfile", {}, { aiProfile });
 			const inputHash = createHash("sha256").update(JSON.stringify([scope, copyRevision, manuscript, segment, contextSegments, window, replaceSource, usedSources, repair,
-				skill.version, skill.body, profile.modelId, profile.aiRevision])).digest("hex");
+				skill.version, skill.body, profile.modelId, profile.aiRevision,
+				...(orchestration ? [orchestration.decisionIdentity] : [])])).digest("hex");
 			const past = loadSemanticSelection.get(...key, inputHash);
-			const result = await selectSemanticSegment({
-				scope: { projectId, taskId, copyRevision }, segment, manuscript, contextSegments, window, replaceSource, usedSources, repair, signal, skill,
+			const run = (decide, activeSignal = signal) => selectSemanticSegment({
+				scope: { projectId, taskId, copyRevision }, segment, manuscript, contextSegments, window, replaceSource, usedSources, repair, signal: activeSignal, skill,
 				prior: past ? JSON.parse(past.receipt) : undefined,
 				checkpoint: (receipt) => saveSemanticSelection.run(...key, inputHash, JSON.stringify(receipt)),
 				search: ({ terms, tags, signal }) => command("clip_search", { ...scope, terms, tags }, projectId, signal),
@@ -450,9 +451,12 @@ async function openLibrary() {
 						throw Object.assign(error("请采用不同于待替换区间的画面。", 422), { code: "INVALID_SELECTION" });
 					return inspectSemanticSource(index, source, projectId);
 				},
-				decide: (args) => requestLunaStructured({ ...args, profile, schemaName: "semantic_segment_step",
-					resolveDeepSeekKey: async (reference) => (await deepseekCredential(reference)).key }),
+				decide,
 			});
+			const result = orchestration
+				? await orchestration.drive(run)
+				: await run((args) => requestLunaStructured({ ...args, profile, schemaName: "semantic_segment_step",
+					resolveDeepSeekKey: async (reference) => (await deepseekCredential(reference)).key }));
 			return { ...result, mediaModel: { id: profile.modelId, revision: profile.aiRevision,
 				provider: profile.transport === "codex" ? "codex" : profile.providerRef } };
 		} finally {
@@ -834,7 +838,7 @@ async function openLibrary() {
 			else await rm(folder, { recursive: true, force: true });
 		}
 	}
-	return { command, snapshot, mediaFile, thumbnail, upload };
+	return { command, snapshot, mediaFile, thumbnail, upload, selectSegment };
 }
 
 async function streamFile(request, file, type, extra = {}) {
@@ -887,6 +891,20 @@ async function streamFile(request, file, type, extra = {}) {
 }
 
 let opening;
+function openedLibrary() {
+	opening ??= openLibrary().catch((error) => {
+		opening = undefined;
+		throw error;
+	});
+	return opening;
+}
+
+// Node workbench adapter. The public material command keeps the existing executor.
+export async function selectSegmentWithOrchestration({ request, body, projectId, signal, orchestration }) {
+	const lib = await openedLibrary();
+	return lib.selectSegment(body, projectId, signal, await aiProfileFor(request), orchestration);
+}
+
 export async function handle(request, parts) {
 	try {
 		const host = request.headers.get("host")?.toLowerCase();
@@ -898,11 +916,7 @@ export async function handle(request, parts) {
 			new URL(request.headers.get("origin")).host.toLowerCase() !== host
 		)
 			throw error("请在本机工作台完成此操作", 403);
-		opening ??= openLibrary().catch((e) => {
-			opening = undefined;
-			throw e;
-		});
-		const lib = await opening;
+		const lib = await openedLibrary();
 		const url = new URL(request.url);
 		const param = (key) => url.searchParams.get(key) || "";
 		const [action, sub, filename] = parts;
