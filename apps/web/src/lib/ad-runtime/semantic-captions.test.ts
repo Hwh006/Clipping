@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { activateDialogueSkill } from "../../../../../skills/registry.mjs";
+import { semanticCaptionOptions } from "../../../../../rust/ad-script/semantic-caption-options";
 import {
 	assembleSemanticTimeline,
 	type SemanticTimelineInput,
@@ -7,7 +8,11 @@ import {
 import { planSemanticCaptions } from "./semantic-captions";
 
 test("N4 生成阶段装载正式参考，按语义回包逐字还原字幕并使用宿主时码", async () => {
-	const cards = ["我觉得所有厨房剪刀", "都应该和瑞士力康", "好好学一学。"];
+	const cards = [
+		"我觉得所有厨房剪刀，",
+		" 都应该和瑞士力康",
+		"好好学一学。\r\n",
+	];
 	const text = cards.join("");
 	const input: SemanticTimelineInput = {
 		projectId: "p",
@@ -70,6 +75,10 @@ test("N4 生成阶段装载正式参考，按语义回包逐字还原字幕并�
 	};
 	const skill = activateDialogueSkill("clip-selection", "v3.2");
 	const signal = new AbortController().signal;
+	const options = semanticCaptionOptions(input.segments[0]);
+	const cutPlanId =
+		options.findIndex((option) => option.cards.length === 3) + 1;
+	expect(cutPlanId).toBeGreaterThan(0);
 	const captions = await planSemanticCaptions({
 		input,
 		skill,
@@ -77,13 +86,19 @@ test("N4 生成阶段装载正式参考，按语义回包逐字还原字幕并�
 		model: async ({ prompt }) => {
 			expect(prompt).toContain("clip-selection（版本 18）");
 			expect(prompt).toContain("## 字幕卡编排");
-			return { captions: [{ segmentId: "s", cards }] };
+			expect(prompt).toContain("cutPlanId");
+			return { captions: [{ segmentId: "s", cutPlanId }] };
 		},
 	});
 	const [segment] = assembleSemanticTimeline({ ...input, captions }).segments;
 	expect(
 		segment.subtitles.map(({ range }) => text.slice(range.start, range.end)),
-	).toEqual(cards);
+	).toEqual(options[cutPlanId - 1].cards);
+	expect(
+		segment.subtitles
+			.map(({ range }) => text.slice(range.start, range.end))
+			.join(""),
+	).toBe(text);
 	expect(segment.subtitles.at(-1)?.timeline.endSec).toBeCloseTo(22 / 6);
 	const shift = ({
 		startSec,
@@ -118,19 +133,16 @@ test("N4 生成阶段装载正式参考，按语义回包逐字还原字幕并�
 		assembleSemanticTimeline({ ...imported, captions: timedCaptions })
 			.segments[0].subtitles,
 	).toEqual(imported.audioAlignment[0].subtitles);
-	await expect(
-		planSemanticCaptions({
-			input,
-			skill,
-			signal,
-			model: async () => ({
-				captions: [
-					{
-						segmentId: "s",
-						cards: [cards[0], cards[1], cards[2].slice(0, -1)],
-					},
-				],
+	for (const invalid of [undefined, "1", 0, 1.5, options.length + 1]) {
+		await expect(
+			planSemanticCaptions({
+				input,
+				skill,
+				signal,
+				model: async () => ({
+					captions: [{ segmentId: "s", cutPlanId: invalid }],
+				}),
 			}),
-		}),
-	).rejects.toThrow("未逐字还原");
+		).rejects.toThrow("字幕切点方案编号无效");
+	}
 });

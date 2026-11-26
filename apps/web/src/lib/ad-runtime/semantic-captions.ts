@@ -1,3 +1,4 @@
+import { semanticCaptionOptions } from "../../../../../rust/ad-script/semantic-caption-options";
 import {
 	SemanticTimelineError,
 	validateSemanticReady,
@@ -16,10 +17,10 @@ const outputSchema = {
 			items: {
 				type: "object",
 				additionalProperties: false,
-				required: ["segmentId", "cards"],
+				required: ["segmentId", "cutPlanId"],
 				properties: {
 					segmentId: { type: "string" },
-					cards: { type: "array", items: { type: "string" } },
+					cutPlanId: { type: "integer", minimum: 1 },
 				},
 			},
 		},
@@ -64,9 +65,13 @@ export async function planSemanticCaptions({
 			}));
 	if (skill.name !== "clip-selection" || !skill.version || !skill.body.trim())
 		throw new Error("未启用字幕编排 Skill。");
-	const data = rows.map(({ segment: { id, text, meaning }, selection }) => ({
+	const options = rows.map(({ segment }) => semanticCaptionOptions(segment));
+	const data = rows.map(({ segment: { id, meaning }, selection }, index) => ({
 		segmentId: id,
-		text,
+		cutPlans: options[index].map(({ cards }, planIndex) => ({
+			id: planIndex + 1,
+			cards,
+		})),
 		meaning,
 		pictures: selection.pictures.map(({ description, source }) => ({
 			description,
@@ -76,7 +81,7 @@ export async function planSemanticCaptions({
 	const result = await model({
 		prompt:
 			`本次启用的 Skill：${skill.name}（版本 ${skill.version}）\n${skill.body}\n` +
-			"画面方案已就绪。只执行生成阶段的字幕分卡。按段序返回每段的 segmentId 和 cards。cards 每个字符串是本段原文的连续切片，按序直接拼接须逐字还原本段 text，包括标点、空格和换行。时码由宿主计算。下方 JSON 为任务数据。\n" +
+			'画面方案已就绪。按 Skill 的语义规则为每段选一组字幕切点。cutPlans 给出本段所有可选方案，每个 cards 元素预览一张字幕，字数与原文覆盖均已由宿主校验。优先选择符合口播停顿、保留完整词组、与画面相符的方案。按原段顺序只返回各段 segmentId 与选中的 cutPlanId。宿主按切点取原文并计算时码。例：{"captions":[{"segmentId":"s","cutPlanId":2}]}。下方 JSON 为任务数据。\n' +
 			JSON.stringify(data),
 		outputSchema,
 		signal,
@@ -87,30 +92,26 @@ export async function planSemanticCaptions({
 			"CAPTION_RANGE",
 			"字幕分卡未返回所有文案段。",
 		);
-	return rows.map(({ segment: { id, text, range } }, index) => {
+	return rows.map(({ segment }, index) => {
 		const plan = captions[index];
-		const cards: unknown[] = Array.isArray(plan?.cards) ? plan.cards : [];
+		if (plan?.segmentId !== segment.id)
+			throw new SemanticTimelineError(
+				"CAPTION_RANGE",
+				`文案段 ${segment.id} 的字幕分卡顺序或段标识不匹配。`,
+			);
+		const { cutPlanId } = plan;
 		if (
-			plan?.segmentId !== id ||
-			cards.length > text.length ||
-			!cards.every(
-				(card): card is string => typeof card === "string" && !!card,
-			) ||
-			cards.join("") !== text
+			!Number.isSafeInteger(cutPlanId) ||
+			cutPlanId < 1 ||
+			cutPlanId > options[index].length
 		)
 			throw new SemanticTimelineError(
 				"CAPTION_RANGE",
-				`文案段 ${id} 的字幕分卡未逐字还原该段原文。`,
+				`文案段 ${segment.id} 的字幕切点方案编号无效。`,
 			);
-		let start = range.start;
 		return {
-			segmentId: id,
-			ranges: cards.map((card) => {
-				const end = start + card.length;
-				const range = { start, end };
-				start = end;
-				return range;
-			}),
+			segmentId: segment.id,
+			ranges: options[index][cutPlanId - 1].ranges,
 		};
 	});
 }
