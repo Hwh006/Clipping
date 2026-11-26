@@ -67,7 +67,7 @@ function fixture(): SemanticArrangement {
 					assetId,
 					clipId: `clip-${index}`,
 					sourceName: `source-${row}-${index}.mp4`,
-					sourceFingerprint: `hash-${index}`,
+					sourceFingerprint: `hash-${assetId}`,
 					publishedRunId: "current",
 					sourceIn: 1,
 					sourceOut: 2,

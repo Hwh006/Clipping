@@ -130,10 +130,18 @@ function stringList(value, field) {
 	return [...new Set(value.map((item) => item.trim()))];
 }
 
+const relatedTagTerms = [
+	["悬挂", "挂放", "挂回", "挂置", "挂稳"],
+	["磁吸", "吸附", "贴附"],
+	["装入", "套入", "收进", "收入", "套内"],
+	["拆下", "取下", "拆卸"],
+];
+
 function rankSegmentCandidates(candidates, terms, tags) {
 	const wantedTerms = [...new Set(terms.map(normalizeSearchText))];
 	const wantedTags = [...new Set(tags.map(normalizeSearchText))];
-	const score = (matchedTerms, matchedTags) => matchedTerms.length * 2 + matchedTags.length * 3;
+	const score = (matchedTerms, matchedTags, relatedTags) =>
+		matchedTerms.length * 2 + matchedTags.length * 3 + relatedTags.length;
 	return candidates.map((candidate) => {
 		const summary = normalizeSearchText(candidate.summary);
 		const summaryTerms = wantedTerms.filter((term) => summary.includes(term));
@@ -142,12 +150,22 @@ function rankSegmentCandidates(candidates, terms, tags) {
 			const actualTags = new Set(range.tags.map(normalizeSearchText));
 			const matchedTerms = wantedTerms.filter((term) => description.includes(term));
 			const matchedTags = wantedTags.filter((tag) => actualTags.has(tag));
-			return { ...range, ranking: { matchedTerms, matchedTags, score: score(matchedTerms, matchedTags) } };
+			const relatedTags = wantedTags.flatMap((tag) => {
+				if (actualTags.has(tag)) return [];
+				const match = [...actualTags].find((actual) => relatedTagTerms.some(
+					(words) => words.some((word) => tag.includes(word)) && words.some((word) => actual.includes(word)),
+				));
+				return match ? [{ query: tag, indexed: match }] : [];
+			});
+			return { ...range, ranking: { matchedTerms, matchedTags, relatedTags, score: score(matchedTerms, matchedTags, relatedTags) } };
 		}).sort((a, b) => b.ranking.score - a.ranking.score || a.sourceIn - b.sourceIn);
 		const segmentTerms = [...new Set(ranges.flatMap(({ ranking }) => ranking.matchedTerms))];
 		const matchedTerms = [...new Set([...summaryTerms, ...segmentTerms])];
 		const matchedTags = [...new Set(ranges.flatMap(({ ranking }) => ranking.matchedTags))];
-		return { ...candidate, ranges, ranking: { summaryTerms, segmentTerms, matchedTags, score: score(matchedTerms, matchedTags) } };
+		const relatedTags = [...new Map(ranges.flatMap(({ ranking }) =>
+			ranking.relatedTags.map((match) => [match.query, match]),
+		)).values()].filter(({ query }) => !matchedTags.includes(query));
+		return { ...candidate, ranges, ranking: { summaryTerms, segmentTerms, matchedTags, relatedTags, score: score(matchedTerms, matchedTags, relatedTags) } };
 	}).sort((a, b) => b.ranking.score - a.ranking.score);
 }
 
@@ -373,7 +391,7 @@ async function openLibrary() {
 	}
 	async function selectSegment(body, projectId, signal, aiProfile) {
 		const scope = semanticScope(body, projectId);
-		const { segment, manuscript, copyRevision, contextSegments, window, replaceSource } = body;
+		const { segment, manuscript, copyRevision, contextSegments, window, replaceSource, usedSources = [], repair } = body;
 		const taskId = body.productionTaskId ?? scope.taskId;
 		if (typeof taskId !== "string" || !taskId.trim() || taskId.length > 256 ||
 			!Number.isSafeInteger(copyRevision) || copyRevision < 0 ||
@@ -391,6 +409,18 @@ async function openLibrary() {
 				target.tags.some((tag) => typeof tag !== "string" || !tag.trim())) ||
 			new Set(segment.targets.map(({ id }) => id)).size !== segment.targets.length ||
 			(contextSegments != null && (!Array.isArray(contextSegments) || contextSegments.length > 150)) ||
+			(!Array.isArray(usedSources) || usedSources.length > 1200 ||
+				usedSources.some((source) => !source ||
+					typeof source.assetId !== "string" || !source.assetId.trim() ||
+					typeof source.segmentId !== "string" || !source.segmentId.trim() || source.segmentId === segment.id ||
+					typeof source.sourceFingerprint !== "string" ||
+					!Number.isFinite(source.sourceIn) || source.sourceIn < 0 ||
+					!Number.isFinite(source.sourceOut) || source.sourceOut <= source.sourceIn)) ||
+			(repair != null && (typeof repair.reason !== "string" || repair.reason.length > 1000 ||
+				!Array.isArray(repair.cues) || repair.cues.length > 100 ||
+				repair.cues.some((cue) => !cue || !segment.targets.some(({ id }) => id === cue.targetId) ||
+					!Number.isFinite(cue.startSec) || cue.startSec < 0 ||
+					!Number.isFinite(cue.endSec) || cue.endSec <= cue.startSec))) ||
 			(window != null && (!Number.isFinite(window.startSec) || !Number.isFinite(window.endSec) || window.startSec < 0 || window.endSec <= window.startSec ||
 				(window.basis != null && !["estimated", "audio-aligned"].includes(window.basis)))) ||
 			(replaceSource != null && (typeof replaceSource.assetId !== "string" || !replaceSource.assetId.trim() ||
@@ -404,11 +434,11 @@ async function openLibrary() {
 		try {
 			const skill = activateDialogueSkill("clip-selection", "v3.2");
 			const profile = await media.execute(library, "getMediaProfile", {}, { aiProfile });
-			const inputHash = createHash("sha256").update(JSON.stringify([scope, copyRevision, manuscript, segment, contextSegments, window, replaceSource,
+			const inputHash = createHash("sha256").update(JSON.stringify([scope, copyRevision, manuscript, segment, contextSegments, window, replaceSource, usedSources, repair,
 				skill.version, skill.body, profile.modelId, profile.aiRevision])).digest("hex");
 			const past = loadSemanticSelection.get(...key, inputHash);
 			const result = await selectSemanticSegment({
-				scope: { projectId, taskId, copyRevision }, segment, manuscript, contextSegments, window, replaceSource, signal, skill,
+				scope: { projectId, taskId, copyRevision }, segment, manuscript, contextSegments, window, replaceSource, usedSources, repair, signal, skill,
 				prior: past ? JSON.parse(past.receipt) : undefined,
 				checkpoint: (receipt) => saveSemanticSelection.run(...key, inputHash, JSON.stringify(receipt)),
 				search: ({ terms, tags, signal }) => command("clip_search", { ...scope, terms, tags }, projectId, signal),

@@ -15,12 +15,17 @@ import {
 import {
 	SEMANTIC_CUT_FORMAT,
 	validateSemanticArrangement,
+	validateDistinctSemanticSources,
 	type SemanticArrangement,
 	type SemanticVideoVersion,
 	type TimelineWindow,
 	type VerifiedPicture,
 } from "../../../../../rust/ad-script/semantic-cut";
-import { validateSemanticReady } from "../../../../../rust/ad-script/semantic-timeline";
+import {
+	validateContinuousSemanticFootage,
+	validateSemanticCuePlacement,
+	validateSemanticReady,
+} from "../../../../../rust/ad-script/semantic-timeline";
 import { canonical } from "../../../../../rust/ad-script/tool-registry";
 import { canvasSceneIds, sameRenderSettings } from "./index";
 import { checkProject } from "./media";
@@ -570,6 +575,13 @@ async function writeSemanticRevision(input: PublishRevision) {
 	} = input;
 	signal?.throwIfAborted();
 	validateSemanticArrangement(arrangement);
+	if (kind === "edit") {
+		validateDistinctSemanticSources(arrangement.segments.map(({ selection }) => selection));
+		if (source.arrangement.continuousFootage) {
+			validateContinuousSemanticFootage(arrangement);
+			validateSemanticCuePlacement(arrangement);
+		}
+	}
 	validateSemanticReady({
 		...arrangement,
 		selections: arrangement.segments.map(({ selection }) => selection),

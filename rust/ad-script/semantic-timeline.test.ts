@@ -6,6 +6,7 @@ import type {
 	SemanticSegment,
 	VerifiedPicture,
 } from "./semantic-cut";
+import { countSubtitleCharacters } from "./semantic-cut";
 import {
 	assembleSemanticTimeline,
 	type SemanticCaptionPlan,
@@ -24,16 +25,16 @@ const food = [
 	"处理鸡肉、鱼蟹这些食材也更顺手。",
 ];
 
-function picture(id: string, targetId: string, sourceIn = 4): VerifiedPicture {
+function picture(id: string, targetId: string, sourceIn = 4, length = 1): VerifiedPicture {
 	const source = {
 		clipId: id + "-clip",
 		assetId: id + "-asset",
 		sourceName: id + ".mp4",
 		skuId: "sku",
-		sourceFingerprint: "fingerprint",
+		sourceFingerprint: id + "-fingerprint",
 		publishedRunId: "pub",
 		sourceIn,
-		sourceOut: sourceIn + 1,
+		sourceOut: sourceIn + length,
 	};
 	return {
 		id,
@@ -94,9 +95,9 @@ function fixture(): SemanticTimelineInput & {
 		}),
 	);
 	const pictures = [
-		[picture("全貌", "target-0"), picture("近景", "target-0", 8)],
-		[],
-		[picture("剪蟹", "target-2", 2)],
+		[picture("全貌", "target-0", 4, 1.4), picture("近景", "target-0", 8, 22 / 6 - 1.4)],
+		[picture("同款外观", "target-1", 4, countSubtitleCharacters(groups[1].join("")) / 6)],
+		[picture("剪蟹", "target-2", 2, 34 / 6)],
 	];
 	const selections: SegmentSelection[] = segments.map(
 		({ id, criteriaRevision, targets }, index) => ({
@@ -109,7 +110,7 @@ function fixture(): SemanticTimelineInput & {
 			pictures: pictures[index],
 			coverage: [
 				index === 1
-					? { targetId: targets[0].id, status: "missing", detail: "找不到弹簧" }
+					? { targetId: targets[0].id, status: "partial", detail: "找不到弹簧", pictureIds: ["同款外观"] }
 					: {
 							targetId: targets[0].id,
 							status: "covered",
@@ -133,7 +134,7 @@ function fixture(): SemanticTimelineInput & {
 	};
 }
 
-test("推荐段和剪食材段分别保留 3 卡、4 卡，按 6 字/秒计算，缺画面段仍保留原文字幕和时窗", () => {
+test("推荐段和剪食材段分别保留 3 卡、4 卡，画面连续的语义待补段仍保留原文", () => {
 	const arrangement = assembleSemanticTimeline(fixture());
 	const [intro, missing, demo] = arrangement.segments;
 	expect(intro.subtitles.map(({ timeline }) => timeline)).toEqual([
@@ -141,13 +142,12 @@ test("推荐段和剪食材段分别保留 3 卡、4 卡，按 6 字/秒计算�
 		{ startSec: 1.5, endSec: 17 / 6 },
 		{ startSec: 17 / 6, endSec: 22 / 6 },
 	]);
-	expect(intro.pictures.map(({ timeline }) => timeline.startSec)).toEqual([
-		0, 1.4,
-	]);
+	expect(intro.pictures[0].timeline.startSec).toBe(0);
+	expect(intro.pictures[1].timeline.startSec).toBeCloseTo(1.4);
 	expect(intro.selection.pictures.map(({ source }) => source.sourceIn)).toEqual(
 		[4, 8],
 	);
-	expect(missing.pictures).toEqual([]);
+	expect(missing.pictures).toHaveLength(1);
 	expect(missing.subtitles).toHaveLength(1);
 	expect(missing.text).toContain("。\n");
 	expect(demo.timeline.startSec).toBe(missing.timeline.endSec);
@@ -201,33 +201,35 @@ test("已有配音按可靠时码保留字幕位置，缺时码、证据超窗�
 			durationConstraint: { kind: "maximum", seconds: 2 },
 		}),
 	).toThrow("至多2 秒");
-	input.selections[0].pictureOffsets![1].startSec = 3;
+	input.selections[0].pictures[1].source.sourceOut += 0.333333333;
 	expect(() => assembleSemanticTimeline({
 		...input,
 		hasNarration: true,
 		audioAlignment: alignment,
 	})).toThrow("超出配音时间窗 0.333 秒");
-	expect(() => assembleSemanticTimeline(input)).toThrow(
-		"超出估算时间窗 0.333 秒",
-	);
+	expect(assembleSemanticTimeline(input).segments[0].timeline.endSec).toBeCloseTo(4);
 });
 
-test("无配音估时接纳两位小数舍入，仍拒绝实际超窗", () => {
+test("无配音拒绝尾部和中间空档，允许完整画面延长并顺延后段", () => {
 	const input = fixture();
 	const estimate = 22 / 6;
-	input.selections[0].pictureOffsets![1].startSec = 2.67;
+	const second = input.selections[0].pictures[1];
+	input.selections[0].pictureOffsets![1].startSec += 0.3;
+	expect(() => assembleSemanticTimeline(input)).toThrow("缺少连续画面");
+	input.selections[0].pictureOffsets![1].startSec = 1.4;
+	second.source.sourceOut -= 0.3;
+	expect(() => assembleSemanticTimeline(input)).toThrow("缺少连续画面");
+	second.source.sourceOut += 0.6;
 	const [intro, next] = assembleSemanticTimeline(input).segments;
-	expect(intro.timeline.endSec).toBe(3.67);
-	expect(intro.pictures[1].timeline.endSec).toBe(3.67);
-	expect(intro.selection.pictures[1].source.sourceOut).toBe(9);
+	expect(intro.timeline.endSec).toBeCloseTo(estimate + 0.3);
+	expect(intro.pictures[1].timeline.endSec).toBe(intro.timeline.endSec);
 	expect(intro.subtitles.at(-1)!.timeline.endSec).toBe(estimate);
-	expect(next.timeline.startSec).toBe(3.67);
-	input.selections[0].pictureOffsets![1].startSec = 3;
-	expect(() => assembleSemanticTimeline(input)).toThrow("超出估算时间窗 0.333 秒");
+	expect(next.timeline.startSec).toBe(intro.timeline.endSec);
 });
 
 test("技术中断和确认无片不可能生成，待补段可生成，原文空白和识别字符串不被吞掉", () => {
 	const interrupted = fixture();
+	interrupted.selections[1].pictures = [];
 	interrupted.selections[1].coverage = [
 		{
 			targetId: "target-1",
@@ -252,6 +254,43 @@ test("技术中断和确认无片不可能生成，待补段可生成，原文�
 	const truncated = fixture();
 	truncated.captions[1].ranges[0].end -= 1;
 	expect(() => assembleSemanticTimeline(truncated)).toThrow("未连续覆盖原文");
+});
+
+test("跨文案段禁止重复原片内容，独立区间仍可采用", () => {
+	const input = fixture();
+	const first = input.selections[0].pictures[0];
+	const third = input.selections[2].pictures[0];
+	third.source.sourceFingerprint = first.source.sourceFingerprint;
+	const duration = third.source.sourceOut - third.source.sourceIn;
+	third.source.sourceIn = first.source.sourceIn;
+	third.source.sourceOut = third.source.sourceIn + duration;
+	third.evidence[0].frameAtSec = third.source.sourceIn + 0.1;
+	expect(() => assembleSemanticTimeline(input)).toThrow("重用了同一原片");
+	third.source.sourceIn = first.source.sourceOut;
+	third.source.sourceOut = third.source.sourceIn + duration;
+	third.evidence[0].frameAtSec = third.source.sourceIn + 0.1;
+	expect(() => assembleSemanticTimeline(input)).not.toThrow();
+});
+
+test("声称已覆盖的镜头必须出现在该项原文对应的字幕窗", () => {
+	const input = fixture();
+	const intro = input.segments[0];
+	intro.targets[0].quote = recommendation[2];
+	const second = {
+		id: "target-other",
+		description: "展示全貌",
+		level: "support" as const,
+		tags: [],
+	};
+	intro.targets.push(second);
+	input.selections[0].pictures[1].targetIds = [second.id];
+	input.selections[0].coverage = [
+		{ targetId: intro.targets[0].id, status: "covered", pictureIds: ["全貌"] },
+		{ targetId: second.id, status: "covered", pictureIds: ["近景"] },
+	];
+	expect(() => assembleSemanticTimeline(input)).toThrow("未放到对应字幕");
+	intro.targets[0].quote = recommendation[0];
+	expect(() => assembleSemanticTimeline(input)).not.toThrow();
 });
 
 test("时间线生成工具按语义编排资源和原始用户授权分派，旧分镜调用保持可用", () => {

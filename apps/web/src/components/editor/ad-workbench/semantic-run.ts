@@ -14,10 +14,14 @@ import { storageService } from "@/services/storage/service";
 import {
 	assembleSemanticTimeline,
 	estimateSemanticSegmentSeconds,
+	semanticTargetCueWindows,
+	SemanticTimelineError,
 	type SemanticCaptionPlan,
 } from "../../../../../../rust/ad-script/semantic-timeline";
 import {
 	SEMANTIC_CUT_FORMAT,
+	countSubtitleCharacters,
+	usedSemanticSources,
 	validateSegmentSelection,
 	type SegmentSelection,
 } from "../../../../../../rust/ad-script/semantic-cut";
@@ -229,8 +233,7 @@ export async function executeSemanticRun({
 		);
 		const selections: SegmentSelection[] = [];
 		let endSec = 0;
-		for (const [index, segment] of segments.entries()) {
-			signal.throwIfAborted();
+		const windows = segments.map((segment, index) => {
 			const estimatedSeconds = estimateSemanticSegmentSeconds(segment);
 			if (!Number.isFinite(estimatedSeconds) || estimatedSeconds <= 0)
 				throw new Error(`第 ${index + 1} 段缺少可用的原文估时。请核对采用稿。`);
@@ -240,6 +243,17 @@ export async function executeSemanticRun({
 				basis: "estimated",
 			};
 			endSec = window.endSec;
+			return { window, estimatedSeconds };
+		});
+
+		const searchSegment = async (
+			index: number,
+			otherSelections: SegmentSelection[],
+			repair?: { reason: string; cues: ReturnType<typeof semanticTargetCueWindows> },
+		) => {
+			signal.throwIfAborted();
+			const segment = segments[index];
+			const { window, estimatedSeconds } = windows[index];
 			status(`正在核对第 ${index + 1}/${segments.length} 段画面…`);
 			const reply = await api.command<{
 				selection: SegmentSelection;
@@ -258,6 +272,8 @@ export async function executeSemanticRun({
 					manuscript: copy.text,
 					segment: { ...segment, estimatedSeconds },
 					window,
+					repair,
+					usedSources: usedSemanticSources(otherSelections),
 					contextSegments: segments.filter(({ id }) =>
 						segment.contextSegmentIds?.includes(id),
 					),
@@ -271,22 +287,27 @@ export async function executeSemanticRun({
 				{ projectId, taskId, copy },
 				segment,
 			);
-			selections.push(reply.selection);
+
 			if (!reply.invalidated) prior.set(segment.id, reply.selection);
 			run.selections = [...prior.values()];
+			const previousTrace = run.selectionTraces?.[segment.id];
 			run.selectionTraces = {
 				...run.selectionTraces,
 				[segment.id]: {
 					skillVersion: reply.skillVersion,
 					mediaModel: reply.mediaModel,
 					trace: reply.trace,
+					...(repair && { repair, previousTrace }),
 				},
 			};
 			await saveSemanticRun(run);
 			await event(
 				`N4 v${reply.skillVersion}，第 ${index + 1} 段：${reply.selection.pictures.length} 条实帧核对区间`,
 			);
-		}
+			return reply.selection;
+		};
+		for (const index of segments.keys())
+			selections.push(await searchSegment(index, selections));
 		const incomplete = selections.flatMap(({ coverage }, index) =>
 			coverage.flatMap((item) =>
 				item.status === "blocked"
@@ -340,10 +361,39 @@ export async function executeSemanticRun({
 			throw new Error(
 				"查片与字幕编排使用的 N4 版本不一致。请按新版规则重新生成。",
 			);
-		run.arrangement = assembleSemanticTimeline({
-			...input,
-			captions: plan.captions,
-		});
+		const repaired = new Set<number>();
+		for (;;) {
+			try {
+				run.arrangement = assembleSemanticTimeline({ ...input, captions: plan.captions });
+				break;
+			} catch (cause) {
+				if (!(cause instanceof SemanticTimelineError) ||
+					!["FOOTAGE_GAP", "CUE_MISMATCH"].includes(cause.code)) throw cause;
+				const index = segments.findIndex(({ targets }) =>
+					targets.some(({ id }) => cause.targetIds.includes(id)));
+				if (index < 0 || repaired.has(index)) throw cause;
+				repaired.add(index);
+				const aligned = narration?.audioAlignment[index];
+				let elapsed = 0;
+				const timing = plan.captions[index].ranges.map((range, cardIndex) => {
+					if (aligned) {
+						const { timeline } = aligned.subtitles[cardIndex];
+						return { range, timeline: {
+							startSec: timeline.startSec - aligned.timeline.startSec,
+							endSec: timeline.endSec - aligned.timeline.startSec,
+						} };
+					}
+					const startSec = elapsed / 6;
+					elapsed += countSubtitleCharacters(copy.text.slice(range.start, range.end));
+					return { range, timeline: { startSec, endSec: elapsed / 6 } };
+				});
+				await event(cause.message);
+				selections[index] = await searchSegment(
+					index, selections.filter((_, other) => other !== index),
+					{ reason: cause.message, cues: semanticTargetCueWindows(segments[index], timing) },
+				);
+			}
+		}
 		run.narrationFingerprint = narration?.fingerprint;
 		await saveSemanticRun(run);
 		await event(`N4 v${plan.skill.version}，已核对原文字幕及成片时间`);

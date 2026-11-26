@@ -1,5 +1,6 @@
 import type { AdoptedCopy, CopyVisualNeed } from "./copy";
 import type { ChosenRange, SelectionFrame } from "./types";
+import { sourceWindowsOverlap } from "./semantic-window.mjs";
 
 export const SEMANTIC_CUT_FORMAT = "semantic-cut-v1";
 
@@ -23,6 +24,8 @@ export interface PictureTarget {
 	description: string;
 	level: "must" | "support" | "flexible";
 	tags: string[];
+	/** Verbatim, uniquely located text inside its semantic segment. */
+	quote?: string;
 	visualNeedIndices?: number[];
 }
 
@@ -74,6 +77,36 @@ export interface SegmentSelection {
 	coverage: TargetCoverage[];
 }
 
+export type UsedSemanticSource = Pick<
+	ChosenRange,
+	"assetId" | "sourceFingerprint" | "sourceIn" | "sourceOut"
+> & { segmentId: string };
+
+export function usedSemanticSources(
+	selections: readonly SegmentSelection[],
+	exceptSegmentId?: string,
+): UsedSemanticSource[] {
+	return selections
+		.filter(({ segmentId }) => segmentId !== exceptSegmentId)
+		.flatMap(({ segmentId, pictures }) =>
+			pictures.map(({ source: { assetId, sourceFingerprint, sourceIn, sourceOut } }) => ({
+				segmentId, assetId, sourceFingerprint, sourceIn, sourceOut,
+			})),
+		);
+}
+
+export function validateDistinctSemanticSources(selections: readonly SegmentSelection[]) {
+	const inspected: UsedSemanticSource[] = [];
+	for (const source of usedSemanticSources(selections)) {
+		const conflict = inspected.find(
+			(prior) => prior.segmentId !== source.segmentId && sourceWindowsOverlap(prior, source),
+		);
+		if (conflict)
+			throw new Error(`文案段 ${source.segmentId} 与 ${conflict.segmentId} 重用了同一原片的重叠区间，请另选片段。`);
+		inspected.push(source);
+	}
+}
+
 export interface SubtitlePlacement {
 	range: CopyRange;
 	timeline: TimelineWindow;
@@ -97,6 +130,7 @@ export interface SemanticArrangement {
 	revision: number;
 	copy: SemanticCopy;
 	segments: ArrangedSegment[];
+	continuousFootage?: true;
 }
 
 export interface SemanticVideoVersion<Snapshot> {

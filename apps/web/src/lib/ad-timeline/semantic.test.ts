@@ -61,10 +61,12 @@ function fixture() {
 		id,
 		targetId,
 		start,
+		duration = 0.5,
 	}: {
 		id: string;
 		targetId: string;
 		start: number;
+		duration?: number;
 	}): VerifiedPicture => ({
 		id,
 		source: {
@@ -73,9 +75,9 @@ function fixture() {
 			skuId: copy.skuId,
 			publishedRunId: "pub",
 			sourceName: `${id}.mp4`,
-			sourceFingerprint: "hash",
+			sourceFingerprint: `hash-${id}`,
 			sourceIn: start,
-			sourceOut: start + 0.5,
+			sourceOut: start + duration,
 		},
 		description: `可见 ${id}`,
 		reason: "原片实帧",
@@ -94,10 +96,10 @@ function fixture() {
 	const sourcePictures = [
 		[
 			picture({ id: "a", targetId: "target0", start: 1 }),
-			picture({ id: "b", targetId: "target0", start: 2 }),
+			picture({ id: "b", targetId: "target0", start: 2, duration: 1.5 }),
 		],
-		[],
-		[picture({ id: "c", targetId: "target2", start: 0.5 })],
+		[picture({ id: "d", targetId: "target1", start: 0.5, duration: 2 })],
+		[picture({ id: "c", targetId: "target2", start: 0.5, duration: 2 })],
 	];
 	const selections: SegmentSelection[] = segments.map((segment, index) => ({
 		projectId,
@@ -108,13 +110,11 @@ function fixture() {
 		publishRevision: "test-published",
 		pictures: sourcePictures[index],
 		coverage: [
-			index === 1
-				? { targetId: "target1", status: "missing", detail: "已查完，无匹配" }
-				: {
-						targetId: segment.targets[0].id,
-						status: "covered",
-						pictureIds: sourcePictures[index].map(({ id }) => id),
-					},
+			{
+				targetId: segment.targets[0].id,
+				status: "covered",
+				pictureIds: sourcePictures[index].map(({ id }) => id),
+			},
 		],
 	}));
 	const arrangement = assembleSemanticTimeline({
@@ -264,7 +264,7 @@ describe("native semantic timeline", () => {
 		expect(receipt).toEqual(joined);
 		expect(save).toHaveBeenCalledTimes(1);
 		const scene = saved()[1];
-		expect(scene.tracks.main.elements).toHaveLength(3);
+		expect(scene.tracks.main.elements).toHaveLength(4);
 		expect(scene.tracks.overlay[0].type).toBe("text");
 		const persisted = readSemanticTimeline({
 			scene,
@@ -279,11 +279,11 @@ describe("native semantic timeline", () => {
 			persisted.segmentElements[0].pictures.map(({ source }) => source),
 		).toEqual([
 			expect.objectContaining({ sourceName: "a.mp4", sourceIn: 1, sourceOut: 1.5 }),
-			expect.objectContaining({ sourceName: "b.mp4", sourceIn: 2, sourceOut: 2.5 }),
+			expect.objectContaining({ sourceName: "b.mp4", sourceIn: 2, sourceOut: 3.5 }),
 		]);
-		expect(persisted.segmentElements[1].pictures).toEqual([]);
+		expect(persisted.segmentElements[1].pictures).toHaveLength(1);
 		expect(persisted.segmentElements[2].pictures[0].timeline.startSec).toEqual(
-			persisted.segmentElements[1].subtitles[0].timeline.endSec,
+			persisted.segmentElements[1].pictures[0].timeline.endSec,
 		);
 		const replay = await generateSemanticTimeline(write);
 		expect(replay).toEqual(receipt);
@@ -331,15 +331,35 @@ describe("native semantic timeline", () => {
 
 	test("fixed replacement and gap insertion preserve original elements, captions and manual overlays", async () => {
 		const { write, save, saved, assets, picture, current } = fixture();
-		const v1 = await generateSemanticTimeline(write);
+		const generated = await generateSemanticTimeline(write);
+		const legacy = structuredClone(write.arrangement);
+		delete legacy.continuousFootage;
+		const missingSegment = legacy.segments[1];
+		const missing = generated.segmentElements[1].pictures[0];
+		missingSegment.pictures = [];
+		missingSegment.selection.pictures = [];
+		missingSegment.selection.coverage = [
+			{ targetId: "target1", status: "missing", detail: "旧版本缺素材" },
+		];
+		const live = structuredClone(current()[1]);
+		live.tracks.main.elements = live.tracks.main.elements.filter(
+			({ id }) => id !== missing.elementId,
+		);
+		const marker = live.tracks.main.adSemanticGeneration;
+		if (!marker) throw new Error("fixture generation marker");
+		marker.revision = timelineRevision(live.tracks);
+		const v1 = readSemanticTimeline({
+			scene: live,
+			arrangement: legacy,
+			operationId: write.operationId,
+		});
 		const source = savedVersion({
 			receipt: v1,
-			scene: saved()[1],
-			arrangement: write.arrangement,
+			scene: live,
+			arrangement: legacy,
 			number: 1,
 		});
 		const { editor } = write;
-		const live = structuredClone(current()[1]);
 		const overlay = buildTextElement({
 			startTime: ZERO_MEDIA_TIME,
 			raw: { name: "制作说明", params: { content: "备注" }, duration: mediaTime({ ticks: 1 }) },
@@ -392,7 +412,7 @@ describe("native semantic timeline", () => {
 				endSec: 60 / TICKS_PER_SECOND,
 			},
 		});
-		const plan = structuredClone(write.arrangement);
+		const plan = structuredClone(legacy);
 		plan.revision++;
 		const segment = plan.segments[0];
 		const newPicture = picture({ id: "a", targetId: "target0", start: 4 });
@@ -506,7 +526,7 @@ describe("native semantic timeline", () => {
 		);
 		expect(inspect).toHaveBeenCalledTimes(2);
 		const unsafe = structuredClone(plan);
-		unsafe.segments[0].pictures[1].timeline = { startSec: 0.6, endSec: 1.1 };
+		unsafe.segments[0].selection.pictures[1].description = "另一条已采用画面被修改";
 		await expect(
 			publishSemanticRevision({
 				...args,

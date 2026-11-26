@@ -6,6 +6,7 @@ import {
 	countSubtitleCharacters,
 	SEMANTIC_CUT_FORMAT,
 	validCopyRange,
+	validateDistinctSemanticSources,
 	validateSegmentSelection,
 	validateSemanticArrangement,
 	validateSemanticSegments,
@@ -17,7 +18,6 @@ import {
 	type SubtitlePlacement,
 	type TimelineWindow,
 } from "./semantic-cut";
-import { estimatedPictureDurationLimit } from "./semantic-window.mjs";
 
 export interface SemanticTimelineInput extends Pick<
 	SemanticArrangement,
@@ -52,11 +52,81 @@ export class SemanticTimelineError extends Error {
 			| "CAPTION_RANGE"
 			| "NARRATION_ALIGNMENT_REQUIRED"
 			| "WINDOW_CONFLICT"
+			| "CUE_MISMATCH"
+			| "FOOTAGE_GAP"
 			| "DURATION_CONFLICT",
 		message: string,
 		readonly targetIds: string[] = [],
 	) {
 		super(message);
+	}
+}
+
+export function semanticTargetCueWindows(
+	segment: SemanticSegment,
+	subtitles: SubtitlePlacement[],
+): ({ targetId: string } & TimelineWindow)[] {
+	return segment.targets.flatMap(({ id, quote }) => {
+		if (!quote) return [];
+		const relative = segment.text.indexOf(quote);
+		if (relative < 0 || segment.text.indexOf(quote, relative + 1) >= 0) return [];
+		const start = segment.range.start + relative;
+		const matching = subtitles.filter(({ range }) =>
+			range.start < start + quote.length && range.end > start,
+		);
+		return matching.length ? [{
+			targetId: id,
+			startSec: matching[0].timeline.startSec,
+			endSec: matching.at(-1)!.timeline.endSec,
+		}] : [];
+	});
+}
+
+export function validateSemanticCuePlacement(arrangement: SemanticArrangement) {
+	for (const segment of arrangement.segments) {
+		for (const cue of semanticTargetCueWindows(segment, segment.subtitles)) {
+			const covered = segment.selection.coverage.find(
+				(item) => item.targetId === cue.targetId && item.status === "covered",
+			);
+			if (covered?.status !== "covered") continue;
+			if (segment.pictures.some(({ pictureId, timeline }) =>
+				covered.pictureIds.includes(pictureId) &&
+				Math.min(timeline.endSec, cue.endSec) - Math.max(timeline.startSec, cue.startSec) > 1e-8,
+			)) continue;
+			throw new SemanticTimelineError(
+				"CUE_MISMATCH",
+				`文案段 ${segment.id} 声明已覆盖的画面未放到对应字幕 ${+cue.startSec.toFixed(3)}–${+cue.endSec.toFixed(3)} 秒，请重排或重查。`,
+				[cue.targetId],
+			);
+		}
+	}
+}
+
+export function validateContinuousSemanticFootage(arrangement: SemanticArrangement) {
+	let previousEnd = 0;
+	for (const segment of arrangement.segments) {
+		if (segment.timeline.basis === "audio-aligned") {
+			previousEnd = segment.timeline.endSec;
+			continue;
+		}
+		const fail = (start: number, end: number) => {
+			throw new SemanticTimelineError(
+				"FOOTAGE_GAP",
+				`文案段 ${segment.id} 在 ${+start.toFixed(3)}–${+end.toFixed(3)} 秒缺少连续画面，请补镜或重查。`,
+				segment.targets.map(({ id }) => id),
+			);
+		};
+		let cursor = previousEnd;
+		for (const { timeline } of segment.pictures) {
+			if (timeline.startSec > cursor + 1e-8) fail(cursor, timeline.startSec);
+			cursor = timeline.endSec;
+		}
+		const requiredEnd = Math.max(
+			segment.timeline.endSec,
+			segment.timeline.startSec + estimateSemanticSegmentSeconds(segment),
+		);
+		if (cursor < requiredEnd - 1e-8) fail(cursor, requiredEnd);
+		previousEnd = segment.timeline.endSec;
 	}
 }
 
@@ -107,6 +177,7 @@ export function assembleSemanticTimeline(
 	input: SemanticTimelineInput & { captions: SemanticCaptionPlan[] },
 ): SemanticArrangement {
 	validateSemanticReady(input);
+	validateDistinctSemanticSources(input.selections);
 	const {
 		projectId,
 		taskId,
@@ -196,9 +267,7 @@ export function assembleSemanticTimeline(
 					endSec: segmentStart + estimatedSeconds,
 					basis: "estimated",
 				};
-		const latestPictureEnd = aligned
-			? timeline.endSec
-			: segmentStart + estimatedPictureDurationLimit(estimatedSeconds);
+		const latestPictureEnd = aligned?.timeline.endSec ?? Infinity;
 		const proposed = selection.pictureOffsets;
 		if (proposed && proposed.length !== selection.pictures.length)
 			throw new SemanticTimelineError(
@@ -263,7 +332,10 @@ export function assembleSemanticTimeline(
 		revision,
 		copy,
 		segments,
+		continuousFootage: true,
 	} as const;
 	validateSemanticArrangement(arrangement);
+	validateContinuousSemanticFootage(arrangement);
+	validateSemanticCuePlacement(arrangement);
 	return arrangement;
 }

@@ -9,6 +9,7 @@ import {
 
 const targetFields = {
 	description: { type: "string" },
+	quote: { type: ["string", "null"] },
 	level: { type: "string", enum: ["must", "support", "flexible"] },
 	tags: { type: "array", items: { type: "string" } },
 };
@@ -150,7 +151,7 @@ export function readSemanticCopy(
 			meaning: string(row.meaning),
 			...(contextSegmentIds?.length ? { contextSegmentIds } : {}),
 			targets: targets.map((value, index): PictureTarget => {
-				const { description, level, tags } = record(value);
+				const { description, level, tags, quote } = record(value);
 				if (
 					(level !== "must" && level !== "support" && level !== "flexible") ||
 					!Array.isArray(tags) ||
@@ -159,11 +160,15 @@ export function readSemanticCopy(
 					throw new Error(
 						`文案段 ${id} 的画面目标使用了无效档位或目录外标签。`,
 					);
+				const quoteStart = typeof quote === "string" && quote.trim() ? text.indexOf(quote) : -1;
+				if (quote != null && (typeof quote !== "string" || quoteStart < 0 || text.indexOf(quote, quoteStart + 1) >= 0))
+					throw new Error(`文案段 ${id} 的画面目标引用需要能唯一定位到段内原文。`);
 				return {
 					id: `${id}:target:${index + 1}`,
 					description: string(description),
 					level,
 					tags,
+					...(typeof quote === "string" && { quote }),
 				};
 			}),
 		});

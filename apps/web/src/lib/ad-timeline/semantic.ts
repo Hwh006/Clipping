@@ -12,6 +12,7 @@ import { generateUUID } from "@/utils/id";
 import { TICKS_PER_SECOND } from "@/wasm";
 import {
 	validateSemanticArrangement,
+	validateDistinctSemanticSources,
 	type SemanticArrangement,
 	type SemanticVideoVersion,
 } from "../../../../../rust/ad-script/semantic-cut";
@@ -19,7 +20,11 @@ import {
 	durationConflict,
 	type DurationConstraint,
 } from "../../../../../rust/ad-script/duration-constraint";
-import { validateSemanticReady } from "../../../../../rust/ad-script/semantic-timeline";
+import {
+	validateContinuousSemanticFootage,
+	validateSemanticCuePlacement,
+	validateSemanticReady,
+} from "../../../../../rust/ad-script/semantic-timeline";
 import { publishAdTimeline } from "./index";
 import { checkProject } from "./media";
 import {
@@ -299,6 +304,9 @@ async function writeSemanticTimeline({
 }: GenerateSemanticTimelineInput) {
 	signal?.throwIfAborted();
 	validateSemanticArrangement(arrangement);
+	validateDistinctSemanticSources(arrangement.segments.map(({ selection }) => selection));
+	validateContinuousSemanticFootage(arrangement);
+	validateSemanticCuePlacement(arrangement);
 	validateSemanticReady({
 		...arrangement,
 		selections: arrangement.segments.map(({ selection }) => selection),

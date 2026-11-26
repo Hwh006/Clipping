@@ -9,9 +9,11 @@ import { timelineRevision } from "@/lib/ad-timeline/receipt";
 import { storageService } from "@/services/storage/service";
 import {
 	SEMANTIC_CUT_FORMAT,
+	usedSemanticSources,
 	type SemanticSegment,
 	type SegmentSelection,
 	type TimelineWindow,
+	type UsedSemanticSource,
 } from "../../../../../../rust/ad-script/semantic-cut";
 import {
 	assembleSemanticCopyEdit,
@@ -51,6 +53,7 @@ async function scopedSelection({
 	signal,
 	window,
 	replaceSource,
+	usedSources,
 }: {
 	run: SemanticRun;
 	manuscript: string;
@@ -58,6 +61,7 @@ async function scopedSelection({
 	copyRevision: number;
 	signal: AbortSignal;
 	window?: TimelineWindow;
+	usedSources: UsedSemanticSource[];
 	replaceSource?: { assetId: string; sourceIn: number; sourceOut: number };
 }) {
 	const receipt = await api.command<{
@@ -77,6 +81,7 @@ async function scopedSelection({
 			segment,
 			window,
 			replaceSource,
+			usedSources,
 		},
 	});
 	if (run.n4SkillVersion && run.n4SkillVersion !== receipt.skillVersion)
@@ -179,6 +184,12 @@ async function prepareCopyEdit({
 				copyRevision: revision.copy.revision,
 				signal,
 				window,
+				usedSources: usedSemanticSources([
+					...baseline.arrangement.segments
+						.filter(({ id }) => !results.some(({ segmentId }) => segmentId === id))
+						.map(({ selection }) => selection),
+					...results,
+				], segment.id),
 			}),
 		);
 	}
@@ -300,6 +311,9 @@ async function preparePictureEdit({
 				manuscript: baseline.arrangement.copy.text,
 				copyRevision: baseline.arrangement.copy.revision,
 				signal,
+				usedSources: usedSemanticSources(
+					baseline.arrangement.segments.map(({ selection }) => selection), segment.id,
+				),
 				replaceSource:
 					requestedSeconds === undefined ? replaced?.source : undefined,
 			});

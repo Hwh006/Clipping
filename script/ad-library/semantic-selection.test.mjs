@@ -193,6 +193,31 @@ test("段内逐项查证，跨索引连续区间和第二条原片同时保留�
 	);
 });
 
+test("已占用源区间需要换选段，相接的独立区间可继续采用", async () => {
+	const asset = candidate("shared");
+	const steps = [
+		read(asset, [0.5, 1.5, 2.5, 3.5]),
+		cover(pick(asset, [0, 1])),
+		cover({ ...pick(asset, [2, 3]), sourceIn: 2, sourceOut: 4 }),
+	];
+	const result = await run({
+		segment: { ...segment, targets: [target("fish")] },
+		usedSources: [{
+			segmentId: "earlier",
+			assetId: "previous-import",
+			sourceFingerprint: "hash-shared",
+			sourceIn: 0,
+			sourceOut: 2,
+		}],
+		search: async () => publication([asset]),
+		decide: async () => steps.shift(),
+	});
+	assert.equal(result.selection.coverage[0].status, "covered");
+	assert.equal(result.selection.pictures[0].source.sourceIn, 2);
+	assert.equal(result.selection.pictures[0].source.sourceOut, 4);
+	assert.equal(result.trace.filter(({ tool }) => tool === "decision_validation").length, 1);
+});
+
 test("补抽前必须粗读，与采用范围同源且结果帧早于出点", async () => {
 	const chicken = candidate("chicken");
 	const crab = candidate("crab");
@@ -318,11 +343,11 @@ test("同段超估时只复核当前目标，保留已选画面及无法缩短�
 	}
 });
 
-test("估时窗允许两位小数舍入，无需重新问模型", async () => {
+test("无配音的估时是下限，保留长于估时的完整画面", async () => {
 	const chicken = candidate("chicken", undefined, true);
 	const steps = [
 		read(chicken),
-		cover({ ...pick(chicken, [0, 1], 0), sourceIn: 0, sourceOut: 3.67 }),
+		cover({ ...pick(chicken, [0, 1], 0), sourceIn: 0, sourceOut: 4 }),
 	];
 	const result = await run({
 		segment: { ...segment, targets: [target("chicken")] },
@@ -330,12 +355,13 @@ test("估时窗允许两位小数舍入，无需重新问模型", async () => {
 		search: async () => publication([chicken]),
 		decide: async ({ context }) => {
 			assert.equal(context.placementDurationSec, 22 / 6);
-			assert.equal(context.maxPlacementDurationSec, 3.67);
+			assert.equal(context.minPlacementDurationSec, 22 / 6);
+			assert.equal(context.maxPlacementDurationSec, null);
 			return steps.shift();
 		},
 	});
 	assert.equal(result.selection.coverage[0].status, "covered");
-	assert.equal(result.selection.pictures[0].source.sourceOut, 3.67);
+	assert.equal(result.selection.pictures[0].source.sourceOut, 4);
 	assert.deepEqual(result.selection.pictureOffsets, [{ pictureId: "picture-1", startSec: 0 }]);
 	assert.equal(result.trace.some(({ tool }) => tool === "placement_review"), false);
 });

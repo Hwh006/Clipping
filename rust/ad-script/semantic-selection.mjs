@@ -1,4 +1,4 @@
-import { estimatedPictureDurationLimit } from "./semantic-window.mjs";
+import { sourceWindowsOverlap } from "./semantic-window.mjs";
 
 const fields = {
 	action: { type: "string", enum: ["clip_search", "get_frames", "resolve"] },
@@ -9,6 +9,15 @@ const fields = {
 	supplement: { type: "boolean" },
 	outcome: { type: "string", enum: ["", "covered", "partial", "missing"] },
 	detail: { type: "string" },
+	candidateDecisions: {
+		type: "array",
+		items: object({
+			assetId: { type: "string" },
+			sourceIn: { type: "number" },
+			sourceOut: { type: "number" },
+			reason: { type: "string" },
+		}),
+	},
 	pictures: {
 		type: "array",
 		items: object({
@@ -33,10 +42,10 @@ function object(properties) {
 }
 
 const protocol = `当前轮只处理 activeTarget。已有相关候选时先读帧。候选不足时用 action=clip_search 提交简短可见线索 terms，由宿主沿用本目标标签和任务范围。
-候选的 N1 描述和索引段用于定位。命中动作后，沿同一原片对照命中点前后的实际画面，判断动作起点、过程及结果。N4 按实际画面自主确定 sourceIn/sourceOut，可在授权原片的连续可用范围内跨相邻索引段重剪。placementDurationSec 表示这段成片可用的秒数，为 null 时表示未提供。它限制画面时长和成片摆放位置。原片 8–14 秒的画面可放入 8 秒的成片段，采用时长为 6 秒。
-remainingPlacementSec 是扣除已核对画面后剩余的成片时长。同段还有其他目标时，为它们留出时间。缩短操作片段时，先减少完整的重复次数，或选择紧凑但具有相同阶段证据的完整动作。maxPlacementDurationSec 只计入估时换成两位小数时可能产生的舍入误差。
+候选的 N1 描述和索引段用于定位。命中动作后，沿同一原片对照前后实帧，再确定可跨相邻索引段的 sourceIn/sourceOut。minPlacementDurationSec 是无配音段的最低画面时长，需要更长时可保留完整动作。maxPlacementDurationSec 有值时是配音或既有编辑窗的上限。null 表示未限制该端。
+remainingPlacementSec 是以段窗计算的未覆盖时长参考。查询时给后续目标留位置，最后一个目标可用相容实帧补齐。采用区间连续放置，startOffsetSec 不能留下空档。没有必要的局部定位时填 null，由工作台连续顺排。usedSources 是其他文案段已占用的原片区间，采用区间不得和这些内容重叠。同一原片的其他无重叠区间可继续取帧和选用。
 选择 get_frames 时复制候选 assetId、publishedRunId 和 1–4 个有效原片时码。若相关的起手、操作或结果分布在相邻索引段，粗读各相关段的内部时码，确认它们是否属于同一次动作。向动作前后扩大已读范围时，用 supplement=false 继续读取原片，包括命中索引段之外。已粗读窗口内需要更密的帧时用 supplement=true。实际图片按 context.images 顺序提供，以 frameAtSec 判断实际时码。粗读可能返回请求时码之后的索引帧。若要看边界前的动作却读到了边界后的帧，请向前调取帧时码，或在已粗读窗口内用 supplement=true 读取。目标要求包含准备动作时，须看到动作起效之前的实帧再确认完整。
-以 resolve 返回当前目标的 covered、partial 或 missing。操作画面交 covered 前，在 reason 写明每次「起效前实帧 → 起效实帧」「完成前实帧 → 结果实帧」的实际时码与可见变化。缺相邻对照时继续读帧。covered/partial 交一条或多条按播放顺序排列的 pictures。evidenceIds 只填采用区间 [sourceIn, sourceOut) 内同一原片及发布版本的实帧 id，至少两个不同时刻，覆盖每个采用的索引段。出点须晚于最后引用帧的实际时码。用于比较的范围外前后帧留作上下文。partial 另填未覆盖详情。没有可用范围时提交 missing 加说明，仅可在核对过授权范围的可用候选后使用。宿主记录工具失败、预算和停止状态。startOffsetSec 表示相对本段起点的位置，暂不确定填 null。闲置字段使用空串、空数组或 false。`;
+repair 有值时，按 reason 修正空档或字幕错位，cues 是各目标相对本段起点的实际字幕时窗。以 resolve 返回当前目标的 covered、partial 或 missing。操作画面交 covered 前，在 reason 写明每次「起效前实帧 → 起效实帧」「完成前实帧 → 结果实帧」的实际时码与可见变化。缺相邻对照时继续读帧。covered/partial 交一条或多条按播放顺序排列的 pictures。evidenceIds 只填采用区间 [sourceIn, sourceOut) 内同一原片及发布版本的实帧 id，至少两个不同时刻，覆盖每个采用的索引段。出点须晚于最后引用帧的实际时码。用于比较的范围外前后帧留作上下文。partial 另填未覆盖详情。没有可用范围时提交 missing 加说明，仅可在核对过授权范围的可用候选后使用。candidateDecisions 记录看过但排除的重要候选及其时码和理由。宿主记录工具失败、预算和停止状态。startOffsetSec 表示相对本段起点的位置，暂不确定填 null。闲置字段使用空串、空数组或 false。`;
 
 const sameSource = (a, b) =>
 	a.assetId === b.assetId && a.publishedRunId === b.publishedRunId;
@@ -122,12 +131,13 @@ function scopedCandidates(index) {
 			durationSec,
 			summary,
 			ranges: ranges.map(
-				({ rangeId, sourceIn, sourceOut, description, tags }) => ({
+				({ rangeId, sourceIn, sourceOut, description, tags, ranking }) => ({
 					rangeId,
 					sourceIn,
 					sourceOut,
 					description,
 					tags,
+					ranking,
 				}),
 			),
 		}),
@@ -186,6 +196,8 @@ export async function selectSemanticSegment({
 	manuscript,
 	contextSegments,
 	window,
+	usedSources = [],
+	repair,
 	replaceSource,
 	prior,
 	signal,
@@ -210,10 +222,15 @@ export async function selectSemanticSegment({
 	let pictureId = 0;
 	let turns = 0;
 	const placementDurationSec = window ? window.endSec - window.startSec : null;
-	const maxPlacementDurationSec =
-		placementDurationSec != null && window.basis === "estimated"
-			? estimatedPictureDurationLimit(placementDurationSec)
-			: placementDurationSec;
+	const estimated = window?.basis === "estimated";
+	const maxPlacementDurationSec = estimated ? null : placementDurationSec;
+	const inspectUnused = (source) => {
+		const inspected = inspect(index, source);
+		const conflict = usedSources.find((used) => sourceWindowsOverlap(inspected.identity, used));
+		if (conflict)
+			throw problem(`该源区间与文案段 ${conflict.segmentId} 已采用的 ${conflict.sourceIn}–${conflict.sourceOut} 秒重叠，请换区间或候选。`);
+		return inspected;
+	};
 	const makeReceipt = () => {
 		const byOffset = [...pictures].sort(
 			(a, b) => a.startOffsetSec - b.startOffsetSec,
@@ -222,7 +239,9 @@ export async function selectSemanticSegment({
 		const hasOffsets = byOffset.every((entry) => {
 			const valid =
 				Number.isFinite(entry.startOffsetSec) &&
-				entry.startOffsetSec + 1e-6 >= end;
+				(estimated
+					? Math.abs(entry.startOffsetSec - end) <= 1e-8
+					: entry.startOffsetSec + 1e-6 >= end);
 			end =
 				entry.startOffsetSec + (entry.source.sourceOut - entry.source.sourceIn);
 			return (
@@ -265,6 +284,10 @@ export async function selectSemanticSegment({
 			queryId: result.queryId,
 			publishRevision: result.publishRevision,
 			assetIds: (result.candidates ?? []).map(({ assetId }) => assetId),
+			matches: (result.candidates ?? []).flatMap(({ assetId, ranges }) =>
+				ranges.filter(({ ranking }) => ranking?.score > 0)
+					.map(({ rangeId, sourceIn, sourceOut, ranking }) => ({ assetId, rangeId, sourceIn, sourceOut, ranking })),
+			),
 			unprocessed: result.coverage?.unprocessedDetails ?? [],
 		});
 		if (
@@ -293,7 +316,7 @@ export async function selectSemanticSegment({
 			if (validPrior)
 				for (const item of prior.pictures) {
 					try {
-						inspect(index, item.source);
+						inspectUnused(item.source);
 						validPictures.set(item.id, {
 							...item,
 							targetIds: [],
@@ -339,6 +362,7 @@ export async function selectSemanticSegment({
 		for (const target of segment.targets) {
 			if (coverage.has(target.id)) continue;
 			activeTarget = target;
+			if (target.tags.length) await searchIndex({ targetId: target.id, tags: target.tags });
 			if (turns >= turnBudget || remaining <= 0) {
 				trace.push({
 					targetId: target.id,
@@ -387,6 +411,9 @@ export async function selectSemanticSegment({
 						activeTarget: target,
 						contextSegments,
 						placementDurationSec,
+						minPlacementDurationSec: estimated ? placementDurationSec : null,
+						usedSources,
+						repair,
 						maxPlacementDurationSec,
 						remainingPlacementSec:
 							placementDurationSec == null
@@ -572,6 +599,13 @@ export async function selectSemanticSegment({
 					}
 					if (step?.action !== "resolve")
 						throw problem("请提交有效查片、取帧或目标结论。");
+					const candidateDecisions = (Array.isArray(step.candidateDecisions) ? step.candidateDecisions : []).slice(0, 24).filter((entry) =>
+						entry && Number.isFinite(entry.sourceIn) && Number.isFinite(entry.sourceOut) &&
+						usableText(entry.reason, 500) && orderedFrames.some((frame) =>
+							frame.assetId === entry.assetId &&
+							inRange(frame.frameAtSec, entry.sourceIn, entry.sourceOut),
+						),
+					);
 					if (step.outcome === "missing" && usableText(step.detail)) {
 						if (index.unprocessedAssetIds?.length || frameFailure) {
 							const failure = frameFailure ?? {
@@ -639,10 +673,26 @@ export async function selectSemanticSegment({
 							reviewPicture({
 								source,
 								frames,
-								inspect: (value) => inspect(index, value),
+								inspect: inspectUnused,
 							});
 						let selected = step.pictures.map(review);
 						let detail = step.detail;
+						if (step.outcome === "partial" && !frameFailure && remaining > 0) {
+							const otherMatches = index.candidates.filter((candidate) =>
+								candidate.ranges.some(({ ranking }) => ranking?.score > 0) &&
+								selected.every(({ source }) => source.assetId !== candidate.assetId),
+							);
+							const compared = otherMatches.some((candidate) =>
+								candidate.ranges.some(({ ranking, sourceIn, sourceOut }) =>
+									ranking?.score > 0 && orderedFrames.some((frame) =>
+										sameSource(candidate, frame) && inRange(frame.frameAtSec, sourceIn, sourceOut),
+									),
+								),
+							);
+							const alternative = compared ? undefined : otherMatches[0];
+							if (alternative)
+								throw problem(`部分覆盖前请先核对另一条有检索命中的候选 ${alternative.sourceName}（${alternative.assetId}），优先查看缺失阶段或可辨认的位置。`);
+						}
 						const requiredSec = totalPictureSeconds(pictures, selected);
 						if (
 							maxPlacementDurationSec != null &&
@@ -723,6 +773,17 @@ export async function selectSemanticSegment({
 								: {}),
 						});
 					}
+					if (coverage.has(target.id)) trace.push({
+						tool: "candidate_decision",
+						targetId: target.id,
+						outcome: coverage.get(target.id).status,
+						excluded: candidateDecisions,
+						unread: (index.candidates ?? []).flatMap((candidate) =>
+							candidate.ranges.filter((range) => !orderedFrames.some((frame) =>
+								sameSource(candidate, frame) && inRange(frame.frameAtSec, range.sourceIn, range.sourceOut),
+							)).map(({ rangeId }) => ({ assetId: candidate.assetId, rangeId })),
+						),
+					});
 				} catch (failure) {
 					signal.throwIfAborted();
 					if (
