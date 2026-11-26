@@ -34,7 +34,8 @@ export function requestsSemanticCutInstruction(instruction: string): boolean {
 	const fromCopy = /(?:用|按|按照|根据|基于|采用).{0,22}(?:文案|采用稿|原稿|口播稿).{0,24}(?:生成|制作|剪|做).{0,14}(?:短?视频|初剪|粗剪|成片|广告片|宣传片)/u;
 	const shortCut = /^(?:请|帮我|麻烦|现在|直接|就)*(?:用|按|按照|根据).{0,16}(?:文案|采用稿|原稿|口播稿)(?:来)?(?:剪|做)一下(?:吧)?[。！!]?$/u;
 	const video = /^(?:那就|请|帮我|麻烦|我想|我要|现在|直接|开始|继续|再|另)*(?:生成|制作|剪辑|剪|做)(?:(?:一条|一个|一支|个|条|新的?|\d+秒的?))*?(?:广告视频|广告片|广告|短视频|视频|初剪|粗剪|成片|宣传片)(?=$|[\s，,。；;！!])/u;
-	return fromCopy.test(text) || shortCut.test(text) || video.test(text);
+	const productVideo = /^(?:那就|请|帮我|麻烦|我想|我要|现在|直接|开始|继续|再|另)*(?:生成|制作|拍摄|剪辑|拍|剪|做)(?:一条|一个|一支|个|条)?[^，,。；;！!\n]{2,48}的(?:广告视频|广告片|广告|短视频|视频|宣传片)(?=$|[\s，,。；;！!])/u;
+	return fromCopy.test(text) || shortCut.test(text) || video.test(text) || productVideo.test(text);
 }
 
 export function semanticCutRequest(message: string) {

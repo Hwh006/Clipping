@@ -59,10 +59,11 @@ export async function handleSemanticChat({
 		targetProjectId,
 		images,
 	} = turn;
-	const pending = turn.pendingBrief?.semanticCut
+	const parsed = semanticCutRequest(message);
+	const startsWithCopy = parsed.generate && parsed.copy !== undefined;
+	const pending = turn.pendingBrief?.semanticCut && !startsWithCopy
 		? turn.pendingBrief
 		: undefined;
-	const parsed = semanticCutRequest(message);
 	if (turn.pendingBrief && !pending && !parsed.generate) return;
 	if (
 		!pending &&

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { resolveScope } from "./search";
 import {
 	requestsExistingNarration,
 	requestsSemanticCutInstruction,
@@ -52,6 +53,30 @@ test("常见制作措辞走文案直剪，并保留后续提供的原稿", () =>
 		instruction: "用这段文案剪一下",
 		generate: true,
 	});
+});
+
+test("同条广告请求中的具名商品和文案进入直剪", () => {
+	const product = {
+		id: "scissors",
+		name: "瑞士力康磁吸厨房剪刀",
+		skus: [{ id: "scissors-sku", name: "导入测试批次（规格待核对）" }],
+	};
+	const copy = "我觉得所有厨房剪刀都应该和瑞士力康好好学一学\n它在开合结构上做了弹簧助力的";
+	const parsed = semanticCutRequest("做一条瑞士力康磁吸厨房剪刀的广告，文案：" + copy);
+	expect(parsed).toEqual({
+		generate: true,
+		instruction: "做一条瑞士力康磁吸厨房剪刀的广告，",
+		copy,
+	});
+	const scope = resolveScope({ query: parsed.instruction, catalog: { products: [product], clips: [] } });
+	expect(scope.product?.id).toBe(product.id);
+	expect(scope.sku?.id).toBe(product.skus[0].id);
+	for (const text of [
+		"不要做一条瑞士力康磁吸厨房剪刀的广告",
+		"做一条瑞士力康磁吸厨房剪刀的广告要怎么做",
+		"做一条瑞士力康磁吸厨房剪刀的广告脚本",
+	])
+		expect(requestsSemanticCutInstruction(text)).toBe(false);
 });
 
 test("只有明确沿用现有配音的制作指令才使用音轨对齐", () => {
