@@ -36,10 +36,25 @@ export interface SemanticRevisionCheckpoint {
 	proposalId?: string;
 	expandedEndSec?: number;
 	changedSegments?: string[];
+	piProposal?: true;
 }
 
 export interface SemanticRun {
 	productionId?: string;
+	executor?: "semantic" | "pi";
+	manuscript?: { copy: SemanticCopy; skills: { name: string; version: string }[] };
+	workbenchWait?: {
+		reason: "footage" | "duration" | "narration" | "index-or-frames" | "authorization";
+		detail: string;
+		segments: string[];
+	};
+	n4SkillFingerprint?: string;
+	generationApproval?: {
+		eventId: string;
+		sceneId: string;
+		copyRevision: number;
+		arrangementRevision: number;
+	};
 	projectId: string;
 	taskId: string;
 	chatId: string;

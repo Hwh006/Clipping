@@ -80,6 +80,9 @@ interface Reply extends ProjectReply {
 	semanticTaskId?: string;
 	semanticCard?: SemanticCard;
 	semanticQueued?: boolean;
+	semanticWaiting?: boolean;
+	semanticApproval?: boolean;
+	semanticDurationChoice?: boolean;
 	semanticProposal?: string;
 	shotReference?: ShotReference;
 	waitingSlot?: WaitingSlot;
@@ -178,6 +181,8 @@ export interface ChatSidebarProps {
 	onResume: (input: {
 		sourceId: string;
 		sourceProjectId: string;
+		approvalEventId?: string;
+		relaxDuration?: boolean;
 		chatId: string;
 		signal: AbortSignal;
 	}) => Promise<Reply | undefined>;
@@ -1384,10 +1389,10 @@ function ProjectChat({
 	}
 	async function recover({
 		chat,
-		message, explicit,
+		message, explicit, approvalEventId, relaxDuration,
 	}: {
 		chat: Chat;
-		message: ChatMessage; explicit: boolean;
+		message: ChatMessage; explicit: boolean; approvalEventId?: string; relaxDuration?: boolean;
 	}) {
 		if (controller.current || busy || !message.sourceMessageId) return;
 		const runner = new AbortController();
@@ -1403,6 +1408,8 @@ function ProjectChat({
 				return onResume({
 				sourceId,
 				sourceProjectId: message.projectId,
+				approvalEventId,
+				relaxDuration,
 				chatId: chat.id,
 				signal: runner.signal,
 				});
@@ -1437,7 +1444,7 @@ function ProjectChat({
 						} } : saved.bindings,
 						messages: saved.messages.map((item) =>
 							item.id === message.id
-								? { ...item, ...reply, waitingSlot: slot, state: "done" }
+								? { ...item, semanticWaiting: false, semanticApproval: false, semanticDurationChoice: false, ...reply, waitingSlot: slot, state: "done" }
 								: item,
 						),
 					};
@@ -1640,6 +1647,22 @@ function ProjectChat({
 												{m.state === "error" && <CircleAlert size={13} />}{" "}
 												{m.text}
 											</p>
+										)}
+										{m.semanticWaiting && m.id !== live && current && (
+											<Button variant="outline" size="sm" disabled={working}
+												onClick={() => {
+													if (projectId !== m.projectId) {
+														void openTaskProject({ chatId: current.id, targetId: m.projectId });
+														return;
+													}
+													void recover({
+														chat: current, message: m, explicit: true,
+														approvalEventId: m.semanticApproval ? crypto.randomUUID() : undefined,
+														relaxDuration: m.semanticDurationChoice,
+													});
+												}}>
+												{projectId !== m.projectId ? "打开目标项目" : m.semanticApproval ? "确认生成" : m.semanticDurationChoice ? "取消时长限制并继续" : "继续制作"}
+											</Button>
 										)}
 										{m.sourceMessageId &&
 											(m.state === "running" || m.state === "error" || m.state === "stopped") &&

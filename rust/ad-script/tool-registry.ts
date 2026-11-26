@@ -332,6 +332,9 @@ export function acceptsConfirmation(
 	if (source.kind === "button")
 		return (
 			entry === "button" ||
+			(entry === "chat" && name === "timeline_generate" &&
+				input?.format === SEMANTIC_CUT_FORMAT &&
+				typeof input.proposalId === "string" && Boolean(input.proposalId)) ||
 			(entry === "chat" &&
 				(name === "timeline_replace_shot" || name === "timeline_reorder"))
 		);

@@ -3053,12 +3053,15 @@ export function AdWorkbench({
 			external: signal,
 		});
 	}
-	async function resumeConversation({ sourceId, sourceProjectId, chatId, signal }: Parameters<React.ComponentProps<typeof ChatSidebar>["onResume"]>[0]) {
+	async function resumeConversation({ sourceId, sourceProjectId, chatId, signal, approvalEventId, relaxDuration }: Parameters<React.ComponentProps<typeof ChatSidebar>["onResume"]>[0]) {
 		const semantic = await readSemanticRun({ projectId: sourceProjectId, operationId: sourceId });
 		if (semantic) {
 			if (semantic.chatId !== chatId || sourceProjectId !== projectId) throw Error("请在这个对话的目标项目中恢复文案直剪。");
 			return work({ label: "正在恢复文案直剪…", aiOperationId: sourceId, external: signal,
-				fn: (activeSignal) => (semantic.edit ? executeSemanticRevision : executeSemanticRun)({ run: semantic, editor, signal: activeSignal, status: setStatus }) });
+				fn: async (activeSignal) => {
+					const options = { run: semantic, editor, signal: activeSignal, status: setStatus };
+					return semantic.edit ? await executeSemanticRevision(options) : await executeSemanticRun({ ...options, approvalEventId, relaxDuration });
+				} });
 		}
 		const checkpoint = await readDraftCheckpoint(sourceId);
 		if (!checkpoint) return work({ label: "正在核对项目任务…", external: signal, fn: async (activeSignal) => {

@@ -26,8 +26,9 @@ import {
 	type SegmentSelection,
 } from "../../../../../../rust/ad-script/semantic-cut";
 import { semanticCreationClosed } from "../../../../../../rust/ad-script/semantic-availability";
-import { requestsExistingNarration } from "../../../../../../rust/ad-script/semantic-request";
+import { requestsExistingNarration, requestsSemanticCutInstruction } from "../../../../../../rust/ad-script/semantic-request";
 import { api } from "../ad-library/client";
+import { runPiProduction, type ProductionGate } from "./pi-production-driver";
 import {
 	describeSemanticVersion,
 	publishSemanticVersion,
@@ -54,6 +55,20 @@ export async function semanticCall<T>({
 	const value = await response.json();
 	if (!response.ok) throw new Error(value.error ?? "文案直剪请求失败。");
 	return value;
+}
+
+async function piSelectSegment<T>({
+	projectId, input, signal, expectedSkillFingerprint,
+}: { projectId: string; input: object; signal: AbortSignal; expectedSkillFingerprint?: string }) {
+	const response = await fetch("/api/ad-runtime/pi/segment", {
+		method: "POST",
+		headers: await aiRequestHeaders(signal),
+		body: JSON.stringify({ projectId, input, expectedSkillFingerprint }),
+		signal,
+	});
+	const value = await response.json();
+	if (!response.ok) throw new Error(value.error ?? "Pi 查片失败。");
+	return value as T;
 }
 
 export async function isSemanticCreationEnabled(signal: AbortSignal) {
@@ -100,17 +115,72 @@ export async function delivered({
 	};
 }
 
-export async function executeSemanticRun({
-	run,
-	editor,
-	signal,
-	status,
-}: {
+type RunOptions = {
 	run: SemanticRun;
 	editor: EditorCore;
 	signal: AbortSignal;
 	status: (message: string) => void;
-}) {
+	approvalEventId?: string;
+	relaxDuration?: boolean;
+};
+export async function executeSemanticRun(options: RunOptions) {
+	const { run, signal, approvalEventId, relaxDuration } = options;
+	const card = await readSemanticPublication(run);
+	if (card) return delivered({ projectId: run.projectId, card });
+	if (relaxDuration) {
+		if (run.workbenchWait?.reason !== "duration")
+			throw new Error("当前任务没有等待确认的时长取舍。");
+		run.durationConstraint = undefined;
+		await saveSemanticRun(run);
+	}
+	if (approvalEventId) {
+		if (run.workbenchWait?.reason !== "authorization" || !run.arrangement || !run.prepared)
+			throw new Error("找不到可确认的生成方案，请重新核对任务。");
+		run.generationApproval = {
+			eventId: approvalEventId, sceneId: run.sceneId, copyRevision: run.prepared.copy.revision,
+			arrangementRevision: run.arrangement.revision,
+		};
+		await saveSemanticRun(run);
+	}
+	if (run.productionId && run.executor !== "semantic") {
+		const outcome = await runPiProduction({
+			context: {
+				projectId: run.projectId, conversationId: run.chatId, productionId: run.productionId,
+				taskId: run.taskId, runId: run.operationId,
+			},
+			resuming: run.executor === "pi",
+			initialStage: run.arrangement ? "generate" : run.prepared ? "selection" : run.manuscript ? "analysis" : "manuscript",
+			message: run.instruction,
+			signal,
+			process: async (gate, activeSignal) => {
+				run.executor = "pi";
+				await saveSemanticRun(run);
+				return runSemanticSteps({ ...options, signal: activeSignal, gate });
+			},
+		});
+		if (outcome?.type === "processed") return outcome.result;
+		if (run.executor === "pi")
+			throw new Error("本任务的 Pi 执行器暂不可用。" + (outcome?.reason ?? "请在原环境继续。"));
+		if (outcome?.type === "fallback") {
+			await appendRunEvent({
+				projectId: run.projectId, runId: run.operationId,
+				event: { type: "tool_finished", summary: outcome.reason },
+			}).catch(() => {});
+		}
+	}
+	run.executor = "semantic";
+	await saveSemanticRun(run);
+	return runSemanticSteps(options);
+}
+
+async function runSemanticSteps({
+	run,
+	editor,
+	signal,
+	status,
+	gate,
+}: RunOptions & { gate?: ProductionGate }) {
+	const step: ProductionGate = gate ?? ((_, perform) => perform());
 	const { projectId, taskId, operationId, sceneId, skuId } = run;
 	const existing = await readSemanticPublication(run);
 	if (existing) return delivered({ projectId, card: existing });
@@ -153,6 +223,17 @@ export async function executeSemanticRun({
 			runId: operationId,
 			event: { type: "tool_finished", summary },
 		}).catch(() => {});
+	const wait = async (reason: NonNullable<SemanticRun["workbenchWait"]>["reason"],
+		detail: string, segments: string[] = []) => {
+		run.workbenchWait = { reason, detail, segments };
+		await saveSemanticRun(run);
+		return {
+			text: detail,
+			semanticWaiting: true,
+			semanticApproval: reason === "authorization",
+			semanticDurationChoice: reason === "duration",
+		};
+	};
 	if (!hasSavedScene) {
 		if (!(await isSemanticCreationEnabled(signal)))
 			throw new Error(semanticCreationClosed);
@@ -165,7 +246,7 @@ export async function executeSemanticRun({
 				run.narrationSource = narration.source;
 				await saveSemanticRun(run);
 			}
-			if (narration.status === "waiting") throw new Error(narration.reason);
+			if (narration.status === "waiting") return wait("narration", narration.reason);
 		}
 		const lookup = await api.command<{
 			taskId: string;
@@ -185,20 +266,44 @@ export async function executeSemanticRun({
 			throw new Error("查片任务与当前商品规格不符。");
 	}
 	if (!run.prepared) {
-		status("正在理解采用稿并划分查片段…");
-		run.prepared = await semanticCall<NonNullable<SemanticRun["prepared"]>>({
-			input: {
-				action: "prepare",
-				projectId,
-				productId: run.productId,
-				skuId,
-				copyRevision: run.copyRevision,
-				criteriaRevision: run.copyRevision,
-				request: run.request,
-			},
-			signal,
-		});
-		await saveSemanticRun(run);
+		const preparationInput = {
+			projectId,
+			productId: run.productId,
+			skuId,
+			copyRevision: run.copyRevision,
+			criteriaRevision: run.copyRevision,
+		};
+		if (gate) {
+			if (!run.manuscript) {
+				run.manuscript = await step("adopt_manuscript", async () => {
+					const value = await semanticCall<NonNullable<SemanticRun["manuscript"]>>({
+						input: { ...preparationInput, action: "manuscript", request: run.request }, signal,
+					});
+					run.manuscript = value;
+					await saveSemanticRun(run);
+					return value;
+				}, ({ copy, skills }) => ({ revision: copy.revision, skills, length: copy.text.length }));
+			}
+			const adopted = run.manuscript;
+			run.prepared = await step("analyze_manuscript", async () => {
+				status("正在理解采用稿并划分查片段…");
+				const value = await semanticCall<NonNullable<SemanticRun["prepared"]>>({
+					input: { ...preparationInput, action: "analyze", copy: adopted.copy }, signal,
+				});
+				run.prepared = { ...value, skills: [...adopted.skills, ...value.skills] };
+				await saveSemanticRun(run);
+				return run.prepared;
+			}, ({ copy, segments, skills }) => ({
+				copyRevision: copy.revision, skills,
+				segments: segments.map(({ id, targets }) => ({ id, targets: targets.length })),
+			}));
+		} else {
+			status("正在理解采用稿并划分查片段…");
+			run.prepared = await semanticCall<NonNullable<SemanticRun["prepared"]>>({
+				input: { ...preparationInput, action: "prepare", request: run.request }, signal,
+			});
+			await saveSemanticRun(run);
+		}
 		await event(
 			run.prepared.skills
 				.map(({ name, version }) => `${name} v${version}`)
@@ -214,10 +319,11 @@ export async function executeSemanticRun({
 			segments,
 			source: run.narrationSource,
 		});
-		if (narration.status === "waiting") throw new Error(narration.reason);
 		return narration;
 	};
-	const narration = readNarration();
+	const resolvedNarration = readNarration();
+	if (resolvedNarration?.status === "waiting") return wait("narration", resolvedNarration.reason);
+	const narration = resolvedNarration;
 	if (
 		narration &&
 		run.arrangement &&
@@ -255,30 +361,27 @@ export async function executeSemanticRun({
 			const segment = segments[index];
 			const { window, estimatedSeconds } = windows[index];
 			status(`正在核对第 ${index + 1}/${segments.length} 段画面…`);
-			const reply = await api.command<{
+			type SegmentReply = {
 				selection: SegmentSelection;
 				skillVersion: string;
+				skillFingerprint?: string;
 				trace: unknown;
 				mediaModel?: unknown;
+				pi?: unknown;
 				invalidated?: boolean;
-			}>({
-				projectId,
-				name: "select_semantic_segment",
-				signal,
-				input: {
-					taskId,
-					skuId,
-					copyRevision: copy.revision,
-					manuscript: copy.text,
-					segment: { ...segment, estimatedSeconds },
-					window,
-					repair,
-					usedSources: usedSemanticSources(otherSelections),
-					contextSegments: segments.filter(({ id }) =>
-						segment.contextSegmentIds?.includes(id),
-					),
-				},
-			});
+			};
+			const input = {
+				taskId, skuId, copyRevision: copy.revision, manuscript: copy.text,
+				segment: { ...segment, estimatedSeconds }, window, repair,
+				usedSources: usedSemanticSources(otherSelections),
+				contextSegments: segments.filter(({ id }) => segment.contextSegmentIds?.includes(id)),
+			};
+			const reply = gate
+				? await piSelectSegment<SegmentReply>({ projectId, input, signal, expectedSkillFingerprint: run.n4SkillFingerprint })
+				: await api.command<SegmentReply>({ projectId, name: "select_semantic_segment", signal, input });
+			if (gate && !reply.skillFingerprint)
+				throw new Error("N4 未交付可核对的规则指纹。");
+			if (reply.skillFingerprint) run.n4SkillFingerprint = reply.skillFingerprint;
 			if (run.n4SkillVersion && run.n4SkillVersion !== reply.skillVersion)
 				throw new Error("查片期间 N4 版本已变化，请按新版规则开始一次新操作。");
 			run.n4SkillVersion = reply.skillVersion;
@@ -296,6 +399,7 @@ export async function executeSemanticRun({
 				[segment.id]: {
 					skillVersion: reply.skillVersion,
 					mediaModel: reply.mediaModel,
+					pi: reply.pi,
 					trace: reply.trace,
 					...(repair && { repair, previousTrace }),
 				},
@@ -307,7 +411,14 @@ export async function executeSemanticRun({
 			return reply.selection;
 		};
 		for (const index of segments.keys())
-			selections.push(await searchSegment(index, selections));
+			selections.push(await step("select_semantic_segment",
+				() => searchSegment(index, selections),
+				(selection) => ({
+					segmentId: selection.segmentId, index: index + 1, total: segments.length,
+					publishRevision: selection.publishRevision, coverage: selection.coverage,
+					pictures: selection.pictures.map(({ source }) => source),
+					skillVersion: run.n4SkillVersion, skillFingerprint: run.n4SkillFingerprint,
+				})));
 		const incomplete = selections.flatMap(({ coverage }, index) =>
 			coverage.flatMap((item) =>
 				item.status === "blocked"
@@ -318,13 +429,10 @@ export async function executeSemanticRun({
 			),
 		);
 		if (incomplete.length)
-			throw new Error(
-				"仍有查片待完成，已保存可用证据。\n" + incomplete.join("\n"),
-			);
+			return wait("index-or-frames", "仍有查片待完成，已保存可用证据。\n" + incomplete.join("\n"),
+				selections.filter(({ coverage }) => coverage.some(({ status }) => status === "blocked" || status === "pending")).map(({ segmentId }) => segmentId));
 		if (selections.every((selection) => !selection.pictures.length)) {
-			return {
-				text:
-					"查完当前范围，仍缺可采用画面。" +
+			return wait("footage", "查完当前范围，仍缺可采用画面。" +
 					selections
 						.flatMap(({ coverage }, index) =>
 							coverage.flatMap((item) =>
@@ -335,71 +443,86 @@ export async function executeSemanticRun({
 									: [],
 							),
 						)
-						.join(""),
-			};
+						.join(""), selections.map(({ segmentId }) => segmentId));
 		}
-		status("正在按原文分字幕并编排时间线…");
-		const input = {
-			projectId,
-			taskId,
-			revision: 1,
-			copy,
-			segments,
-			selections,
-			durationConstraint: run.durationConstraint,
-			...(narration && {
-				hasNarration: true,
-				audioAlignment: narration.audioAlignment,
-				narrationEndSec: narration.endSec,
-			}),
-		};
-		const plan = await semanticCall<{
-			captions: SemanticCaptionPlan[];
-			skill: { name: string; version: string };
-		}>({ input: { ...input, action: "captions" }, signal });
-		if (run.n4SkillVersion !== plan.skill.version)
-			throw new Error(
-				"查片与字幕编排使用的 N4 版本不一致。请按新版规则重新生成。",
-			);
-		const repaired = new Set<number>();
-		for (;;) {
-			try {
-				run.arrangement = assembleSemanticTimeline({ ...input, captions: plan.captions });
-				break;
-			} catch (cause) {
-				if (!(cause instanceof SemanticTimelineError) ||
-					!["FOOTAGE_GAP", "CUE_MISMATCH"].includes(cause.code)) throw cause;
-				const index = segments.findIndex(({ targets }) =>
-					targets.some(({ id }) => cause.targetIds.includes(id)));
-				if (index < 0 || repaired.has(index)) throw cause;
-				repaired.add(index);
-				const aligned = narration?.audioAlignment[index];
-				let elapsed = 0;
-				const timing = plan.captions[index].ranges.map((range, cardIndex) => {
-					if (aligned) {
-						const { timeline } = aligned.subtitles[cardIndex];
-						return { range, timeline: {
-							startSec: timeline.startSec - aligned.timeline.startSec,
-							endSec: timeline.endSec - aligned.timeline.startSec,
-						} };
+		try {
+			await step("assemble_timeline", async () => {
+				status("正在按原文分字幕并编排时间线…");
+				const input = {
+					projectId,
+					taskId,
+					revision: 1,
+					copy,
+					segments,
+					selections,
+					durationConstraint: run.durationConstraint,
+					...(narration && {
+						hasNarration: true,
+						audioAlignment: narration.audioAlignment,
+						narrationEndSec: narration.endSec,
+					}),
+				};
+				const plan = await semanticCall<{
+					captions: SemanticCaptionPlan[];
+					skill: { name: string; version: string };
+				}>({ input: { ...input, action: "captions", skillFingerprint: run.n4SkillFingerprint }, signal });
+				if (run.n4SkillVersion !== plan.skill.version)
+					throw new Error(
+						"查片与字幕编排使用的 N4 版本不一致。请按新版规则重新生成。",
+					);
+				const repaired = new Set<number>();
+				for (;;) {
+					try {
+						run.arrangement = assembleSemanticTimeline({ ...input, captions: plan.captions });
+						break;
+					} catch (cause) {
+						if (!(cause instanceof SemanticTimelineError) ||
+							!["FOOTAGE_GAP", "CUE_MISMATCH"].includes(cause.code)) throw cause;
+						const index = segments.findIndex(({ targets }) =>
+							targets.some(({ id }) => cause.targetIds.includes(id)));
+						if (index < 0 || repaired.has(index)) throw cause;
+						repaired.add(index);
+						const aligned = narration?.audioAlignment[index];
+						let elapsed = 0;
+						const timing = plan.captions[index].ranges.map((range, cardIndex) => {
+							if (aligned) {
+								const { timeline } = aligned.subtitles[cardIndex];
+								return { range, timeline: {
+									startSec: timeline.startSec - aligned.timeline.startSec,
+									endSec: timeline.endSec - aligned.timeline.startSec,
+								} };
+							}
+							const startSec = elapsed / 6;
+							elapsed += countSubtitleCharacters(copy.text.slice(range.start, range.end));
+							return { range, timeline: { startSec, endSec: elapsed / 6 } };
+						});
+						await event(cause.message);
+						selections[index] = await searchSegment(
+							index, selections.filter((_, other) => other !== index),
+							{ reason: cause.message, cues: semanticTargetCueWindows(segments[index], timing) },
+						);
 					}
-					const startSec = elapsed / 6;
-					elapsed += countSubtitleCharacters(copy.text.slice(range.start, range.end));
-					return { range, timeline: { startSec, endSec: elapsed / 6 } };
-				});
-				await event(cause.message);
-				selections[index] = await searchSegment(
-					index, selections.filter((_, other) => other !== index),
-					{ reason: cause.message, cues: semanticTargetCueWindows(segments[index], timing) },
-				);
-			}
+				}
+				run.narrationFingerprint = narration?.fingerprint;
+				await saveSemanticRun(run);
+				await event(`N4 v${plan.skill.version}，已核对原文字幕及成片时间`);
+				return { revision: run.arrangement?.revision, segments: segments.length };
+			}, (receipt) => receipt);
+		} catch (error) {
+			if (!(error instanceof SemanticTimelineError) || error.code !== "DURATION_CONFLICT") throw error;
+			return wait("duration", error.message + " 可确认取消本次硬性时长后继续。", segments.map(({ id }) => id));
 		}
-		run.narrationFingerprint = narration?.fingerprint;
-		await saveSemanticRun(run);
-		await event(`N4 v${plan.skill.version}，已核对原文字幕及成片时间`);
+
 	}
 	signal.throwIfAborted();
 	const arrangement = run.arrangement;
+	if (!arrangement) throw new Error("尚未取得可保存的语义编排。");
+	const hasDirectAuthorization = requestsSemanticCutInstruction(run.instruction);
+	const approval = run.generationApproval;
+	const approved = approval?.sceneId === sceneId && approval.copyRevision === copy.revision &&
+		approval.arrangementRevision === arrangement.revision;
+	if (!hasDirectAuthorization && !approved)
+		return wait("authorization", "已核对采用稿和编排。请确认将该方案保存为本项目的视频版本。", segments.map(({ id }) => id));
 	const input = {
 		format: SEMANTIC_CUT_FORMAT,
 		projectId,
@@ -407,6 +530,7 @@ export async function executeSemanticRun({
 		sceneId,
 		copyRevision: copy.revision,
 		arrangementRevision: arrangement.revision,
+		...(!hasDirectAuthorization && approved && { proposalId: operationId }),
 	};
 	const identity = {
 		name: "timeline_generate" as const,
@@ -421,10 +545,14 @@ export async function executeSemanticRun({
 		signal.throwIfAborted();
 		if (!(await isSemanticCreationEnabled(signal)))
 			throw new Error(semanticCreationClosed);
+		const sameNarrationFingerprint = () => {
+			const latest = readNarration();
+			return latest?.status === "aligned" && latest.fingerprint === narration?.fingerprint;
+		};
 		const verifyNarration =
 			narration &&
 			(() => {
-				if (readNarration()?.fingerprint !== narration.fingerprint)
+				if (!sameNarrationFingerprint())
 					throw new Error(
 						"配音或字幕的时码已改变。请用当前配音重新发起文案直剪。",
 					);
@@ -462,21 +590,31 @@ export async function executeSemanticRun({
 		if (!result) throw new Error("时间线已提交，保存回执待核对。");
 		return result;
 	};
-	const confirmation = issueEditorConfirmation({
-		...identity,
-		source: { kind: "user-message", id: operationId, text: run.instruction },
-	});
-	const receipt = await runEditorTool({
-		...identity,
-		traceId: operationId,
-		callId: operationId + "/timeline",
-		operationId: "semantic/" + operationId,
-		confirmation,
-		execute,
-		reconcile,
-		resumeAfterReconcile: execute,
-	});
-	if (receipt.status !== "completed" || !receipt.value)
-		throw new Error(receipt.message ?? "文案直剪保存结果待核对。");
-	return delivered({ projectId, card: receipt.value });
+	return step("timeline_generate", async () => {
+		const confirmation = issueEditorConfirmation({
+			...identity,
+			source: hasDirectAuthorization
+				? { kind: "user-message", id: operationId, text: run.instruction }
+				: { kind: "button", id: approval!.eventId },
+		});
+		const receipt = await runEditorTool<SemanticCard | null>({
+			...identity,
+			traceId: operationId,
+			callId: operationId + "/timeline",
+			operationId: "semantic/" + operationId,
+			confirmation,
+			execute,
+			validateTarget: async () => {
+				if (signal.aborted || editor.project.getActiveOrNull()?.metadata.id !== projectId)
+					return { result: "conflict", value: null };
+			},
+			reconcile,
+			resumeAfterReconcile: execute,
+		});
+		if (receipt.status !== "completed" || !receipt.value)
+			throw new Error(receipt.message ?? "文案直剪保存结果待核对。");
+		run.workbenchWait = undefined;
+		await saveSemanticRun(run);
+		return delivered({ projectId, card: receipt.value });
+	}, (result) => result.semanticCard);
 }
