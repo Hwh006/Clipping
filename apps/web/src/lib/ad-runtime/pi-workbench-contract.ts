@@ -7,6 +7,8 @@ export const piContextSchema = z.strictObject({
 	productionId: id.optional(),
 	taskId: id.optional(),
 	runId: id,
+	sequence: z.number().int().positive().optional(),
+	ownerId: id.optional(),
 });
 
 export const piRequestSchema = z.strictObject({

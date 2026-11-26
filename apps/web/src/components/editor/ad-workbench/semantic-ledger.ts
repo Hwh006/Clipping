@@ -13,6 +13,7 @@ import type { DurationConstraint } from "../../../../../../rust/ad-script/durati
 import type { CopyRequest } from "../../../../../../rust/ad-script/copy";
 import type { SemanticEditRequest } from "../../../../../../rust/ad-script/semantic-edit-request";
 import type { SemanticNarrationSource } from "@/lib/ad-timeline/semantic-narration";
+import { piAttemptKey, requireActivePiExecutionAttempt, type PiExecutionAttempt } from "../../../../../../rust/ad-script/pi-recovery";
 import { projectSavedTimeline } from "../../../../../../rust/ad-script/timeline-read";
 
 export type CopySource =
@@ -164,8 +165,26 @@ export function readSemanticPublication({
 	return read<SemanticCard>(["semantic-publication", projectId, operationId]);
 }
 
-export async function saveSemanticRun(run: SemanticRun): Promise<void> {
-	return saveRecord({ key: runKey(run), value: run });
+export async function saveSemanticRun(run: SemanticRun, attempt?: PiExecutionAttempt): Promise<void> {
+	if (!attempt) return saveRecord({ key: runKey(run), value: run });
+	const db = await storyboardDatabase();
+	return new Promise((resolve, reject) => {
+		const tx = db.transaction("storyboardWrites", "readwrite");
+		const store = tx.objectStore("storyboardWrites");
+		const current = store.get(piAttemptKey(attempt));
+		let reason: unknown;
+		current.onsuccess = () => {
+			try {
+				requireActivePiExecutionAttempt(current.result, attempt);
+				store.put(run, runKey(run));
+			} catch (error) {
+				reason = error;
+				tx.abort();
+			}
+		};
+		tx.oncomplete = () => resolve();
+		tx.onabort = () => reject(reason ?? tx.error ?? new Error("执行检查点未能保存。"));
+	});
 }
 
 export async function reserveSemanticRun(
@@ -240,12 +259,14 @@ export async function publishSemanticVersion({
 	revision,
 	segmentElements,
 	sourceVersionNumber,
+	attempt,
 }: {
 	run: SemanticRun & { arrangement: SemanticArrangement };
 	snapshot: PublishedTimeline;
 	revision: string;
 	segmentElements: SavedSemanticVersion["segmentElements"];
 	sourceVersionNumber?: number;
+	attempt?: PiExecutionAttempt;
 }): Promise<SemanticCard> {
 	const { projectId, taskId, operationId, sceneId, arrangement } = run;
 	if (
@@ -264,51 +285,65 @@ export async function publishSemanticVersion({
 		const tx = db.transaction("storyboardWrites", "readwrite");
 		const store = tx.objectStore("storyboardWrites");
 		const publicationKey = ["semantic-publication", projectId, operationId];
-		const prior = store.get(publicationKey);
 		let card: SemanticCard;
 		let error: Error | undefined;
-		prior.onsuccess = () => {
-			if (prior.result) {
-				card = prior.result;
-				if (card.taskId !== taskId || card.sceneId !== sceneId) {
-					error = new Error("同一操作已关联其他视频版本。");
-					tx.abort();
-				}
-				return;
-			}
-			const counter = ["semantic-version-count", projectId, taskId];
-			const request = store.get(counter);
-			request.onsuccess = () => {
-				const latest = request.result ?? 0;
-				if (run.edit && latest !== run.edit.baselineVersion) {
-					error = new Error(
-						"同一制作任务已有更新的成功版本，请重新核对调整范围。",
-					);
-					tx.abort();
+		const publish = () => {
+			const prior = store.get(publicationKey);
+			prior.onsuccess = () => {
+				if (prior.result) {
+					card = prior.result;
+					if (card.taskId !== taskId || card.sceneId !== sceneId) {
+						error = new Error("同一操作已关联其他视频版本。");
+						tx.abort();
+					}
 					return;
 				}
-				const number = latest + 1;
-				card = { taskId, sceneId, number, operationId };
-				const version: SavedSemanticVersion = {
-					format: SEMANTIC_CUT_FORMAT,
-					number,
-					operationId,
-					sceneId,
-					revision,
-					createdAt: Date.now(),
-					arrangement,
-					snapshot,
-					segmentElements,
-					...(run.edit && {
-						edit: { ...run.edit, instruction: run.instruction },
-					}),
-					...(sourceVersionNumber === undefined ? {} : { sourceVersionNumber }),
+				const counter = ["semantic-version-count", projectId, taskId];
+				const request = store.get(counter);
+				request.onsuccess = () => {
+					const latest = request.result ?? 0;
+					if (run.edit && latest !== run.edit.baselineVersion) {
+						error = new Error(
+							"同一制作任务已有更新的成功版本，请重新核对调整范围。",
+						);
+						tx.abort();
+						return;
+					}
+					const number = latest + 1;
+					card = { taskId, sceneId, number, operationId };
+					const version: SavedSemanticVersion = {
+						format: SEMANTIC_CUT_FORMAT,
+						number,
+						operationId,
+						sceneId,
+						revision,
+						createdAt: Date.now(),
+						arrangement,
+						snapshot,
+						segmentElements,
+						...(run.edit && {
+							edit: { ...run.edit, instruction: run.instruction },
+						}),
+						...(sourceVersionNumber === undefined ? {} : { sourceVersionNumber }),
+					};
+					store.add(version, versionKey({ projectId, taskId, number }));
+					store.add(card, publicationKey);
+					store.put(number, counter);
 				};
-				store.add(version, versionKey({ projectId, taskId, number }));
-				store.add(card, publicationKey);
-				store.put(number, counter);
 			};
 		};
+		if (attempt) {
+			const current = store.get(piAttemptKey(attempt));
+			current.onsuccess = () => {
+				try {
+					requireActivePiExecutionAttempt(current.result, attempt);
+					publish();
+				} catch (cause) {
+					error = cause instanceof Error ? cause : new Error(String(cause));
+					tx.abort();
+				}
+			};
+		} else publish();
 		tx.oncomplete = () => resolve(card);
 		tx.onabort = () =>
 			reject(

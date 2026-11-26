@@ -232,7 +232,7 @@ interface GenerateSemanticTimelineInput extends Omit<
 	};
 	title?: string;
 	audioTracks?: SceneTracks["audio"];
-	beforePublish?: () => void;
+	beforePublish?: () => void | Promise<void>;
 }
 
 const pending = new Map<
@@ -412,7 +412,7 @@ async function writeSemanticTimeline({
 		},
 	];
 	scene.tracks.audio = audioTracks;
-	beforePublish?.();
+	await beforePublish?.();
 	return publishSemanticScene({
 		editor,
 		scene,

@@ -28,6 +28,7 @@ import {
 import { semanticCreationClosed } from "../../../../../../rust/ad-script/semantic-availability";
 import { requestsExistingNarration, requestsSemanticCutInstruction } from "../../../../../../rust/ad-script/semantic-request";
 import { api } from "../ad-library/client";
+import { assertPiAttemptActive, claimPiAttempt, finishPiAttempt, pausePiAttempt, type PiExecutionAttempt } from "./pi-recovery";
 import { runPiProduction, type ProductionGate } from "./pi-production-driver";
 import {
 	describeSemanticVersion,
@@ -122,16 +123,40 @@ type RunOptions = {
 	status: (message: string) => void;
 	approvalEventId?: string;
 	relaxDuration?: boolean;
+	resuming?: boolean;
+	attempt?: PiExecutionAttempt;
 };
 export async function executeSemanticRun(options: RunOptions) {
-	const { run, signal, approvalEventId, relaxDuration } = options;
+	const { run } = options;
+	const saved = await readSemanticPublication(run);
+	if (saved) return delivered({ projectId: run.projectId, card: saved });
+	const attempt = run.productionId ? await claimPiAttempt({
+		projectId: run.projectId, productionId: run.productionId, runId: run.operationId,
+		ownerId: crypto.randomUUID(), mode: options.resuming ? "resume" : "start",
+	}) : undefined;
+	try {
+		const outcome = await executeAdmittedSemanticRun({ ...options, attempt });
+		if (attempt) {
+			await assertPiAttemptActive({ attempt });
+			if ("semanticWaiting" in outcome && outcome.semanticWaiting) await pausePiAttempt(attempt);
+			else await finishPiAttempt(attempt);
+		}
+		return outcome;
+	} catch (error) {
+		if (attempt) await pausePiAttempt(attempt);
+		throw error;
+	}
+}
+
+async function executeAdmittedSemanticRun(options: RunOptions) {
+	const { run, signal, approvalEventId, relaxDuration, attempt } = options;
 	const card = await readSemanticPublication(run);
 	if (card) return delivered({ projectId: run.projectId, card });
 	if (relaxDuration) {
 		if (run.workbenchWait?.reason !== "duration")
 			throw new Error("当前任务没有等待确认的时长取舍。");
 		run.durationConstraint = undefined;
-		await saveSemanticRun(run);
+		await saveSemanticRun(run, attempt);
 	}
 	if (approvalEventId) {
 		if (run.workbenchWait?.reason !== "authorization" || !run.arrangement || !run.prepared)
@@ -140,13 +165,14 @@ export async function executeSemanticRun(options: RunOptions) {
 			eventId: approvalEventId, sceneId: run.sceneId, copyRevision: run.prepared.copy.revision,
 			arrangementRevision: run.arrangement.revision,
 		};
-		await saveSemanticRun(run);
+		await saveSemanticRun(run, attempt);
 	}
 	if (run.productionId && run.executor !== "semantic") {
 		const outcome = await runPiProduction({
 			context: {
 				projectId: run.projectId, conversationId: run.chatId, productionId: run.productionId,
 				taskId: run.taskId, runId: run.operationId,
+				sequence: attempt?.sequence, ownerId: attempt?.ownerId,
 			},
 			resuming: run.executor === "pi",
 			initialStage: run.arrangement ? "generate" : run.prepared ? "selection" : run.manuscript ? "analysis" : "manuscript",
@@ -154,9 +180,10 @@ export async function executeSemanticRun(options: RunOptions) {
 			signal,
 			process: async (gate, activeSignal) => {
 				run.executor = "pi";
-				await saveSemanticRun(run);
+				await saveSemanticRun(run, attempt);
 				return runSemanticSteps({ ...options, signal: activeSignal, gate });
 			},
+			validate: attempt ? () => assertPiAttemptActive({ attempt, signal }) : undefined,
 		});
 		if (outcome?.type === "processed") return outcome.result;
 		if (run.executor === "pi")
@@ -169,7 +196,7 @@ export async function executeSemanticRun(options: RunOptions) {
 		}
 	}
 	run.executor = "semantic";
-	await saveSemanticRun(run);
+	await saveSemanticRun(run, attempt);
 	return runSemanticSteps(options);
 }
 
@@ -179,8 +206,16 @@ async function runSemanticSteps({
 	signal,
 	status,
 	gate,
+	attempt,
 }: RunOptions & { gate?: ProductionGate }) {
 	const step: ProductionGate = gate ?? ((_, perform) => perform());
+	const checkAttempt = async (write = false) => {
+		signal.throwIfAborted();
+		if (attempt) await assertPiAttemptActive({
+			attempt, signal,
+			...(write && { currentProjectId: () => editor.project.getActiveOrNull()?.metadata.id }),
+		});
+	};
 	const { projectId, taskId, operationId, sceneId, skuId } = run;
 	const existing = await readSemanticPublication(run);
 	if (existing) return delivered({ projectId, card: existing });
@@ -202,11 +237,13 @@ async function runSemanticSteps({
 			operationId,
 			assets: editor.media.getAssets(),
 		});
+		await checkAttempt();
 		const value = await publishSemanticVersion({
 			run: { ...run, arrangement },
 			snapshot: { scene, settings: actual.generation.settings },
 			revision: actual.revision,
 			segmentElements: actual.segmentElements,
+			attempt,
 		});
 		return { result: "success" as const, value };
 	};
@@ -226,7 +263,7 @@ async function runSemanticSteps({
 	const wait = async (reason: NonNullable<SemanticRun["workbenchWait"]>["reason"],
 		detail: string, segments: string[] = []) => {
 		run.workbenchWait = { reason, detail, segments };
-		await saveSemanticRun(run);
+		await saveSemanticRun(run, attempt);
 		return {
 			text: detail,
 			semanticWaiting: true,
@@ -244,7 +281,7 @@ async function runSemanticSteps({
 			});
 			if (narration.source && !run.narrationSource) {
 				run.narrationSource = narration.source;
-				await saveSemanticRun(run);
+				await saveSemanticRun(run, attempt);
 			}
 			if (narration.status === "waiting") return wait("narration", narration.reason);
 		}
@@ -280,7 +317,7 @@ async function runSemanticSteps({
 						input: { ...preparationInput, action: "manuscript", request: run.request }, signal,
 					});
 					run.manuscript = value;
-					await saveSemanticRun(run);
+					await saveSemanticRun(run, attempt);
 					return value;
 				}, ({ copy, skills }) => ({ revision: copy.revision, skills, length: copy.text.length }));
 			}
@@ -291,7 +328,7 @@ async function runSemanticSteps({
 					input: { ...preparationInput, action: "analyze", copy: adopted.copy }, signal,
 				});
 				run.prepared = { ...value, skills: [...adopted.skills, ...value.skills] };
-				await saveSemanticRun(run);
+				await saveSemanticRun(run, attempt);
 				return run.prepared;
 			}, ({ copy, segments, skills }) => ({
 				copyRevision: copy.revision, skills,
@@ -302,7 +339,7 @@ async function runSemanticSteps({
 			run.prepared = await semanticCall<NonNullable<SemanticRun["prepared"]>>({
 				input: { ...preparationInput, action: "prepare", request: run.request }, signal,
 			});
-			await saveSemanticRun(run);
+			await saveSemanticRun(run, attempt);
 		}
 		await event(
 			run.prepared.skills
@@ -404,7 +441,7 @@ async function runSemanticSteps({
 					...(repair && { repair, previousTrace }),
 				},
 			};
-			await saveSemanticRun(run);
+			await saveSemanticRun(run, attempt);
 			await event(
 				`N4 v${reply.skillVersion}，第 ${index + 1} 段：${reply.selection.pictures.length} 条实帧核对区间`,
 			);
@@ -504,7 +541,7 @@ async function runSemanticSteps({
 					}
 				}
 				run.narrationFingerprint = narration?.fingerprint;
-				await saveSemanticRun(run);
+				await saveSemanticRun(run, attempt);
 				await event(`N4 v${plan.skill.version}，已核对原文字幕及成片时间`);
 				return { revision: run.arrangement?.revision, segments: segments.length };
 			}, (receipt) => receipt);
@@ -540,9 +577,10 @@ async function runSemanticSteps({
 		runId: operationId,
 	};
 	const execute = async () => {
+		await checkAttempt(true);
 		const recovered = await reconcile();
 		if (recovered) return recovered;
-		signal.throwIfAborted();
+		await checkAttempt(true);
 		if (!(await isSemanticCreationEnabled(signal)))
 			throw new Error(semanticCreationClosed);
 		const sameNarrationFingerprint = () => {
@@ -576,7 +614,10 @@ async function runSemanticSteps({
 			arrangement,
 			mediaTaskId: taskId,
 			audioTracks: narration?.audioTracks,
-			beforePublish: verifyNarration,
+			beforePublish: async () => {
+				await checkAttempt(true);
+				verifyNarration?.();
+			},
 			signal,
 			expected: {
 				projectId,
@@ -605,7 +646,8 @@ async function runSemanticSteps({
 			confirmation,
 			execute,
 			validateTarget: async () => {
-				if (signal.aborted || editor.project.getActiveOrNull()?.metadata.id !== projectId)
+				await checkAttempt(true);
+				if (editor.project.getActiveOrNull()?.metadata.id !== projectId)
 					return { result: "conflict", value: null };
 			},
 			reconcile,
@@ -613,8 +655,9 @@ async function runSemanticSteps({
 		});
 		if (receipt.status !== "completed" || !receipt.value)
 			throw new Error(receipt.message ?? "文案直剪保存结果待核对。");
+		await checkAttempt();
 		run.workbenchWait = undefined;
-		await saveSemanticRun(run);
+		await saveSemanticRun(run, attempt);
 		return delivered({ projectId, card: receipt.value });
 	}, (result) => result.semanticCard);
 }

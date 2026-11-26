@@ -609,22 +609,24 @@ export function AdWorkbench({
 		fn,
 		aiOperationId,
 		external,
+		parallel = false,
 	}: {
 		label: string;
 		fn: (signal: AbortSignal) => Promise<T>;
 		external?: AbortSignal;
 		aiOperationId?: string;
+		parallel?: boolean;
 	}): Promise<T> {
 		if (working.current) throw new Error("当前操作进行中。");
-		working.current = true;
+		if (!parallel) working.current = true;
 		const controller = new AbortController();
 		bindAiOperation({ signal: controller.signal, operationId: aiOperationId });
-		abort.current = controller;
+		if (!parallel) abort.current = controller;
 		const stop = () => controller.abort();
 		external?.addEventListener("abort", stop, { once: true });
 		if (external?.aborted) stop();
 		setError("");
-		setStatus(label);
+		if (!parallel) setStatus(label);
 		try {
 			return await fn(controller.signal);
 		} catch (e) {
@@ -643,9 +645,11 @@ export function AdWorkbench({
 			throw e;
 		} finally {
 			external?.removeEventListener("abort", stop);
-			working.current = false;
-			abort.current = null;
-			if (mounted.current) setStatus("");
+			if (!parallel) {
+				working.current = false;
+				abort.current = null;
+				if (mounted.current) setStatus("");
+			}
 		}
 	}
 	function action({
@@ -1827,6 +1831,7 @@ export function AdWorkbench({
 		intentRecognition,
 		productionId,
 		projectProductions,
+		reportStatus,
 		turns, shotReference,
 		signal,
 		chatId,
@@ -1843,7 +1848,11 @@ export function AdWorkbench({
 		runId,
 		draftId,
 	}: ChatTurn) {
+		const parallel = Boolean(productionId && (!pendingBrief || pendingBrief.semanticCut === true) &&
+			productionIntent(message, intentRecognition));
+		const showStatus = parallel && reportStatus ? reportStatus : setStatus;
 		return work({
+			parallel,
 			label: "正在理解消息…",
 			aiOperationId: messageId,
 			fn: async (activeSignal) => {
@@ -1906,7 +1915,7 @@ export function AdWorkbench({
 				const routeSemantic = (text: string, brief = pendingBrief) => handleSemanticChat({
 					generate: startSemanticCut,
 					turn: { message: text, chatId, draftId, messageId, productionId, projectProductions, pendingBrief: brief, selectedSlot, targetProjectId: scope, images, signal: activeSignal },
-					projectId, catalog: live, current, engine, editor, status: setStatus,
+					projectId, catalog: live, current, engine, editor, status: showStatus,
 				});
 				const semantic = await routeSemantic(message);
 				if (semantic) return semantic;
@@ -3066,10 +3075,10 @@ export function AdWorkbench({
 		const semantic = await readSemanticRun({ projectId: sourceProjectId, operationId: sourceId });
 		if (semantic) {
 			if (semantic.chatId !== chatId || sourceProjectId !== projectId) throw Error("请在这个对话的目标项目中恢复文案直剪。");
-			return work({ label: "正在恢复文案直剪…", aiOperationId: sourceId, external: signal,
+			return work({ label: "正在恢复文案直剪…", aiOperationId: sourceId, external: signal, parallel: !semantic.edit && Boolean(semantic.productionId),
 				fn: async (activeSignal) => {
-					const options = { run: semantic, editor, signal: activeSignal, status: setStatus };
-					return semantic.edit ? await executeSemanticRevision(options) : await executeSemanticRun({ ...options, approvalEventId, relaxDuration });
+					const options = { run: semantic, editor, signal: activeSignal, status: semantic.edit ? setStatus : () => {} };
+					return semantic.edit ? await executeSemanticRevision(options) : await executeSemanticRun({ ...options, approvalEventId, relaxDuration, resuming: true });
 				} });
 		}
 		const checkpoint = await readDraftCheckpoint(sourceId);

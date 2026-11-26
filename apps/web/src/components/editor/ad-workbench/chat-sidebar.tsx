@@ -150,6 +150,7 @@ interface Chat {
 }
 export interface ChatTurn {
 	productionId?: string;
+	reportStatus?: (status: string) => void;
 	projectProductions?: ProductionBinding[];
 	intentRecognition: IntentRecognition;
 	targetProjectId: string;
@@ -453,7 +454,8 @@ function ProjectChat({
 	const [search, setSearch] = useState("");
 	const [text, setText] = useState("");
 	const [error, setError] = useState("");
-	const [live, setLive] = useState("");
+	const [activeRuns, setActiveRuns] = useState<Record<string, string>>({});
+	const live = Object.keys(activeRuns).at(-1) ?? "";
 	useEffect(() => {
 		if (!live) return;
 		useProjectTabs.setState({ chatRunning: true });
@@ -466,8 +468,21 @@ function ProjectChat({
 	const [loadingFiles, setLoadingFiles] = useState(false);
 	const filePicker = useRef<HTMLInputElement>(null);
 	const preparing = useRef(false);
-	const controller = useRef<AbortController | null>(null);
-	const activeMessageId = useRef<string | undefined>(undefined);
+	const controllers = useRef(new Map<string, {
+		controller: AbortController; sourceId: string; chatId: string; productionId?: string;
+	}>());
+	function reportStatus(id: string, detail: string) {
+		if (alive.current && controllers.current.has(id))
+			setActiveRuns((runs) => ({ ...runs, [id]: detail }));
+	}
+	function finishRun(id: string) {
+		controllers.current.delete(id);
+		if (alive.current) setActiveRuns((runs) => {
+			const next = { ...runs };
+			delete next[id];
+			return next;
+		});
+	}
 	const channel = useRef<BroadcastChannel | null>(null);
 	const alive = useRef(true);
 	const call = useRef(0);
@@ -509,7 +524,7 @@ function ProjectChat({
 		return () => {
 			canceled = true;
 			alive.current = false;
-			controller.current?.abort();
+			for (const { controller } of controllers.current.values()) controller.abort();
 			channel.current = null;
 			notify?.close();
 		};
@@ -660,7 +675,7 @@ function ProjectChat({
 			.slice(0, 24);
 	}, [visibleCatalog, search]);
 	async function attach(picked?: File[]) {
-		if (preparing.current || controller.current) return;
+		if (preparing.current) return;
 		preparing.current = true;
 		setLoadingFiles(true);
 		setError("");
@@ -798,8 +813,7 @@ function ProjectChat({
 		if (
 			(selection || slotSelection ? busy || !loaded : !canSend) ||
 			!input ||
-			!current ||
-			controller.current
+			!current
 		)
 			return;
 		const messageId = crypto.randomUUID();
@@ -813,9 +827,8 @@ function ProjectChat({
 		let intent: Intent = "fallback";
 		let facts: IntentFacts = {};
 		let productionId: string | undefined;
-		controller.current = runner;
-		activeMessageId.current = messageId;
-		setLive(pendingId);
+		controllers.current.set(pendingId, { controller: runner, sourceId: messageId, chatId: chat.id });
+		reportStatus(pendingId, "");
 		setError("");
 		setReferences(false);
 		let sent = false;
@@ -1076,6 +1089,11 @@ function ProjectChat({
 						linkedProduction.copy !== parsed.copy);
 				productionId = fresh ? runId : linkedProduction?.id ?? runId;
 			}
+			if (productionId && [...controllers.current.entries()].some(([id, live]) =>
+				id !== pendingId && live.chatId === chat.id && live.productionId === productionId))
+				throw new Error("这项制作任务仍在执行，请等待或停止该任务。");
+			const liveRun = controllers.current.get(pendingId);
+			if (liveRun) liveRun.productionId = productionId;
 			const startsProduction = productionId && !chat.productions?.[productionId];
 			await save({
 				chat,
@@ -1210,6 +1228,7 @@ function ProjectChat({
 					message,
 					intentRecognition,
 					productionId,
+					reportStatus: (detail) => reportStatus(pendingId, detail),
 					projectProductions: productions.filter((record) => productionTarget(record) === targetId),
 					shotReference: chat.messages.findLast((m) => m.role === "assistant" && m.state === "done" && m.projectId === targetId &&
 						(!productionId || m.productionId === productionId || (!m.productionId && m.shotReference?.taskId === binding?.draftId)))?.shotReference,
@@ -1344,7 +1363,7 @@ function ProjectChat({
 					};
 				},
 			});
-			if ((createdId || result.semanticQueued) && targetId !== projectId)
+			if ((createdId || result.semanticQueued) && targetId !== projectId && controllers.current.size <= 1)
 				await openTaskProject({ chatId: chat.id, targetId });
 		} catch (e) {
 			const stopped = runner.signal.aborted;
@@ -1381,10 +1400,7 @@ function ProjectChat({
 				}
 			} else if (alive.current) setError(detail);
 		} finally {
-			if (controller.current === runner) {
-				controller.current = null;
-				if (alive.current) setLive("");
-			}
+			finishRun(pendingId);
 		}
 	}
 	async function recover({
@@ -1394,11 +1410,14 @@ function ProjectChat({
 		chat: Chat;
 		message: ChatMessage; explicit: boolean; approvalEventId?: string; relaxDuration?: boolean;
 	}) {
-		if (controller.current || busy || !message.sourceMessageId) return;
+		if (controllers.current.has(message.id) || busy || !message.sourceMessageId) return;
+		if (message.productionId && [...controllers.current.values()].some((run) =>
+			run.chatId === chat.id && run.productionId === message.productionId)) return;
 		const runner = new AbortController();
-		controller.current = runner;
-		activeMessageId.current = message.sourceMessageId;
-		setLive(message.id);
+		controllers.current.set(message.id, {
+			controller: runner, sourceId: message.sourceMessageId, chatId: chat.id, productionId: message.productionId,
+		});
+		reportStatus(message.id, "");
 		setError("");
 		try {
 			const sourceId = message.sourceMessageId;
@@ -1465,13 +1484,17 @@ function ProjectChat({
 				}).catch(() => setError(detail));
 			}
 		} finally {
-			controller.current = null;
-			if (alive.current) setLive("");
+			finishRun(message.id);
 		}
 	}
+	function stopRun(id: string) {
+		const run = controllers.current.get(id);
+		if (!run) return;
+		void pauseTurn(run.sourceId).catch((error) => setError(String(error)));
+		run.controller.abort();
+	}
 	function stop() {
-		if (activeMessageId.current) void pauseTurn(activeMessageId.current).catch((e) => setError(String(e)));
-		controller.current?.abort();
+		for (const [id, run] of controllers.current) if (run.chatId === current?.id) stopRun(id);
 		onStop();
 	}
 	return (
@@ -1633,10 +1656,10 @@ function ProjectChat({
 										)}
 										{m.state === "running" ? (
 											<p className="ad-chat-run">
-												{m.id === live ? (
+												{m.id in activeRuns ? (
 													<>
 														<LoaderCircle className="animate-spin" size={13} />
-														{status || "正在处理…"}
+														{activeRuns[m.id] || status || "正在处理…"}
 													</>
 												) : needsTarget ? (
 													`任务等待在「${m.projectName ?? "目标项目"}」（${m.projectId.slice(0, 8)}）继续。`
@@ -1648,7 +1671,10 @@ function ProjectChat({
 												{m.text}
 											</p>
 										)}
-										{m.semanticWaiting && m.id !== live && current && (
+										{m.id in activeRuns && m.state === "running" && (
+											<Button size="sm" variant="ghost" onClick={() => stopRun(m.id)}>停止此任务</Button>
+										)}
+										{m.semanticWaiting && !(m.id in activeRuns) && current && (
 											<Button variant="outline" size="sm" disabled={working}
 												onClick={() => {
 													if (projectId !== m.projectId) {
@@ -1666,7 +1692,7 @@ function ProjectChat({
 										)}
 										{m.sourceMessageId &&
 											(m.state === "running" || m.state === "error" || m.state === "stopped") &&
-											m.id !== live &&
+											!(m.id in activeRuns) &&
 											current && (
 												<QueueRecovery
 													projectId={m.projectId}
@@ -1685,7 +1711,7 @@ function ProjectChat({
 											<RuntimeEvents
 												key={latestTurnId}
 												turnId={latestTurnId}
-												active={m.id === live}
+												active={m.id in activeRuns}
 												outcome={m.state}
 											/>
 										)}
@@ -2033,7 +2059,7 @@ function ProjectChat({
 										>
 											<Square size={12} />
 										</Button>
-									) : (
+									) : null}
 										<Button
 											type="submit"
 											size="icon"
@@ -2043,7 +2069,6 @@ function ProjectChat({
 										>
 											<ArrowUp />
 										</Button>
-									)}
 								</div>
 							</form>
 						</ResizablePanel>

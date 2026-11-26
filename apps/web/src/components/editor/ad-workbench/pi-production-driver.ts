@@ -36,12 +36,14 @@ export async function runPiProduction<T>({
 	message,
 	signal,
 	process,
+	validate,
 }: {
 	context: PiWorkbenchRequest["context"];
 	initialStage: Stage;
 	resuming: boolean;
 	message: string;
 	signal: AbortSignal;
+	validate?: () => Promise<void>;
 	process: (gate: ProductionGate, signal: AbortSignal) => Promise<T>;
 }) {
 	const stop = new AbortController();
@@ -91,6 +93,7 @@ export async function runPiProduction<T>({
 			async execute(command): Promise<PiWorkbenchReply> {
 				const action = await next.promise;
 				workSignal.throwIfAborted();
+				await validate?.();
 				if (!action)
 					return { status: "waiting", value: finished && "result" in finished ? finished.result : "制作已停止。" };
 				if (action.tool !== command.name || toolStage[action.tool] !== command.stage)
@@ -99,6 +102,7 @@ export async function runPiProduction<T>({
 				const value = await action.execute();
 				const following = await next.promise;
 				workSignal.throwIfAborted();
+				await validate?.();
 				if (finished && "error" in finished) throw finished.error;
 				const nextStage = following ? toolStage[following.tool] : "delivered";
 				if (!following && action.tool !== "timeline_generate")
