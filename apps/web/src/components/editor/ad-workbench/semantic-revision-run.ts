@@ -260,6 +260,13 @@ async function preparePictureEdit({
 		"requestedSeconds" in command ? command.requestedSeconds : undefined;
 	const editInput = { version: baseline, target, requestedSeconds };
 	const { segment, window } = semanticPictureEditSearch(editInput);
+	const requestedVisual = edit.requestedVisual;
+	const searchSegment = requestedVisual ? {
+		...segment,
+		targets: segment.targets.map((target) => ({
+			...target, description: target.description + "。本次换片的用户画面要求：" + requestedVisual,
+		})),
+	} : segment;
 	const plan = ({
 		selection,
 		expandedEndSec,
@@ -306,7 +313,7 @@ async function preparePictureEdit({
 		const search = (window?: TimelineWindow) =>
 			scopedSelection({
 				run,
-				segment,
+				segment: searchSegment,
 				window,
 				manuscript: baseline.arrangement.copy.text,
 				copyRevision: baseline.arrangement.copy.revision,
@@ -410,6 +417,8 @@ export async function executeSemanticRevision({
 }) {
 	const { projectId, taskId, operationId, sceneId, edit } = run;
 	if (!edit) throw new Error("找不到原调整任务。");
+	if (edit.piProposal && !edit.request.preview && (!edit.proposalId || edit.reviewOnly))
+		throw new Error("本次 Pi 调整缺少可执行的实际确认方案。");
 	const already = await readSemanticPublication(run);
 	if (already) return delivered({ projectId, card: already });
 	const baseline = await readSemanticVersion({
@@ -484,9 +493,18 @@ export async function executeSemanticRevision({
 	const arrangement = run.arrangement!;
 	if (edit.request.preview) {
 		await checkBaseline();
+		const scope = edit.piProposal && edit.request.kind === "copy"
+			? `原文「${edit.request.original}」${edit.request.replacement ? `拟改为「${edit.request.replacement}」` : "拟删除"}。\n`
+			: "";
+		const detail = edit.piProposal && edit.request.kind === "restore"
+			? `拟恢复 V${edit.request.sourceVersion} 已保存的画面、字幕和原文。`
+			: edit.summary ?? "已定位实际范围。";
+		const summary = `V${baseline.number} 的调整方案\n${scope}${detail}`;
+		if (edit.reviewOnly) return { text: summary, semanticTaskId: taskId };
 		return {
 			semanticProposal: operationId,
-			text: `V${baseline.number} 的调整方案\n${edit.summary ?? "已定位实际范围。"}\n发送「确认执行方案」可保存新版本。`,
+			...(edit.piProposal && { semanticTaskId: taskId }),
+			text: `${summary}\n发送「确认执行方案」可保存新版本。`,
 		};
 	}
 	const name:
@@ -511,6 +529,12 @@ export async function executeSemanticRevision({
 		...(edit.target && { target: edit.target }),
 		...(reference && { sourceVersion: reference.number }),
 		...(edit.proposalId && { proposalId: edit.proposalId }),
+		...(edit.piProposal && {
+			productionId: run.productionId,
+			copyRange: edit.range,
+			changedSegments: edit.changedSegments,
+			sourceElementId: edit.sourceElementId,
+		}),
 		...(edit.expandedEndSec !== undefined && {
 			expandedEndSec: edit.expandedEndSec,
 		}),
@@ -582,18 +606,32 @@ export async function executeSemanticRevision({
 		...identity,
 		source: { kind: "user-message", id: operationId, text: run.instruction },
 	});
+	let staleReason: string | undefined;
 	const receipt = await runEditorTool({
 		...identity,
 		traceId: operationId,
 		callId: operationId + "/timeline",
 		operationId: "semantic-revision/" + operationId,
 		confirmation,
+		...(edit.piProposal && {
+			validateTarget: async () => {
+				try {
+					signal.throwIfAborted();
+					await checkBaseline();
+					return undefined;
+				} catch (error) {
+					staleReason = signal.aborted ? "本次调整已取消。" :
+						error instanceof Error ? error.message : "调整的时间线修订已改变。";
+					return { result: "conflict" as const, value: null };
+				}
+			},
+		}),
 		execute,
 		reconcile,
 		resumeAfterReconcile: execute,
 	});
 	if (receipt.status !== "completed" || !receipt.value)
-		throw new Error(receipt.message ?? "视频调整保存结果待核对。");
+		throw new Error(staleReason ?? receipt.message ?? "视频调整保存结果待核对。");
 	const result = await delivered({ projectId, card: receipt.value });
 	return {
 		...result,

@@ -10,7 +10,7 @@ export const piContextSchema = z.strictObject({
 });
 
 export const piRequestSchema = z.strictObject({
-	kind: z.enum(["query", "production"]),
+	kind: z.enum(["query", "production", "adjustment"]),
 	resuming: z.boolean().optional(),
 	message: z.string().min(1).max(22_000),
 	initialStage: z.enum(["manuscript", "analysis", "selection", "assembly", "generate"]).optional(),
@@ -24,7 +24,7 @@ export const piReplySchema = z.strictObject({
 	context: piContextSchema,
 	status: z.enum(["completed", "waiting", "no-match", "expired", "retryable", "cancelled", "unresolved"]),
 	value: z.unknown(),
-	nextStage: z.enum(["analysis", "selection", "assembly", "generate", "delivered"]).optional(),
+	nextStage: z.enum(["analysis", "selection", "assembly", "generate", "delivered", "proposal"]).optional(),
 });
 
 export type PiWorkbenchRequest = z.infer<typeof piRequestSchema>;

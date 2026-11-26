@@ -122,7 +122,8 @@ import { ChatSidebar, type ChatTurn } from "./chat-sidebar";
 import { dispatchProjectChat, resumeProjectChat } from "./project-chat";
 import { handleSemanticChat } from "./semantic-chat";
 import { readWithPi } from "./pi-query";
-import { semanticEditRequest } from "../../../../../../rust/ad-script/semantic-edit-request";
+import { planWithPiSemanticEdit } from "./pi-edit";
+import { confirmsSemanticEdit, semanticEditRequest } from "../../../../../../rust/ad-script/semantic-edit-request";
 import { executeSemanticRun } from "./semantic-run";
 import { handleSemanticRevisionChat } from "./semantic-revision-chat";
 import { executeSemanticRevision } from "./semantic-revision-run";
@@ -1867,7 +1868,7 @@ export function AdWorkbench({
 				}
 				const sourceQuery = semanticEditRequest(message);
 				if (engine !== "local" && !startSemanticCut && !pendingBrief &&
-					!selectedSlot && !images?.length && !semanticProposal &&
+					!selectedSlot && !images?.length && !confirmsSemanticEdit(message) &&
 					(sourceQuery?.kind === "sources" || /^什么是(?:粗剪|初剪|精剪)[？?。]?$/u.test(message.trim()))) {
 					const reply = await readWithPi({
 						turn: { message, chatId, messageId, productionId, projectProductions, targetProjectId: scope, semanticCards },
@@ -1875,9 +1876,17 @@ export function AdWorkbench({
 					});
 					if (reply) return reply;
 				}
+				const revisionTurn = {
+					message, messageId, chatId, productionId, targetProjectId: scope,
+					signal: activeSignal, selectedSlot, semanticCards, semanticProposal,
+				};
+				const piEdit = !startSemanticCut && !pendingBrief && !selectedSlot && !images?.length &&
+					engine !== "local" && !confirmsSemanticEdit(message)
+					? await planWithPiSemanticEdit({ turn: { ...revisionTurn, projectProductions }, editor, signal: activeSignal })
+					: undefined;
+				if (piEdit && "text" in piEdit) return piEdit;
 				const revision = await handleSemanticRevisionChat({
-					turn: { message, messageId, chatId, targetProjectId: scope, signal: activeSignal, selectedSlot, semanticCards, semanticProposal },
-					editor, engine, status: setStatus,
+					turn: revisionTurn, editor, engine, status: setStatus, piEdit: piEdit?.plan,
 				});
 				if (revision) return revision;
 				const preview = previewTimelineRequest(message);

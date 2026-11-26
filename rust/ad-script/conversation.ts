@@ -7,6 +7,7 @@ import {
 	statedFocus,
 } from "./chat";
 import type { IntentRecognition, RecognizedIntent } from "./intent-recognition";
+import type { PiSemanticEditPlan } from "./pi-edit";
 import { productionRequest, requestsSeparateVideo } from "./production-request";
 import { parseProjectRequests, type ProjectChoice } from "./project-requests";
 
@@ -76,7 +77,7 @@ export interface WaitingSlot {
 	request: string;
 	shotChoiceBase?: { taskId: string; revision: number };
 	historyChoice?: { taskId: string; revision: number; version: number; source: string; target: string; side: "source" | "target" };
-	semanticChoice?: { taskId: string; revision: string; version: number; side: "source" | "target" | "copy"; targetElementId?: string };
+	semanticChoice?: { taskId: string; revision: string; version: number; side: "source" | "target" | "copy"; targetElementId?: string; piEdit?: PiSemanticEditPlan };
 	modelField?: string;
 	choices?: SlotChoice[];
 	intentChoices?: RecognizedIntent[];

@@ -36,6 +36,10 @@ export interface SemanticRevisionCheckpoint {
 	proposalId?: string;
 	expandedEndSec?: number;
 	changedSegments?: string[];
+	/** User-specified extra criteria, applicable to this proposed search only. */
+	requestedVisual?: string;
+	/** A preview that cannot issue an apply action. */
+	reviewOnly?: boolean;
 	piProposal?: true;
 }
 
