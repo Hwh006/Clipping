@@ -38,6 +38,7 @@ export interface SemanticRevisionCheckpoint {
 }
 
 export interface SemanticRun {
+	productionId?: string;
 	projectId: string;
 	taskId: string;
 	chatId: string;
@@ -175,28 +176,25 @@ export async function reserveSemanticRun(
 	});
 }
 
-export function readSemanticManuscript({
-	projectId,
-	chatId,
-}: Pick<SemanticRun, "projectId" | "chatId">) {
-	return read<Omit<SemanticCopy, "skuId" | "revision">>([
-		"semantic-manuscript",
-		projectId,
-		chatId,
-	]);
+type ManuscriptIdentity = Pick<SemanticRun, "projectId" | "chatId" | "productionId">;
+
+function manuscriptKey({ projectId, chatId, productionId }: ManuscriptIdentity) {
+	return productionId
+		? ["semantic-production-manuscript", projectId, chatId, productionId]
+		: ["semantic-manuscript", projectId, chatId];
+}
+
+export function readSemanticManuscript(identity: ManuscriptIdentity) {
+	return read<Omit<SemanticCopy, "skuId" | "revision">>(manuscriptKey(identity));
 }
 
 export function saveSemanticManuscript({
-	projectId,
-	chatId,
 	manuscript,
-}: Pick<SemanticRun, "projectId" | "chatId"> & {
+	...identity
+}: ManuscriptIdentity & {
 	manuscript: Omit<SemanticCopy, "skuId" | "revision">;
 }) {
-	return saveRecord({
-		key: ["semantic-manuscript", projectId, chatId],
-		value: manuscript,
-	});
+	return saveRecord({ key: manuscriptKey(identity), value: manuscript });
 }
 
 async function saveRecord({

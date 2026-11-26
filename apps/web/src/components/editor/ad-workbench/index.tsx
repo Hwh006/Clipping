@@ -1822,6 +1822,8 @@ export function AdWorkbench({
 	async function send({
 		message,
 		intentRecognition,
+		productionId,
+		projectProductions,
 		turns, shotReference,
 		signal,
 		chatId,
@@ -1882,7 +1884,7 @@ export function AdWorkbench({
 				);
 				const routeSemantic = (text: string, brief = pendingBrief) => handleSemanticChat({
 					generate: startSemanticCut,
-					turn: { message: text, chatId, draftId, messageId, pendingBrief: brief, selectedSlot, targetProjectId: scope, images, signal: activeSignal },
+					turn: { message: text, chatId, draftId, messageId, productionId, projectProductions, pendingBrief: brief, selectedSlot, targetProjectId: scope, images, signal: activeSignal },
 					projectId, catalog: live, current, engine, editor, status: setStatus,
 				});
 				const semantic = await routeSemantic(message);

@@ -157,14 +157,17 @@ export function timelineRows({
 export async function fetchCatalog({
 	projectId,
 	legacyIds = [],
+	signal,
 }: {
 	projectId: string;
 	legacyIds?: string[];
+	signal?: AbortSignal;
 }): Promise<AdCatalog> {
 	const params = new URLSearchParams({ projectId });
 	for (const id of legacyIds) params.append("legacyId", id);
 	const response = await fetch("/api/ad-library/catalog?" + params, {
 		cache: "no-store",
+		signal,
 	});
 	if (!response.ok)
 		throw new Error("读取素材库失败（" + response.status + "）。请重试查询。");

@@ -33,6 +33,8 @@ import { Button } from "@/components/ui/button";
 import { useOverlayOpenChange } from "@/components/ui/use-overlay-open-change";
 import { requestsCurrentCut, type AdCatalog, type PendingAdBrief } from "@/lib/ad-script";
 import type { PendingProjectChoice, ProjectReply } from "./project-chat";
+import { bindCreatedProduction, chooseProduction, productionTarget, type ProductionBinding } from "../../../../../../rust/ad-script/production";
+import { semanticCutRequest } from "../../../../../../rust/ad-script/semantic-request";
 import { suppliedCopyReply } from "../../../../../../rust/ad-script/production-request";
 import { declinedCopy } from "../../../../../../rust/ad-script/copy";
 import {
@@ -75,6 +77,7 @@ interface ClipLink {
 }
 type ShotReference = { taskId: string; revision: number; shotId: string };
 interface Reply extends ProjectReply {
+	semanticTaskId?: string;
 	semanticCard?: SemanticCard;
 	semanticQueued?: boolean;
 	semanticProposal?: string;
@@ -121,9 +124,7 @@ interface Binding {
 	pending?: Pending;
 	suspended?: Pending[];
 }
-interface Production {
-	id: string;
-	projectId?: string;
+interface Production extends ProductionBinding {
 	draftId?: string;
 	sourceMessageId: string;
 	request: string;
@@ -145,6 +146,8 @@ interface Chat {
 	messages: ChatMessage[];
 }
 export interface ChatTurn {
+	productionId?: string;
+	projectProductions?: ProductionBinding[];
 	intentRecognition: IntentRecognition;
 	targetProjectId: string;
 	targetProjectName: string;
@@ -738,7 +741,7 @@ function ProjectChat({
 		const projectWait = current?.bindings[selectedId]?.pending;
 		const boundWait = projectWait?.slot?.field === "intent"
 			? projectWait
-			: currentProduction?.pending ?? projectWait;
+			: currentProduction ? currentProduction.pending : projectWait;
 		const waiting =
 			boundWait?.project ??
 			(!boundWait &&
@@ -837,7 +840,9 @@ function ProjectChat({
 				: chosenIntent?.user_request ?? input;
 			const copyReply = base?.slot?.field === "copy" && suppliedCopyReply(input) !== undefined;
 			const selectedReply = choice || slotSelection;
-			const rule = selectedReply ? undefined : recognizeIntentByRules(input, available);
+			const explicitManuscript = semanticCutRequest(input);
+			const rule = selectedReply ? undefined : explicitManuscript.copy !== undefined && !explicitManuscript.instruction.trim()
+				? recognizedIntent("fallback", input) : recognizeIntentByRules(input, available);
 			const directReply =
 				selectedReply || (slotReply && typeof slotReply !== "boolean") ||
 				(copyReply && !originalRequest.instruction.trim()) ||
@@ -1046,13 +1051,27 @@ function ProjectChat({
 			}
 			targetName = available.find((p) => p.id === targetId)?.name ?? targetId;
 			const isProductionRequest = !immediate && (generates || intent === "script_generate");
-			const linkedProduction = currentProduction?.projectId === targetId ? currentProduction :
-				Object.values(chat.productions ?? {}).find((task) => task.projectId === targetId);
-			productionId = candidate && !resumedProjectIntent ? currentProduction?.id ?? linkedProduction?.id :
-				isProductionRequest && isNewProject ? runId :
-				(!immediate && (isProductionRequest || intent === "script_adjust")) ? linkedProduction?.id ?? runId : undefined;
+			const parsed = semanticCutRequest(requestText);
+			const onlyCopy = parsed.copy !== undefined && !parsed.instruction.trim();
+			const productions = Object.values(chat.productions ?? {});
+			const linkedProduction = chooseProduction({
+				records: productions,
+				selected: chat.currentProductionId,
+				projectId: targetId,
+			});
+			if (candidate && !resumedProjectIntent) {
+				productionId = chooseProduction({
+					records: productions,
+					projectId: selectedId,
+					pendingRunId: runId,
+				})?.id;
+			} else if (!immediate && (isProductionRequest || onlyCopy || intent === "script_adjust")) {
+				const fresh = isNewProject || requestsSeparateVideo(parsed.instruction) ||
+					(parsed.copy !== undefined && linkedProduction?.copy !== undefined &&
+						linkedProduction.copy !== parsed.copy);
+				productionId = fresh ? runId : linkedProduction?.id ?? runId;
+			}
 			const startsProduction = productionId && !chat.productions?.[productionId];
-			const parsed = productionRequest(requestText);
 			await save({
 				chat,
 				edit: (c) => ({
@@ -1063,7 +1082,9 @@ function ProjectChat({
 							...c.productions,
 							[productionId]: {
 								...(c.productions?.[productionId] ?? {
-									id: productionId, projectId: isNewProject ? undefined : targetId,
+									id: productionId, originProjectId: selectedId || undefined,
+									projectId: isNewProject ? undefined : targetId,
+									targetProjectId: isNewProject ? undefined : targetId,
 									sourceMessageId: messageId, request: input, copy: parsed.copy,
 								}),
 								lastTurn: messageId,
@@ -1085,7 +1106,8 @@ function ProjectChat({
 			setPreference({ key: pref + ":active", value: chat.id });
 			runner.signal.throwIfAborted();
 			if (isNewProject && !immediate) {
-				const name = facts.projectName ?? nameForNewProject(input, true)!;
+				const name = facts.projectName ?? nameForNewProject(input, true);
+				if (!name) throw new Error("请提供新项目名称。");
 				const id = runId;
 				/* 空工作台时还没有当前项目，工具校验会拿 projectId 和入参比对；
 				   新建动作本身就是新项目的第一个操作，归属记到新 id 上。 */
@@ -1099,6 +1121,10 @@ function ProjectChat({
 				};
 				const created = await runEditorTool<{ id?: string; error?: string }>({
 					name: "project_create",
+					validateTarget: async () => {
+						if (runner.signal.aborted)
+							return { result: "error", value: { error: "项目创建已取消。" } };
+					},
 					traceId: messageId,
 					entry: "chat",
 					runId,
@@ -1151,9 +1177,8 @@ function ProjectChat({
 					edit: (c) => ({
 						...c,
 						...(productionId && c.productions?.[productionId] ? {
-							productions: { ...c.productions, [productionId]: {
-								...c.productions[productionId], projectId: targetId,
-							} },
+							productions: { ...c.productions, [productionId]:
+								bindCreatedProduction(c.productions[productionId], created) },
 						} : {}),
 						selectedProjectId: c.selectedProjectId === selectedId ? targetId : c.selectedProjectId,
 						projectIds: [...new Set([...c.projectIds, targetId])],
@@ -1179,10 +1204,13 @@ function ProjectChat({
 				(await navigator.locks.request("ad-chat-turn:" + messageId, () => onSend({
 					message,
 					intentRecognition,
+					productionId,
+					projectProductions: productions.filter((record) => productionTarget(record) === targetId),
 					shotReference: chat.messages.findLast((m) => m.role === "assistant" && m.state === "done" && m.projectId === targetId &&
 						(!productionId || m.productionId === productionId || (!m.productionId && m.shotReference?.taskId === binding?.draftId)))?.shotReference,
 					turns: chat.messages
-						.filter((m) => m.state === "done" && m.projectId === targetId && (!m.productionId || !productionId || m.productionId === productionId))
+						.filter((m) => m.state === "done" && m.projectId === targetId &&
+							(!productionId || m.productionId === productionId))
 						.map(({ role, text }) => ({ role, text })),
 					targetProjectId: targetId,
 					targetProjectName: targetName,
@@ -1199,7 +1227,9 @@ function ProjectChat({
 					images: images.map(({ dataUrl }) => ({ dataUrl })),
 					pendingBrief: candidate && base?.brief ? base.brief : undefined,
 					selectedSlot: candidate && typeof candidate !== "boolean" && slot ? { field: slot.field, id: candidate.id, semanticChoice: slot.semanticChoice } : undefined,
-					semanticCards: chat.messages.flatMap((item) => item.projectId === targetId && item.semanticCard ? [item.semanticCard] : []),
+					semanticCards: chat.messages.flatMap((item) => item.projectId === targetId && item.semanticCard &&
+						(intent !== "script_adjust" || !linkedProduction || item.productionId === linkedProduction.id ||
+							item.semanticCard.taskId === linkedProduction.taskId) ? [item.semanticCard] : []),
 					semanticProposal: chat.messages.findLast((item) => item.projectId === targetId && item.role === "assistant" && item.state === "done")?.semanticProposal,
 				})));
 			runner.signal.throwIfAborted();
@@ -1274,7 +1304,7 @@ function ProjectChat({
 						...c,
 						...(record && latest ? {
 							productions: { ...c.productions, [record.id]: {
-								...record, pending, draftId: draft?.id ?? record.draftId,
+								...record, pending, draftId: draft?.id ?? record.draftId, taskId: result.semanticTaskId ?? record.taskId,
 								copy: record.copy ?? result.pendingBrief?.copy ?? draft?.adoptedCopy?.text,
 							} },
 						} : {}),

@@ -7,6 +7,7 @@ import {
 } from "../../../../../../rust/ad-script/copy";
 import { readDurationConstraint } from "../../../../../../rust/ad-script/duration-constraint";
 import { semanticCutRequest } from "../../../../../../rust/ad-script/semantic-request";
+import { resolveProductionManuscript, semanticTaskIdentity } from "../../../../../../rust/ad-script/production";
 import { suppliedCopyReply } from "../../../../../../rust/ad-script/production-request";
 import type { AdCatalog } from "../../../../../../rust/ad-script/types";
 import type { PendingAdBrief } from "../../../../../../rust/ad-script/chat";
@@ -36,6 +37,8 @@ export async function handleSemanticChat({
 		ChatTurn,
 		| "chatId"
 		| "draftId"
+		| "productionId"
+		| "projectProductions"
 		| "message"
 		| "messageId"
 		| "pendingBrief"
@@ -56,6 +59,7 @@ export async function handleSemanticChat({
 		messageId,
 		chatId,
 		draftId,
+		productionId,
 		selectedSlot,
 		signal,
 		targetProjectId,
@@ -73,8 +77,20 @@ export async function handleSemanticChat({
 		!(parsed.copy !== undefined && !parsed.instruction.trim())
 	)
 		return;
-	const projectKey = { projectId: targetProjectId, chatId };
-	const saved = await readSemanticManuscript(projectKey);
+	const projectKey = { projectId: targetProjectId, chatId, productionId };
+	const scoped = await readSemanticManuscript(projectKey);
+	const compatibility = resolveProductionManuscript({
+		productionId,
+		records: turn.projectProductions ?? [],
+		saved: scoped,
+		legacy: productionId && !scoped
+			? await readSemanticManuscript({ projectId: targetProjectId, chatId })
+			: undefined,
+	});
+	const ownRecord = turn.projectProductions?.find((item) => item.id === productionId);
+	const saved = compatibility.manuscript ?? (ownRecord?.copy ? {
+		text: ownRecord.copy, source: "user" as const, retain: retainedLines(parsed.instruction),
+	} : undefined);
 	const instruction = pending?.query ?? parsed.instruction;
 	const supplied =
 		parsed.copy ??
@@ -138,7 +154,9 @@ export async function handleSemanticChat({
 	});
 	if (!request)
 		return {
-			text: "请提供准备采用的原文，或说明需要我拟写口播。",
+			text: compatibility.ambiguous
+				? "旧采用稿无法确认归属。请重新提供本次任务的原文，或委托拟写。"
+				: "请提供准备采用的原文，或说明需要我拟写口播。",
 			pendingBrief: waiting({ awaitingCopy: true }),
 			waitingSlot: {
 				field: "copy",
@@ -189,7 +207,7 @@ export async function handleSemanticChat({
 		await saveSemanticManuscript({ ...projectKey, manuscript: request.copy });
 	const run = await reserveSemanticRun({
 		...projectKey,
-		taskId: `semantic-${draftId}:${scope.sku.id}`,
+		taskId: semanticTaskIdentity(productionId ?? draftId, scope.sku.id),
 		operationId: messageId,
 		sceneId: crypto.randomUUID(),
 		productId: scope.product.id,
@@ -201,7 +219,8 @@ export async function handleSemanticChat({
 	if (projectId !== targetProjectId)
 		return {
 			semanticQueued: true,
+			semanticTaskId: run.taskId,
 			text: "已确认制作任务，将在目标项目继续生成。",
 		};
-	return executeSemanticRun({ run, editor, signal, status });
+	return { ...(await executeSemanticRun({ run, editor, signal, status })), semanticTaskId: run.taskId };
 }
