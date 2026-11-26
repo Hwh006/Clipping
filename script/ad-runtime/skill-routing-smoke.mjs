@@ -208,7 +208,7 @@ fs.writeFileSync(output, fs.readFileSync(${JSON.stringify(response)}));
 		delete process.env.OPENCUT_AD_SEMANTIC_NEW_TASKS;
 		assert.deepEqual(await semanticStatus(request(semanticRoute)).json(), { newTasksEnabled: true });
 		const modern = await call(semantic, semanticRoute, semanticInput, semanticOutput);
-		assert.match(modern.prompt, /storyboard（版本 17）/);
+		assert.match(modern.prompt, /storyboard（版本 18）/);
 		assert.equal(modern.value.copy.text, semanticInput.request.copy.text);
 		process.env.OPENCUT_AD_SEMANTIC_NEW_TASKS = "0";
 		const disabled = semanticStatus(request(semanticRoute));

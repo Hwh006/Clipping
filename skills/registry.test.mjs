@@ -41,7 +41,7 @@ test("discovery publishes names and descriptions; activation supplies only the c
 test("copy and storyboard select their own packages for each workflow", () => {
 	for (const [name, load, legacyVersion, semanticVersion] of [
 		["ad-copy", adCopySkill, "5", "6"],
-		["storyboard", storyboardSkill, "8", "17"],
+		["storyboard", storyboardSkill, "8", "18"],
 	]) {
 		const legacy = activateDialogueSkill(name, "v3.1");
 		const semantic = activateDialogueSkill(name, "v3.2");

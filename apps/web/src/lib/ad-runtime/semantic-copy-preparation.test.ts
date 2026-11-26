@@ -191,7 +191,7 @@ test("局部替换原文只启用 N3，携带旧段锁定及新段位置", async
 		range: { start, end: start + 3 },
 		replacement: "",
 		model: async ({ prompt }) => {
-			expect(prompt).toContain("storyboard（版本 17）");
+			expect(prompt).toContain("storyboard（版本 18）");
 			const data = JSON.parse(prompt.slice(prompt.lastIndexOf("\n") + 1));
 			expect(data.manuscript).toBe(edited + final);
 			expect(data.review.reviewSegmentIds).toEqual(["foods"]);
@@ -215,7 +215,7 @@ test("局部替换原文只启用 N3，携带旧段锁定及新段位置", async
 			};
 		},
 	});
-	expect(result.skills).toEqual([{ name: "storyboard", version: "17" }]);
+	expect(result.skills).toEqual([{ name: "storyboard", version: "18" }]);
 	expect(result.affectedSegmentIds).toEqual(["foods"]);
 	expect(result.segments[0].targets.map(({ id }) => id)).toEqual([
 		"foods-old-0",
@@ -224,7 +224,7 @@ test("局部替换原文只启用 N3，携带旧段锁定及新段位置", async
 	expect(result.segments[1].criteriaRevision).toBe(1);
 });
 
-test("整稿八段经过实际 N3 v17 注册路径，保留原文、段序及同规格目标标签", async () => {
+test("整稿八段经过实际 N3 v18 注册路径，保留原文、段序及同规格目标标签", async () => {
 	const source = [[0], [1], [2, 3], [4, 5], [6, 7], [8], [9, 10], [11, 12]].map(
 		(indices) => indices.map((index) => manuscriptLines[index]),
 	);
@@ -256,7 +256,7 @@ test("整稿八段经过实际 N3 v17 注册路径，保留原文、段序及同
 			model: async ({ prompt }) => {
 				calls++;
 				const data = JSON.parse(prompt.slice(prompt.lastIndexOf("\n") + 1));
-				expect(prompt).toContain("storyboard（版本 17）");
+				expect(prompt).toContain("storyboard（版本 18）");
 				expect(prompt).toContain("素材详情里的六组标签");
 				expect(data.product).toMatchObject({ sellingPoints, skuId: "sku" });
 				expect(data.manuscript).toBe(text);
@@ -274,7 +274,7 @@ test("整稿八段经过实际 N3 v17 注册路径，保留原文、段序及同
 			},
 		});
 		expect(calls).toBe(1);
-		expect(result.skills).toEqual([{ name: "storyboard", version: "17" }]);
+		expect(result.skills).toEqual([{ name: "storyboard", version: "18" }]);
 		expect(result.segments).toHaveLength(8);
 		expect(
 			result.segments.map(({ range }) => text.slice(range.start, range.end)),
@@ -287,7 +287,7 @@ test("整稿八段经过实际 N3 v17 注册路径，保留原文、段序及同
 	}
 });
 
-test("委托改稿调用 N2 v6，再把跨行实拍要求、试查引用及保留句交给 N3 v17", async () => {
+test("委托改稿调用 N2 v6，再把跨行实拍要求、试查引用及保留句交给 N3 v18", async () => {
 	const intro = "先说方便收纳。\n";
 	const prior = "剪刀放回刀套。";
 	const ending = "\n最后收好剪刀。 ";
@@ -363,7 +363,7 @@ test("委托改稿调用 N2 v6，再把跨行实拍要求、试查引用及保�
 	expect(result.copy).toMatchObject({ text, revision: 2, source: "optimize" });
 	expect(result.skills).toEqual([
 		{ name: "ad-copy", version: "6" },
-		{ name: "storyboard", version: "17" },
+		{ name: "storyboard", version: "18" },
 	]);
 	expect(result.segments[1].targets).toMatchObject([
 		{ description: requirement, visualNeedIndices: [1] },
