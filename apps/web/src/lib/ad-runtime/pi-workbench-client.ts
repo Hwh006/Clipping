@@ -1,0 +1,71 @@
+import { aiRequestHeaders } from "./ai-settings-client";
+import type {
+	PiWorkbenchCommand,
+	PiWorkbenchFrame,
+	PiWorkbenchReply,
+	PiWorkbenchRequest,
+} from "./pi-workbench-contract";
+
+export async function runPiWorkbench({
+	signal,
+	execute,
+	onAccepted,
+	...input
+}: PiWorkbenchRequest & {
+	signal: AbortSignal;
+	onAccepted?: () => void;
+	execute: (command: PiWorkbenchCommand) => Promise<PiWorkbenchReply>;
+}) {
+	const endpoint = "/api/ad-runtime/pi";
+	const configuration = await fetch(endpoint, { cache: "no-store", signal });
+	if (!configuration.ok || (!(await configuration.json()).enabled && !input.resuming))
+		return undefined;
+	const response = await fetch(endpoint, {
+		method: "POST",
+		headers: await aiRequestHeaders(signal),
+		body: JSON.stringify(input),
+		signal,
+	});
+	if (!response.ok) {
+		const result = await response.json();
+		if (response.status === 409 && result.available === false)
+			return { type: "fallback" as const, reason: String(result.reason) };
+		throw new Error(result.error ?? "Pi 工作台运行失败。");
+	}
+	if (!response.body) throw new Error("Pi 工作台未返回运行事件。");
+	onAccepted?.();
+	const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+	let buffer = "";
+	try {
+		for (;;) {
+			const chunk = await reader.read();
+			if (chunk.done) break;
+			buffer += chunk.value;
+			let end: number;
+			while ((end = buffer.indexOf("\n")) >= 0) {
+				const frame = JSON.parse(buffer.slice(0, end)) as PiWorkbenchFrame;
+				buffer = buffer.slice(end + 1);
+				if (frame.type === "done") return frame;
+				if (frame.type === "error") throw new Error(frame.message);
+				if (JSON.stringify(frame.context) !== JSON.stringify(input.context))
+					throw new Error("Pi 命令与当前工作台任务不符。");
+				signal.throwIfAborted();
+				const reply = await execute(frame).catch((error: unknown): PiWorkbenchReply => ({
+					status: "retryable",
+					value: error instanceof Error ? error.message : "工作台工具执行失败。",
+				}));
+				signal.throwIfAborted();
+				const acknowledgement = await fetch(endpoint, {
+					method: "PUT",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ token: frame.token, requestId: frame.requestId, context: frame.context, ...reply }),
+					signal,
+				});
+				if (!acknowledgement.ok) throw new Error("Pi 未接受当前工作台回执。");
+			}
+		}
+		throw new Error("Pi 工作台连接中断。");
+	} finally {
+		await reader.cancel().catch(() => {});
+	}
+}

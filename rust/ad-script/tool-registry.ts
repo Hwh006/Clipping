@@ -3,6 +3,7 @@ import { requestsCurrentCut } from "./generation";
 import { SEMANTIC_CUT_FORMAT } from "./semantic-cut";
 import { requestsSemanticCutInstruction } from "./semantic-request";
 import { confirmsSemanticEdit, semanticEditRequest } from "./semantic-edit-request";
+import { parseTimelineReadInput, timelineReadInputSchema } from "./timeline-read";
 
 type FieldType = "string" | "integer" | "number" | "array" | "object";
 type Fields = Record<string, FieldType>;
@@ -169,9 +170,10 @@ export const toolRegistry = {
 		{ storyboardId: "string", storyboardRevision: "integer" },
 		{ write: true, resource: "storyboardId", baseline: "storyboardRevision" },
 	),
-	timeline_get: define("editor", "读取实际时间线与源区间", {
-		sceneId: "string",
-	}),
+	timeline_get: {
+		...define("editor", "读取当前工作轨道、指定保存版或可选版本及实际来源"),
+		inputSchema: timelineReadInputSchema,
+	},
 	timeline_generate: withSemanticInput(storyboardGeneration, semanticGeneration),
 	timeline_adjust: define("editor", "按确认范围调整视频属性", timelineEdit, edit),
 	timeline_rollback: define("editor", "恢复已叫停调整前的状态", timelineEdit, edit),
@@ -268,6 +270,8 @@ export function inputError(
 	if (!tool.entries.includes(entry)) return "此入口无权调用该工具。";
 	if (!projectId || input.projectId !== projectId)
 		return "目标不属于本次项目。";
+	if (name === "timeline_get" && !parseTimelineReadInput(input))
+		return "请选择一个场景或有效的任务及版本读取方式。";
 	for (const [key, type] of Object.entries(tool.fields)) {
 		const value = input[key];
 		const valid =

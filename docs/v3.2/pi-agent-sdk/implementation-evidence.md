@@ -18,3 +18,9 @@ PI-C01 的 Node 固定接线通过。PI-C12 仍需用工作台 N4 的真实原�
 工作台把新工程的发起项目和目标项目分开。只在读取匹配的创建成功回执后绑定目标；既有工程创建操作用同一操作 ID 对账。采用稿从项目与对话扩展到制作任务维度。旧稿只有可判明归属时复用。待答、视频任务 ID 和调整所见版本按任务读取。N1 回执区分当前发布、旧发布可用、新解析失败和未发布。
 
 `bun test rust/ad-script/production.test.ts` 3 项通过，含失败及重放创建回执、同项目双任务、旧稿歧义、N1 状态。合并前本地领域及宿主 126 项通过。浏览器创建失联、双任务重开和现行多项目顺序由 PI-C02、PI-C03、PI-C14 复查。
+
+## PI-T03 · 版本与来源回读
+
+打开 V2 时指定读取 V1，返回 V1 保存的原片、源时码、成片时码和修订。实时轨道、最新保存版和指定保存版用各自选择器。历史原片不可用时保留可读元数据。旧 `sceneId` 输入不变。Pi 只读入口经本地 Node 连接工作台宿主，模型参数不能改变本轮绑定的工程。
+
+`bun test --preload ./script/opencut-wasm-test-preload.mjs apps/web/src/components/editor/ad-workbench/timeline-read.test.ts rust/ad-script/semantic-edit-request.test.ts rust/ad-script/turn-loop.test.ts` 13 项通过。PI-C04 的浏览器查询与前后工程读回仍待单独验收。

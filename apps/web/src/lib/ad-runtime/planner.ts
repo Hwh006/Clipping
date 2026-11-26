@@ -19,6 +19,7 @@ import {
 import type { AdCatalog } from "../../../../../rust/ad-script/types";
 import { storageService } from "@/services/storage/service";
 import { loadTasks } from "@/components/editor/ad-workbench/task-store";
+import { readWorkbenchTimeline } from "@/components/editor/ad-workbench/timeline-read";
 import { api } from "@/components/editor/ad-library/client";
 import { statusText, type Asset } from "@/components/editor/ad-library/types";
 import { appendRunEvent } from "./events";
@@ -70,6 +71,8 @@ async function readPlannerTool({
 		result: code,
 		value,
 	});
+	if (call.name === "timeline_get")
+		return readWorkbenchTimeline({ projectId, input: call.input, signal });
 	const doc = await storageService.loadProject({ id: projectId });
 	if (!doc) return result({ value: "项目不可访问。", code: "error" });
 	if (call.name === "project_get_context")
@@ -115,19 +118,6 @@ async function readPlannerTool({
 					},
 				})
 			: result({ value: "分镜不属于此项目。", code: "error" });
-	}
-	if (call.name === "timeline_get") {
-		const scene = doc.project.scenes.find((s) => s.id === call.input.sceneId);
-		return scene
-			? result({
-					value: {
-						id: scene.id,
-						name: scene.name,
-						updatedAt: scene.updatedAt,
-						tracks: scene.tracks,
-					},
-				})
-			: result({ value: "场景不属于此项目。", code: "error" });
 	}
 	if (call.name === "asset_list") {
 		const { assets } = await api.command<{ assets: Asset[] }>({

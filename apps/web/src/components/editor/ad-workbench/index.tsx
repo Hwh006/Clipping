@@ -121,6 +121,8 @@ import { storageService } from "@/services/storage/service";
 import { ChatSidebar, type ChatTurn } from "./chat-sidebar";
 import { dispatchProjectChat, resumeProjectChat } from "./project-chat";
 import { handleSemanticChat } from "./semantic-chat";
+import { readWithPi } from "./pi-query";
+import { semanticEditRequest } from "../../../../../../rust/ad-script/semantic-edit-request";
 import { executeSemanticRun } from "./semantic-run";
 import { handleSemanticRevisionChat } from "./semantic-revision-chat";
 import { executeSemanticRevision } from "./semantic-revision-run";
@@ -1862,6 +1864,16 @@ export function AdWorkbench({
 				if (projectReply) {
 					await reload();
 					return projectReply;
+				}
+				const sourceQuery = semanticEditRequest(message);
+				if (engine !== "local" && !startSemanticCut && !pendingBrief &&
+					!selectedSlot && !images?.length && !semanticProposal &&
+					(sourceQuery?.kind === "sources" || /^什么是(?:粗剪|初剪|精剪)[？?。]?$/u.test(message.trim()))) {
+					const reply = await readWithPi({
+						turn: { message, chatId, messageId, productionId, projectProductions, targetProjectId: scope, semanticCards },
+						editor, signal: activeSignal,
+					});
+					if (reply) return reply;
 				}
 				const revision = await handleSemanticRevisionChat({
 					turn: { message, messageId, chatId, targetProjectId: scope, signal: activeSignal, selectedSlot, semanticCards, semanticProposal },

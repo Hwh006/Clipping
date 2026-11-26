@@ -20,7 +20,7 @@ export type SemanticEditRequest =
 	  }
 	| { kind: "restore"; sourceVersion: number; preview: boolean }
 	| { kind: "copy"; original: string; replacement: string; preview: boolean }
-	| { kind: "sources"; target: SemanticLocation; sourceVersion?: number };
+	| { kind: "sources"; target: SemanticLocation; sourceVersion?: number; selector?: "live" | "latest" };
 
 const version = /[VvＶｖ]\s*(\d+)/u;
 const quote = /[「『“‘"']([^」』”’"']+)[」』”’"']/gu;
@@ -112,23 +112,26 @@ export function semanticEditRequest(
 		.replace(/[，,\s]*(?:只看方案|先看方案|只做方案|不要写入)$/u, "");
 	if (/^(?:怎么看|怎么|怎样|如何|能否|能不能|可不可以|为什么)/u.test(text))
 		return;
-	if (
-		/^(?:查询|查看|看一下|告诉我|说一下)?\s*(?:这段|这里|当前|第.{1,8}段|[Vv]\s*\d+).{0,24}(?:用了哪|用的哪|用的是哪|画面来源|原片(?:来源|时码)|用了什么原片)/u.test(
-			text,
-		)
-	) {
-		const before = text.split(
-			/用了哪|用的哪|用的是哪|画面来源|原片(?:来源|时码)|用了什么原片/u,
-		)[0];
+	const sourceQuery = /^(?:查询|查看|查一下|查|看一下|告诉我|说一下)?\s*(?:这段|这里|当前|最新(?:版|版本)|第.{1,8}段|[VvＶｖ]\s*\d+).{0,40}(?:用了哪|用的哪|用的是哪|画面来源|原片(?:来源|时码)|用了什么原片|的原片(?:[？?。]|$))/u;
+	if (sourceQuery.test(text)) {
+		const before = text.split(/用了哪|用的哪|用的是哪|画面来源|原片(?:来源|时码)|用了什么原片|的原片/u)[0];
+		const readTarget = before.replace(/^(?:查询|查看|查一下|查|看一下|告诉我|说一下)\s*/u, "");
+		const view = /^(?:当前)?(?:工作时间线|工作轨道|实时轨道)\s*(?:中|里|的)?\s*/u;
+		const latest = /^最新(?:版本|版)\s*(?:中|里|的)?\s*/u;
+		const selector = sourceVersion !== undefined ? undefined
+			: view.test(readTarget) ? "live"
+				: latest.test(readTarget) ? "latest" : undefined;
 		return {
 			kind: "sources",
 			target: location(
-				before
-					.replace(/^(?:查询|查看|看一下|告诉我|说一下)\s*/u, "")
-					.replace(version, "")
+				readTarget
+					.replace(/^\s*[VvＶｖ]\s*\d+\s*(?:中|里|的)?\s*/u, "")
+					.replace(view, "")
+					.replace(latest, "")
 					.trim(),
 			),
 			sourceVersion,
+			...(selector && { selector }),
 		};
 	}
 	if (/[？?]/u.test(text.replace(quote, "…"))) return;

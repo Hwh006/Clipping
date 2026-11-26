@@ -13,6 +13,7 @@ import type { DurationConstraint } from "../../../../../../rust/ad-script/durati
 import type { CopyRequest } from "../../../../../../rust/ad-script/copy";
 import type { SemanticEditRequest } from "../../../../../../rust/ad-script/semantic-edit-request";
 import type { SemanticNarrationSource } from "@/lib/ad-timeline/semantic-narration";
+import { projectSavedTimeline } from "../../../../../../rust/ad-script/timeline-read";
 
 export type CopySource =
 	| { mode: "adopt"; copy: Omit<SemanticCopy, "skuId" | "revision"> }
@@ -300,41 +301,5 @@ export async function publishSemanticVersion({
 }
 
 export function describeSemanticVersion(version: SavedSemanticVersion) {
-	return version.arrangement.segments.map((segment, index) => {
-		const actual = version.segmentElements[index];
-		const pictures = actual.pictures.map((item) => {
-			const picture = segment.selection.pictures.find(
-				(picture) => picture.id === item.pictureId,
-			)!;
-			return {
-				pictureId: item.pictureId,
-				elementId: item.elementId,
-				description: picture.description,
-				reason: picture.reason,
-				sourceName: picture.source.sourceName,
-				sourceIn: item.source.sourceIn,
-				sourceOut: item.source.sourceOut,
-				timeline: item.timeline,
-			};
-		});
-		const gaps = segment.selection.coverage.flatMap((item) =>
-			item.status === "missing" || item.status === "partial"
-				? [
-						{
-							description: segment.targets.find(
-								(target) => target.id === item.targetId,
-							)!.description,
-							detail: item.detail,
-						},
-					]
-				: [],
-		);
-		return {
-			id: segment.id,
-			text: segment.text,
-			timeline: segment.timeline,
-			pictures,
-			gaps,
-		};
-	});
+	return projectSavedTimeline(version).segments;
 }

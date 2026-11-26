@@ -6,14 +6,14 @@ const MEDIA_CHUNK_SIZE = 8 * 1024 * 1024;
 const modelCommands = new Set(["verifyAuthorizedTrim", "find_clips", "select_shot", "select_semantic_segment", "bindAsset", "asset_bind", "process_footage", "asset_process", "refreshAffectedAssets"]);
 
 export class ApiError extends Error {
-	constructor(public body: { error?: string; code?: string; field?: string }) {
+	constructor(public body: { error?: string; code?: string; field?: string }, public status?: number) {
 		super(body.error ?? "读取素材库失败");
 	}
 }
 
 async function checked<T>(response: Response): Promise<T> {
 	if (!response.ok) {
-		const error = new ApiError(await response.json());
+		const error = new ApiError(await response.json(), response.status);
 		if (error.body.code === "AI_SETTINGS_CHANGED") await loadAiSettings().catch(() => {});
 		throw error;
 	}

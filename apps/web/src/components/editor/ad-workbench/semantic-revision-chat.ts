@@ -16,7 +16,6 @@ import {
 	executeSemanticRevision,
 } from "./semantic-revision-run";
 import {
-	describeSemanticVersion,
 	readLatestSemanticVersion,
 	readSemanticRun,
 	readSemanticVersion,
@@ -24,6 +23,7 @@ import {
 	type SavedSemanticVersion,
 	type SemanticRevisionCheckpoint,
 } from "./semantic-ledger";
+import { replyTimelineSources } from "./timeline-source-chat";
 
 function lookupLocation({
 	location: { query, atSec, segmentNumber },
@@ -78,6 +78,8 @@ export async function handleSemanticRevisionChat({
 		semanticProposal,
 	} = turn;
 	const request = semanticEditRequest(message);
+	if (request?.kind === "sources")
+		return replyTimelineSources({ request, projectId, editor, cards: semanticCards, signal });
 	const confirming = confirmsSemanticEdit(message) && Boolean(semanticProposal);
 	if (!request && !confirming) return;
 	if (!semanticCards.length) return;
@@ -120,51 +122,6 @@ export async function handleSemanticRevisionChat({
 	)
 		return { text: "待选的版本已变化，请在最新视频中重新指出修改范围。" };
 	const userRequest = proposal?.edit?.request ?? request!;
-	if (userRequest.kind === "sources") {
-		const explicit =
-			userRequest.sourceVersion ?? activeCard?.number ?? baseline.number;
-		const version =
-			explicit === baseline.number
-				? baseline
-				: await readSemanticVersion({ projectId, taskId, number: explicit });
-		if (!version) return { text: `该制作任务找不到 V${explicit}。` };
-		const locator = lookupLocation({ location: userRequest.target, version });
-		const selected =
-			!userRequest.sourceVersion &&
-			!locator.query &&
-			locator.atSec === undefined &&
-			!locator.segmentId &&
-			activeCard
-				? {
-						...locator,
-						atSec: editor.playback.getCurrentTime() / TICKS_PER_SECOND,
-					}
-				: locator;
-		const found = locateSemanticPictureEdit({
-			version,
-			kind: "replace",
-			...selected,
-		});
-		const ids = new Set(
-			found.map((item) => (item.kind === "replace" ? item.elementId : "")),
-		);
-		const rows = describeSemanticVersion(version)
-			.flatMap(({ pictures }) =>
-				pictures.filter(({ elementId }) => ids.has(elementId)),
-			)
-			.slice(0, 30);
-		return {
-			text: rows.length
-				? `V${version.number} 的保存来源\n` +
-					rows
-						.map(
-							(picture) =>
-								`${picture.sourceName} 原片 ${displaySecond(picture.sourceIn)}–${displaySecond(picture.sourceOut)} 秒，成片 ${displaySecond(picture.timeline.startSec)}–${displaySecond(picture.timeline.endSec)} 秒。${picture.description}`,
-						)
-						.join("\n")
-				: "该成片位置没有保存可用的原片区间。",
-		};
-	}
 	if (
 		activeCard &&
 		activeCard.number !== baseline.number &&
