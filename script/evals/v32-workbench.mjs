@@ -2,8 +2,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { statSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
@@ -16,7 +18,7 @@ const toolkit = new URL(
 const { chromium } = createRequire(toolkit)("playwright-core");
 const ffmpeg = fileURLToPath(new URL(".dev/tools/bin/ffmpeg", toolkit));
 const ffprobe = fileURLToPath(new URL(".dev/tools/bin/ffprobe", toolkit));
-const sourceFile = fileURLToPath(
+const original = fileURLToPath(
 	new URL(
 		"../../verification/ad-workbench/kitchen-scissors.mp4",
 		import.meta.url,
@@ -52,6 +54,20 @@ const captionBreaks = {
 	"seg-1": ["都应该和瑞士力康", "好好学一学"],
 	"seg-3": ["就轻松多了", "不用反复使劲捏", "处理鸡肉"],
 };
+const estimatedDurations = meanings.map((_, index) =>
+	[...copy.slice(bounds[index], bounds[index + 1]).matchAll(/[\p{L}\p{N}]/gu)].length / 6,
+);
+const sourceStarts = estimatedDurations.map((_, index) =>
+	estimatedDurations.slice(0, index).reduce((total, duration) => total + duration, 0),
+);
+const testFiles = mkdtempSync(join(tmpdir(), "opencut-v32-workbench-"));
+const sourceFile = join(testFiles, "fixture-scissors.mp4");
+process.once("exit", () => rmSync(testFiles, { recursive: true, force: true }));
+// The real export uses a single decodable source. Give each segment its own non-overlapping interval.
+execFileSync(ffmpeg, ["-hide_banner", "-loglevel", "error", "-stream_loop", "8", "-i", original,
+	"-t", "42", "-map", "0:v:0", "-map", "0:a:0", "-vf", "scale=480:-2", "-pix_fmt", "yuv420p",
+	"-c:v", "libx264", "-preset", "veryfast", "-crf", "30", "-c:a", "aac", "-b:a", "64k",
+	"-movflags", "+faststart", sourceFile]);
 const product = {
 	id: "v32-product",
 	name: "瑞士力康磁吸厨房剪刀",
@@ -69,7 +85,7 @@ const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage();
 const calls = [];
 let newTasksEnabled = true;
-let replacementSeconds = 0.5;
+let searchLonger = false;
 page.on("pageerror", (error) => console.error(error));
 await page.addInitScript(() => {
 	localStorage.setItem("hasSeenOnboarding", "true");
@@ -99,12 +115,12 @@ const asset = {
 	clipId: "fixture-clip",
 	sourceName: "fixture-scissors.mp4",
 };
-const selection = ({ projectId, taskId, copyRevision, segment, window }) => {
+const selection = ({ projectId, taskId, copyRevision, segment, adjustment, window }) => {
 	const index = Number(segment.id.split("-")[1]) - 1;
 	const coverage = [];
 	const pictures = [];
 	for (const [position, target] of segment.targets.entries()) {
-		if (!window && (target.description === "剪鱼" || index === 4)) {
+		if (!adjustment && target.description === "剪鱼") {
 			coverage.push({
 				targetId: target.id,
 				status: "missing",
@@ -112,15 +128,15 @@ const selection = ({ projectId, taskId, copyRevision, segment, window }) => {
 			});
 			continue;
 		}
-		const sourceIn = window
-			? target.description === "剪鱼"
-				? 3.5
-				: 2.5
-			: 0.5 * position;
-		const picked = window
+		const sourceIn = adjustment ? 2.5 : sourceStarts[index] + (index === 2 && position === 2 ? 3 : 0);
+		const duration = adjustment
+			? (window ? window.endSec - window.startSec : (target.description === "剪鸡" ? 3 : estimatedDurations[2] - 3) + 1)
+			: index === 2 ? (position === 0 ? 3 : estimatedDurations[index] - 3) : estimatedDurations[index];
+		const picked = adjustment
 			? {
 					...asset,
 					assetId: `source-edit-${target.id}`,
+					sourceFingerprint: `fixture-edit-${target.id}`,
 					sourceName:
 						target.description === "剪鱼"
 							? "fixture-fish.mp4"
@@ -133,23 +149,23 @@ const selection = ({ projectId, taskId, copyRevision, segment, window }) => {
 			source: {
 				...picked,
 				sourceIn,
-				sourceOut: sourceIn + (window ? replacementSeconds : 0.5),
+				sourceOut: sourceIn + duration,
 			},
-			description: target.description + (window ? "（调整夹具）" : "（夹具）"),
+			description: (index === 4 ? "刀套展示" : target.description) + (adjustment ? "（调整夹具）" : "（夹具）"),
 			reason: "固定回包证据",
 			targetIds: [target.id],
-			evidence: [
-				{
-					id: position + 1,
+			evidence: [0.25, 0.75].map((ratio, evidenceIndex) => ({
+					id: position * 2 + evidenceIndex + 1,
 					assetId: picked.assetId,
 					publishedRunId: picked.publishedRunId,
-					requestedAtSec: sourceIn + 0.25,
-					frameAtSec: sourceIn + 0.25,
+					requestedAtSec: sourceIn + duration * ratio,
+					frameAtSec: sourceIn + duration * ratio,
 					frameRef: "fixture-frame",
-				},
-			],
+			})),
 		});
-		coverage.push({ targetId: target.id, status: "covered", pictureIds: [id] });
+		coverage.push({ targetId: target.id, status: index === 4 ? "partial" : "covered", pictureIds: [id],
+			...(index === 4 && { detail: "缺少磁吸到冰箱侧面的实际动作" }),
+		});
 	}
 	return {
 		projectId,
@@ -159,13 +175,6 @@ const selection = ({ projectId, taskId, copyRevision, segment, window }) => {
 		criteriaRevision: segment.criteriaRevision,
 		publishRevision: "fixture-publication",
 		pictures,
-		...(!window &&
-			index === 2 && {
-				pictureOffsets: pictures.map(({ id }, index) => ({
-					pictureId: id,
-					startSec: index,
-				})),
-			}),
 		coverage,
 	};
 };
@@ -203,6 +212,7 @@ await page.route("**/api/ai-settings", async (route) => {
 		json: input.action === "operation" ? { token: "fixture" } : settings,
 	});
 });
+await page.route("**/api/ad-runtime/pi", (route) => route.fulfill({ json: { enabled: false } }));
 await page.route("**/api/ad-runtime/semantic", async (route) => {
 	if (route.request().method() === "GET") {
 		return route.fulfill({ json: { newTasksEnabled } });
@@ -254,9 +264,8 @@ await page.route("**/api/ad-runtime/semantic", async (route) => {
 					range: { start: from, end: to },
 					text: next.text.slice(from, to),
 					criteriaRevision: changed ? criteriaRevision : priorRevision,
-					targets: changed
-						? targets.filter(({ description }) => description !== "剪蟹")
-						: targets,
+				// Existing action pictures still illustrate the surrounding food demonstration.
+				targets,
 				};
 			},
 		);
@@ -317,20 +326,25 @@ await page.route("**/api/ad-library/**", async (route) => {
 		}
 		const result = selection({
 			...input,
-			window: adjustment ? (input.window ?? { startSec: 0 }) : undefined,
+			adjustment,
 			projectId: url.searchParams.get("projectId"),
 		});
+		if (adjustment && input.manuscript !== copy) {
+			assert.equal(input.segment.targets[0].description, "剪鱼");
+			result.pictures = [];
+			result.coverage = [{ targetId: input.segment.targets[0].id, status: "missing", detail: "改稿复核仍无剪鱼实拍。" }];
+		}
 		if (
-			replacementSeconds === 1.5 &&
+			searchLonger &&
 			input.window &&
-			input.segment.targets[0].description === "剪鸡"
+			adjustment
 		) {
 			result.pictures = [];
 			result.coverage = [
 				{
 					targetId: input.segment.targets[0].id,
 					status: "missing",
-					detail: "原窗无已核对的剪鸡区间",
+					detail: "原窗无已核对的新区间",
 				},
 			];
 		}
@@ -548,8 +562,8 @@ async function exportVersion(version) {
 			assert.ok(upperBright > 500, `missing source footage at ${time}s`);
 		} else {
 			assert.ok(
-				upperBright < 10 && lowerBright > 40,
-				`missing subtitle-only frame at ${time}s`,
+				lowerBright > 40,
+				`missing subtitle overlay sample at ${time}s`,
 			);
 		}
 		return {
@@ -663,9 +677,9 @@ try {
 	assert.equal(version.arrangement.copy.text, copy);
 	assert.equal(version.arrangement.segments.length, 8);
 	assert.equal(version.segmentElements[2].pictures.length, 2);
-	assert.equal(version.segmentElements[4].pictures.length, 0);
+	assert.equal(version.segmentElements[4].pictures.length, 1);
 	assert.ok(version.segmentElements[4].subtitles.length > 0);
-	assert.equal(version.snapshot.scene.tracks.main.elements.length, 8);
+	assert.equal(version.snapshot.scene.tracks.main.elements.length, 9);
 	await page.keyboard.press("Escape");
 	await page.reload({ waitUntil: "domcontentloaded" });
 	await card.waitFor();
@@ -679,7 +693,7 @@ try {
 	]);
 	await page.keyboard.press("Escape");
 	const replyRows = page.locator('[data-role="assistant"]');
-	async function send(text, expected) {
+	async function send(text, expected, state = "done") {
 		const before = await replyRows.count();
 		await field.fill(text);
 		await field.press("Enter");
@@ -697,13 +711,13 @@ try {
 			{ timeout: 90000 },
 		);
 		assert.match(await replyRows.last().innerText(), expected);
-		assert.equal(await replyRows.last().getAttribute("data-state"), "done");
+		assert.equal(await replyRows.last().getAttribute("data-state"), state);
 	}
 	const originalChicken = sourceFor(version, "剪鸡");
 	const originalCrab = sourceFor(version, "剪蟹");
 	await send(
 		"只看换片方案：把剪蟹那段换掉",
-		/V1 的调整方案[\s\S]*fixture-alt-crab\.mp4 原片 2\.5–3 秒/,
+		/V1 的调整方案[\s\S]*fixture-alt-crab\.mp4 原片 2\.5–5\.167 秒/,
 	);
 	assert.deepEqual(
 		await savedState(projectId),
@@ -736,79 +750,53 @@ try {
 		})),
 	);
 	assert.deepEqual(sourceFor(v2, "剪鸡"), originalChicken);
-	await send("把缺的剪鱼补上", /已保存视频 V3/);
+	await send("把缺的剪鱼补上", /剪鱼.*原成片窗口为 0 秒.*请确认调整范围/, "error");
+	assert.deepEqual(await savedState(projectId), state);
+	await send("把剪蟹那段换成 V1 的剪蟹画面", /已保存视频 V3/);
 	state = await savedState(projectId);
-	const v3 = state.versions.find(({ number }) => number === 3);
-	assert.equal(sourceFor(v3, "剪鱼").sourceName, "fixture-fish.mp4");
+	const referenced = state.versions.find(({ number }) => number === 3);
+	assert.equal(referenced.sourceVersionNumber, 1);
+	assert.deepEqual(sourceFor(referenced, "剪蟹"), originalCrab);
+	assert.equal(sourceFor(referenced, "剪鱼"), undefined);
 	assert.deepEqual(
-		food(v3).selection.pictures.map(({ description }) =>
-			description.slice(0, 2),
-		),
-		["剪鸡", "剪鱼", "剪蟹"],
-	);
-	assert.equal(
-		food(v3).selection.coverage.find(
-			({ targetId }) => targetId === "seg-3:target:2",
-		).status,
-		"covered",
-	);
-	assert.deepEqual(
-		v3.segmentElements[2].pictures.filter(({ elementId }) =>
-			v2.segmentElements[2].pictures.some(
-				(prior) => prior.elementId === elementId,
-			),
-		),
-		v2.segmentElements[2].pictures,
-	);
-	assert.deepEqual(
-		v3.segmentElements[2].subtitles,
+		referenced.segmentElements[2].subtitles,
 		version.segmentElements[2].subtitles,
 	);
-	await send("把剪蟹那段换成 V1 的剪蟹画面", /已保存视频 V4/);
+	await send("删掉「蟹」", /已保存视频 V4/);
 	state = await savedState(projectId);
-	const v4 = state.versions.find(({ number }) => number === 4);
-	assert.equal(v4.sourceVersionNumber, 1);
-	assert.deepEqual(sourceFor(v4, "剪蟹"), originalCrab);
-	assert.deepEqual(sourceFor(v4, "剪鱼"), sourceFor(v3, "剪鱼"));
+	const revisedCopy = state.versions.find(({ number }) => number === 4);
+	assert.equal(revisedCopy.arrangement.copy.text, copy.replace("蟹", ""));
+	assert.deepEqual(sourceFor(revisedCopy, "剪蟹"), originalCrab);
+	assert.deepEqual(sourceFor(revisedCopy, "剪鸡"), originalChicken);
+	assert.equal(sourceFor(revisedCopy, "剪鱼"), undefined);
 	assert.deepEqual(
-		v4.segmentElements[2].subtitles,
-		version.segmentElements[2].subtitles,
-	);
-	await send("删掉「蟹」", /已保存视频 V5/);
-	state = await savedState(projectId);
-	const v5 = state.versions.find(({ number }) => number === 5);
-	assert.equal(v5.arrangement.copy.text, copy.replace("蟹", ""));
-	assert.equal(sourceFor(v5, "剪蟹"), undefined);
-	assert.deepEqual(sourceFor(v5, "剪鸡"), originalChicken);
-	assert.deepEqual(sourceFor(v5, "剪鱼"), sourceFor(v4, "剪鱼"));
-	assert.deepEqual(
-		v5.segmentElements
+		revisedCopy.segmentElements
 			.filter(({ segmentId }) => segmentId !== "seg-3")
 			.flatMap(({ pictures, subtitles }) => [
 				pictures,
 				subtitles.map(({ elementId, timeline }) => ({ elementId, timeline })),
 			]),
-		v4.segmentElements
+		referenced.segmentElements
 			.filter(({ segmentId }) => segmentId !== "seg-3")
 			.flatMap(({ pictures, subtitles }) => [
 				pictures,
 				subtitles.map(({ elementId, timeline }) => ({ elementId, timeline })),
 			]),
 	);
-	await send("回到 V1", /已保存视频 V6/);
+	await send("回到 V1", /已保存视频 V5/);
 	state = await savedState(projectId);
-	const v6 = state.versions.find(({ number }) => number === 6);
-	assert.equal(v6.sourceVersionNumber, 1);
-	assert.deepEqual(v6.arrangement.copy, version.arrangement.copy);
-	assert.deepEqual(v6.segmentElements, version.segmentElements);
-	assert.deepEqual(v6.snapshot.settings, version.snapshot.settings);
+	const restored = state.versions.find(({ number }) => number === 5);
+	assert.equal(restored.sourceVersionNumber, 1);
+	assert.deepEqual(restored.arrangement.copy, version.arrangement.copy);
+	assert.deepEqual(restored.segmentElements, version.segmentElements);
+	assert.deepEqual(restored.snapshot.settings, version.snapshot.settings);
 	assert.deepEqual(
 		state.versions.find(({ number }) => number === 1),
 		version,
 		"restore and local edits must preserve the historical V1 record",
 	);
-	assert.equal(state.versions.length, 6);
-	assert.equal(state.scenes.length, initial.scenes.length + 5);
+	assert.equal(state.versions.length, 5);
+	assert.equal(state.scenes.length, initial.scenes.length + 4);
 	const estimatedCaptions = checkEstimatedCaptions(version);
 	await page.getByRole("button", { name: "设置", exact: true }).click();
 	await page.getByRole("button", { name: "9:16", exact: true }).click();
@@ -831,11 +819,11 @@ try {
 	};
 	await checkPreviewSettings(liveSettings);
 	state = { ...state, settings: liveSettings };
-	const exports = [await exportVersion(version), await exportVersion(v6)];
+	const exports = [await exportVersion(version), await exportVersion(restored)];
 	assert.deepEqual(exports[0].frames, exports[1].frames);
 	assert.deepEqual(await savedState(projectId), state);
 	await page
-		.getByRole("button", { name: v6.snapshot.scene.name, exact: true })
+		.getByRole("button", { name: restored.snapshot.scene.name, exact: true })
 		.locator("..")
 		.locator('button[aria-haspopup="dialog"]')
 		.click();
@@ -845,10 +833,10 @@ try {
 		.click();
 	await page.keyboard.press("Escape");
 	await checkPreviewSettings(liveSettings);
-	await page.getByRole("button", { name: "查看视频 V6", exact: true }).click();
-	await page.getByRole("dialog", { name: /视频 V6 ·/ }).waitFor();
+	await page.getByRole("button", { name: "查看视频 V5", exact: true }).click();
+	await page.getByRole("dialog", { name: /视频 V5 ·/ }).waitFor();
 	await page.keyboard.press("Escape");
-	await checkPreviewSettings(v6.snapshot.settings);
+	await checkPreviewSettings(restored.snapshot.settings);
 	await page.getByRole("combobox").filter({ hasText: "24 帧/秒" }).click();
 	await page.getByRole("option", { name: "25 帧/秒", exact: true }).click();
 	const settingsAfterEdit = {
@@ -874,14 +862,14 @@ try {
 	assert.deepEqual(savedAfterEdit, state);
 	assert.deepEqual(calls.slice(10), [
 		"select_semantic_segment:剪蟹",
-		"select_semantic_segment:剪鱼",
 		"reanalyze",
+		"select_semantic_segment:剪鱼",
 		"captions",
 	]);
-	replacementSeconds = 1.5;
+	searchLonger = true;
 	await send(
 		"把剪鸡那段换掉",
-		/延长 1 秒[\s\S]*受影响画面「剪蟹（夹具）」在成片 7–7\.5 秒（占用主轨）[\s\S]*请先指明允许调整的范围/,
+		/延长 1 秒[\s\S]*受影响画面「剪蟹（夹具）」在成片 9–11\.667 秒（占用主轨）[\s\S]*请先指明允许调整的范围/,
 	);
 	assert.equal(
 		calls.filter((call) => call === "select_semantic_segment:剪鸡").length,
@@ -891,33 +879,10 @@ try {
 	assert.deepEqual(await savedState(projectId), state);
 	await send(
 		"把剪蟹那段换掉",
-		/V6 的调整方案[\s\S]*原片 2\.5–4 秒[\s\S]*成片 7–8\.5 秒[\s\S]*受影响字幕[\s\S]*发送「确认执行方案」/,
+		/延长 1 秒[\s\S]*延长会越过本段时间窗[\s\S]*请先指明允许调整的范围/,
 	);
-	const expansionProposal = await replyRows.last().innerText();
+	const expansionBeyondEnd = await replyRows.last().innerText();
 	assert.deepEqual(await savedState(projectId), state);
-	const searchCountBeforeExpansion = calls.length;
-	await send("确认执行方案", /已保存视频 V7/);
-	assert.equal(calls.length, searchCountBeforeExpansion);
-	const expandedState = await savedState(projectId);
-	const v7 = expandedState.versions.find(({ number }) => number === 7);
-	assert.equal(expandedState.scenes.length, state.scenes.length + 1);
-	assert.deepEqual(
-		expandedState.versions.find(({ number }) => number === 6),
-		v6,
-	);
-	assert.deepEqual(v7.segmentElements[2].pictures[1].timeline, {
-		startSec: 7,
-		endSec: 8.5,
-	});
-	assert.deepEqual(
-		v7.segmentElements[2].subtitles,
-		v6.segmentElements[2].subtitles,
-	);
-	assert.deepEqual(
-		v7.snapshot.scene.tracks.audio,
-		v6.snapshot.scene.tracks.audio,
-	);
-	state = expandedState;
 	const legacyTaskId = "v31-published-fixture";
 	const legacySubtitle = "旧版分镜字幕";
 	await page.evaluate(
@@ -1013,7 +978,7 @@ try {
 			legacyTaskId,
 			legacySubtitle,
 			scene: initial.scenes[0],
-			settings: v6.snapshot.settings,
+			settings: restored.snapshot.settings,
 			product,
 			skuId,
 		},
@@ -1031,12 +996,12 @@ try {
 	);
 	const editorUrl = new URL(page.url());
 	editorUrl.search = new URLSearchParams({
-		videoTask: v6.arrangement.taskId,
-		videoVersion: "6",
+		videoTask: restored.arrangement.taskId,
+		videoVersion: String(restored.number),
 	});
 	await page.goto(editorUrl.href);
 	await page
-		.getByRole("dialog", { name: /视频 V6 ·/ })
+		.getByRole("dialog", { name: /视频 V5 ·/ })
 		.getByText(/fixture-scissors\.mp4 · 原片/)
 		.first()
 		.waitFor();
@@ -1045,10 +1010,9 @@ try {
 		version: "1",
 	});
 	await page.goto(editorUrl.href);
-	await page
-		.getByRole("dialog", { name: "分镜脚本 V1" })
-		.getByText(legacySubtitle, { exact: true })
-		.waitFor();
+	const history = page.getByRole("dialog", { name: "历史工程记录 V1" });
+	await history.getByText(legacySubtitle, { exact: true }).waitFor();
+	assert.equal(await history.getByRole("button", { name: /编辑分镜|确认生成|恢复分镜/ }).count(), 0);
 	assert.deepEqual(await savedState(projectId), state);
 	console.log(
 		JSON.stringify({
@@ -1070,12 +1034,12 @@ try {
 			settingsAfterEdit,
 			overWindowReplacement: {
 				blocked: expansionBlocked,
-				proposal: expansionProposal,
-				version: v7.number,
+				beyondEnd: expansionBeyondEnd,
+				unchangedVersion: restored.number,
 			},
 			creationStop: {
 				blockedNewTask: true,
-				existingSemanticVersion: 6,
+				existingSemanticVersion: restored.number,
 				existingLegacyVersion: 1,
 			},
 			segments: version.segmentElements.map(

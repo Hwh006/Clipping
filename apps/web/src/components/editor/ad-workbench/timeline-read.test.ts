@@ -158,3 +158,21 @@ test("source questions preserve the requested version and do not treat concept q
 	expect(semanticEditRequest("查看最新版的原片")).toMatchObject({ kind: "sources", selector: "latest", target: {} });
 	expect(semanticEditRequest("什么是粗剪")).toBeUndefined();
 });
+
+test("a unique manuscript phrase locates a saved segment with different evidence wording", async () => {
+	const f = fixture();
+	const [saved] = f.versions;
+	const [segment] = saved.arrangement.segments;
+	segment.selection.pictures[0].description = "金属刃合拢后硬质外壳分离";
+	segment.targets[0].description = "看见外壳断开";
+	segment.selection.coverage = segment.selection.coverage.filter(({ status }) => status === "covered");
+	const request = { taskId, selector: "version", version: 1 };
+	const receipt = await f.read(request, { query: "剪蟹" });
+	expect(receipt.value).toMatchObject({
+		kind: "saved-version", version: 1, locatedByManuscript: true,
+		segments: [{ pictures: [{ sourceName: "crab-1.mp4" }] }],
+	});
+	segment.selection.coverage.push({ targetId: "show-result", status: "missing", detail: "找不到画面" });
+	const missing = await f.read(request, { query: "剪蟹" });
+	expect(missing.value).toMatchObject({ kind: "saved-version", segments: [{ pictures: [] }] });
+});

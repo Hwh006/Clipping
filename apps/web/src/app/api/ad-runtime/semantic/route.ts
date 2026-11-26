@@ -166,7 +166,7 @@ export async function POST(request: Request) {
 			if (input.action === "analyze") {
 				if (input.copy.revision !== input.copyRevision)
 					throw new Error("N3 请求与采用稿修订不符。");
-				return Response.json(await analyzeAdoptedManuscript({ ...input, ...services }));
+				return Response.json(await analyzeAdoptedManuscript({ ...input, ...services, repairInvalidOutput: true }));
 			}
 			return Response.json(await prepareSemanticCopy({ ...input, ...services }));
 		}

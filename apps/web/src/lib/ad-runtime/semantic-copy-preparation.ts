@@ -167,7 +167,8 @@ export async function prepareSemanticManuscript({
 export async function analyzeAdoptedManuscript({
 	copy, catalog, productId, skuId, criteriaRevision, excludedAssetIds,
 	shotRequests = [], signal, model, registry = skillRegistry(), edit,
-}: Omit<PrepareCopyInput, "request" | "copyRevision" | "trialClipIds"> & { copy: SemanticCopy }) {
+	repairInvalidOutput,
+}: Omit<PrepareCopyInput, "request" | "copyRevision" | "trialClipIds"> & { copy: SemanticCopy; repairInvalidOutput?: boolean }) {
 	signal.throwIfAborted();
 	if (copy.skuId !== skuId || !Number.isSafeInteger(criteriaRevision) || criteriaRevision < 0 ||
 		!Number.isSafeInteger(copy.revision) || copy.revision < 0 ||
@@ -209,6 +210,7 @@ export async function analyzeAdoptedManuscript({
 			sellingPoints,
 		},
 		skill: { ...packaged, name: "storyboard" },
+		repairInvalidOutput,
 		signal,
 		model,
 		...(edit &&

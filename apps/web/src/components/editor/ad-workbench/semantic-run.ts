@@ -28,6 +28,7 @@ import {
 import { semanticCreationClosed } from "../../../../../../rust/ad-script/semantic-availability";
 import { requestsExistingNarration, requestsSemanticCutInstruction } from "../../../../../../rust/ad-script/semantic-request";
 import { api } from "../ad-library/client";
+import { readProductionContext } from "./production-context";
 import { assertPiAttemptActive, claimPiAttempt, finishPiAttempt, pausePiAttempt, type PiExecutionAttempt } from "./pi-recovery";
 import { runPiProduction, type ProductionGate } from "./pi-production-driver";
 import {
@@ -64,7 +65,7 @@ async function piSelectSegment<T>({
 	const response = await fetch("/api/ad-runtime/pi/segment", {
 		method: "POST",
 		headers: await aiRequestHeaders(signal),
-		body: JSON.stringify({ projectId, input, expectedSkillFingerprint }),
+		body: JSON.stringify({ projectId, input, expectedSkillFingerprint, continuingAcceptedTask: true }),
 		signal,
 	});
 	const value = await response.json();
@@ -176,8 +177,12 @@ async function executeAdmittedSemanticRun(options: RunOptions) {
 			},
 			resuming: run.executor === "pi",
 			initialStage: run.arrangement ? "generate" : run.prepared ? "selection" : run.manuscript ? "analysis" : "manuscript",
-			message: run.instruction,
+			message: run.originalMessage ?? run.instruction,
 			signal,
+			readContext: () => readProductionContext({
+				projectId: run.projectId, conversationId: run.chatId, productionId: run.productionId,
+				taskId: run.taskId, skuId: run.skuId, signal,
+			}),
 			process: async (gate, activeSignal) => {
 				run.executor = "pi";
 				await saveSemanticRun(run, attempt);
@@ -452,7 +457,8 @@ async function runSemanticSteps({
 				() => searchSegment(index, selections),
 				(selection) => ({
 					segmentId: selection.segmentId, index: index + 1, total: segments.length,
-					publishRevision: selection.publishRevision, coverage: selection.coverage,
+					publishRevision: selection.publishRevision,
+					coverage: selection.coverage.map(({ targetId, status }) => ({ targetId, status })),
 					pictures: selection.pictures.map(({ source }) => source),
 					skillVersion: run.n4SkillVersion, skillFingerprint: run.n4SkillFingerprint,
 				})));

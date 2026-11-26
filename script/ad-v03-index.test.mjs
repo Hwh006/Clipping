@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { setTimeout as wait } from "node:timers/promises";
 import { DatabaseSync } from "node:sqlite";
 import { initializeHome } from "./ad-library/seed.mjs";
+import { activateDialogueSkill } from "../skills/registry.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const engine = resolve(root, "../../OpenFilm-Ads");
@@ -375,7 +376,7 @@ test(
 			assert.deepEqual(found.candidates.map(({ ranking }) => ranking.score), [6, 2, 2]);
 			const [selected] = found.candidates;
 			assert.deepEqual(selected.ranking, {
-				summaryTerms: ["弹簧结构"], segmentTerms: ["手柄开合", "松手回弹"], matchedTags: [], score: 6,
+				summaryTerms: ["弹簧结构"], segmentTerms: ["手柄开合", "松手回弹"], matchedTags: [], relatedTags: [], score: 6,
 			});
 			assert.deepEqual(found.coverage.unprocessedDetails.map(({ assetId, status }) => ({ assetId, status })),
 				[{ assetId: unpublished.assetId, status: "failed" }]);
@@ -415,7 +416,7 @@ test(
 				targets: [{ id: "structure", level: "must", tags: [], description: "看见结构" },
 					{ id: "handle", level: "support", tags: [], description: "看见握柄" }] } };
 			const verified = await command("select_semantic_segment", selectionInput);
-			assert.equal(verified.skillVersion, "12");
+			assert.equal(verified.skillVersion, activateDialogueSkill("clip-selection", "v3.2").version);
 			assert.deepEqual(verified.selection.coverage.map(({ status }) => status), ["covered", "covered"]);
 			assert.deepEqual(verified.selection.pictures.map(({ source }) => source.sourceName), ["structure.mp4", "handle.mp4"]);
 			assert.deepEqual(verified.selection.pictureOffsets.map(({ startSec }) => startSec), [0, 1.25]);

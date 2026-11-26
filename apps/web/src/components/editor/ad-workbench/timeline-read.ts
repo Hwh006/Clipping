@@ -20,6 +20,7 @@ type SavedRead = ReturnType<typeof projectSavedTimeline>;
 type SavedPicture = SavedRead["segments"][number]["pictures"][number];
 type ReadPicture = SavedPicture & { sourceAvailability: SourceAvailability };
 type SavedReceipt = Omit<SavedRead, "segments"> & {
+	locatedByManuscript?: boolean;
 	segments: (Omit<SavedRead["segments"][number], "pictures"> & {
 		pictures: ReadPicture[];
 	})[];
@@ -166,6 +167,19 @@ export async function resolveWorkbenchTimeline({ projectId, input, cards = [], a
 		segmentId: location.segmentNumber === undefined
 			? undefined : version.arrangement.segments[location.segmentNumber - 1]?.id ?? "unavailable-segment",
 	}).flatMap((entry) => entry.kind === "replace" ? [entry.elementId] : []));
+	// The stored manuscript can identify a segment even when the picture's
+	// evidence description uses a different wording. Keep that fallback to a
+	// unique segment with one actual picture and no competing time selector.
+	const phrase = location?.query?.trim();
+	let locatedByManuscript = false;
+	if (!selected?.size && selected && phrase && phrase.length >= 2 &&
+		location?.atSec === undefined && location?.segmentNumber === undefined) {
+		const matches = snapshot.segments.filter(({ text }) => text.includes(phrase));
+		if (matches.length === 1 && matches[0].pictures.length === 1 && !matches[0].gaps.length) {
+			selected.add(matches[0].pictures[0].elementId);
+			locatedByManuscript = true;
+		}
+	}
 	const segments = selected ? snapshot.segments.map((segment) => ({
 		...segment,
 		pictures: segment.pictures.filter(({ elementId }) => selected.has(elementId)),
@@ -181,6 +195,7 @@ export async function resolveWorkbenchTimeline({ projectId, input, cards = [], a
 		result: [...availability.values()].some((state) => state !== "available") ? "partial" : "success",
 		value: {
 			...snapshot,
+			...(locatedByManuscript && { locatedByManuscript: true }),
 			segments: segments.map((segment) => ({
 				...segment,
 				pictures: segment.pictures.map((picture) => ({

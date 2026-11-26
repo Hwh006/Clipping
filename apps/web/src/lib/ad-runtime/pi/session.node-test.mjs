@@ -167,3 +167,20 @@ test("deadline aborts the provider request and releases the SDK session", async 
 	assert.equal(requests.length, 1);
 	assert.equal(events.at(-1).type, "session_disposed");
 });
+
+test("an unfinished production continues within the same SDK session and request budget", async (t) => {
+	const { run, requests } = await fixture(t, (response, index) => {
+		if (index === 0) sse(response, { content: "阶段尚未实际调用，我提前停止了" }, "stop", index);
+		else if (index === 1) sse(response, { tool_calls: [{ index: 0, ...call("read_scope", "resume") }] }, "tool_calls", index);
+		else sse(response, { content: "实际完成" }, "stop", index);
+	});
+	const result = await run({
+		terminalStage: "delivered",
+		tools: [tool("read_scope", ["scope"], async () => ({ status: "completed", value: "保存回执", nextStage: "delivered" }))],
+	});
+	assert.equal(result.reason, "complete");
+	assert.equal(result.stage, "delivered");
+	assert.equal(result.used.modelRounds, 3);
+	assert.deepEqual(toolLists(requests), [["read_scope"], ["read_scope"], []]);
+	assert.match(JSON.stringify(requests[1].messages), /宿主仍有后续步骤/);
+});

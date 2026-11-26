@@ -473,6 +473,7 @@ function ProjectChat({
 	const [loadingFiles, setLoadingFiles] = useState(false);
 	const filePicker = useRef<HTMLInputElement>(null);
 	const preparing = useRef(false);
+	const automaticRecoveries = useRef(new Set<string>());
 	const controllers = useRef(new Map<string, {
 		controller: AbortController; sourceId: string; chatId: string; productionId?: string;
 	}>());
@@ -569,15 +570,6 @@ function ProjectChat({
 			: foreignCatalog?.projectId === selectedId
 				? foreignCatalog.value
 				: undefined;
-	const scriptMessage = current?.messages.findLast(
-		(message) =>
-			message.projectId === selectedId &&
-			message.role === "assistant" &&
-			message.state === "done" &&
-			message.taskId,
-	);
-	const currentTaskId =
-		current?.bindings[selectedId]?.draftId ?? scriptMessage?.taskId;
 	useEffect(() => {
 		if (!current) return;
 		const chat = current;
@@ -967,7 +959,7 @@ function ProjectChat({
 				? planPiProjectBatch({ message: input, intents: tasks, projects: available }) : undefined;
 			if (batch?.kind === "batch") {
 				const items: ChatMessage[] = batch.tasks.map((entry) => {
-					const sourceId = messageId + "/project/" + entry.ordinal;
+					const sourceId = crypto.randomUUID();
 					return {
 						id: crypto.randomUUID(), sourceMessageId: sourceId,
 						runId: sourceId, role: "assistant", projectId: entry.projectId,
@@ -1118,7 +1110,7 @@ function ProjectChat({
 					chosenDraft = candidate.id;
 					message = slot.request;
 					if (requestsCurrentCut(slot.request)) {
-						immediate = { taskId: candidate.id, text: "已选定分镜，请打开分镜确认生成。" };
+						immediate = { taskId: candidate.id, text: "旧分镜只用于历史回读。请提供采用稿开始文案直剪。" };
 					}
 				} else if (slot.field === "projectName") {
 					isNewProject = true;
@@ -1528,6 +1520,10 @@ function ProjectChat({
 		if (controllers.current.has(message.id) || busy || !message.sourceMessageId) return;
 		if (message.productionId && [...controllers.current.values()].some((run) =>
 			run.chatId === chat.id && run.productionId === message.productionId)) return;
+		if (!explicit) {
+			if (automaticRecoveries.current.has(message.id)) return;
+			automaticRecoveries.current.add(message.id);
+		}
 		const runner = new AbortController();
 		controllers.current.set(message.id, {
 			controller: runner, sourceId: message.sourceMessageId, chatId: chat.id, productionId: message.productionId,
@@ -1593,8 +1589,7 @@ function ProjectChat({
 		} catch (cause) {
 			if (alive.current) {
 				const detail = cause instanceof Error ? cause.message : "无法恢复项目任务。";
-				if (!message.semanticQueued || runner.signal.aborted) setError(detail);
-				else await save({
+				await save({
 					chat,
 					edit: (saved) => ({
 						...saved,
@@ -2031,17 +2026,6 @@ function ProjectChat({
 											aria-label="查找项目引用"
 											placeholder="搜索原片、规格或标签"
 										/>
-										{currentTaskId && (
-											<button
-												type="button"
-												onClick={() =>
-													addReference("@当前分镜脚本「" + currentTaskId + "」")
-												}
-											>
-												<FileText size={13} />
-												当前分镜脚本
-											</button>
-										)}
 										{refs.map(([label, ref]) => (
 											<button
 												key={ref}
@@ -2052,7 +2036,7 @@ function ProjectChat({
 												<span>{label}</span>
 											</button>
 										))}
-										{!refs.length && !currentTaskId && (
+										{!refs.length && (
 											<p>没有匹配的项目素材。</p>
 										)}
 									</section>

@@ -23,6 +23,7 @@ const sourceFile = fileURLToPath(
 );
 const copy = "推荐厨房剪刀展示弹簧开合";
 const foodCopy = "展示剪鸡、剪鱼和剪蟹的过程";
+const foodPictureDuration = [...foodCopy].length / 12;
 const foodTargets = [
 	{ id: "chicken", description: "剪鸡" },
 	{ id: "fish", description: "剪鱼" },
@@ -127,6 +128,8 @@ await context.addInitScript(() => {
 		]);
 	};
 });
+
+await context.route("**/api/ad-runtime/pi", (route) => route.fulfill({ json: { enabled: false } }));
 
 await context.route("**/api/ai-settings", async (route) => {
 	if (route.request().method() === "GET")
@@ -257,12 +260,12 @@ await context.route("**/api/ad-library/**", async (route) => {
 		assetId,
 		publishedRunId,
 		sourceName: `${assetId}.mp4`,
-		durationSec: 3,
+		durationSec: 6,
 		ranges: [
 			{
 				rangeId: `clip-${assetId}`,
 				sourceIn,
-				sourceOut: sourceIn + 0.5,
+				sourceOut: sourceIn + (food ? foodPictureDuration : 1),
 				description,
 				tags: [],
 			},
@@ -736,7 +739,7 @@ try {
 	await send(foodPage, "文案：\n" + foodCopy);
 	await waitForReply(foodPage, "done", "采用稿已保存");
 	await send(foodPage, "用这段文案生成视频，商品是并发测试剪刀。");
-	await waitForReply(foodPage, "error", "剪鱼候选取帧失败");
+	await waitForReply(foodPage, "done", "剪鱼候选取帧失败");
 	const interrupted = await durable(foodPage, foodProjectId);
 	const [foodRun] = interrupted.runs;
 	assert.ok(foodRun);
@@ -760,11 +763,8 @@ try {
 
 	foodSearch = "index-error";
 	await foodPage.reload({ waitUntil: "domcontentloaded" });
-	await recovery(foodPage).click();
-	await foodPage
-		.getByRole("alert")
-		.filter({ hasText: /素材查询未返回可用发布索引/ })
-		.waitFor();
+	await foodPage.getByRole("button", { name: "继续制作" }).last().click();
+	await waitForReply(foodPage, "done", "素材查询未返回可用发布索引");
 	const staleIndex = await durable(foodPage, foodProjectId);
 	assertNoFoodVersion(staleIndex);
 	assert.deepEqual(staleIndex.runs[0].selections, [checked]);
@@ -776,7 +776,7 @@ try {
 	);
 
 	foodSearch = "confirmed-missing";
-	await recovery(foodPage).click();
+	await foodPage.getByRole("button", { name: "继续制作" }).last().click();
 	await waitForReply(foodPage, "done", "初剪待补，已保存视频 V1");
 	await foodPage
 		.getByText(/未找到剪鱼实拍/)

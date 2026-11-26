@@ -1,0 +1,1025 @@
+{
+  "date": "2026-11-26",
+  "openFilmAds": "a26a0a6f",
+  "node": "24.14.0",
+  "piSdk": "1.1.0",
+  "model": "deepseek-flash",
+  "cases": [
+    {
+      "case": "短稿首轮校验拒绝",
+      "receipts": [
+        {
+          "model": "deepseek-flash",
+          "projectId": "5eca7b5f-aa8b-402f-b728-84f2e44aacfb",
+          "text": "剪辑 Agent\n\n 文案段 seg-1 的画面目标使用了无效档位或目录外标签。\n\n恢复项目任务",
+          "saved": {
+            "runs": [
+              {
+                "taskId": "semantic-e55113bc-6301-45bc-9ad7-d0798d8435c3:88c9ac54-f0d3-4756-bb35-566d81a38916",
+                "operationId": "e55113bc-6301-45bc-9ad7-d0798d8435c3",
+                "executor": "pi"
+              }
+            ],
+            "versions": []
+          },
+          "calls": [
+            {
+              "path": "/api/ad-runtime/pi",
+              "method": "POST",
+              "stage": "manuscript"
+            },
+            {
+              "path": "/api/ad-runtime/pi",
+              "method": "PUT",
+              "status": "completed"
+            },
+            {
+              "path": "/api/ad-runtime/semantic",
+              "method": "POST",
+              "action": "manuscript"
+            },
+            {
+              "path": "/api/ad-runtime/pi",
+              "method": "PUT",
+              "status": "completed",
+              "nextStage": "analysis"
+            },
+            {
+              "path": "/api/ad-runtime/semantic",
+              "method": "POST",
+              "action": "analyze"
+            },
+            {
+              "path": "/api/ad-runtime/pi",
+              "method": "PUT",
+              "status": "retryable"
+            },
+            {
+              "path": "/api/ad-runtime/pi",
+              "method": "PUT",
+              "status": "waiting"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case": "短稿生成成功",
+      "receipts": [
+        {
+          "model": "deepseek-flash",
+          "projectId": "392b5293-77a0-454b-99ec-124aa141c9c8",
+          "text": "剪辑 Agent\n\n 已保存视频 V1，可在时间线播放和编辑。\n\n运行记录（4）\n查看视频 V1",
+          "saved": {
+            "runs": [
+              {
+                "taskId": "semantic-bb15b7f5-2c18-41cb-98b4-ce4c0f99e036:88c9ac54-f0d3-4756-bb35-566d81a38916",
+                "operationId": "bb15b7f5-2c18-41cb-98b4-ce4c0f99e036",
+                "executor": "pi",
+                "skills": [
+                  {
+                    "name": "storyboard",
+                    "version": "19"
+                  }
+                ],
+                "n4": "18",
+                "selections": [
+                  {
+                    "segmentId": "seg-1",
+                    "publishRevision": "46b87e4731fed6d75cb19edf2465a459396f447aeb009742c2fba151487d34dd",
+                    "coverage": [
+                      {
+                        "targetId": "seg-1:target:1",
+                        "status": "covered",
+                        "pictureIds": [
+                          "picture-1"
+                        ]
+                      },
+                      {
+                        "targetId": "seg-1:target:2",
+                        "status": "covered",
+                        "pictureIds": [
+                          "picture-1"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ],
+            "versions": [
+              {
+                "number": 1,
+                "revision": "c1327cab",
+                "sceneId": "99fd9dbb-7127-4dab-b028-5c93369dd870",
+                "copy": "这把厨房剪刀，剪蟹壳也顺手。",
+                "pictures": [
+                  {
+                    "source": {
+                      "assetId": "1f435728-66a6-4c8c-b4be-f21e11d1142a",
+                      "publishedRunId": "4be78c4d-d528-49d8-963e-95836c331249",
+                      "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+                      "clipId": "4be78c4d-d528-49d8-963e-95836c331249:1",
+                      "sourceName": "IMG_4765.MP4",
+                      "sourceFingerprint": "79f3fd3ae5a2c3033e95d28959b9e941fd6296b63b8e0aa45838ac5330659dd0",
+                      "sourceIn": 2.5016666666666665,
+                      "sourceOut": 4.501666666666667
+                    },
+                    "timeline": {
+                      "startSec": 0,
+                      "endSec": 2
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "calls": [
+            {
+              "path": "/api/ad-runtime/pi",
+              "method": "POST",
+              "stage": "manuscript"
+            },
+            {
+              "path": "/api/ad-runtime/pi",
+              "method": "PUT",
+              "status": "completed"
+            },
+            {
+              "path": "/api/ad-runtime/semantic",
+              "method": "POST",
+              "action": "manuscript"
+            },
+            {
+              "path": "/api/ad-runtime/pi",
+              "method": "PUT",
+              "status": "completed",
+              "nextStage": "analysis"
+            },
+            {
+              "path": "/api/ad-runtime/semantic",
+              "method": "POST",
+              "action": "analyze"
+            },
+            {
+              "path": "/api/ad-runtime/pi",
+              "method": "PUT",
+              "status": "completed",
+              "nextStage": "selection"
+            },
+            {
+              "path": "/api/ad-runtime/pi/segment",
+              "method": "POST",
+              "segment": "seg-1"
+            },
+            {
+              "path": "/api/ad-runtime/pi",
+              "method": "PUT",
+              "status": "completed",
+              "nextStage": "assembly"
+            },
+            {
+              "path": "/api/ad-runtime/semantic",
+              "method": "POST",
+              "action": "captions"
+            },
+            {
+              "path": "/api/ad-runtime/pi",
+              "method": "PUT",
+              "status": "completed",
+              "nextStage": "generate"
+            },
+            {
+              "path": "/api/ad-runtime/pi",
+              "method": "PUT",
+              "status": "completed",
+              "nextStage": "delivered"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case": "整稿首轮提前结束",
+      "receipts": [
+        {
+          "model": "deepseek-flash",
+          "projectId": "24b61a29-0e9f-4ea5-aa12-cbb4914e5778",
+          "text": "剪辑 Agent\n\n Pi 制作运行已停止（complete）。已核对的进度可继续。\n\n运行记录（6）",
+          "saved": {
+            "runs": [
+              {
+                "taskId": "semantic-e9575eb1-c82b-4e3e-887e-b043b8757815:88c9ac54-f0d3-4756-bb35-566d81a38916",
+                "operationId": "e9575eb1-c82b-4e3e-887e-b043b8757815",
+                "executor": "pi",
+                "skills": [
+                  {
+                    "name": "storyboard",
+                    "version": "19"
+                  }
+                ],
+                "n4": "18",
+                "selections": [
+                  {
+                    "segmentId": "seg-1",
+                    "publishRevision": "46b87e4731fed6d75cb19edf2465a459396f447aeb009742c2fba151487d34dd",
+                    "coverage": [
+                      {
+                        "targetId": "seg-1:target:1",
+                        "status": "covered",
+                        "pictureIds": [
+                          "picture-1"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "segmentId": "seg-2",
+                    "publishRevision": "46b87e4731fed6d75cb19edf2465a459396f447aeb009742c2fba151487d34dd",
+                    "coverage": [
+                      {
+                        "targetId": "seg-2:target:1",
+                        "status": "covered",
+                        "pictureIds": [
+                          "picture-1"
+                        ]
+                      },
+                      {
+                        "targetId": "seg-2:target:2",
+                        "status": "covered",
+                        "pictureIds": [
+                          "picture-2"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "segmentId": "seg-3",
+                    "publishRevision": "46b87e4731fed6d75cb19edf2465a459396f447aeb009742c2fba151487d34dd",
+                    "coverage": [
+                      {
+                        "targetId": "seg-3:target:1",
+                        "status": "covered",
+                        "pictureIds": [
+                          "picture-1"
+                        ]
+                      },
+                      {
+                        "targetId": "seg-3:target:2",
+                        "status": "covered",
+                        "pictureIds": [
+                          "picture-2"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "segmentId": "seg-4",
+                    "publishRevision": "46b87e4731fed6d75cb19edf2465a459396f447aeb009742c2fba151487d34dd",
+                    "coverage": [
+                      {
+                        "targetId": "seg-4:target:1",
+                        "status": "covered",
+                        "pictureIds": [
+                          "picture-1"
+                        ]
+                      },
+                      {
+                        "targetId": "seg-4:target:2",
+                        "status": "covered",
+                        "pictureIds": [
+                          "picture-2"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "segmentId": "seg-5",
+                    "publishRevision": "46b87e4731fed6d75cb19edf2465a459396f447aeb009742c2fba151487d34dd",
+                    "coverage": [
+                      {
+                        "targetId": "seg-5:target:1",
+                        "status": "covered",
+                        "pictureIds": [
+                          "picture-1",
+                          "picture-2"
+                        ]
+                      },
+                      {
+                        "targetId": "seg-5:target:2",
+                        "status": "partial",
+                        "pictureIds": [
+                          "picture-3",
+                          "picture-4"
+                        ],
+                        "detail": "已满足：①磁吸收纳后的稳定状态——0.503333 / 0.906667 秒三把带长方形刀套的剪刀（樱桃图案配粉色手柄、紫色套配紫色手柄、白色套配白色手柄）竖直并排固定在白色家电侧面，无支撑、无手扶；②放回与固定——4.501667 秒手持带紫色刀套的剪刀贴近中间空位，5.005 秒贴合调整，6.516667 秒手离开后仍竖直固定、三把恢复并排。未覆盖：①「冰箱侧面」这一指定位置——采用片段实帧为带玻璃观察窗、侧面散热格栅与置物盘的台式白色小家电（索引亦记为烤箱侧面），782118de 为白色墙面板、87544f56 为白色平面，三者均只能辨认通用表面，无门体、把手或铭牌可确认是冰箱；②本区间剪刀已在刀套内，未单独出现「把刀插回刀套后再吸附」的连续动作（刀套装好状态由本段另一目标的近景承担）。已核对范围：IMG_1886(4947d9f2)全片 6.615 秒、IMG_1886(af21e5f6)同内容另一发布、IMG_5753 0–7.5 秒、IMG_5707 全片 3.45 秒、IMG_8372 全片 11.03 秒。本目标两镜合计 0.70+2.565≈3.27 秒，接前两镜共约 7.54 秒，达到本段 7 秒估时且无空档。"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ],
+            "versions": []
+          },
+          "calls": [
+            {
+              "path": "/api/ad-runtime/pi",
+              "method": "POST",
+              "stage": "manuscript"
+            },
+            {
+              "path": "/api/ad-runtime/pi",
+              "method": "PUT",
+              "status": "completed"
+            },
+            {
+              "path": "/api/ad-runtime/semantic",
+              "method": "POST",
+              "action": "manuscript"
+            },
+            {
+              "path": "/api/ad-runtime/pi",
+              "method": "PUT",
+              "status": "completed",
+              "nextStage": "analysis"
+            },
+            {
+              "path": "/api/ad-runtime/semantic",
+              "method": "POST",
+              "action": "analyze"
+            },
+            {
+              "path": "/api/ad-runtime/pi",
+              "method": "PUT",
+              "status": "completed",
+              "nextStage": "selection"
+            },
+            {
+              "path": "/api/ad-runtime/pi/segment",
+              "method": "POST",
+              "segment": "seg-1"
+            },
+            {
+              "path": "/api/ad-runtime/pi",
+              "method": "PUT",
+              "status": "completed",
+              "nextStage": "selection"
+            },
+            {
+              "path": "/api/ad-runtime/pi/segment",
+              "method": "POST",
+              "segment": "seg-2"
+            },
+            {
+              "path": "/api/ad-runtime/pi",
+              "method": "PUT",
+              "status": "completed",
+              "nextStage": "selection"
+            },
+            {
+              "path": "/api/ad-runtime/pi/segment",
+              "method": "POST",
+              "segment": "seg-3"
+            },
+            {
+              "path": "/api/ad-runtime/pi",
+              "method": "PUT",
+              "status": "completed",
+              "nextStage": "selection"
+            },
+            {
+              "path": "/api/ad-runtime/pi/segment",
+              "method": "POST",
+              "segment": "seg-4"
+            },
+            {
+              "path": "/api/ad-runtime/pi",
+              "method": "PUT",
+              "status": "completed",
+              "nextStage": "selection"
+            },
+            {
+              "path": "/api/ad-runtime/pi/segment",
+              "method": "POST",
+              "segment": "seg-5"
+            },
+            {
+              "path": "/api/ad-runtime/pi",
+              "method": "PUT",
+              "status": "completed",
+              "nextStage": "selection"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case": "短稿来源和换片校验",
+      "receipts": [
+        {
+          "model": "deepseek-flash",
+          "projectId": "ed12eb6e-ac24-4043-b797-a14d20d5392c",
+          "text": "剪辑 Agent\n\n 已保存视频 V1，可在时间线播放和编辑。\n\n运行记录（4）\n查看视频 V1",
+          "saved": {
+            "runs": [
+              {
+                "taskId": "semantic-59cf4666-6978-4bdc-b156-26dbba54b924:88c9ac54-f0d3-4756-bb35-566d81a38916",
+                "operationId": "59cf4666-6978-4bdc-b156-26dbba54b924",
+                "executor": "pi",
+                "skills": [
+                  {
+                    "name": "storyboard",
+                    "version": "19"
+                  }
+                ],
+                "n4": "18",
+                "selections": [
+                  {
+                    "segmentId": "seg-1",
+                    "publishRevision": "46b87e4731fed6d75cb19edf2465a459396f447aeb009742c2fba151487d34dd",
+                    "coverage": [
+                      {
+                        "targetId": "seg-1:target:1",
+                        "status": "covered",
+                        "pictureIds": [
+                          "picture-1"
+                        ]
+                      },
+                      {
+                        "targetId": "seg-1:target:2",
+                        "status": "covered",
+                        "pictureIds": [
+                          "picture-1"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ],
+            "versions": [
+              {
+                "number": 1,
+                "revision": "5dab4b81",
+                "sceneId": "b6e82890-d7e7-4b3f-a497-62fabcc50e53",
+                "copy": "这把厨房剪刀，剪蟹壳也顺手。",
+                "pictures": [
+                  {
+                    "source": {
+                      "assetId": "1f435728-66a6-4c8c-b4be-f21e11d1142a",
+                      "publishedRunId": "4be78c4d-d528-49d8-963e-95836c331249",
+                      "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+                      "clipId": "4be78c4d-d528-49d8-963e-95836c331249:1",
+                      "sourceName": "IMG_4765.MP4",
+                      "sourceFingerprint": "79f3fd3ae5a2c3033e95d28959b9e941fd6296b63b8e0aa45838ac5330659dd0",
+                      "sourceIn": 12,
+                      "sourceOut": 14.1
+                    },
+                    "timeline": {
+                      "startSec": 0,
+                      "endSec": 2.1
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "calls": [
+            {
+              "path": "/api/ad-runtime/pi",
+              "method": "POST",
+              "stage": "manuscript"
+            },
+            {
+              "path": "/api/ad-runtime/pi",
+              "method": "PUT",
+              "status": "completed"
+            },
+            {
+              "path": "/api/ad-runtime/semantic",
+              "method": "POST",
+              "action": "manuscript"
+            },
+            {
+              "path": "/api/ad-runtime/pi",
+              "method": "PUT",
+              "status": "completed",
+              "nextStage": "analysis"
+            },
+            {
+              "path": "/api/ad-runtime/semantic",
+              "method": "POST",
+              "action": "analyze"
+            },
+            {
+              "path": "/api/ad-runtime/pi",
+              "method": "PUT",
+              "status": "completed",
+              "nextStage": "selection"
+            },
+            {
+              "path": "/api/ad-runtime/pi/segment",
+              "method": "POST",
+              "segment": "seg-1"
+            },
+            {
+              "path": "/api/ad-runtime/pi",
+              "method": "PUT",
+              "status": "completed",
+              "nextStage": "assembly"
+            },
+            {
+              "path": "/api/ad-runtime/semantic",
+              "method": "POST",
+              "action": "captions"
+            },
+            {
+              "path": "/api/ad-runtime/pi",
+              "method": "PUT",
+              "status": "completed",
+              "nextStage": "generate"
+            },
+            {
+              "path": "/api/ad-runtime/pi",
+              "method": "PUT",
+              "status": "completed",
+              "nextStage": "delivered"
+            }
+          ]
+        },
+        {
+          "message": "查 V1 中剪蟹画面的原片",
+          "result": "剪辑 Agent\n\n V1 的保存来源（按原稿定位的文案段）\nIMG_4765.MP4 原片 12–14.1 秒，成片 0–2.1 秒。近景俯拍：白瓷盘里放着多只熟螃蟹，戴透明手套的左手托住一只熟蟹，右手持绿色手柄、金属尖头钳口的厨房剪刀，剪刃插入蟹身中线的壳缝并合拢剪切；12.5 秒起该处蟹壳出现裂缝，两侧壳片被撑开一条纵向裂口，剪刃停在裂口中继续推进；13.5 秒裂口进一步扩大，蟹身左右两片壳明显分开；14.0 秒剪刃退出，蟹壳已成两半、露出黄色蟹膏与内部组织，剪刀仍举在画面前方，绿色环形手柄、中央转轴和弹簧清晰可见。\n\n运行记录（2）"
+        },
+        {
+          "message": "把剪蟹那段换成一条新的操作特写",
+          "result": "剪辑 Agent\n\n 实帧 #3 的实际时码 13.506667 秒超出采用区间 [10.5, 13.5)。仅供比较的帧请从引用移除。若要保留末帧，出点须晚于该帧且符合授权范围与可用时长。\n\n恢复项目任务\n运行记录（2）"
+        }
+      ]
+    },
+    {
+      "case": "整稿第二轮",
+      "events": [
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "POST",
+          "stage": "manuscript"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed"
+        },
+        {
+          "path": "/api/ad-runtime/semantic",
+          "method": "POST",
+          "action": "manuscript"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "analysis"
+        },
+        {
+          "path": "/api/ad-runtime/semantic",
+          "method": "POST",
+          "action": "analyze"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-1"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-2"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-3"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-4"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-5"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-6"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "retryable"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "POST",
+          "stage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-1"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-2"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-3"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-4"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-5"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-6"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-7"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-8"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-9"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-10"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-11"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-12"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-13"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "assembly"
+        },
+        {
+          "path": "/api/ad-runtime/semantic",
+          "method": "POST",
+          "action": "captions"
+        },
+        {
+          "path": "/api/ad-runtime/semantic",
+          "httpStatus": 422
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "retryable"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "waiting"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "POST",
+          "stage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-1"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-2"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-3"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-4"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-5"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-6"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-7"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-8"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-9"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-10"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-11"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-12"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-13"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "assembly"
+        },
+        {
+          "path": "/api/ad-runtime/semantic",
+          "method": "POST",
+          "action": "captions"
+        },
+        {
+          "path": "/api/ad-runtime/semantic",
+          "httpStatus": 422
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "retryable"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "waiting"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "POST",
+          "stage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-1"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        },
+        {
+          "path": "/api/ad-runtime/pi/segment",
+          "method": "POST",
+          "segment": "seg-2"
+        },
+        {
+          "path": "/api/ad-runtime/pi",
+          "method": "PUT",
+          "status": "completed",
+          "nextStage": "selection"
+        }
+      ],
+      "result": "两次字幕接口 HTTP 422，浏览器 725 秒达到本轮观察上限，无已保存版本回执。"
+    }
+  ]
+}

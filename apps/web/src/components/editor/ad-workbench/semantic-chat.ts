@@ -230,6 +230,7 @@ export async function handleSemanticChat({
 		productId: scope.product.id,
 		skuId: scope.sku.id,
 		instruction,
+		originalMessage: message,
 		request,
 		durationConstraint: readDurationConstraint(instruction),
 	});

@@ -246,3 +246,21 @@ test("用户指定结尾的画面放在开头不能通过校验", async () => {
 	});
 	expect(result.segments[1]).toMatchObject({ id: "b", criteriaRevision: 2 });
 });
+
+test("Pi N3 retries an invented tag once with the actual directory and preserves the adopted text", async () => {
+	const copy = { text: "剪蟹更顺手。", skuId: "sku", revision: 2, source: "user" as const, retain: [] };
+	const row = makeRow({ id: "crab", text: copy.text, description: "剪蟹壳" });
+	let calls = 0;
+	const result = await analyzeSemanticCopy({
+		input: { copy, criteriaRevision: 3, catalogTags: ["厨房剪刀"], shotRequests: [] },
+		product, skill, signal: new AbortController().signal, repairInvalidOutput: true,
+		model: async ({ prompt }) => {
+			const tags = ++calls === 1 ? ["不存在的标签"] : [];
+			if (calls === 2) expect(prompt).toContain("上一轮校验失败");
+			return { segments: [{ ...row, targets: [{ ...row.targets[0], tags }] }] };
+		},
+	});
+	expect(calls).toBe(2);
+	expect(result.segments[0].text).toBe(copy.text);
+	expect(result.segments[0].targets[0].tags).toEqual([]);
+});

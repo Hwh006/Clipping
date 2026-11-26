@@ -7,15 +7,16 @@ export const runtime = "nodejs";
 const segmentRequest = z.object({
 	projectId: z.string().trim().min(1).max(256),
 	input: z.record(z.string(), z.unknown()),
+	continuingAcceptedTask: z.boolean().optional(),
 	expectedSkillFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 }).strict();
 
 export async function POST(request: Request) {
 	if (rejectsRemoteRequest(request)) return Response.json({ error: "仅支持本地工作台调用。" }, { status: 403 });
-	if (process.env.OPENCUT_AD_PI_NEW_TASKS !== "1")
-		return Response.json({ error: "Pi 工作台入口未开启。" }, { status: 409 });
 	try {
-		const { projectId, input, expectedSkillFingerprint } = segmentRequest.parse(await readJson(request));
+		const { projectId, input, expectedSkillFingerprint, continuingAcceptedTask } = segmentRequest.parse(await readJson(request));
+		if (process.env.OPENCUT_AD_PI_NEW_TASKS !== "1" && !continuingAcceptedTask)
+			return Response.json({ error: "Pi 工作台入口未开启。" }, { status: 409 });
 		return Response.json(await selectPiSegment({ request, body: input, projectId, expectedSkillFingerprint }));
 	} catch (error) {
 		const failure = error as Error & { status?: number; code?: string; extra?: Record<string, unknown> };

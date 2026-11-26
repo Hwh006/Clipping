@@ -143,6 +143,8 @@ export async function runEditorTool<T>(
 	if (invalid || !call.runId || !call.callId)
 		return failed({ call, message: invalid ?? "缺少调用身份。" });
 	const tool = toolRegistry[call.name];
+	if (call.name === "timeline_generate" && call.input.format !== SEMANTIC_CUT_FORMAT)
+		return failed({ call, message: "旧分镜仅可回读。请使用采用稿进行文案直剪。" });
 	const trace = ({ type, summary }: {
 		type: "tool_started" | "tool_finished";
 		summary: string;

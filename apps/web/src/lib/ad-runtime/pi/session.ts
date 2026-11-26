@@ -54,7 +54,7 @@ export const piDefaultLimits: PiRunLimits = {
 };
 
 type ErrorReason = "cancelled" | "timeout" | "model-budget" | "tool-budget" | "cost-budget" | "model-error";
-type RunReason = "complete" | ErrorReason;
+type RunReason = "complete" | "incomplete" | ErrorReason;
 type CallIdentity = Pick<PiToolCall, "callId" | "name" | "stage">;
 export type PiRunEvent =
 	| { type: "model_request"; stage: string; round: number; tools: string[]; provider: string; model: string }
@@ -72,6 +72,7 @@ export type PiRunInput = {
 	images?: ImageContent[];
 	tools: readonly PiBusinessTool[];
 	initialStage: string;
+	terminalStage?: string;
 	signal?: AbortSignal;
 	limits?: Partial<PiRunLimits>;
 	onEvent?: (event: PiRunEvent) => void;
@@ -264,11 +265,28 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 			}
 		});
 		await session.prompt(input.message, { expandPromptTemplates: false, images: input.images });
-		const last = session.state.messages.findLast((message) => message.role === "assistant");
+		const latest = () => session?.state.messages.findLast((message) => message.role === "assistant");
+		const canContinue = () => {
+			const answer = latest();
+			const previous = receipts.at(-1)?.receipt.status;
+			return input.terminalStage && stage !== input.terminalStage && !stop.signal.aborted &&
+				answer?.stopReason === "stop" && (previous === undefined || previous === "completed");
+		};
+		// A partial visual finding may be a completed segment receipt. Continue in
+		// the same SDK session and within the same runtime budget if work remains.
+		for (let followups = 0; followups < 2 && canContinue(); followups++) {
+			await session.prompt(
+				"宿主仍有后续步骤，当前阶段为 " + stage +
+				"。请根据最近的真实工具回执调用当前阶段工具。单段待补不代表可以结束整条制作。",
+				{ expandPromptTemplates: false },
+			);
+		}
+		const last = latest();
 		if (!stop.signal.aborted && (last?.stopReason === "error" || last?.stopReason === "aborted" || last?.stopReason === "length")) {
 			reason = "model-error";
 			error = last.errorMessage ?? `Model stopped: ${last.stopReason}`;
 		} else if (!stop.signal.aborted) {
+			if (canContinue()) reason = "incomplete";
 			text = session.getLastAssistantText() ?? "";
 		}
 	} catch (cause) {

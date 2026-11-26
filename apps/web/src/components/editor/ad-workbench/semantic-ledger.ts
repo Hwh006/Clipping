@@ -65,6 +65,7 @@ export interface SemanticRun {
 	chatId: string;
 	operationId: string;
 	instruction: string;
+	originalMessage?: string;
 	sceneId: string;
 	productId: string;
 	skuId: string;

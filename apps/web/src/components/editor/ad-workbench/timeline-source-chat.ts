@@ -39,13 +39,21 @@ export async function replyTimelineSources({ request, projectId, editor, cards, 
 		},
 		location: playing ? { atSec: editor.playback.getCurrentTime() / TICKS_PER_SECOND } : location,
 	});
+	return formatTimelineSourceReceipt(receipt, location);
+}
+
+export function formatTimelineSourceReceipt(
+	receipt: Awaited<ReturnType<typeof readWorkbenchTimeline>>,
+	location: SourceRequest["target"],
+) {
 	if (typeof receipt.value === "string") return { text: receipt.value };
 	if (!("kind" in receipt.value)) return;
 	if (receipt.value.kind === "saved-version") {
 		const rows = receipt.value.segments.flatMap(({ pictures }) => pictures).slice(0, 30);
 		return {
 			text: rows.length
-				? `V${receipt.value.version} 的保存来源\n` + rows.map((picture) =>
+				? `V${receipt.value.version} 的保存来源` +
+					(receipt.value.locatedByManuscript ? "（按原稿定位的文案段）" : "") + "\n" + rows.map((picture) =>
 					`${picture.sourceName} 原片 ${second(picture.sourceIn)}–${second(picture.sourceOut)} 秒，成片 ${second(picture.timeline.startSec)}–${second(picture.timeline.endSec)} 秒。${picture.description}` +
 						(picture.sourceAvailability === "unavailable" ? " 原片当前不可访问，以上为已保存的来源记录。"
 							: picture.sourceAvailability === "unknown" ? " 原片可用性暂未核实。" : ""),

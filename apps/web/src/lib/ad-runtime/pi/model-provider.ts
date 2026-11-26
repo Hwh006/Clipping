@@ -42,14 +42,15 @@ export async function createDeepSeekPiModel({
 				// Pi session retry policy accounts for a new attempt above the transport.
 				maxRetries: 0,
 				maxTokens: Math.min(options?.maxTokens ?? 8192, 8192),
-				fetch: async (input, init) => {
+				fetch: Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
 					const url = input instanceof Request ? input.url : String(input);
 					if (url !== chatEndpoint) throw new Error("DeepSeek 模型端点不符合工作台配置。");
 					const response = await request(input, { ...init, redirect: "error" });
 					if (response.ok) return response;
 					await response.body?.cancel().catch(() => {});
 					return new Response(null, { status: response.status });
-				},
+				}, { preconnect: "preconnect" in request && typeof request.preconnect === "function"
+					? request.preconnect.bind(request) : () => undefined }),
 			},
 		),
 	});

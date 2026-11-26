@@ -37,6 +37,7 @@ export async function runPiProduction<T>({
 	signal,
 	process,
 	validate,
+	readContext,
 }: {
 	context: PiWorkbenchRequest["context"];
 	initialStage: Stage;
@@ -44,6 +45,7 @@ export async function runPiProduction<T>({
 	message: string;
 	signal: AbortSignal;
 	validate?: () => Promise<void>;
+	readContext?: () => Promise<unknown>;
 	process: (gate: ProductionGate, signal: AbortSignal) => Promise<T>;
 }) {
 	const stop = new AbortController();
@@ -91,6 +93,10 @@ export async function runPiProduction<T>({
 					.finally(() => next.resolve(undefined));
 			},
 			async execute(command): Promise<PiWorkbenchReply> {
+				if (command.name === "production_get_context" && command.stage === "manuscript" && readContext) {
+					await validate?.();
+					return { status: "completed", value: await readContext() };
+				}
 				const action = await next.promise;
 				workSignal.throwIfAborted();
 				await validate?.();

@@ -5,6 +5,7 @@ import { semanticEditRequest } from "../../../../../../rust/ad-script/semantic-e
 import { readProductionContext } from "./production-context";
 import type { ChatTurn } from "./chat-sidebar";
 import { readWorkbenchTimeline } from "./timeline-read";
+import { formatTimelineSourceReceipt } from "./timeline-source-chat";
 
 export async function readWithPi({
 	turn,
@@ -25,7 +26,7 @@ export async function readWithPi({
 		runId: messageId,
 		event: { type: "tool_finished", name: "timeline_get", callId, summary },
 	}).catch(() => {});
-	let timelineRead = false;
+	let sourceReply: { text: string } | undefined;
 	const outcome = await runPiWorkbench({
 		kind: "query",
 		context,
@@ -49,7 +50,7 @@ export async function readWithPi({
 				: {};
 			const input = Object.fromEntries(Object.entries({ ...args, ...override, projectId })
 				.filter(([, value]) => value !== undefined));
-			const { result, value } = await readWorkbenchTimeline({
+			const receipt = await readWorkbenchTimeline({
 				projectId,
 				input,
 				editor,
@@ -58,7 +59,9 @@ export async function readWithPi({
 				location: intent?.kind === "sources" ? intent.target : undefined,
 				signal,
 			});
-			timelineRead ||= args.selector !== "available";
+			const { result, value } = receipt;
+			if (intent?.kind === "sources" && args.selector !== "available")
+				sourceReply = formatTimelineSourceReceipt(receipt, intent.target);
 			await event("Pi 时间线读取：" + result, callId);
 			return { status: result === "success" || result === "partial" ? "completed" : result === "empty" ? "no-match" : "retryable", value };
 		},
@@ -68,11 +71,11 @@ export async function readWithPi({
 		await event(outcome.reason);
 		return;
 	}
+	if (intent?.kind === "sources" && sourceReply) return sourceReply;
 	if (outcome.reason !== "complete")
 		throw new Error("Pi 查询已停止（" + outcome.reason + "），请重试或明确版本。");
-	if (!outcome.text.trim())
-		throw new Error("Pi 查询没有返回答复。");
-	if (intent?.kind === "sources" && !timelineRead)
+	if (intent?.kind === "sources")
 		throw new Error("Pi 未取得保存版本的来源回执，请重试查询。");
+	if (!outcome.text.trim()) throw new Error("Pi 查询没有返回答复。");
 	return { text: outcome.text };
 }

@@ -107,7 +107,6 @@ import {
 	coverageNotice,
 } from "./projection";
 import { Candidates, seconds } from "./shot-inspector";
-import { StoryboardEdit } from "./storyboard-edit";
 import { ScriptTable } from "./script-table";
 import { OrderPreview } from "./order-preview";
 import { api } from "../ad-library/client";
@@ -1875,7 +1874,8 @@ export function AdWorkbench({
 					return { text: `项目「${stored.metadata.name}」当前场景为「${scene?.name ?? "无"}」。` +
 						(versions ? "此对话的保存版本：" + versions + "。" : "此对话下尚未找到已保存的视频版本。") };
 				}
-				const startSemanticCut = (!pendingBrief || pendingBrief.semanticCut === true) && productionIntent(message, intentRecognition);
+				const startSemanticCut = productionIntent(message, intentRecognition) && (!pendingBrief ||
+					pendingBrief.semanticCut === true || productionRequest(message).copy !== undefined);
 				const adjustment = intentRecognition.intents.some(({ intent }) => intent === "script_adjust");
 				const copyReply = pendingBrief && (pendingBrief.ambiguousBody !== undefined || pendingBrief.awaitingCopy)
 					? suppliedCopyReply(message) : undefined;
@@ -1931,13 +1931,17 @@ export function AdWorkbench({
 				let current = scopedTasks.find(
 					(t) => t.id === (linkedTaskId ?? draftId),
 				);
-				const routeSemantic = (text: string, brief = pendingBrief) => handleSemanticChat({
+				const routeSemantic = (text: string, brief = pendingBrief?.semanticCut ? pendingBrief : undefined) => handleSemanticChat({
 					generate: startSemanticCut,
 					turn: { message: text, chatId, draftId, messageId, productionId, projectProductions, pendingBrief: brief, selectedSlot, targetProjectId: scope, images, signal: activeSignal },
 					projectId, catalog: live, current, engine, editor, status: showStatus,
 				});
 				const semantic = await routeSemantic(message);
 				if (semantic) return semantic;
+				if (pendingBrief && !pendingBrief.semanticCut)
+					return { text: "这条历史待答已保留。请提供本次采用稿，并从当前文案直剪入口制作。" };
+				if (requestsCurrentCut(message) && !startSemanticCut)
+					return { text: "请用已确认的采用稿发起生成视频。历史分镜可查询已保存的工程与来源。" };
 				if (adjustment && !current && semanticCards?.length && !preview && !timelineRequest(message))
 					return { text: "已识别为调整当前视频。请指出要改的文案段、成片时码或版本，以及具体改动。" };
 				if (copyReply !== undefined && pendingBrief) {
@@ -3122,15 +3126,10 @@ export function AdWorkbench({
 		} });
 		if (checkpoint.projectId !== sourceProjectId || checkpoint.conversationId !== chatId) throw Error("原操作属于另一个制作任务。");
 		if (checkpoint.reply) return checkpoint.reply;
-		return work({ label: "正在恢复分镜制作…", external: signal, aiOperationId: sourceId, fn: async (activeSignal) => {
-			const current = (await loadTasks(sourceProjectId)).find((task) => task.id === checkpoint.draftId);
-			if (current && current.draftOperationId === checkpoint.brief.operationId)
-				return { taskId: current.id, text: "已核对原操作保存的分镜，可打开查看。" };
-			if ((current?.revision ?? 0) !== checkpoint.revision) throw Error("原草稿修订已改变，请重新确认需要继续的操作。");
-			return draftInChat({ traceId: sourceId, conversationId: chatId, chatId: checkpoint.draftId,
-				brief: checkpoint.brief, current, scope: sourceProjectId,
-				live: await latestCatalog(sourceProjectId), signal: activeSignal });
-		} });
+		const current = (await loadTasks(sourceProjectId)).find((task) => task.id === checkpoint.draftId);
+		if (current && current.draftOperationId === checkpoint.brief.operationId)
+			return { taskId: current.id, text: "已核对原操作保存的历史记录。" };
+		return { text: "该历史草稿操作尚未完成。请从采用稿发起文案直剪。" };
 	}
 
 	function inspect(shot: AdShot) {
@@ -3212,168 +3211,18 @@ export function AdWorkbench({
 					))}
 				</DialogContent>
 			</Dialog>
-			<Dialog
-				open={open}
-				onOpenChange={(v) => {
-					if (!locked) {
-						setOpen(v);
-						if (!v) {
-							openingStoryboard.current++;
-							setInspector(undefined);
-							setEditing(false);
-						}
-					}
-				}}
-			>
+			<Dialog open={open} onOpenChange={setOpen}>
 				<DialogContent className="ad-ui ad-board">
-					<div className="ad-heading">
-						<div className="ad-heading-icon">
-							<Clapperboard size={21} />
+					<DialogTitle>历史工程记录{openedVersion ? ` V${openedVersion.version.number}` : ""}</DialogTitle>
+					<DialogDescription>可核对已保存的画面与来源，在编辑器时间线中播放工程。</DialogDescription>
+					{task && storyboard && (openedVersion || task.receipt) ? (
+						<div className="ad-script-scroll">
+							<ScriptTable task={openedVersion?.task ?? task} shots={storyboard.shots}
+								catalog={catalog} rows={reviewedRows} historical
+								onCandidates={(shot) => setInspector({ shot, task: openedVersion?.task ?? task, historical: true })}
+								onRetry={() => {}} />
 						</div>
-						<div>
-							<DialogTitle>分镜脚本{openedVersion ? ` V${openedVersion.version.number}` : task?.unpublished ? " · 未生成新版本" : ""}</DialogTitle>
-							<DialogDescription className="sr-only">
-								核对分镜内容并选择候选片段。
-							</DialogDescription>
-						</div>
-
-					</div>
-					{(error || status) && (
-						<div className={error ? "ad-alert" : "ad-running"} role="status">
-							{status || error}
-						</div>
-					)}
-					{!task || !storyboard ? (
-						<p className="px-5 py-6 text-sm text-muted-foreground">
-							暂无分镜脚本。请在右侧 AI 对话中描述剪辑需求。
-						</p>
-					) : editing ? (
-						<StoryboardEdit
-							key={task.id}
-							shots={storyboard.shots}
-							catalog={catalog}
-							locked={locked}
-							onCancel={() => setEditing(false)}
-							onSave={(shots) =>
-								void action({
-									label: "正在保存分镜并更新候选…",
-									fn: (signal) =>
-										saveStoryboard({ t: task, draft: shots, signal, source: openedVersion?.task }),
-								})
-							}
-						/>
-					) : (
-						<>
-							{!history && replacement?.task.id === task.id && (
-								<div className="ad-focus">
-									{replacement.summary}
-									<button
-										className="ad-secondary"
-										disabled={locked}
-										onClick={() =>
-											void action({
-												label: "正在应用换片方案…",
-												fn: async () => {
-													try {
-														await saveCandidates({
-															t: replacement.task,
-															shot: replacement.shot,
-															ids: replacement.shot.selectedIds,
-															targetElementId: replacement.elementId,
-														});
-													} finally {
-														setReplacement(undefined);
-													}
-												},
-											})
-										}
-									>
-										确认换片方案
-									</button>
-								</div>
-							)}
-							{!history && task.pendingOrder && (
-								<div className="ad-focus">
-									脚本已提出新的镜头顺序。
-									<button
-										className="ad-secondary"
-										disabled={locked}
-										onClick={() => setOrderPreview(task)}
-									>
-										预览顺序调整
-									</button>
-									<button
-										className="ad-link"
-										disabled={locked}
-										onClick={() =>
-											void action({
-												label: "撤回顺序提议…",
-												fn: () =>
-													put(
-														actualTask({
-															task: { ...task, pendingOrder: undefined },
-															receipt: task.receipt!,
-														}),
-													),
-											})
-										}
-									>
-										保留现有顺序
-									</button>
-								</div>
-							)}
-							{!history && coverageNotice({ catalog, skuId: task.skuId }) && (
-								<p className="ad-running">
-									{coverageNotice({ catalog, skuId: task.skuId })}
-								</p>
-							)}
-							<div className="ad-script-scroll">
-								<ScriptTable
-									task={openedVersion?.task ?? task}
-									shots={storyboard.shots}
-									catalog={catalog}
-									rows={reviewedRows}
-									historical={history}
-									onCandidates={inspect}
-									onRetry={(s) =>
-										void action({
-											label: "正在重查该镜的素材…",
-										fn: (signal) => retryShot({ t: task, s, signal }),
-										})
-									}
-								/>
-							</div>
-							{history && <div className="ad-footer"><button className="ad-secondary"
-								onClick={() => setEditing(true)} disabled={locked}>以此版本编辑</button></div>}
-							{!history && (
-								<div className="ad-footer">
-									<button
-										className="ad-secondary"
-										disabled={locked}
-										onClick={() => setEditing(true)}
-									>
-										编辑
-									</button>
-									<button
-										className="ad-action"
-										disabled={locked}
-										onClick={() =>
-											void action({
-												label: "正在按当前分镜生成初剪…",
-												fn: () =>
-													generate({
-														script: task,
-														source: { kind: "button", id: crypto.randomUUID() },
-													}),
-											})
-										}
-									>
-										生成 <Clapperboard size={15} />
-									</button>
-								</div>
-							)}
-						</>
-					)}
+					) : <p className="px-5 py-6 text-sm text-muted-foreground">此记录没有已保存的工程版本。</p>}
 				</DialogContent>
 			</Dialog>
 			{orderPreview && (
