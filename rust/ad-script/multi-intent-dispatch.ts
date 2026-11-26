@@ -1,0 +1,155 @@
+import { namedProjects } from "./conversation";
+import type { IntentPlan, IntentRelation, QueryIntentTask } from "./intent-recognition";
+import { productionRequest } from "./production-request";
+import { projectReferencesInText, type ProjectReference } from "./project-references";
+import type { ProjectChoice } from "./project-requests";
+
+export interface IntentDispatchTask extends QueryIntentTask {
+	project?: ProjectChoice;
+	projectChoices?: ProjectChoice[];
+	unavailableProjectId?: string;
+	requestedVersion?: number;
+}
+
+export interface IntentDispatchReceipt {
+	state: "succeeded" | "failed" | "waiting" | "running" | "blocked" | "skipped";
+	result?: { projectId?: string };
+	/** Conditions evaluated by the host from tool or storage receipts. */
+	outcomes?: Record<string, boolean>;
+}
+
+export type IntentDispatchGate =
+	| { state: "ready"; projectId?: string }
+	| { state: "waiting" | "blocked" | "skipped"; reason: string; condition?: string };
+
+function projectReferencesForTask(query: string, source: string, references: readonly ProjectReference[]) {
+	const matched = new Map<string, ProjectReference>();
+	if (!source) return [];
+	for (let start = query.indexOf(source); start >= 0; start = query.indexOf(source, start + source.length)) {
+		const end = start + source.length;
+		for (const reference of references) {
+			const within = reference.start < end && reference.end > start;
+			const immediatelyBefore = reference.end <= start && /^[\s，,:：]*$/u.test(query.slice(reference.end, start));
+			if (within || immediatelyBefore) matched.set(reference.projectId, reference);
+		}
+	}
+	return [...matched.values()];
+}
+
+const scopedAction = "(?:[\\s，,:：]|的|里|内|中|第|先|再|把|将|调整|改|换|替换|删|查|找|恢复|新建|重|剪|做|生成|制作|看|用|$)";
+const projectLead = /^(?:(?:请|麻烦|帮我|先|再|对|为|给|把|将|用|在|打开|切换到|查询|查看|查)\s*)*/u;
+const explicitProjectLead = new RegExp(projectLead.source +
+	"(?:@(?:项目|工程)|(?:项目|工程)\\s*(?:[A-Za-z0-9_-]+|[「『“\"][^」』”\"]+[」』”\"]|[^\\s，,。；;：:]+?)(?=" + scopedAction + "))", "u");
+
+function projectNames(message: string, projects: ProjectChoice[]) {
+	const instruction = productionRequest(message).instruction.trim();
+	const leading = projects.flatMap((project) => {
+		const name = project.name.trim();
+		if (!name) return [];
+		const stem = name.replace(/^(?:项目|工程)\s*|\s*(?:项目|工程)$/gu, "");
+		const alias = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s*");
+		const bare = stem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s*");
+		const variants = bare ? `(?:${alias}|(?:项目|工程)\\s*${bare}|${bare}\\s*(?:项目|工程))` : alias;
+		const pattern = new RegExp(projectLead.source + '[「『“"]?(' + variants + ')[」』”"]?(?=' + scopedAction + ')', "u");
+		const hit = instruction.match(pattern)?.[1];
+		return hit ? [{ project, length: hit.length, exact: hit === name }] : [];
+	});
+	const longest = Math.max(...leading.map(({ length }) => length), 0);
+	const best = leading.filter(({ length }) => length === longest);
+	const exact = best.filter((match) => match.exact);
+	return best.length ? (exact.length ? exact : best).map(({ project }) => project) : namedProjects(instruction, projects);
+}
+
+function usesProjectsFromReceipt(relation: IntentRelation) {
+	return relation.type === "depends_on" && /\bprojectId\b/u.test(relation.use_result ?? "");
+}
+
+export function planIntentDispatch({ plan, originalQuery, projectReferences, projects, currentProjectId }: {
+	plan: IntentPlan;
+	originalQuery: string;
+	projectReferences: readonly ProjectReference[];
+	projects: ProjectChoice[];
+	currentProjectId?: string;
+}): IntentDispatchTask[] {
+	const tasks = new Map(plan.tasks.map((task) => [task.query_task_id, task]));
+	const catalog = new Map(projects.map((project) => [project.id, project]));
+	const verified = projectReferencesInText(originalQuery, projectReferences);
+	return plan.execution_order.map((taskId) => {
+		const task = tasks.get(taskId)!;
+		const requested = [...new Set([...task.rewritten_request.matchAll(/[VvＶｖ]\s*(\d+)/gu)]
+			.map((match) => Number(match[1])).filter((version) => Number.isSafeInteger(version) && version > 0))];
+		const result: IntentDispatchTask = { ...task, ...(requested.length === 1 && { requestedVersion: requested[0] }) };
+		if (task.intent === "project_create") return result;
+		const references = projectReferencesForTask(originalQuery, task.user_request, verified);
+		if (references.length === 1) {
+			const id = references[0].projectId;
+			const project = catalog.get(id);
+			return project ? { ...result, project } : { ...result, unavailableProjectId: id };
+		}
+		if (references.length > 1)
+			return { ...result, projectChoices: references.flatMap(({ projectId }) => {
+				const project = catalog.get(projectId);
+				return project ? [project] : [];
+			}) };
+		if (plan.relations.some((relation) => relation.type === "depends_on" && relation.to === taskId && usesProjectsFromReceipt(relation))) return result;
+		const fromSource = projectNames(task.user_request, projects);
+		const sourceInstruction = productionRequest(task.user_request).instruction.trim();
+		if (!fromSource.length && explicitProjectLead.test(sourceInstruction) &&
+			!/^(?:(?:在|用|对|把|将|请|帮我)\s*)*(?:项目|工程)(?:里|内|中|第|的)/u.test(sourceInstruction))
+			return { ...result, projectChoices: [] };
+		const candidates = fromSource.length ? fromSource : projectNames(task.rewritten_request, projects);
+		if (candidates.length === 1) return { ...result, project: candidates[0] };
+		if (candidates.length > 1) return { ...result, projectChoices: candidates };
+		const current = currentProjectId && catalog.get(currentProjectId);
+		if (current) return { ...result, project: current };
+		return currentProjectId ? { ...result, unavailableProjectId: currentProjectId } : result;
+	});
+}
+
+export function intentDispatchGate({ taskId, relations, receipts }: {
+	taskId: string;
+	relations: readonly IntentRelation[];
+	receipts: Readonly<Record<string, IntentDispatchReceipt | undefined>>;
+}): IntentDispatchGate {
+	let projectId: string | undefined;
+	const receipt = (id: string) => Object.hasOwn(receipts, id) ? receipts[id] : undefined;
+	for (const relation of relations) {
+		if (relation.type === "parallel") continue;
+		if (relation.type === "exclusive") {
+			if (!relation.tasks.includes(taskId) || relation.selected === taskId) continue;
+			if (relation.selected) return { state: "skipped", reason: "用户已选择另一项操作。" };
+			return { state: "waiting", reason: "请先选择要执行的方案。" };
+		}
+		if (relation.to !== taskId) continue;
+		const prior = relation.from ? receipt(relation.from) : undefined;
+		if (relation.type === "ordered") {
+			if (!prior || prior.state === "running") return { state: "waiting", reason: "等待先安排上一项。" };
+			continue;
+		}
+		if (relation.type === "depends_on") {
+			if (!prior || prior.state === "running" || prior.state === "waiting")
+				return { state: "waiting", reason: "等待前置任务成功。", condition: relation.condition };
+			if (prior.state !== "succeeded")
+				return { state: "blocked", reason: "前置任务未成功。", condition: relation.condition };
+			if (relation.use_result) {
+				if (!usesProjectsFromReceipt(relation) || !prior.result?.projectId)
+					return { state: "blocked", reason: "前置任务缺少所需回执。", condition: relation.condition };
+				if (projectId && projectId !== prior.result.projectId)
+					return { state: "blocked", reason: "不同前置回执指向不同的项目。", condition: relation.condition };
+				projectId = prior.result.projectId;
+			}
+			continue;
+		}
+		const verified = (relation.from ? prior : receipt(taskId))?.outcomes;
+		const outcome = verified && Object.hasOwn(verified, relation.condition) ? verified[relation.condition] : undefined;
+		if (prior?.state === "running" || outcome === undefined) {
+			if (prior?.state === "failed" || prior?.state === "blocked" || prior?.state === "skipped")
+				return { state: "blocked", reason: "未能核实前置条件。", condition: relation.condition };
+			return { state: "waiting", reason: "等待核实触发条件。", condition: relation.condition };
+		}
+		if (!outcome) return { state: "skipped", reason: "触发条件未满足。", condition: relation.condition };
+		if (relation.type === "fallback_branch" && relation.decision_required)
+			return { state: "waiting", reason: "请先确认备选操作。", condition: relation.condition };
+	}
+	return { state: "ready", ...(projectId && { projectId }) };
+}

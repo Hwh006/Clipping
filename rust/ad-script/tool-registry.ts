@@ -4,6 +4,7 @@ import { SEMANTIC_CUT_FORMAT } from "./semantic-cut";
 import { requestsSemanticCutInstruction } from "./semantic-request";
 import { confirmsSemanticEdit, semanticEditRequest } from "./semantic-edit-request";
 import { parseTimelineReadInput, timelineReadInputSchema } from "./timeline-read";
+import { visualDispatchCondition } from "./visual-dispatch-condition";
 
 type FieldType = "string" | "integer" | "number" | "array" | "object";
 type Fields = Record<string, FieldType>;
@@ -323,6 +324,11 @@ export function acceptsConfirmation(
 				!Number.isFinite(input.expandedEndSec) || input.expandedEndSec <= 0)) return false;
 		if (typeof input.proposalId === "string" && input.proposalId && confirmsSemanticEdit(source.text ?? "")) return true;
 		if (input.expandedEndSec !== undefined) return false;
+		if (input.verifiedVisualCondition !== undefined) {
+			const condition = visualDispatchCondition(source.text ?? "");
+			return name === "timeline_replace_shot" && Boolean(condition && input.target &&
+				canonical(input.verifiedVisualCondition) === canonical({ visual: condition.visual, shotNumber: condition.shotNumber }));
+		}
 		const command = semanticEditRequest(source.text ?? "");
 		if (!command || command.kind === "sources" || command.preview) return false;
 		if (name === "timeline_restore") return command.kind === "restore";

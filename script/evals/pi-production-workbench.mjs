@@ -32,6 +32,21 @@ await page.addInitScript(() => {
 await page.route("**/api/ai-settings", (route) => route.fulfill({ json:
 	route.request().method() === "POST" && route.request().postDataJSON().action === "operation" ? { token: "fixture" } : settings,
 }));
+await page.route("**/api/ad-runtime/query-rewrite", (route) => {
+	const { query } = route.request().postDataJSON();
+	return route.fulfill({ json: {
+		original_query: query, rewritten_query: query, need_clarification: false, clarification_question: null,
+	} });
+});
+await page.route("**/api/ad-runtime/intent", (route) => {
+	const { original_query, rewritten_query } = route.request().postDataJSON();
+	if (original_query !== "用这段文案生成视频，商品是厨房剪刀。") return route.fallback();
+	return route.fulfill({ json: {
+		status: "recognized", tasks: [{
+			query_task_id: "q1", intent: "script_generate", user_request: original_query, rewritten_request: rewritten_query,
+		}], execution_order: ["q1"], relations: [], response_constraints: [], clarification_question: null,
+	} });
+});
 await page.route("**/api/ad-runtime/pi", (route) => {
 	const request = route.request();
 	if (request.method() === "GET") return route.fulfill({ json: { enabled: true } });

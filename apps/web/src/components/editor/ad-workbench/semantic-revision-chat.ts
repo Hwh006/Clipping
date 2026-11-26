@@ -53,6 +53,9 @@ export async function handleSemanticRevisionChat({
 	engine,
 	status,
 	piEdit,
+	previewOnly,
+	visualCondition,
+	requestedVersion,
 }: {
 	turn: Pick<
 		ChatTurn,
@@ -70,6 +73,9 @@ export async function handleSemanticRevisionChat({
 	engine: "local" | "codex";
 	status: (message: string) => void;
 	piEdit?: PiSemanticEditPlan;
+	previewOnly?: boolean;
+	visualCondition?: ChatTurn["visualCondition"];
+	requestedVersion?: number;
 }) {
 	const {
 		message,
@@ -84,13 +90,15 @@ export async function handleSemanticRevisionChat({
 	} = turn;
 	const choice = selectedSlot?.field === "semanticTarget" ? selectedSlot.semanticChoice : undefined;
 	const plan = piEdit ?? choice?.piEdit;
-	const request = plan?.request ?? semanticEditRequest(message);
+	const parsed = plan?.request ?? semanticEditRequest(message);
+	const request = visualCondition ? { kind: "replace" as const, target: {}, preview: false }
+		: previewOnly && parsed && parsed.kind !== "sources" ? { ...parsed, preview: true } : parsed;
 	if (request?.kind === "sources")
 		return replyTimelineSources({ request, projectId, editor, cards: semanticCards, signal });
 	if (plan && (plan.originalMessage !== message || !plan.request.preview || plan.scope.projectId !== projectId ||
 		plan.productionId !== productionId))
 		return { text: "本次提案与实际会话或项目不符，请重新定位调整。" };
-	const confirming = !selectedSlot && confirmsSemanticEdit(message) && Boolean(semanticProposal);
+	const confirming = !previewOnly && !selectedSlot && confirmsSemanticEdit(message) && Boolean(semanticProposal);
 	if (!request && !confirming) return;
 	if (!semanticCards.length) return;
 	signal.throwIfAborted();
@@ -135,6 +143,8 @@ export async function handleSemanticRevisionChat({
 	)
 		return { text: "待选的版本已变化，请在最新视频中重新指出修改范围。" };
 	const userRequest = proposal?.edit?.request ?? request!;
+	if (requestedVersion && requestedVersion !== baseline.number && userRequest.kind !== "restore" && userRequest.kind !== "reference")
+		return { text: `请求指定的是 V${requestedVersion}，当前可调整版本是 V${baseline.number}。请确认要调整的版本。` };
 	if (
 		activeCard &&
 		activeCard.taskId === taskId &&
@@ -169,7 +179,8 @@ export async function handleSemanticRevisionChat({
 				baselineSceneId: baseline.sceneId,
 				baselineRevision: baseline.revision,
 				...(plan?.visual && { requestedVisual: plan.visual }),
-				...(plan?.reviewOnly && { reviewOnly: true }),
+				...(visualCondition && { requestedVisual: visualCondition.visual }),
+				...((previewOnly || plan?.reviewOnly) && { reviewOnly: true }),
 				...(plan && { piProposal: true as const }),
 			};
 	const wait = ({
@@ -249,6 +260,7 @@ export async function handleSemanticRevisionChat({
 		});
 		if (
 			kind === "replace" &&
+			!visualCondition &&
 			activeCard &&
 			!locator.query &&
 			locator.atSec === undefined &&
@@ -273,7 +285,8 @@ export async function handleSemanticRevisionChat({
 				: choice?.side === "source"
 					? choice.targetElementId
 					: undefined;
-		const target = picked
+		const target = visualCondition ? [...targets].sort((a, b) => a.timeline.startSec - b.timeline.startSec)[visualCondition.shotNumber - 1]
+			: picked
 			? targets.find((item) => key(item) === picked)
 			: targets.length === 1
 				? targets[0]
@@ -285,6 +298,8 @@ export async function handleSemanticRevisionChat({
 						? "当前版本没有匹配的待补项。"
 						: "当前实际时间线没有匹配的可调整画面，请指出文案段或成片秒数。",
 			};
+		if (visualCondition && !target)
+			return { text: "保存的视频中没有指定镜号，请核对目标。" };
 		if (!target)
 			return wait({
 				side: "target",
@@ -349,6 +364,7 @@ export async function handleSemanticRevisionChat({
 		sceneId: crypto.randomUUID(),
 		operationId: messageId,
 		instruction: message,
+		originalMessage: visualCondition?.source,
 		request: { mode: "adopt", copy: baseline.arrangement.copy },
 		durationConstraint: baseRun.durationConstraint,
 		edit: edition,

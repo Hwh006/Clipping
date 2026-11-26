@@ -36,3 +36,11 @@ test("keeps the original request in clarification and rejects invalid model outp
 		{ ...result, need_clarification: false },
 	]) expect(() => parseQueryRewrite(invalid, original)).toThrow();
 });
+
+test("rejects rewrite output that alters the adopted copy", () => {
+	const original_query = "按这个稿剪条广告。文案：「不锈钢剪刀，切割省力。」";
+	const result = { original_query, rewritten_query: "剪广告。文案：「剪刀切割很省力。」",
+		need_clarification: false, clarification_question: null };
+	expect(() => parseQueryRewrite(result, original_query)).toThrow();
+	expect(parseQueryRewrite({ ...result, rewritten_query: original_query }, original_query).original_query).toBe(original_query);
+});

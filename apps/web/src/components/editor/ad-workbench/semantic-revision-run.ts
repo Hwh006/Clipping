@@ -41,6 +41,7 @@ import {
 	type SemanticRun,
 } from "./semantic-ledger";
 import { delivered, semanticCall } from "./semantic-run";
+import { visualDispatchCondition } from "../../../../../../rust/ad-script/visual-dispatch-condition";
 
 export const displaySecond = (seconds: number) =>
 	Number(seconds.toFixed(3)).toString();
@@ -516,6 +517,7 @@ export async function executeSemanticRevision({
 			: edit.request.kind === "copy"
 				? "timeline_revise_copy"
 				: "timeline_replace_shot";
+	const condition = run.originalMessage && visualDispatchCondition(run.originalMessage);
 	const input = {
 		projectId,
 		taskId,
@@ -527,6 +529,7 @@ export async function executeSemanticRevision({
 		baselineVersion: baseline.number,
 		expectedRevision: baseline.revision,
 		...(edit.target && { target: edit.target }),
+		...(condition && { verifiedVisualCondition: { visual: edit.requestedVisual, shotNumber: condition.shotNumber } }),
 		...(reference && { sourceVersion: reference.number }),
 		...(edit.proposalId && { proposalId: edit.proposalId }),
 		...(edit.piProposal && {
@@ -604,7 +607,7 @@ export async function executeSemanticRevision({
 	};
 	const confirmation = issueEditorConfirmation({
 		...identity,
-		source: { kind: "user-message", id: operationId, text: run.instruction },
+		source: { kind: "user-message", id: operationId, text: condition ? condition.source : run.instruction },
 	});
 	let staleReason: string | undefined;
 	const receipt = await runEditorTool({

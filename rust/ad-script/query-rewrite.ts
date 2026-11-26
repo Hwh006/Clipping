@@ -1,4 +1,5 @@
 import type { ProjectReference } from "./project-references";
+import { productionRequest } from "./production-request";
 
 type ProjectContext = Pick<ProjectReference, "projectId" | "projectName">;
 type TaskContext = ProjectContext & { taskId?: string; productionId?: string; version?: number; request?: string };
@@ -44,8 +45,11 @@ export function parseQueryRewrite(value: unknown, query: string): QueryRewriteRe
 	if (need_clarification === true && typeof clarification_question === "string" &&
 		clarification_question.trim() && clarification_question.length <= 300)
 		return { original_query, rewritten_query, need_clarification, clarification_question: clarification_question.trim() };
-	if (need_clarification === false && clarification_question === null)
+	if (need_clarification === false && clarification_question === null) {
+		const { copy } = productionRequest(query);
+		if (copy !== undefined && !query.includes("\n本轮补充：") && !rewritten_query.includes(copy)) throw invalid();
 		return { original_query, rewritten_query, need_clarification, clarification_question };
+	}
 	throw invalid();
 }
 
@@ -56,6 +60,7 @@ export function recentQueryTurns(messages: readonly {
 	state: string;
 	sourceMessageId?: string;
 	projectBatch?: { parent: string };
+	queryTask?: { parentId: string };
 }[]): QueryRewriteInput["conversation_history"] {
 	const turns = new Map<string, QueryRewriteInput["conversation_history"][number]>();
 	let latest: string | undefined;
@@ -65,7 +70,7 @@ export function recentQueryTurns(messages: readonly {
 			latest = message.id;
 			turns.set(latest, { user: message.text.slice(0, 22000), assistant: [] });
 		} else if (message.state === "done") {
-			const source = message.projectBatch?.parent ?? message.sourceMessageId ?? latest;
+			const source = message.queryTask?.parentId ?? message.projectBatch?.parent ?? message.sourceMessageId ?? latest;
 			if (source) turns.get(source)?.assistant.push(message.text.slice(0, 22000));
 		}
 	}

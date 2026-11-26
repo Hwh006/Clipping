@@ -10,6 +10,12 @@ export async function checkPiWorkbenchAdjustment({ page, version, context, media
 	const bridgeCalls = [];
 	const outstanding = new Map();
 	const editText = "把剪蟹那段换成一条新的操作特写";
+	const previewText = `只看方案：${editText}`;
+	const confirmText = "确认执行方案";
+	const conditionalEdit = "找到剪鸡特写，就换掉第一镜，找不到就保留原镜头。";
+	const matchedEdit = "找到一条新的操作特写，就换掉第一镜，找不到就保留原镜头。";
+	let missingMatches = 0;
+	const adjustmentRequests = new Set([editText, previewText, confirmText, conditionalEdit, matchedEdit]);
 	const fixtureAlternate = (index) => ({
 		...mediaSource,
 		assetId: `adjustment-asset-${index}`,
@@ -38,11 +44,36 @@ export async function checkPiWorkbenchAdjustment({ page, version, context, media
 		return { versions: rows.filter((row) => row.format === "semantic-cut-v1"), scenes: project.scenes };
 	}, projectId);
 
-	await page.route("**/api/ad-runtime/intent", (route) => {
-		const raw = route.request().postDataJSON().current_message;
-		if (!raw.includes(editText)) return route.fallback();
+	await page.route("**/api/ad-runtime/query-rewrite", (route) => {
+		const { query } = route.request().postDataJSON();
+		if (!adjustmentRequests.has(query)) return route.fallback();
 		return route.fulfill({ json: {
-			status: "recognized", intents: [{ intent: "script_adjust", user_request: raw }], clarification_question: null,
+			original_query: query, rewritten_query: query, need_clarification: false, clarification_question: null,
+		} });
+	});
+	await page.route("**/api/ad-runtime/intent", (route) => {
+		const { original_query, rewritten_query } = route.request().postDataJSON();
+		if (original_query === conditionalEdit || original_query === matchedEdit) {
+			const visual = original_query === conditionalEdit ? "剪鸡特写" : "一条新的操作特写";
+			return route.fulfill({ json: {
+			status: "recognized", tasks: [
+				{ query_task_id: "q1", intent: "script_adjust", user_request: `找到${visual}，就换掉第一镜`, rewritten_request: `将第一镜换成${visual}` },
+				{ query_task_id: "q2", intent: "fallback", user_request: "找不到就保留原镜头", rewritten_request: "保留原镜头" },
+			], execution_order: ["q1", "q2"], relations: [
+				{ type: "conditional", to: "q1", condition: "找到" + visual },
+				{ type: "fallback_branch", from: "q1", to: "q2", condition: "找不到" + visual },
+			], response_constraints: [], clarification_question: null,
+			} });
+		}
+		if (!adjustmentRequests.has(original_query)) return route.fallback();
+		assert.equal(rewritten_query, original_query);
+		return route.fulfill({ json: {
+			status: "recognized",
+			tasks: [{
+				query_task_id: "q1", intent: "script_adjust", user_request: original_query, rewritten_request: rewritten_query,
+				...(original_query === previewText && { execution_constraints: ["只看方案"] }),
+			}],
+			execution_order: ["q1"], relations: [], response_constraints: [], clarification_question: null,
 		} });
 	});
 	await page.route("**/api/ad-runtime/pi", (route) => {
@@ -115,6 +146,14 @@ export async function checkPiWorkbenchAdjustment({ page, version, context, media
 		assert.equal(inputTaskId, taskId);
 		assert.equal(url.searchParams.get("projectId"), projectId);
 		assert.equal(segment.targets.length, 1);
+		if (segment.targets[0].description.includes("剪鸡特写")) {
+			missingMatches++;
+			return route.fulfill({ json: { skillVersion: "18", trace: [], selection: {
+				projectId, taskId, copyRevision, segmentId: segment.id, criteriaRevision: segment.criteriaRevision,
+				publishRevision: "fixture-publication", pictures: [],
+				coverage: [{ targetId: segment.targets[0].id, status: "missing", detail: "素材中没有剪鸡特写" }],
+			} } });
+		}
 		assert.match(segment.targets[0].description, /一条新的操作特写/);
 		assert.equal(replaceSource.assetId, baseline.segmentElements[0].pictures[0].source.assetId);
 		assert.ok(Math.abs(window.endSec - window.startSec - 1.75) < 1e-6);
@@ -150,18 +189,19 @@ export async function checkPiWorkbenchAdjustment({ page, version, context, media
 	}
 	const v1 = await state();
 	assert.deepEqual(v1.versions.map(({ number }) => number), [1]);
-	const review = await send(`只看方案：${editText}`, /V1 的调整方案[\s\S]*fixture-crab-closeup-1\.mp4/);
+	const review = await send(previewText, /V1 的调整方案[\s\S]*fixture-crab-closeup-1\.mp4/);
 	assert.doesNotMatch(review, /确认执行方案/);
 	assert.deepEqual(await state(), v1);
 	await send(editText, /V1 的调整方案[\s\S]*fixture-crab-closeup-2\.mp4[\s\S]*确认执行方案/);
 	assert.deepEqual(await state(), v1);
-	await send("确认执行方案", /已保存视频 V2/);
+	await send(confirmText, /已保存视频 V2/);
 	const after = await state();
 	assert.equal(materialCalls.length, 2, "confirmation reuses the exact candidate already checked in preview");
 	assert.equal(after.versions.length, 2);
 	assert.equal(after.scenes.length, v1.scenes.length + 1);
 	assert.deepEqual(after.versions.find(({ number }) => number === 1), version);
 	baseline = after.versions.find(({ number }) => number === 2);
+	const confirmed = baseline;
 	assert.equal(baseline.arrangement.taskId, taskId);
 	assert.deepEqual(baseline.arrangement.copy, version.arrangement.copy);
 	assert.deepEqual(baseline.segmentElements[0].subtitles, version.segmentElements[0].subtitles);
@@ -169,7 +209,22 @@ export async function checkPiWorkbenchAdjustment({ page, version, context, media
 	assert.equal(baseline.segmentElements[0].pictures[0].source.sourceIn, fixtureAlternate(2).sourceIn);
 	assert.deepEqual(baseline.segmentElements[0].pictures[0].timeline, version.segmentElements[0].pictures[0].timeline);
 
-	await send(editText, /V2 的调整方案[\s\S]*fixture-crab-closeup-3\.mp4/);
+	await field.fill(conditionalEdit);
+	await field.press("Enter");
+	await page.getByText("未找到符合要求的特写，已保留原镜头。").waitFor({ timeout: 20000 });
+	assert.ok(missingMatches > 0);
+	assert.deepEqual(await state(), after);
+
+	await field.fill(matchedEdit);
+	await field.press("Enter");
+	await page.getByText("已保存视频 V3", { exact: false }).waitFor({ timeout: 20000 });
+	const matched = await state();
+	assert.equal(matched.versions.length, 3);
+	baseline = matched.versions.find(({ number }) => number === 3);
+	assert.equal(baseline.segmentElements[0].pictures[0].source.assetId, fixtureAlternate(3).assetId);
+	assert.deepEqual(baseline.segmentElements[0].subtitles, confirmed.segmentElements[0].subtitles);
+
+	await send(editText, /V3 的调整方案[\s\S]*fixture-crab-closeup-4\.mp4/);
 	const changeSavedScene = () => page.evaluate(({ projectId, sceneId }) => new Promise((resolve, reject) => {
 		const open = indexedDB.open("video-editor-projects");
 		open.onerror = () => reject(open.error);
@@ -197,13 +252,14 @@ export async function checkPiWorkbenchAdjustment({ page, version, context, media
 		await field.waitFor();
 		await changeSavedScene();
 	}
-	await send("确认执行方案", /时间线.*更新|调整依据已失效/, "error");
+	await send(confirmText, /时间线.*更新|调整依据已失效/, "error");
 	const stale = await state();
-	assert.equal(stale.versions.length, 2);
-	assert.equal(stale.scenes.length, after.scenes.length);
-	assert.equal(materialCalls.length, 3);
+	assert.equal(stale.versions.length, 3);
+	assert.equal(stale.scenes.length, matched.scenes.length);
+	assert.equal(materialCalls.length, 4);
 	assert.equal(outstanding.size, 0);
 	assert.deepEqual(bridgeCalls.map(({ tool }) => tool), Array.from({ length: 3 }, () => ["timeline_get", "semantic_edit_propose"]).flat());
-	return { initialRevision: version.revision, confirmedRevision: baseline.revision, source: baseline.segmentElements[0].pictures[0].source,
-		savedVersions: stale.versions.length, materialCalls, bridgeCalls, staleConfirmationRejected: true };
+	return { initialRevision: version.revision, confirmedRevision: confirmed.revision, source: confirmed.segmentElements[0].pictures[0].source,
+		savedVersions: stale.versions.length, materialCalls, bridgeCalls, staleConfirmationRejected: true,
+		conditionalFallbackVerified: true, conditionalReplacementVerified: true };
 }

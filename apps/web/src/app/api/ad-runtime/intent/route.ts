@@ -1,21 +1,19 @@
 import { z } from "zod";
 import { localAiSettings } from "@/lib/ad-runtime/ai-settings-server";
 import { readJson, rejectsRemoteRequest, runModel } from "@/lib/ad-runtime/model-server";
+import { queryBusinessContextSchema } from "@/lib/ad-runtime/query-rewrite-schema";
 import {
 	intentOutputSchema,
 	intentSystemPrompt,
-	parseIntentRecognition,
+	parseIntentPlan,
 } from "../../../../../../../rust/ad-script/intent-recognition";
 
 export const runtime = "nodejs";
 
 const inputSchema = z.object({
-	current_message: z.string().min(1).max(22000),
-	conversation_history: z.array(z.object({
-		role: z.enum(["user", "assistant"]),
-		text: z.string().max(22000),
-	})).max(8),
-	pending_question: z.string().max(2000).nullable(),
+	original_query: z.string().min(1).max(66000),
+	rewritten_query: z.string().min(1).max(22000),
+	business_context: queryBusinessContextSchema,
 });
 
 export async function POST(request: Request) {
@@ -31,7 +29,7 @@ export async function POST(request: Request) {
 			signal: request.signal,
 			route,
 		});
-		return Response.json(parseIntentRecognition(raw, input.current_message), {
+		return Response.json(parseIntentPlan(raw, input.original_query), {
 			headers: { "Cache-Control": "no-store" },
 		});
 	} catch (cause) {

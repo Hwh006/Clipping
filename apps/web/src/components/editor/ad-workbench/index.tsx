@@ -1832,6 +1832,10 @@ export function AdWorkbench({
 		projectProductions,
 		reportStatus,
 		batchReadOnly,
+		responseConstraints,
+		previewOnly,
+		visualCondition,
+		requestedVersion,
 		turns, shotReference,
 		signal,
 		chatId,
@@ -1879,7 +1883,7 @@ export function AdWorkbench({
 				const adjustment = intentRecognition.intents.some(({ intent }) => intent === "script_adjust");
 				const copyReply = pendingBrief && (pendingBrief.ambiguousBody !== undefined || pendingBrief.awaitingCopy)
 					? suppliedCopyReply(message) : undefined;
-				const projectReply = !startSemanticCut && copyReply === undefined && await dispatchProjectChat({
+				const projectReply = !previewOnly && !visualCondition && !startSemanticCut && copyReply === undefined && await dispatchProjectChat({
 					turn: {
 						messageId,
 						conversationId: chatId,
@@ -1908,16 +1912,20 @@ export function AdWorkbench({
 					message, messageId, chatId, productionId, targetProjectId: scope,
 					signal: activeSignal, selectedSlot, semanticCards, semanticProposal,
 				};
-				const piEdit = !startSemanticCut && !pendingBrief && !selectedSlot && !images?.length &&
+				const piEdit = !visualCondition && !startSemanticCut && !pendingBrief && !selectedSlot && !images?.length &&
 					engine !== "local" && !confirmsSemanticEdit(message)
 					? await planWithPiSemanticEdit({ turn: { ...revisionTurn, projectProductions }, editor, signal: activeSignal })
 					: undefined;
 				if (piEdit && "text" in piEdit) return piEdit;
 				const revision = await handleSemanticRevisionChat({
-					turn: revisionTurn, editor, engine, status: setStatus, piEdit: piEdit?.plan,
+					turn: revisionTurn, editor, engine, status: setStatus, piEdit: piEdit?.plan, previewOnly, visualCondition, requestedVersion,
 				});
 				if (revision) return revision;
 				const preview = previewTimelineRequest(message);
+				if (visualCondition)
+					return { text: "请先定位包含指定镜头的已保存视频版本。" };
+				if (previewOnly && !preview)
+					return { text: "请指出要预览的具体调整、视频版本或镜号。" };
 				const fixed = copyReply === undefined && !preview ? fixedChatPlan(message) : undefined;
 				if (fixed?.action === "unsupported" || fixed?.action === "export_guide")
 					return { text: fixed.text, pendingBrief };
@@ -2606,6 +2614,7 @@ export function AdWorkbench({
 						signal: activeSignal,
 						context: {
 							intentRecognition,
+							responseConstraints,
 							storyboardId: current?.id,
 							storyboardRevision: current?.revision,
 							sceneId:
