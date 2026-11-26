@@ -10,6 +10,7 @@ const nextConfig: NextConfig = {
 	reactStrictMode: true,
 	productionBrowserSourceMaps: true,
 	output: "standalone",
+	serverExternalPackages: ["@earendil-works/pi-coding-agent", "@earendil-works/pi-ai"],
 	images: {
 		remotePatterns: [
 			{

@@ -44,6 +44,14 @@
     "typescript": "^6.0.2",
     "typescript-eslint": "^8.59.0"
   },
+  "overrides": {
+    "@earendil-works/chord": "1.1.0",
+    "@earendil-works/pi-agent-core": "1.1.0",
+    "@earendil-works/pi-ai": "1.1.0",
+    "@earendil-works/pi-codemode": "1.1.0",
+    "@earendil-works/pi-mcp": "1.1.0",
+    "@earendil-works/pi-tui": "1.1.0"
+  },
   "trustedDependencies": [
     "@tailwindcss/oxide"
   ]
