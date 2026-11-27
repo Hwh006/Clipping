@@ -9,7 +9,7 @@ import {
 	validateDistinctSemanticSources,
 	validateSegmentSelection,
 	validateSemanticArrangement,
-	validateSemanticSegments,
+	validateArrangementSegments,
 	type ArrangedSegment,
 	type CopyRange,
 	type SegmentSelection,
@@ -21,7 +21,7 @@ import {
 
 export interface SemanticTimelineInput extends Pick<
 	SemanticArrangement,
-	"projectId" | "taskId" | "revision" | "copy"
+	"projectId" | "taskId" | "revision" | "copy" | "sourceSegments"
 > {
 	segments: SemanticSegment[];
 	selections: SegmentSelection[];
@@ -131,7 +131,7 @@ export function validateContinuousSemanticFootage(arrangement: SemanticArrangeme
 }
 
 export function validateSemanticReady(input: SemanticTimelineInput) {
-	validateSemanticSegments(input.copy, input.segments);
+	validateArrangementSegments(input.copy, input.segments, input.sourceSegments);
 	if (input.selections.length !== input.segments.length)
 		throw new SemanticTimelineError(
 			"SEARCH_INCOMPLETE",
@@ -333,6 +333,7 @@ export function assembleSemanticTimeline(
 		copy,
 		segments,
 		continuousFootage: true,
+		...(input.sourceSegments && { sourceSegments: input.sourceSegments }),
 	} as const;
 	validateSemanticArrangement(arrangement);
 	validateContinuousSemanticFootage(arrangement);

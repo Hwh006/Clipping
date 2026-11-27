@@ -15,7 +15,7 @@ import { planSemanticCaptions } from "@/lib/ad-runtime/semantic-captions";
 import { readPiSegmentSkill } from "@/lib/ad-runtime/pi/segment-skill";
 import {
 	validateSegmentSelection,
-	validateSemanticSegments,
+	validateArrangementSegments,
 	validateSemanticArrangement,
 	type SemanticArrangement,
 	type SegmentSelection,
@@ -103,6 +103,7 @@ const captions = z.object({
 	revision,
 	copy: copyData.extend({ skuId: id, revision }),
 	segments: z.array(z.custom<SemanticSegment>()).min(1).max(150),
+	sourceSegments: z.array(z.custom<SemanticSegment>()).min(1).max(150).optional(),
 	selections: z.array(z.custom<SegmentSelection>()).min(1).max(150),
 	captionSegmentIds: z.array(id).max(150).optional(),
 	skillFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
@@ -170,7 +171,7 @@ export async function POST(request: Request) {
 			}
 			return Response.json(await prepareSemanticCopy({ ...input, ...services }));
 		}
-		validateSemanticSegments(input.copy, input.segments);
+		validateArrangementSegments(input.copy, input.segments, input.sourceSegments);
 		if (input.selections.length !== input.segments.length)
 			throw new Error("缺少完整的查片回执。");
 		input.selections.forEach((selection, index) =>

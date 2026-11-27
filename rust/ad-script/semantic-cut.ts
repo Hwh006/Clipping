@@ -132,6 +132,8 @@ export interface SemanticArrangement {
 	revision: number;
 	copy: SemanticCopy;
 	segments: ArrangedSegment[];
+	/** Full adopted manuscript map for a partial work track or a user-authorized omission. */
+	sourceSegments?: SemanticSegment[];
 	continuousFootage?: true;
 }
 
@@ -327,6 +329,25 @@ function inside(inner: TimelineWindow, outer: TimelineWindow): boolean {
 	);
 }
 
+export function validateArrangementSegments(copy: SemanticCopy, segments: SemanticSegment[], sourceSegments?: SemanticSegment[]) {
+	validateSemanticSegments(copy, sourceSegments ?? segments);
+	if (!sourceSegments) return;
+	let previous = -1;
+	for (const segment of segments) {
+		const index = sourceSegments.findIndex(({ id }) => id === segment.id);
+		const original = sourceSegments[index];
+		if (!original || index <= previous || segment.range.start !== original.range.start ||
+			segment.range.end !== original.range.end || segment.text !== original.text ||
+			segment.criteriaRevision !== original.criteriaRevision || segment.meaning !== original.meaning ||
+			JSON.stringify(segment.targets) !== JSON.stringify(original.targets) ||
+			JSON.stringify(segment.contextSegmentIds) !== JSON.stringify(original.contextSegmentIds) ||
+			segment.estimatedSeconds !== original.estimatedSeconds)
+			throw new Error("工作轨的段落、目标或修订与采用稿不符。");
+		previous = index;
+	}
+	if (!segments.length) throw new Error("当前工作轨尚无可用段落。");
+}
+
 export function validateSemanticArrangement(arrangement: SemanticArrangement) {
 	if (
 		arrangement.format !== SEMANTIC_CUT_FORMAT ||
@@ -336,7 +357,7 @@ export function validateSemanticArrangement(arrangement: SemanticArrangement) {
 		arrangement.revision < 0
 	)
 		throw new Error("编排缺少有效项目、任务或修订。");
-	validateSemanticSegments(arrangement.copy, arrangement.segments);
+	validateArrangementSegments(arrangement.copy, arrangement.segments, arrangement.sourceSegments);
 	let endSec = 0;
 	for (const segment of arrangement.segments) {
 		validateSegmentSelection(segment.selection, arrangement, segment);
