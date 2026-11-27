@@ -30,6 +30,7 @@ import { Button } from "@/components/ui/button";
 import { useOverlayOpenChange } from "@/components/ui/use-overlay-open-change";
 import { requestsCurrentCut, type PendingAdBrief } from "@/lib/ad-script";
 import { handleResourceIntent } from "./resource-intent";
+import { chatDb, projectChats, upgradeChat } from "./chat-store";
 import type { PendingProjectChoice, ProjectReply } from "./project-chat";
 import { bindCreatedProduction, chooseProduction, productionTarget, type ProductionBinding } from "../../../../../../rust/ad-script/production";
 import { planPiProjectBatch } from "../../../../../../rust/ad-script/pi-project-batch";
@@ -80,6 +81,7 @@ import "./chat-sidebar.css";
 
 type Role = "user" | "assistant";
 interface ClipLink {
+	kind?: "image" | "video";
 	label: string;
 	url: string;
 }
@@ -151,7 +153,7 @@ interface Production extends ProductionBinding {
 	pending?: Pending;
 	lastTurn: string;
 }
-interface Chat {
+export interface Chat {
 	productions?: Record<string, Production>;
 	currentProductionId?: string;
 	projectIds: string[];
@@ -164,7 +166,7 @@ interface Chat {
 	messages: ChatMessage[];
 }
 type VisualCondition = NonNullable<ReturnType<typeof visualDispatchCondition>>;
-type DispatchedTurn = { chat: Chat; row: ChatMessage; targetProjectId?: string; signal: AbortSignal;
+type DispatchedTurn = { chat: Chat; row: ChatMessage; targetProjectId?: string; signal: AbortSignal; manuscriptRef?: string;
 	visualCondition?: VisualCondition; outcomeConditions?: { condition: string; found: boolean }[]; preserveOriginal?: boolean };
 
 function intentPlan(result: IntentRecognition): IntentPlan | undefined {
@@ -183,7 +185,8 @@ function replyReceipt(result: Reply, intent: Intent, createdId?: string, conditi
 	if (createdId) return { state: "succeeded", result: { projectId: createdId } };
 	if (result.waitingSlot || result.pendingBrief || result.pendingProject || result.semanticQueued || result.semanticWaiting)
 		return { state: "waiting" };
-	if (result.businessState) return { state: result.businessState };
+	if (result.businessState) return { state: result.businessState,
+		...(result.businessState === "succeeded" && result.manuscriptRef && { result: { manuscriptRef: result.manuscriptRef } }) };
 	if (conditions?.length) {
 		const matched = result.visualConditionMatched ?? (result.semanticCard ? true : undefined);
 		if (matched === undefined) return { state: "blocked" };
@@ -244,95 +247,6 @@ export interface ChatSidebarProps {
 
 // A read/modify/write in one IndexedDB transaction preserves replies when
 // another tab adds a turn to the same project conversation.
-function upgradeChat(chat: Chat): Chat {
-	const projectId = chat.projectId;
-	const last = chat.messages.findLast(
-		(m) => m.role === "assistant" && m.state === "done",
-	);
-	const draftId = chat.messages.findLast(
-		(m) => m.state === "done" && m.taskId,
-	)?.taskId;
-	const binding: Binding = { projectId, draftId };
-	let runId = chat.id;
-	const messages = chat.messages.map((m) => {
-		if (m.role === "user") runId = m.id;
-		return { ...m, projectId, runId, intent: m.intent ?? "fallback" };
-	});
-	if (last?.pendingBrief)
-		binding.pending = {
-			runId: messages.find((m) => m.id === last.id)!.runId,
-			brief: last.pendingBrief,
-		};
-	return {
-		...chat,
-		projectIds: [projectId],
-		selectedProjectId: projectId,
-		bindings: { [projectId]: binding },
-		messages,
-	};
-}
-let connection: Promise<IDBDatabase> | undefined;
-function chatDb() {
-	if (!connection)
-		connection = new Promise<IDBDatabase>((resolve, reject) => {
-			const request = indexedDB.open("opencut-ad-conversations", 2);
-			request.onupgradeneeded = () => {
-				const db = request.result;
-				const store = db.objectStoreNames.contains("chats")
-					? request.transaction!.objectStore("chats")
-					: db.createObjectStore("chats", { keyPath: "id" });
-				if (!store.indexNames.contains("project"))
-					store.createIndex("project", "projectId");
-				store.createIndex("projects", "projectIds", { multiEntry: true });
-				const cursor = store.openCursor();
-				cursor.onsuccess = () => {
-					const entry = cursor.result;
-					if (!entry) return;
-					const chat: Chat = entry.value;
-					entry.update(upgradeChat(chat));
-					entry.continue();
-				};
-			};
-			request.onsuccess = () => {
-				const db = request.result;
-				db.onversionchange = () => {
-					db.close();
-					connection = undefined;
-				};
-				resolve(db);
-			};
-			request.onerror = () => {
-				connection = undefined;
-				reject(request.error);
-			};
-		});
-	return connection;
-}
-async function projectChats(projectId: string): Promise<Chat[]> {
-	const db = await chatDb();
-	return new Promise((resolve, reject) => {
-		const tx = db.transaction("chats", "readwrite");
-		const store = tx.objectStore("chats");
-		const linked: IDBRequest<Chat[]> = store
-			.index("projects")
-			.getAll(projectId);
-		const owned: IDBRequest<Chat[]> = store.index("project").getAll(projectId);
-		let chats: Chat[] = [];
-		owned.onsuccess = () => {
-			const byId = new Map<string, Chat>();
-			for (let chat of [...linked.result, ...owned.result]) {
-				if (!chat.bindings) {
-					chat = upgradeChat(chat);
-					store.put(chat);
-				}
-				byId.set(chat.id, chat);
-			}
-			chats = [...byId.values()].sort((a, b) => b.updated - a.updated);
-		};
-		tx.oncomplete = () => resolve(chats);
-		tx.onabort = () => reject(tx.error);
-	});
-}
 async function changeChat({
 	chat,
 	edit,
@@ -780,7 +694,7 @@ function ProjectChat({
 					/保留/u.test(task.user_request) && plan.relations.some((relation) =>
 						relation.type === "fallback_branch" && relation.to === taskId &&
 						receipts[relation.from]?.outcomes?.[relation.condition] === true));
-				await send({ dispatched: { chat: saved, row, targetProjectId: target, signal, preserveOriginal,
+				await send({ dispatched: { chat: saved, row, targetProjectId: target, signal, preserveOriginal, manuscriptRef: gate.manuscriptRef,
 					visualCondition: canVerifyVisual ? visual : undefined,
 					outcomeConditions: canVerifyVisual ? [
 						...guards.map(({ condition }) => ({ condition, found: true })),
@@ -1155,7 +1069,7 @@ function ProjectChat({
 				(tasks.length === 1 ? originalQuery : executable?.user_request ?? primary?.user_request ?? input);
 			const executionText = intent === "script_generate"
 				? preserveSuppliedManuscript(rewrittenRequest, sourceRequest)
-				: ["project_rename", "project_delete", "asset_delete", "copy_adjust"].includes(intent) ? sourceRequest : rewrittenRequest;
+				: ["project_rename", "project_delete", "asset_delete", "copy_generate", "copy_adjust"].includes(intent) ? sourceRequest : rewrittenRequest;
 			let previewOnly = asksForPreview(input, (dispatch?.task ?? executable)?.execution_constraints);
 			const reading = readIntent((resumedProjectIntent && base?.slot?.request) || executionText);
 			if (reading.intent === intent) facts = reading.facts;
@@ -1274,8 +1188,8 @@ function ProjectChat({
 				!immediate && (!createsProject || resumedProjectIntent) && !chosenIntent &&
 				slot &&
 				(resumedProjectIntent ? chosenSlot ?? slotReply :
-				 slotSelection && slot.choices?.some((c) => c.id === slotSelection.id)
-					? slotSelection
+				 chosenSlot && slot.choices?.some((c) => c.id === chosenSlot.id)
+					? chosenSlot
 					: !generates && intent !== "script_adjust" && (copyReply || resumesSlot(slot, input)));
 			const scopedTask = scopedTasks?.[0];
 			const scope = !immediate && !choice && !candidate && !createsProject && !dispatched
@@ -1284,7 +1198,7 @@ function ProjectChat({
 			if (scopedTask?.unavailableProjectId)
 				immediate = { text: "该任务引用的项目已不可用，请重新选择项目。" };
 			else if (scopedTask?.projectChoices && !scopedTask.projectChoices.length)
-				immediate = { text: "无法核实原话中的项目，请指定项目。" };
+				immediate = { text: "无法核实原话中的项目，请指定项目。", waitingSlot: { field: "project", request: sourceRequest, choices: available.map(({ id, name }) => ({ id, label: name })), intentRecognition } };
 			if (choice && base?.project) {
 				runId = base.runId;
 				intent = "script_adjust";
@@ -1396,7 +1310,7 @@ function ProjectChat({
 					projectId: selectedId,
 					pendingRunId: runId,
 				})?.id;
-			} else if (!immediate && (isProductionRequest || onlyCopy || intent === "script_adjust")) {
+			} else if (!immediate && (isProductionRequest || intent === "script_adjust")) {
 				const fresh = isNewProject || requestsSeparateVideo(parsed.instruction) ||
 					(parsed.copy !== undefined && linkedProduction?.copy !== undefined &&
 						linkedProduction.copy !== parsed.copy);
@@ -1471,16 +1385,8 @@ function ProjectChat({
 						const existing = await recoverCreated();
 						if (existing) return existing;
 						try {
-							return {
-								result: "success",
-								value: {
-									id: await editor.project.createNewProject({
-										name,
-										activate: false,
-										id,
-									}),
-								},
-							};
+							await editor.project.createNewProject({ name, activate: false, id });
+							return (await recoverCreated()) ?? { result: "error", value: { error: "项目已提交保存，尚未读回。" } };
 						} catch (cause) {
 							return (
 								(await recoverCreated()) ?? {
@@ -1536,6 +1442,7 @@ function ProjectChat({
 			const binding = chat.bindings[targetId];
 			const resource = !immediate && !previewOnly ? await handleResourceIntent({
 				intent, editor, projectId: targetId, runId, messageId, source: sourceRequest, signal,
+				projectIds: (dispatch?.task ?? scopedTask)?.batchProjects?.map((p) => p.id),
 				slot: candidate && slot?.resource ? slot : undefined, reply: candidate ? typeof candidate === "boolean" ? input : candidate.id : undefined,
 			}) : undefined;
 			const result: Reply =
@@ -1571,7 +1478,8 @@ function ProjectChat({
 					choice,
 					linkedTaskId: chosenDraft ?? (startsProduction ? undefined : binding?.draftId),
 					images: images.map(({ dataUrl }) => ({ dataUrl })),
-					pendingBrief: candidate && base?.brief ? base.brief : undefined,
+					pendingBrief: candidate && base?.brief ? base.brief : dispatched?.manuscriptRef ?
+						{ semanticCut: true, query: message, manuscriptRef: dispatched.manuscriptRef } : undefined,
 					selectedSlot: candidate && typeof candidate !== "boolean" && slot ? { field: slot.field, id: candidate.id, semanticChoice: slot.semanticChoice } : undefined,
 					semanticCards: chat.messages.flatMap((item) => item.projectId === targetId && item.semanticCard &&
 						(intent !== "script_adjust" || !linkedProduction || item.productionId === linkedProduction.id ||
@@ -1655,8 +1563,8 @@ function ProjectChat({
 							} },
 						} : {}),
 						bindings,
-						...(resource?.businessState === "succeeded" && intent === "project_delete" && c.selectedProjectId === targetId && {
-							selectedProjectId: c.projectIds.find((id) => id !== targetId && available.some((p) => p.id === id)) ?? "",
+						...(resource?.deletedProjectIds?.includes(c.selectedProjectId) && {
+							selectedProjectId: c.projectIds.find((id) => !resource!.deletedProjectIds!.includes(id) && available.some((p) => p.id === id)) ?? "",
 							currentProductionId: undefined,
 						}),
 						projectIds: [...new Set([...c.projectIds, targetId])],
@@ -2280,7 +2188,9 @@ function ProjectChat({
 											<X />
 										</Button>
 									</header>
-									<video
+									{media.kind === "image" ? (
+										<img src={media.url} alt={media.label} className="max-h-64 w-full object-contain" />
+									) : <video
 										key={media.url}
 										controls
 										preload="metadata"
@@ -2292,7 +2202,7 @@ function ProjectChat({
 											label="素材说明"
 											src={previewCaptionUrl({ text: media.label })}
 										/>
-									</video>
+									</video>}
 								</section>
 							)}
 							{error && (

@@ -69,6 +69,7 @@ export interface WaitingSlot {
 		| "semanticTarget"
 		| "multiProject"
 		| "storyboard"
+		| "manuscriptAdopt"
 		| "resource"
 		| "projectName"
 		| "project"
@@ -78,7 +79,7 @@ export interface WaitingSlot {
 		| "focus"
 		| "copy";
 	request: string;
-	resource?: { projectId: string; name: "asset_delete" | "project_delete" | "project_rename"; id?: string; baseline?: string };
+	resource?: { projectId: string; name: "asset_delete" | "asset_query" | "project_delete" | "project_rename"; ids?: string[]; id?: string; baseline?: string };
 	shotChoiceBase?: { taskId: string; revision: number };
 	historyChoice?: { taskId: string; revision: number; version: number; source: string; target: string; side: "source" | "target" };
 	semanticChoice?: { taskId: string; revision: string; version: number; side: "source" | "target" | "copy"; targetElementId?: string; piEdit?: PiSemanticEditPlan };
@@ -283,7 +284,7 @@ export function resumesSlot(
 		.replace(/^(?:我选|选用|选择|使用|采用|就用|用|选)\s*/, "")
 		.replace(/[。！!]$/, "");
 	const exact = options.filter(
-		(choice) => choice.label === label || choice.id === label,
+		(choice) => choice.label === text || choice.label === label || choice.id === label,
 	);
 	if (exact.length === 1) return exact[0];
 	if (

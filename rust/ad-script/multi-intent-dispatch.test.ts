@@ -104,3 +104,13 @@ test("fallback requires a verified condition and comparisons park all unselected
 	expect(intentDispatchGate({ taskId: "replace", relations: [exclusive], receipts: {} }).state).toBe("waiting");
 	expect(intentDispatchGate({ taskId: "remove", relations: [{ ...exclusive, selected: "replace" }], receipts: {} }).state).toBe("skipped");
 });
+
+test("a dependent production takes the saved manuscript reference from a successful draft", () => {
+	const relation: IntentRelation = { type: "depends_on", from: "draft", to: "cut", condition: "收到文案", use_result: "前项的 manuscriptRef" };
+	const gate = (state: "succeeded" | "waiting", manuscriptRef?: string) => intentDispatchGate({
+		taskId: "cut", relations: [relation], receipts: { draft: { state, result: { manuscriptRef } } },
+	});
+	expect(gate("waiting", "stale").state).toBe("waiting");
+	expect(gate("succeeded").state).toBe("blocked");
+	expect(gate("succeeded", "saved")).toEqual({ state: "ready", manuscriptRef: "saved" });
+});

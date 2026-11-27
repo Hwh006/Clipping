@@ -7,19 +7,20 @@ import type { ProjectChoice } from "./project-requests";
 export interface IntentDispatchTask extends QueryIntentTask {
 	project?: ProjectChoice;
 	projectChoices?: ProjectChoice[];
+	batchProjects?: ProjectChoice[];
 	unavailableProjectId?: string;
 	requestedVersion?: number;
 }
 
 export interface IntentDispatchReceipt {
 	state: "succeeded" | "failed" | "waiting" | "running" | "blocked" | "skipped";
-	result?: { projectId?: string };
+	result?: { projectId?: string; manuscriptRef?: string };
 	/** Conditions evaluated by the host from tool or storage receipts. */
 	outcomes?: Record<string, boolean>;
 }
 
 export type IntentDispatchGate =
-	| { state: "ready"; projectId?: string }
+	| { state: "ready"; projectId?: string; manuscriptRef?: string }
 	| { state: "waiting" | "blocked" | "skipped"; reason: string; condition?: string };
 
 function projectReferencesForTask(query: string, source: string, references: readonly ProjectReference[]) {
@@ -81,6 +82,13 @@ export function planIntentDispatch({ plan, originalQuery, projectReferences, pro
 		const result: IntentDispatchTask = { ...task, ...(requested.length === 1 && { requestedVersion: requested[0] }) };
 		if (task.intent === "project_create") return result;
 		const references = projectReferencesForTask(originalQuery, task.user_request, verified);
+		if (task.intent === "project_delete" && /全部|一并|一起|都删|批量|和|及|、|两个|这几/u.test(task.user_request)) {
+			const named = references.length ? references.flatMap((ref) => catalog.get(ref.projectId) ?? []) :
+				projects.filter(({ name }) => name && task.user_request.includes(name));
+			const unique = [...new Map(named.map((p) => [p.id, p])).values()];
+			if (unique.length > 1 && new Set(unique.map((p) => p.name)).size === unique.length)
+				return { ...result, project: unique[0], batchProjects: unique };
+		}
 		if (references.length === 1) {
 			const id = references[0].projectId;
 			const project = catalog.get(id);
@@ -115,6 +123,7 @@ export function intentDispatchGate({ taskId, relations, receipts }: {
 	receipts: Readonly<Record<string, IntentDispatchReceipt | undefined>>;
 }): IntentDispatchGate {
 	let projectId: string | undefined;
+	let manuscriptRef: string | undefined;
 	const receipt = (id: string) => Object.hasOwn(receipts, id) ? receipts[id] : undefined;
 	for (const relation of relations) {
 		if (relation.type === "parallel") continue;
@@ -135,11 +144,20 @@ export function intentDispatchGate({ taskId, relations, receipts }: {
 			if (prior.state !== "succeeded")
 				return { state: "blocked", reason: "前置任务未成功。", condition: relation.condition };
 			if (relation.use_result) {
-				if (!usesProjectsFromReceipt(relation) || !prior.result?.projectId)
+				const usesProject = usesProjectsFromReceipt(relation);
+				const usesManuscript = /\bmanuscriptRef\b/u.test(relation.use_result);
+				if (!usesProject && !usesManuscript || usesProject && !prior.result?.projectId || usesManuscript && !prior.result?.manuscriptRef)
 					return { state: "blocked", reason: "前置任务缺少所需回执。", condition: relation.condition };
-				if (projectId && projectId !== prior.result.projectId)
-					return { state: "blocked", reason: "不同前置回执指向不同的项目。", condition: relation.condition };
-				projectId = prior.result.projectId;
+				if (usesProject) {
+					if (projectId && projectId !== prior.result!.projectId)
+						return { state: "blocked", reason: "不同前置回执指向不同的项目。", condition: relation.condition };
+					projectId = prior.result!.projectId;
+				}
+				if (usesManuscript) {
+					if (manuscriptRef && manuscriptRef !== prior.result!.manuscriptRef)
+						return { state: "blocked", reason: "前置任务给出了多份稿件，请指定一份。", condition: relation.condition };
+					manuscriptRef = prior.result!.manuscriptRef;
+				}
 			}
 			continue;
 		}
@@ -154,5 +172,5 @@ export function intentDispatchGate({ taskId, relations, receipts }: {
 		if (relation.type === "fallback_branch" && relation.decision_required)
 			return { state: "waiting", reason: "请先确认备选操作。", condition: relation.condition };
 	}
-	return { state: "ready", ...(projectId && { projectId }) };
+	return { state: "ready", ...(projectId && { projectId }), ...(manuscriptRef && { manuscriptRef }) };
 }

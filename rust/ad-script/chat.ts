@@ -4,6 +4,7 @@ import type { AdEngine, AdFocus, AdShot } from "./types";
 export interface PendingAdBrief {
 	query: string;
 	semanticCut?: boolean;
+	manuscriptRef?: string;
 	existingScript?: string;
 	awaitingCopy?: boolean;
 	ambiguousBody?: string;

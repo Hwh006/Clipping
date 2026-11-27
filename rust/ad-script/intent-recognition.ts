@@ -522,7 +522,7 @@ response_constraints、clarification_question。
 - execution_order 按分派顺序完整列出 tasks 中的每个 ID，且每个 ID 仅出现一次。条件或待用户选择的任务仍须满足关系要求后才能执行。
 - relations 用 type 记录关系类型，引用 tasks 中的 query_task_id，并保留适用的条件和前置结果。
   先后、依赖或备选可用 from 和 to 表达方向，涉及多个候选时用 tasks 列出成员。
-  用 condition 记录触发条件，用 use_result 记录依赖的回执字段。关系类型内的无值字段填写 null。
+  用 condition 记录触发条件，用 use_result 记录依赖的回执字段。引用新项目填 projectId，引用前项刚写或修改的文案填 manuscriptRef。关系类型内的无值字段填写 null。
   单项条件可用 to 指向条件成立时要执行的任务。没有显式关系时返回空数组。response_constraints 是字符串数组，无约束时为空数组。
 - recognized 的 clarification_question 为 null。needs_clarification 时填写一条具体问题，
   保留已确认的任务信息，等待用户答复后再确定受影响的关系或意图。
