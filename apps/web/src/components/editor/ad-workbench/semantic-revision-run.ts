@@ -40,7 +40,7 @@ import {
 	type SavedSemanticVersion,
 	type SemanticRun,
 } from "./semantic-ledger";
-import { delivered, semanticCall } from "./semantic-run";
+import { delivered, piSelectSegment, semanticCall } from "./semantic-run";
 import { directSemanticEdit } from "../../../../../../rust/ad-script/pi-edit";
 import { visualDispatchCondition } from "../../../../../../rust/ad-script/visual-dispatch-condition";
 
@@ -66,26 +66,23 @@ async function scopedSelection({
 	usedSources: UsedSemanticSource[];
 	replaceSource?: { assetId: string; sourceIn: number; sourceOut: number };
 }) {
-	const receipt = await api.command<{
+	const receipt = await piSelectSegment<{
 		selection: SegmentSelection;
 		skillVersion: string;
+		skillFingerprint: string;
 		mediaModel?: unknown;
 		trace: unknown;
+		pi?: unknown;
 	}>({
 		projectId: run.projectId,
-		name: "select_semantic_segment",
+		expectedSkillFingerprint: run.n4SkillFingerprint,
 		signal,
 		input: {
-			taskId: run.taskId,
-			skuId: run.skuId,
-			copyRevision,
-			manuscript,
-			segment,
-			window,
-			replaceSource,
-			usedSources,
+			taskId: run.taskId, skuId: run.skuId, copyRevision, manuscript, segment,
+			window, replaceSource, usedSources, selectionMode: "adjust",
 		},
 	});
+	run.n4SkillFingerprint = receipt.skillFingerprint;
 	if (run.n4SkillVersion && run.n4SkillVersion !== receipt.skillVersion)
 		throw new Error("N4 版本在本次调整中发生变化，请重新开始调整。");
 	run.n4SkillVersion = receipt.skillVersion;
@@ -95,6 +92,8 @@ async function scopedSelection({
 			skillVersion: receipt.skillVersion,
 			mediaModel: receipt.mediaModel,
 			trace: receipt.trace,
+			pi: receipt.pi,
+			selection: receipt.selection,
 		},
 	};
 	await saveSemanticRun(run);
@@ -277,7 +276,7 @@ async function preparePictureEdit({
 		expandedEndSec?: number;
 	}) => planSemanticPictureEdit({ ...editInput, selection, expandedEndSec });
 	let selection: SegmentSelection;
-	let retryWider: (() => Promise<SegmentSelection>) | undefined;
+
 	if (command.kind === "reference") {
 		if (!reference || !edit.sourceElementId)
 			throw new Error("找不到选定历史版本的原片区间。");
@@ -327,28 +326,19 @@ async function preparePictureEdit({
 					requestedSeconds === undefined ? replaced?.source : undefined,
 			});
 		selection = await search(window);
-		if (kind === "replace" && requestedSeconds === undefined) {
-			retryWider = () => {
-				status("原时间窗内暂未找到替换，正在核对是否有更长的可用片段…");
-				return search();
-			};
-		}
 	}
 	let result: ReturnType<typeof plan>;
 	try {
-		try {
-			result = plan({ selection });
-		} catch (cause) {
-			if (
-				!(cause instanceof SemanticPictureEditError) ||
-				cause.code !== "NO_CANDIDATE" ||
-				!retryWider
-			)
-				throw cause;
-			selection = await retryWider();
-			result = plan({ selection });
-		}
+		result = plan({ selection });
 	} catch (cause) {
+		if (cause instanceof SemanticPictureEditError && (cause.code === "NO_CANDIDATE" || cause.code === "SEARCH_INCOMPLETE")) {
+			const missing = cause.code === "NO_CANDIDATE";
+			const detail = `文案段「${segment.text}」，画面目标「${target.description}」：${cause.message}`;
+			run.workbenchWait = { reason: missing ? "footage" : "index-or-frames", detail, segments: [segment.id] };
+			await saveSemanticRun(run);
+			return detail + (missing ? "。原轨已保留。可补充素材后继续，或指定新的替换条件。" : "。原轨已保留。恢复后可在同一调整里继续核对。");
+		}
+
 		if (
 			!(cause instanceof SemanticPictureEditError) ||
 			!cause.expansion ||
@@ -487,11 +477,12 @@ export async function executeSemanticRevision({
 			});
 			if (waiting) {
 				await checkBaseline();
-				return { text: waiting };
+				return { text: waiting, semanticWaiting: true, semanticTaskId: taskId };
 			}
 		}
 		await saveSemanticRun(run);
 	}
+	delete run.workbenchWait;
 	const arrangement = run.arrangement!;
 	if (edit.request.preview) {
 		await checkBaseline();
