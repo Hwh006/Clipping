@@ -5,12 +5,14 @@ export interface ManuscriptRecord {
 	projectId: string;
 	chatId: string;
 	messageId: string;
+	adoptedBy?: string;
 	revision: number;
 	parentRevision?: number;
-	productId: string;
-	skuId: string;
-	copy: SemanticCopy;
-	sources: { productName: string; skuName: string; sellingPoints?: string; skuDescription?: string;
+	productId?: string;
+	skuId?: string;
+	request: string;
+	copy: Omit<SemanticCopy, "skuId"> & { skuId?: string };
+	sources: { productName?: string; skuName?: string; sellingPoints?: string; skuDescription?: string;
 		clips: { id: string; assetId?: string; publishRevision?: string; from: number; to: number }[] };
 }
 
@@ -24,8 +26,23 @@ async function read<T>(key: IDBValidKey): Promise<T | undefined> {
 	});
 }
 
-export function readManuscript({ projectId, chatId }: Identity, selector: number | "latest" | "adopted" | `operation/${string}` = "latest") {
-	return read<ManuscriptRecord>(["chat-manuscript", projectId, chatId, selector]);
+export async function readManuscript({ projectId, chatId }: Identity, selector: number | "latest" | "adopted" | `operation/${string}` = "latest") {
+	const key = ["chat-manuscript", projectId, chatId];
+	const record = await read<ManuscriptRecord>([...key, selector]);
+	if (record || typeof selector !== "string" || !selector.startsWith("operation/")) return record;
+	// Historical drafts have numbered revisions but no operation index.
+	const messageId = selector.slice("operation/".length);
+	const db = await storyboardDatabase();
+	return new Promise<ManuscriptRecord | undefined>((resolve, reject) => {
+		const store = db.transaction("storyboardWrites").objectStore("storyboardWrites");
+		const request = store.openCursor(IDBKeyRange.bound([...key, 1], [...key, Number.MAX_SAFE_INTEGER]), "prev");
+		request.onsuccess = () => {
+			const entry = request.result;
+			if (!entry || entry.value.messageId === messageId) return resolve(entry?.value);
+			entry.continue();
+		};
+		request.onerror = () => reject(request.error);
+	});
 }
 
 export async function saveManuscript(record: ManuscriptRecord, expectedLatest: number) {
@@ -61,11 +78,16 @@ export async function adoptManuscript(record: ManuscriptRecord, userMessageId: s
 		const tx = db.transaction("storyboardWrites", "readwrite");
 		const store = tx.objectStore("storyboardWrites");
 		const saved = store.get([...key, record.revision]);
-		saved.onsuccess = () => {
+		const active = store.get([...key, "adopted"]);
+		active.onsuccess = () => {
 			if (saved.result?.messageId !== record.messageId) { tx.abort(); return; }
+			if (active.result?.messageId === record.messageId && active.result.adoptedBy) return;
 			store.put({ ...saved.result, adoptedBy: userMessageId }, [...key, "adopted"]);
 		};
 		tx.oncomplete = () => resolve();
 		tx.onabort = () => reject(tx.error ?? new Error("无法核对本次选定的会话稿。"));
 	});
+	const adopted = await readManuscript(record, "adopted");
+	if (adopted?.messageId !== record.messageId || !adopted.adoptedBy)
+		throw new Error("采用稿已变化，请核对实际选定的稿件。");
 }

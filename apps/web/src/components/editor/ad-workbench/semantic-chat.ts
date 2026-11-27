@@ -14,8 +14,8 @@ import type { WaitingSlot } from "../../../../../../rust/ad-script/conversation"
 import type { ChatTurn } from "./chat-sidebar";
 import { executeSemanticRun, isSemanticCreationEnabled, semanticCall } from "./semantic-run";
 import { semanticCreationClosed } from "../../../../../../rust/ad-script/semantic-availability";
-import { manuscriptEditRange, manuscriptRevision, namesManuscript } from "../../../../../../rust/ad-script/manuscript-range";
-import { adoptManuscript, readManuscript, saveManuscript } from "./manuscript-store";
+import { manuscriptDuration, manuscriptEditRange, manuscriptRevision, namesManuscript } from "../../../../../../rust/ad-script/manuscript-range";
+import { adoptManuscript, readManuscript, saveManuscript, type ManuscriptRecord } from "./manuscript-store";
 import { countSubtitleCharacters, type SemanticCopy } from "../../../../../../rust/ad-script/semantic-cut";
 import {
 	readSemanticManuscript,
@@ -86,10 +86,26 @@ export async function handleSemanticChat({
 	const projectKey = { projectId: targetProjectId, chatId, productionId };
 	const requestedRevision = manuscriptRevision(pending?.query ?? parsed.instruction);
 	const latestDraft = await readManuscript(projectKey);
-	const chosenDraft = requestedRevision !== undefined ? await readManuscript(projectKey, requestedRevision) :
+	const linkedRef = pending?.manuscriptRef;
+	const chosenDraft = linkedRef ? await readManuscript(projectKey, `operation/${linkedRef}`) :
+		parsed.copy !== undefined ? undefined : requestedRevision !== undefined ? await readManuscript(projectKey, requestedRevision) :
 		(copyIntent === "copy_adjust" || adoptionOnly || namesManuscript(parsed.instruction)) ? latestDraft :
 			generate ? await readManuscript(projectKey, "adopted") : undefined;
-	if (requestedRevision !== undefined && !chosenDraft)
+	if (linkedRef && (!chosenDraft || requestedRevision !== undefined && requestedRevision !== chosenDraft.revision))
+		return { text: "无法在本项目和会话中核对前置稿件，请重新指定稿件。", businessState: "blocked" as const };
+	if (linkedRef && generate && chosenDraft) {
+		const adopted = await readManuscript(projectKey, "adopted");
+		if (selectedSlot?.field === "manuscriptAdopt" && selectedSlot.id === "cancel")
+			return { text: "已保留稿件，本次制作已取消。", businessState: "skipped" as const };
+		if (adopted?.messageId !== linkedRef &&
+			!(selectedSlot?.field === "manuscriptAdopt" && selectedSlot.id === linkedRef)) {
+			const choices = [{ id: linkedRef, label: "采用文案 V" + chosenDraft.revision + " 并制作" }, { id: "cancel", label: "暂不制作" }];
+			return { text: "文案 V" + chosenDraft.revision + " 已保存。是否采用这版文案制作？",
+				pendingBrief: pending, waitingSlot: { field: "manuscriptAdopt", request: pending!.query, choices } satisfies WaitingSlot, choices };
+		}
+		if (adopted?.messageId !== linkedRef) await adoptManuscript(chosenDraft, messageId);
+	}
+	if (parsed.copy === undefined && requestedRevision !== undefined && !chosenDraft)
 		return { text: "这个项目的对话中没有文案 V" + requestedRevision + "。请指定已保存的文案版本。", businessState: "waiting" as const };
 	if (adoptionOnly) {
 		if (!chosenDraft) return { text: "请先提供或选择要采用的文案。", businessState: "waiting" as const };
@@ -125,12 +141,17 @@ export async function handleSemanticChat({
 	if (!pending && !generate && !delegated) {
 		if (!manuscript?.text.trim() || manuscript.text.length > 20000)
 			throw new Error("请输入有效的采用稿。");
-		await saveSemanticManuscript({ ...projectKey, manuscript });
-		return { text: "采用稿已保存。可以说「用这段文案生成视频」开始制作。" };
+		const revision = (latestDraft?.revision ?? 0) + 1;
+		const stored = await readManuscript(projectKey, `operation/${messageId}`) ?? await saveManuscript({
+			...projectKey, messageId, revision, request: message,
+			copy: { ...manuscript, revision }, sources: { clips: [] },
+		}, latestDraft?.revision ?? 0);
+		return { text: "文案 V" + stored.revision + " 已保存。可以指定这份稿件继续制作。",
+			manuscriptRef: stored.messageId, businessState: "succeeded" as const };
 	}
 	if (!draftOnly && !(await isSemanticCreationEnabled(signal)))
 		return { text: semanticCreationClosed };
-	if (engine === "local")
+	if (engine === "local" && !draftOnly)
 		return {
 			text: "文案直剪需要可运行的模型，请为本次任务选择 AI 服务后重试。",
 		};
@@ -173,6 +194,7 @@ export async function handleSemanticChat({
 		copy: original,
 		productId: pending?.productId,
 		skuId: pending?.skuId,
+		manuscriptRef: linkedRef,
 		...fields,
 	});
 	if (!request)
@@ -203,7 +225,9 @@ export async function handleSemanticChat({
 			: instruction +
 				(request.mode === "adopt" ? "\n" + request.copy.text : "");
 	const scope = resolveScope({ query, catalog, productId, skuId });
-	if (!scope.product || !scope.sku) {
+	const topicOnly = draftOnly && !scope.product && !productId && !selectedSlot &&
+		!/(?:商品|产品|这款|这件|这把|这台|卖点|带货|货号|规格|优惠|售价|品牌|型号)/u.test(instruction);
+	if (!topicOnly && (!scope.product || !scope.sku)) {
 		const field = scope.product ? "sku" : "product";
 		const choices = (
 			scope.product
@@ -231,12 +255,12 @@ export async function handleSemanticChat({
 		const existing = await readManuscript(projectKey, `operation/${messageId}`);
 		if (existing) return { text: "文案 V" + existing.revision + "\n" + existing.copy.text, manuscriptRef: existing.messageId, businessState: "succeeded" as const };
 		const revision = (latestDraft?.revision ?? 0) + 1;
-		const targetSeconds = Number(instruction.match(/(\d+(?:\.\d+)?)\s*秒/u)?.[1]) || undefined;
-		let copy: SemanticCopy | undefined;
+		const targetSeconds = manuscriptDuration(instruction);
+		let copy: ManuscriptRecord["copy"] | undefined = request.mode === "adopt" ? { ...request.copy, revision } : undefined;
 		let range: { start: number; end: number } | undefined;
 		if (request.mode === "optimize") {
-			const previous = chosenDraft?.copy ?? saved;
-			if (!previous?.text) return { text: "请提供或选择待修改的原稿。", businessState: "waiting" as const };
+			const previous = manuscript?.text === request.original ? manuscript :
+				{ text: request.original, source: "user" as const, retain: request.retain, visualNeeds: undefined };
 			let edit: ReturnType<typeof manuscriptEditRange>;
 			try { edit = manuscriptEditRange(previous.text, instruction); }
 			catch (error) { return { text: error instanceof Error ? error.message : "请指定改稿范围。", waitingSlot: { field: "detail", request: instruction, modelField: "改稿范围" } satisfies WaitingSlot }; }
@@ -247,35 +271,49 @@ export async function handleSemanticChat({
 				if (!text.trim() || text.length > 20000 || request.retain.some((line) => !text.includes(line)))
 					return { text: "这次替换与原稿长度或保留句冲突。请调整替换范围。", businessState: "waiting" as const };
 				// Evidence without an unambiguous surviving quote is no longer a source for the revised copy.
-				copy = { text, retain: request.retain, source: "optimize", revision, skuId: scope.sku.id,
+				copy = { text, retain: request.retain, source: "optimize", revision, skuId: scope.sku?.id,
 					visualNeeds: previous.visualNeeds?.flatMap(({ range: _oldRange, ...need }) =>
 						text.includes(need.line) && text.indexOf(need.line) === text.lastIndexOf(need.line) ? [need] : []) };
 			}
 		}
-		copy ??= (await semanticCall<{ copy: SemanticCopy }>({
+		const primarySellingPoint = instruction.match(/(?:主推|重点(?:突出|讲|介绍)|核心卖点(?:是|为))\s*[：:]?\s*([^，,。；;\n]+)/u)?.[1];
+		const keepSeconds = Math.ceil(countSubtitleCharacters(request.mode === "adopt" ? "" : request.retain.join("")) / 6);
+		if (targetSeconds && keepSeconds > targetSeconds)
+			return { text: "必须保留的文字预计已需 " + keepSeconds + " 秒，超过目标 " + targetSeconds + " 秒。请调整保留句或时长。",
+				waitingSlot: { field: "detail", request: instruction, modelField: "调整后的要求" } satisfies WaitingSlot };
+		if (!copy && engine === "local") return { text: "请为拟稿或改写选择可用的 AI 服务。", businessState: "waiting" as const };
+		try { copy ??= (await semanticCall<{ copy: ManuscriptRecord["copy"] }>({
 			input: {
-				action: "manuscript", projectId: targetProjectId, productId: scope.product.id,
-				skuId: scope.sku.id, copyRevision: revision, criteriaRevision: 1,
-				request: { ...request, range, priorVisualNeeds: chosenDraft?.copy.visualNeeds, targetSeconds },
+				action: topicOnly ? "topic_manuscript" : "manuscript", projectId: targetProjectId, productId: scope.product?.id,
+				skuId: scope.sku?.id, copyRevision: revision, criteriaRevision: 1,
+				request: { ...request, range, priorVisualNeeds: chosenDraft?.copy.text === original ? chosenDraft?.copy.visualNeeds : undefined, targetSeconds, primarySellingPoint },
 			}, signal,
-		})).copy;
+		})).copy; }
+		catch (error) {
+			if (!(error instanceof Error) || !error.message.includes("核心主张的依据待补充")) throw error;
+			return { text: error.message, waitingSlot: { field: "detail", request: instruction, modelField: "补充依据" } satisfies WaitingSlot };
+		}
+		copy = { ...copy, revision };
 		signal.throwIfAborted();
 		const usedClips = new Set(copy.visualNeeds?.map(({ clipId }) => clipId));
 		const stored = await saveManuscript({
-			projectId: targetProjectId, chatId, messageId, revision, copy,
-			productId: scope.product.id, skuId: scope.sku.id,
-			parentRevision: optimizing ? chosenDraft?.revision : undefined,
-			sources: { productName: scope.product.name, skuName: scope.sku.name,
-				sellingPoints: scope.product.sellingPoints, skuDescription: scope.sku.description,
-				clips: catalog.clips.filter((clip) => usedClips.has(clip.id) && clip.skuId === scope.sku!.id)
+			projectId: targetProjectId, chatId, messageId, revision, copy, request: instruction,
+			productId: scope.product?.id, skuId: scope.sku?.id,
+			parentRevision: optimizing && chosenDraft?.copy.text === original ? chosenDraft?.revision : undefined,
+			sources: { productName: scope.product?.name, skuName: scope.sku?.name,
+				sellingPoints: scope.product?.sellingPoints, skuDescription: scope.sku?.description,
+				clips: catalog.clips.filter((clip) => usedClips.has(clip.id) && clip.skuId === scope.sku?.id)
 					.map((clip) => ({ id: clip.id, assetId: clip.sourceAssetId, publishRevision: clip.publishRevision, from: clip.sourceIn, to: clip.sourceOut })) },
 		}, revision - 1);
 		return { text: "文案 V" + revision + (targetSeconds ? " · 预计 " + Math.ceil(countSubtitleCharacters(stored.copy.text) / 6) + " 秒" : "") +
-			"\n" + stored.copy.text + (delegated === "draft-and-cut" ? "\n请确认采用这版文案后继续制作。" : ""),
+			(range ? " · 已调整原稿第 " + (range.start + 1) + " 至 " + range.end + " 个字符" : "") +
+			"\n" + (range && /只(?:看|发|要).*改动/u.test(instruction) && request.mode === "optimize"
+				? stored.copy.text.slice(range.start, stored.copy.text.length - (request.original.length - range.end)) : stored.copy.text) + (delegated === "draft-and-cut" ? "\n请确认采用这版文案后继续制作。" : ""),
 			manuscriptRef: stored.messageId, businessState: "succeeded" as const };
 	}
+	if (!scope.product || !scope.sku) throw new Error("缺少已核实的制作商品和规格。");
 	if (chosenDraft && request.mode === "adopt" && request.copy.text === chosenDraft.copy.text) {
-		if (chosenDraft.productId !== scope.product.id || chosenDraft.skuId !== scope.sku.id)
+		if ((chosenDraft.productId && chosenDraft.productId !== scope.product.id) || (chosenDraft.skuId && chosenDraft.skuId !== scope.sku.id))
 			return { text: "稿件关联的商品规格与本次制作不同，请确认采用范围。", businessState: "waiting" as const };
 		await adoptManuscript(chosenDraft, messageId);
 	}

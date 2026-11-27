@@ -344,7 +344,7 @@ export async function prepareSemanticCopyRevision({
 	return { ...revision, skills: prepared.skills };
 }
 
-async function generateSemanticManuscript({
+export async function generateSemanticManuscript({
 	request,
 	model,
 	signal,
@@ -360,7 +360,7 @@ async function generateSemanticManuscript({
 	signal: AbortSignal;
 	clips: AdClip[];
 	prompt: string;
-	product: Parameters<typeof copyPrompt>[1]["product"];
+	product?: Parameters<typeof copyPrompt>[1]["product"];
 }) {
 	const { range, priorVisualNeeds, ...input } = request;
 	if (input.mode === "optimize" && !input.original.trim())
@@ -394,7 +394,8 @@ async function generateSemanticManuscript({
 		: input;
 	const raw = await model({
 		prompt:
-			`${prompt}\n${copyPrompt(promptInput, { product, observations })}` +
+			`${prompt}\n${(product ? copyPrompt(promptInput, { product, observations }) :
+				"本次为独立主题稿。只依据下列用户要求起稿，不添加商品、价格或实拍事实。若实际需要商品或主题不明确，用 evidenceGap 提出具体缺项。\n" + JSON.stringify({ ...promptInput, observations }))}` +
 			(range
 				? "\nrange 是授权范围，使用 JavaScript 字符索引和左闭右开。返回完整改后正文，范围外逐字保留。"
 				: ""),
@@ -409,7 +410,7 @@ async function generateSemanticManuscript({
 	if (reply.visualNeeds.some(({ line }) => !reply.text.includes(line)))
 		throw new Error("实拍要求引用了采用稿之外的内容。");
 	const adopted = checkedCopy(reply, input, {
-		sellingPoints: product.sellingPoints,
+		sellingPoints: product?.sellingPoints ?? "",
 		clipIds: observations.map(({ clipId }) => clipId),
 	});
 	let retainedEnd = 0;

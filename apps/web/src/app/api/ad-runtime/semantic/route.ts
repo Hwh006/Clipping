@@ -7,10 +7,11 @@ import {
 } from "@/lib/ad-runtime/model-server";
 import {
 	analyzeAdoptedManuscript,
-	prepareSemanticManuscript,
+	prepareSemanticManuscript, generateSemanticManuscript,
 	prepareSemanticCopy,
 	prepareSemanticCopyRevision,
 } from "@/lib/ad-runtime/semantic-copy-preparation";
+import { skillRegistry } from "@/lib/ad-runtime/skills-server";
 import { planSemanticCaptions } from "@/lib/ad-runtime/semantic-captions";
 import { readPiSegmentSkill } from "@/lib/ad-runtime/pi/segment-skill";
 import {
@@ -92,6 +93,12 @@ const prepare = z.object({
 		.optional(),
 	excludedAssetIds: z.array(id).max(1000).optional(),
 });
+const topicManuscript = z.object({
+	action: z.literal("topic_manuscript"), projectId: id,
+	request: z.object({ mode: z.enum(["compose", "optimize"]), original: text, retain: z.array(text).max(100),
+		goal: text, request: text.optional(), targetSeconds: z.number().positive().optional(), range: range.optional(),
+		priorVisualNeeds: copyData.shape.visualNeeds }),
+});
 const manuscript = prepare.extend({ action: z.literal("manuscript") });
 const analyze = prepare.omit({ request: true }).extend({
 	action: z.literal("analyze"),
@@ -148,7 +155,7 @@ export async function POST(request: Request) {
 		return Response.json({ error: "仅支持本地工作台调用。" }, { status: 403 });
 	try {
 		const input = z
-			.discriminatedUnion("action", [prepare, manuscript, analyze, reanalyze, captions, revisePending])
+			.discriminatedUnion("action", [prepare, manuscript, topicManuscript, analyze, reanalyze, captions, revisePending])
 			.parse(await readJson(request));
 		if (["prepare", "analyze"].includes(input.action) && !newTasksEnabled())
 			return Response.json({ error: semanticCreationClosed }, { status: 409 });
@@ -156,6 +163,13 @@ export async function POST(request: Request) {
 		const signal = request.signal;
 		const model = (args: Parameters<typeof runModel>[0]) =>
 			runModel({ ...args, route });
+		if (input.action === "topic_manuscript") {
+			const registry = skillRegistry();
+			const skill = registry.activateDialogueSkill("ad-copy", "v3.2");
+			const copy = await generateSemanticManuscript({ request: input.request, model, signal,
+				clips: [], prompt: registry.modelSkillPrompt(skill) });
+			return Response.json({ copy, skills: [{ name: skill.name, version: skill.version }] });
+		}
 		if (input.action !== "captions") {
 			if (input.action === "reanalyze") {
 				validateSemanticArrangement(input.baseline);
