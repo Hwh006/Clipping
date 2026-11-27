@@ -83,7 +83,11 @@ interface ClipLink {
 	url: string;
 }
 type ShotReference = { taskId: string; revision: number; shotId: string };
+export type SemanticGap = { segmentId: string; targetId?: string; criteriaRevision: number; canSkip: boolean };
+export type GapDecision = Omit<SemanticGap, "canSkip"> & { userMessageId: string } &
+	({ type: "skip"; text?: undefined } | { type: "revise"; text: string });
 interface Reply extends ProjectReply {
+	semanticGap?: SemanticGap;
 	visualConditionMatched?: boolean;
 	semanticTaskId?: string;
 	semanticCard?: SemanticCard;
@@ -225,6 +229,7 @@ export interface ChatSidebarProps {
 		reportStatus: (detail: string) => void;
 		approvalEventId?: string;
 		relaxDuration?: boolean;
+		gapDecision?: GapDecision;
 		chatId: string;
 		signal: AbortSignal;
 	}) => Promise<Reply | undefined>;
@@ -703,7 +708,7 @@ function ProjectChat({
 						} },
 					}),
 					messages: saved.messages.map((entry) => entry.id === item.id ? {
-						...entry, semanticWaiting: false, semanticApproval: false, semanticDurationChoice: false,
+						...entry, semanticGap: undefined, semanticWaiting: false, semanticApproval: false, semanticDurationChoice: false,
 						...result,
 						text: result?.text ?? detail ?? entry.text,
 						state: stopped ? "stopped" : detail ? "error" : result?.semanticQueued ? "running" : "done",
@@ -925,6 +930,23 @@ function ProjectChat({
 			(retryRewrite && (!retrySource || !retryRewrite.queryTurn || retryRewrite.queryTurn.result || retryRewrite.id !== latestReply?.id))
 		)
 			return;
+		if (!dispatched && !retryRewrite && !selection && !slotSelection) {
+			const skip = /^(?:确认|请)?跳过(?:当前|这个|该|本|这)段(?:画面和字幕)?[。！!]?$/u.test(input.trim());
+			const revised = input.match(/^(?:把|将)?(?:该段|这段|当前段)(?:的)?(?:文案)?(?:替换|改)(?:成|为)[：:]?([\s\S]+)$/u)?.[1];
+			const resume = /^(?:请)?继续(?:制作|查片|任务)?[。！!]?$/u.test(input.trim());
+			if (skip || revised?.trim() || resume) {
+				const waits = activeChat.messages.filter((item) => item.role === "assistant" && item.projectId === selectedId &&
+					(skip || revised ? item.semanticGap : item.semanticWaiting && !item.semanticApproval && !item.semanticDurationChoice && !item.semanticGap));
+				if (waits.length > 1) { setError("有多项任务待处理，请在对应任务下选择操作。"); return; }
+				if (waits.length === 1) {
+					if (waits[0].projectId !== projectId) { await openTaskProject({ chatId: activeChat.id, targetId: waits[0].projectId }); return; }
+					if (skip || revised) await answerGap(activeChat, waits[0], revised, input);
+					else await recover({ chat: activeChat, message: waits[0], explicit: true });
+					setText("");
+					return;
+				}
+			}
+		}
 		const messageId = dispatched?.row.sourceMessageId ?? retrySource?.id ?? crypto.randomUUID();
 		const sourceMessageId = choice?.pending.source.messageId ?? messageId;
 		const chat = activeChat,
@@ -1690,12 +1712,23 @@ function ProjectChat({
 			finishRun(pendingId);
 		}
 	}
+	async function answerGap(chat: Chat, message: ChatMessage, replacement?: string, rawText?: string) {
+		const gap = message.semanticGap;
+		if (!gap) return;
+		if (!replacement && !gap.canSkip) { setError("这段有关联配音、字幕或时长要求，需先处理其影响。"); return; }
+		const { segmentId, targetId, criteriaRevision } = gap;
+		const answer = replacement === undefined ? { type: "skip" as const } : { type: "revise" as const, text: replacement };
+		await recover({ chat, message, explicit: true,
+			gapDecision: { segmentId, targetId, criteriaRevision, userMessageId: crypto.randomUUID(), ...answer },
+			sourceText: rawText ?? (replacement ? "该段改为：" + replacement : "跳过该段画面和字幕，后续段前移。"),
+		});
+	}
 	async function recover({
 		chat,
-		message, explicit, approvalEventId, relaxDuration,
+		message, explicit, approvalEventId, relaxDuration, gapDecision, sourceText,
 	}: {
 		chat: Chat;
-		message: ChatMessage; explicit: boolean; approvalEventId?: string; relaxDuration?: boolean;
+		message: ChatMessage; explicit: boolean; approvalEventId?: string; relaxDuration?: boolean; gapDecision?: GapDecision; sourceText?: string;
 	}) {
 		if (controllers.current.has(message.id) || busy || !message.sourceMessageId) return;
 		if (message.productionId && [...controllers.current.values()].some((run) =>
@@ -1714,6 +1747,19 @@ function ProjectChat({
 			const sourceId = message.sourceMessageId;
 			const reply = await navigator.locks.request("ad-chat-turn:" + sourceId, { ifAvailable: true }, async (lock) => {
 				if (!lock) return null;
+				if (gapDecision) {
+					await save({ chat, edit: (saved) => {
+						const gap = saved.messages.find(({ id }) => id === message.id)?.semanticGap;
+						if (!gap || gap.segmentId !== gapDecision.segmentId || gap.targetId !== gapDecision.targetId ||
+							gap.criteriaRevision !== gapDecision.criteriaRevision || (gapDecision.type === "skip" && !gap.canSkip))
+							throw new Error("待补位置或筛选条件已变化，请核对最新任务。");
+						return { ...saved, messages: [...saved.messages, {
+							id: gapDecision.userMessageId, sourceMessageId: message.id, role: "user", state: "done",
+							text: sourceText ?? "", intent: message.intent, projectId: message.projectId,
+							productionId: message.productionId, runId: message.runId,
+						}] };
+					} });
+				}
 				if (explicit) await continueTurn(sourceId);
 				if (message.projectBatch && !(await readSemanticRun({ projectId: message.projectId, operationId: sourceId })))
 					return sendBatchTurn({ chat, item: message, signal: runner.signal });
@@ -1722,7 +1768,7 @@ function ProjectChat({
 				sourceProjectId: message.projectId,
 				reportStatus: (detail) => reportStatus(message.id, detail),
 				approvalEventId,
-				relaxDuration,
+				relaxDuration, gapDecision,
 				chatId: chat.id,
 				signal: runner.signal,
 				});
@@ -1764,7 +1810,7 @@ function ProjectChat({
 						} } : saved.bindings,
 						messages: saved.messages.map((item) =>
 							item.id === message.id
-								? { ...item, semanticWaiting: false, semanticApproval: false, semanticDurationChoice: false, ...reply, waitingSlot: slot,
+								? { ...item, semanticGap: undefined, semanticWaiting: false, semanticApproval: false, semanticDurationChoice: false, ...reply, waitingSlot: slot,
 									...(item.queryTask && { queryTask: { ...item.queryTask, receipt: replyReceipt(reply, item.intent) } }), state: "done" }
 								: item,
 						),
@@ -2013,7 +2059,19 @@ function ProjectChat({
 													继续补充这项任务
 												</Button>
 											)}
-										{m.semanticWaiting && !(m.id in activeRuns) && current && (
+										{m.semanticGap && m.projectId === projectId && current && (
+											<form onSubmit={(event) => {
+												event.preventDefault();
+												const replacement = new FormData(event.currentTarget).get("replacement");
+												if (typeof replacement === "string" && replacement.trim()) void answerGap(current, m, replacement);
+											}}>
+												{m.semanticGap.canSkip && <Button type="button" variant="outline" size="sm" disabled={working}
+													onClick={() => void answerGap(current, m)}>跳过该段画面和字幕，后续段前移</Button>}
+												<textarea name="replacement" aria-label="该段替换文案" placeholder="输入该段的完整替换文案" required maxLength={20000} />
+												<Button type="submit" variant="outline" size="sm" disabled={working}>改稿后重查</Button>
+											</form>
+										)}
+										{m.semanticWaiting && (!m.semanticGap || m.projectId !== projectId) && !(m.id in activeRuns) && current && (
 											<Button variant="outline" size="sm" disabled={working}
 												onClick={() => {
 													if (projectId !== m.projectId) {
