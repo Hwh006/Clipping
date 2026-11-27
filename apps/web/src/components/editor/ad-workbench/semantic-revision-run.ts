@@ -40,7 +40,10 @@ import {
 	type SavedSemanticVersion,
 	type SemanticRun,
 } from "./semantic-ledger";
-import { delivered, piSelectSegment, semanticCall } from "./semantic-run";
+import { delivered, piSelectSegment, semanticCall } from "./semantic-io";
+import { readSemanticEdits, selectSemanticEdit } from "./semantic-edit-history";
+import { SemanticUndoConflict, undoSemanticArrangement } from "../../../../../../rust/ad-script/semantic-undo";
+import { canonical } from "../../../../../../rust/ad-script/tool-registry";
 import { directSemanticEdit } from "../../../../../../rust/ad-script/pi-edit";
 import { visualDispatchCondition } from "../../../../../../rust/ad-script/visual-dispatch-condition";
 
@@ -247,7 +250,7 @@ async function preparePictureEdit({
 }) {
 	const edit = run.edit!;
 	const command = edit.request;
-	if (command.kind === "restore" || command.kind === "copy" || !edit.target)
+	if (command.kind === "restore" || command.kind === "undo" || command.kind === "copy" || !edit.target)
 		throw new Error("缺少已定位的画面或待补项。");
 	const kind = command.kind === "fill" ? "fill" : "replace";
 	const [target] = locateSemanticPictureEdit({
@@ -457,6 +460,43 @@ export async function executeSemanticRevision({
 		)
 			throw new Error("原时间线已在编辑器中更新，调整依据已失效。");
 	};
+	let undoSnapshot: SavedSemanticVersion | undefined;
+	if (edit.request.kind === "undo") {
+		const original = selectSemanticEdit(await readSemanticEdits({ projectId, taskId }), edit.request.ordinal, edit.request.filter);
+		if (!original || original.operationId !== edit.request.operationId || original.undoneBy)
+			return { text: "所选调整已撤销或范围已变化，请重新核对记录。" };
+		const [before, after] = await Promise.all([original.baselineVersion, original.version].map((number) =>
+			readSemanticVersion({ projectId, taskId, number })));
+		if (!before || !after || after.operationId !== original.operationId ||
+			after.edit?.baselineRevision !== before.revision || after.edit.baselineSceneId !== before.sceneId)
+			throw new Error("该次调整的前后时间线回执不完整。");
+		await checkBaseline();
+		if (after.edit.request.kind === "restore") {
+			if (baseline.number !== after.number) return { semanticWaiting: true, semanticTaskId: taskId, text: "后续调整与整版恢复的影响范围重叠，请选择需保留的版本。" };
+			undoSnapshot = before;
+			run.arrangement = { ...before.arrangement, revision: baseline.arrangement.revision + 1 };
+		} else {
+			try {
+				run.arrangement = undoSemanticArrangement({ before: before.arrangement, after: after.arrangement,
+					current: baseline.arrangement, copyRevision: run.copyRevision });
+			} catch (error) {
+				if (!(error instanceof SemanticUndoConflict)) throw error;
+				run.workbenchWait = { reason: "authorization", detail: error.message, segments: original.target ? [original.target.segmentId] : [] };
+				await saveSemanticRun(run);
+				return { semanticWaiting: true, semanticTaskId: taskId, text: error.message };
+			}
+		}
+		const activeSources = new Set(baseline.arrangement.segments.flatMap(({ selection }) => selection.pictures.map(({ source }) => canonical(source))));
+		for (const segment of run.arrangement.segments) {
+			for (const { source } of segment.selection.pictures) {
+				if (!activeSources.has(canonical(source))) await api.command({
+					projectId, name: "inspect_semantic_picture", signal, input: { taskId, skuId: run.skuId, source },
+				});
+			}
+		}
+		edit.summary = `已撤销第 ${original.ordinal} 次调整「${original.instruction}」。`;
+		await saveSemanticRun(run);
+	}
 	if (!run.arrangement) {
 		await checkBaseline();
 		if (edit.request.kind === "restore") {
@@ -502,9 +542,10 @@ export async function executeSemanticRevision({
 	}
 	const name:
 		| "timeline_restore"
+		| "timeline_undo_edit"
 		| "timeline_revise_copy"
 		| "timeline_replace_shot" =
-		edit.request.kind === "restore"
+		edit.request.kind === "undo" ? "timeline_undo_edit" : edit.request.kind === "restore"
 			? "timeline_restore"
 			: edit.request.kind === "copy"
 				? "timeline_revise_copy"
@@ -521,6 +562,7 @@ export async function executeSemanticRevision({
 		baselineVersion: baseline.number,
 		expectedRevision: baseline.revision,
 		...(edit.target && { target: edit.target }),
+		...(edit.request.kind === "undo" && { editOrdinal: edit.request.ordinal, originalOperationId: edit.request.operationId }),
 		...(condition && { verifiedVisualCondition: { visual: edit.requestedVisual, shotNumber: condition.shotNumber } }),
 		...(reference && { sourceVersion: reference.number }),
 		...(edit.proposalId && { proposalId: edit.proposalId }),
@@ -573,8 +615,8 @@ export async function executeSemanticRevision({
 		await publishSemanticRevision({
 			editor,
 			baseline: { sceneId: baseline.sceneId, revision: baseline.revision },
-			source: edit.request.kind === "restore" ? reference! : baseline,
-			kind: edit.request.kind === "restore" ? "restore" : "edit",
+			source: undoSnapshot ?? (edit.request.kind === "restore" ? reference! : baseline),
+			kind: undoSnapshot || edit.request.kind === "restore" ? "restore" : "edit",
 			reference: edit.request.kind === "reference" ? reference : undefined,
 			arrangement,
 			sceneId,
@@ -609,8 +651,7 @@ export async function executeSemanticRevision({
 		callId: operationId + "/timeline",
 		operationId: "semantic-revision/" + operationId,
 		confirmation,
-		...(edit.piProposal && {
-			validateTarget: async () => {
+		validateTarget: async () => {
 				try {
 					signal.throwIfAborted();
 					await checkBaseline();
@@ -620,8 +661,7 @@ export async function executeSemanticRevision({
 						error instanceof Error ? error.message : "调整的时间线修订已改变。";
 					return { result: "conflict" as const, value: null };
 				}
-			},
-		}),
+		},
 		execute,
 		reconcile,
 		resumeAfterReconcile: execute,

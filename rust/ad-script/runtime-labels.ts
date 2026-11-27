@@ -2,6 +2,10 @@ import { isToolName, toolRegistry, type ToolName } from "./tool-registry";
 import type { LoopEvent } from "./turn-loop";
 
 const operations: Record<ToolName, string> = {
+	project_rename: "修改项目名称",
+	project_delete: "删除项目",
+	asset_usage_get: "核对素材引用",
+	asset_delete: "删除工作台素材副本",
 	project_get_context: "查看项目资料",
 	project_create: "创建剪辑项目",
 	product_list: "查看商品和规格",
@@ -21,6 +25,8 @@ const operations: Record<ToolName, string> = {
 	timeline_generate: "生成初剪",
 	timeline_replace_shot: "更换镜头素材",
 	timeline_revise_copy: "保存局部文案调整",
+	timeline_edit_list: "读取调整记录",
+	timeline_undo_edit: "撤销指定调整",
 	timeline_reorder: "调整镜头顺序",
 	timeline_update_subtitle: "更新镜头字幕",
 	asset_list: "查看原片列表",

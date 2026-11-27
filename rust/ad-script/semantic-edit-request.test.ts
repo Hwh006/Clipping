@@ -128,3 +128,14 @@ test("补片请求定位已有待补目标，带否定的请求不授权写入",
 	});
 	expect(semanticEditRequest("先不要把缺的剪鱼补上")).toBeUndefined();
 });
+
+test("撤销对应同一任务的单次调整，纯预览和来源错误均不授权写入", () => {
+	expect(semanticEditRequest("撤销第一次调整")).toEqual({ kind: "undo", ordinal: 1, preview: false });
+	expect(semanticEditRequest("不要刚才那次换片")).toMatchObject({ kind: "undo", ordinal: "last", filter: "picture" });
+	const input = { format: SEMANTIC_CUT_FORMAT, editOrdinal: 1, originalOperationId: "the-first-edit" };
+	const source = { kind: "user-message", id: "undo-turn", text: "撤销第一次调整" };
+	expect(acceptsConfirmation("timeline_undo_edit", "chat", source, input)).toBe(true);
+	expect(acceptsConfirmation("timeline_undo_edit", "chat", { ...source, text: "撤销第二次调整" }, input)).toBe(false);
+	expect(acceptsConfirmation("timeline_undo_edit", "chat", { ...source, text: "只看方案：撤销第一次调整" }, input)).toBe(false);
+	expect(acceptsConfirmation("timeline_undo_edit", "chat", { ...source, kind: "model" }, input)).toBe(false);
+});

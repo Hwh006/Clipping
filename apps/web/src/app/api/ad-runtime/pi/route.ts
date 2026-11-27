@@ -10,7 +10,7 @@ import {
 	type PiWorkbenchReply,
 } from "@/lib/ad-runtime/pi-workbench-contract";
 import { resolvePiModel } from "@/lib/ad-runtime/pi/model-provider";
-import { piSemanticEditParameters } from "@/lib/ad-runtime/pi/edit-tool";
+import { piSemanticEditParameters, piUndoEditParameters } from "@/lib/ad-runtime/pi/edit-tool";
 import { runOpenCutPi, type PiBusinessTool } from "@/lib/ad-runtime/pi/session";
 
 import { workTrackTools } from "@/lib/ad-runtime/pi/production-tools";
@@ -84,7 +84,7 @@ export async function POST(request: Request) {
 			kind === "production" ? context.productionId : context.runId,
 		]);
 		const aiRoute = await localAiSettings().aiRouteForRequest(request);
-		if (kind !== "production" && aiRoute.provider === "codex")
+		if (kind === "query" && aiRoute.provider === "codex")
 			return Response.json({ available: false, reason: "此工具回合仍使用 Codex CLI 的现有工作台路径。" }, { status: 409 });
 		const model = await resolvePiModel(aiRoute);
 		if (model.status !== "ready")
@@ -162,8 +162,8 @@ export async function POST(request: Request) {
 								"单段采用与待补先按宿主回执推进。只要仍有合法下一步骤就继续请求，整条任务只有实际保存版本或宿主明确等待才结束。",
 								"收到等待或失败时说明真实缺项。只有成功保存回执才能交付视频。",
 							].join("\n") : kind === "adjustment" ? [
-								"你是 OpenCut 剪辑调整的提案助手。先调用 timeline_get 读取目标任务的最新保存版，需要历史来源时另查指定版号。",
-								"只用返回的任务、场景、版本及修订提出一个可核对的预览。提案无权写入，实际用户确认后由宿主核对。",
+								"你是 OpenCut 的视频调整 Agent。读取当前制作任务的实际时间线，使用历史来源时先读取对应的保存版本。",
+								"目标和改法明确，使用 timeline_write_segment 或 timeline_revise_copy 请求实际写入。只看方案、整版恢复或当前授权不足时用 semantic_edit_propose。撤销先用 timeline_edit_list 查原操作，再用 timeline_undo_edit。只按真实回执交付。",
 								"用户明确指定的画面、时长、原文与替换文字按原话传递，不能编造范围、依据或许可。目标有歧义时请出实际缺项。",
 							].join("\n") : [
 								"你是 OpenCut 工作台的剪辑助手。此运行仅可读取工程和回答问题。",
@@ -204,6 +204,16 @@ export async function POST(request: Request) {
 								stages: ["query", "adjustment", "proposal"],
 								execute: dispatch,
 							}, ...(kind === "adjustment" ? [{
+								name: "timeline_edit_list", label: "查询调整记录", description: "读取本任务已保存的操作、目标、版本和撤销记录。",
+								parameters: Type.Object({ taskId: Type.String() }), stages: ["adjustment", "proposal"], execute: dispatch,
+							}, {
+								name: "timeline_undo_edit", label: "撤销一次调整", description: "从已读记录选择用户所指操作，只恢复其实际影响范围。",
+								parameters: piUndoEditParameters, stages: ["proposal"], execute: dispatch,
+							}, ...["timeline_write_segment", "timeline_revise_copy"].map((name) => ({
+								name, label: name === "timeline_revise_copy" ? "保存指定文案调整" : "保存指定画面调整",
+								description: "依据当前时间线与本次明确的用户授权执行局部调整，读回新的时间线版本。",
+								parameters: piSemanticEditParameters, stages: ["proposal"], execute: dispatch,
+							})), {
 								name: "semantic_edit_propose",
 								label: "提交语义调整预览",
 								description: "根据已读取的版本提出换片、补片、改稿、历史引用或恢复方案。提案不执行写入。",

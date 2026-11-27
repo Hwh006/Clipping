@@ -11,6 +11,7 @@ import {
 } from "../../../../../../rust/ad-script/semantic-picture-edit";
 import type { WaitingSlot } from "../../../../../../rust/ad-script/conversation";
 import { directSemanticEdit, samePiEditVersion, type PiSemanticEditPlan } from "../../../../../../rust/ad-script/pi-edit";
+import { readSemanticEdits, selectSemanticEdit } from "./semantic-edit-history";
 import type { ChatTurn } from "./chat-sidebar";
 import {
 	displaySecond,
@@ -347,6 +348,15 @@ export async function handleSemanticRevisionChat({
 				});
 			edition.sourceElementId = key(origin);
 		}
+	}
+	if (edition.request.kind === "undo") {
+		const edits = await readSemanticEdits({ projectId, taskId });
+		const original = selectSemanticEdit(edits, edition.request.ordinal, edition.request.filter);
+		if (!original) return { text: "当前任务没有对应的已执行调整。可查看调整记录核对序号。" };
+		if (original.undoneBy) return { text: `第 ${original.ordinal} 次调整已经撤销。` };
+		if (edition.request.operationId && edition.request.operationId !== original.operationId)
+			return { text: "本次撤销指向的调整记录已改变，请重新核对。" };
+		edition.request = { ...edition.request, operationId: original.operationId };
 	}
 	const baseRun = await readSemanticRun({
 		projectId,

@@ -18,6 +18,7 @@ export type SemanticEditRequest =
 			sourceVersion: number;
 			preview: boolean;
 	  }
+	| { kind: "undo"; ordinal: number | "last"; filter?: "picture" | "copy"; operationId?: string; preview: boolean }
 	| { kind: "restore"; sourceVersion: number; preview: boolean }
 	| { kind: "copy"; original: string; replacement: string; preview: boolean }
 	| { kind: "sources"; target: SemanticLocation; sourceVersion?: number; selector?: "live" | "latest" };
@@ -84,6 +85,10 @@ export function semanticEditRequest(
 	message: string,
 ): SemanticEditRequest | undefined {
 	const source = message.trim().replace(/[。！!]+$/u, "");
+	const previous = /^(?:请)?(?:不要|撤销|撤回)(?:刚才|上)(?:的)?(?:那|这|一)?次(?:的)?(换片|补片|改字幕|改稿|修改|调整)$/u.exec(source);
+	if (previous) return { kind: "undo", ordinal: "last", preview: false,
+		...(["换片", "补片"].includes(previous[1]) ? { filter: "picture" as const } :
+			["改字幕", "改稿"].includes(previous[1]) ? { filter: "copy" as const } : {}) };
 	if (
 		!source ||
 		source.includes("\n") ||
@@ -135,6 +140,8 @@ export function semanticEditRequest(
 		};
 	}
 	if (/[？?]/u.test(text.replace(quote, "…"))) return;
+	const undo = /^(?:撤销|撤回|撤消)(?:这(?:个|条)视频的)?(?:第\s*([1-9]\d*|[一二三四五六七八九十])\s*次|(上一次|上次|刚才|最近一次|最后一次))(?:的)?(?:调整|修改|换片|改字幕|操作)?$/u.exec(text);
+	if (undo) return { kind: "undo", ordinal: undo[2] ? "last" : number(undo[1]), preview };
 	if (
 		sourceVersion &&
 		/^(?:回到|恢复到?|还原到?|退回到?|用).{0,12}[VvＶｖ]\s*\d+(?:\s*重新生成|的版本|版)?$/u.test(

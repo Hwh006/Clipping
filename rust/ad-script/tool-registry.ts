@@ -120,7 +120,7 @@ const semanticRevision = define(
 		baselineSceneId: "string", baselineVersion: "integer", expectedRevision: "string" },
 	{ write: true, confirm: true, baseline: "expectedRevision" },
 );
-const semanticRevisionTools = ["timeline_restore", "timeline_replace_shot", "timeline_revise_copy"] as const;
+const semanticRevisionTools = ["timeline_restore", "timeline_replace_shot", "timeline_revise_copy", "timeline_undo_edit"] as const;
 function withSemanticInput(legacy: ReturnType<typeof define>, semantic: ReturnType<typeof define>) {
 	return { ...legacy, inputSchema: { oneOf: [
 		{ ...legacy.inputSchema, not: { required: ["format"] } },
@@ -128,6 +128,10 @@ function withSemanticInput(legacy: ReturnType<typeof define>, semantic: ReturnTy
 	] } };
 }
 export const toolRegistry = {
+	project_rename: define("project", "更新并读回项目名称", { name: "string", baseline: "string" }, { write: true, baseline: "baseline" }),
+	project_delete: define("project", "按已确认范围删除项目及工程副本", { baseline: "string" }, { write: true, baseline: "baseline" }),
+	asset_usage_get: define("library", "核对工作台副本及跨项目轨道引用", { assetId: "string" }),
+	asset_delete: define("library", "按当前引用范围删除工作台副本", { assetId: "string", baseline: "string" }, { write: true, resource: "assetId", baseline: "baseline" }),
 	project_get_context: define("project", "读取目标项目及当前版本"),
 	project_create: define(
 		"project",
@@ -182,6 +186,8 @@ export const toolRegistry = {
 	timeline_restore: withSemanticInput(define("editor", "从成功版本恢复时间线", timelineEdit, edit), semanticRevision),
 	timeline_replace_shot: withSemanticInput(define("editor", "应用换片方案", timelineEdit, edit), semanticRevision),
 	timeline_revise_copy: semanticRevision,
+	timeline_edit_list: define("editor", "读取同一制作任务的逐次调整记录", { taskId: "string" }),
+	timeline_undo_edit: semanticRevision,
 	timeline_reorder: define("editor", "应用镜头改序方案", timelineEdit, edit),
 	timeline_update_subtitle: define(
 		"editor",
@@ -266,7 +272,7 @@ export function inputError(
 ) {
 	if (name === "timeline_generate" && input.format !== undefined && input.format !== SEMANTIC_CUT_FORMAT)
 		return "生成格式无效。";
-	if ((name === "timeline_revise_copy" || (semanticRevisionTools.some((entry) => entry === name) && input.format !== undefined)) &&
+	if ((name === "timeline_revise_copy" || name === "timeline_undo_edit" || (semanticRevisionTools.some((entry) => entry === name) && input.format !== undefined)) &&
 		input.format !== SEMANTIC_CUT_FORMAT) return "视频调整格式无效。";
 	const tool = invocationTool(name, input);
 	if (!tool.entries.includes(entry)) return "此入口无权调用该工具。";
@@ -323,6 +329,11 @@ export function acceptsConfirmation(
 		if (input.expandedEndSec !== undefined &&
 			(name !== "timeline_replace_shot" || typeof input.expandedEndSec !== "number" ||
 				!Number.isFinite(input.expandedEndSec) || input.expandedEndSec <= 0)) return false;
+		if (name === "timeline_undo_edit") {
+			const command = semanticEditRequest(source.text ?? "");
+			return command?.kind === "undo" && !command.preview && command.ordinal === input.editOrdinal &&
+				typeof input.originalOperationId === "string" && Boolean(input.originalOperationId);
+		}
 		if (typeof input.proposalId === "string" && input.proposalId && confirmsSemanticEdit(source.text ?? "")) return true;
 		if (input.expandedEndSec !== undefined) return false;
 		if (input.verifiedVisualCondition !== undefined) {

@@ -29,3 +29,10 @@ export const piSemanticEditParameters = Type.Object({
 		}, { additionalProperties: false }),
 	]),
 }, { additionalProperties: false });
+
+
+export const piUndoEditParameters = Type.Object({
+	taskId: Type.String({ minLength: 1 }), sceneId: Type.String({ minLength: 1 }),
+	version: Type.Integer({ minimum: 1 }), revision: Type.String({ minLength: 1 }),
+	operationId: Type.String({ minLength: 1, description: "本轮 timeline_edit_list 返回的原调整 ID。" }),
+}, { additionalProperties: false });

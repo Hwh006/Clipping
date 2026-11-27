@@ -542,6 +542,8 @@ export function planSemanticPictureEdit(
 	const arrangement: SemanticArrangement = {
 		...version.arrangement,
 		revision: version.arrangement.revision + 1,
+		...(version.arrangement.sourceSegments && { sourceSegments: version.arrangement.sourceSegments.map((source) =>
+			source.id === segment.id ? { ...source, criteriaRevision: selection.criteriaRevision } : source) }),
 		segments: version.arrangement.segments.map((item) =>
 			item.id === segment.id ? nextSegment : item,
 		),
