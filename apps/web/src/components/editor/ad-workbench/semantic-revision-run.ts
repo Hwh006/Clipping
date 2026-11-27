@@ -41,6 +41,7 @@ import {
 	type SemanticRun,
 } from "./semantic-ledger";
 import { delivered, semanticCall } from "./semantic-run";
+import { directSemanticEdit } from "../../../../../../rust/ad-script/pi-edit";
 import { visualDispatchCondition } from "../../../../../../rust/ad-script/visual-dispatch-condition";
 
 export const displaySecond = (seconds: number) =>
@@ -418,7 +419,7 @@ export async function executeSemanticRevision({
 }) {
 	const { projectId, taskId, operationId, sceneId, edit } = run;
 	if (!edit) throw new Error("找不到原调整任务。");
-	if (edit.piProposal && !edit.request.preview && (!edit.proposalId || edit.reviewOnly))
+	if (edit.piProposal && !edit.request.preview && (edit.reviewOnly || (!edit.proposalId && !directSemanticEdit(run.instruction, edit.request))))
 		throw new Error("本次 Pi 调整缺少可执行的实际确认方案。");
 	const already = await readSemanticPublication(run);
 	if (already) return delivered({ projectId, card: already });
@@ -533,6 +534,7 @@ export async function executeSemanticRevision({
 		...(reference && { sourceVersion: reference.number }),
 		...(edit.proposalId && { proposalId: edit.proposalId }),
 		...(edit.piProposal && {
+			authorizedEdit: edit.request,
 			productionId: run.productionId,
 			copyRange: edit.range,
 			changedSegments: edit.changedSegments,

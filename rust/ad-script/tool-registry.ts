@@ -1,3 +1,4 @@
+import { directSemanticEdit } from "./pi-edit";
 import { timelineRequest } from "./timeline-request";
 import { requestsCurrentCut } from "./generation";
 import { SEMANTIC_CUT_FORMAT } from "./semantic-cut";
@@ -328,6 +329,13 @@ export function acceptsConfirmation(
 			const condition = visualDispatchCondition(source.text ?? "");
 			return name === "timeline_replace_shot" && Boolean(condition && input.target &&
 				canonical(input.verifiedVisualCondition) === canonical({ visual: condition.visual, shotNumber: condition.shotNumber }));
+		}
+		const intended = input.authorizedEdit;
+		if (intended && typeof intended === "object" && "kind" in intended) {
+			const candidate = intended as import("./pi-edit").PiSemanticEditPlan["request"];
+			if (candidate.preview === false && directSemanticEdit(source.text ?? "", candidate))
+				return candidate.kind === "copy" ? name === "timeline_revise_copy" :
+					candidate.kind === "restore" ? name === "timeline_restore" : name === "timeline_replace_shot";
 		}
 		const command = semanticEditRequest(source.text ?? "");
 		if (!command || command.kind === "sources" || command.preview) return false;

@@ -66,7 +66,7 @@ export async function planWithPiSemanticEdit({ turn, editor, signal }: {
 			if (!candidate) return { status: "no-match", value: "提案与已读取的版本、原始请求或历史来源不匹配。" };
 			plan = { ...candidate, productionId };
 			await record(name, `已核对 V${baseline.version} ${candidate.request.kind} 提案`, callId);
-			return { status: "completed", value: { scope: baseline, kind: candidate.request.kind, status: "awaiting_host_preview" } };
+			return { status: "completed", value: { scope: baseline, kind: candidate.request.kind, status: candidate.request.preview ? "awaiting_host_preview" : "authorized_target" } };
 		},
 	});
 	if (!outcome) return;

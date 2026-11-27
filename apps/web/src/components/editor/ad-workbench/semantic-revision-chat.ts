@@ -10,7 +10,7 @@ import {
 	type SemanticPictureEditTarget,
 } from "../../../../../../rust/ad-script/semantic-picture-edit";
 import type { WaitingSlot } from "../../../../../../rust/ad-script/conversation";
-import { samePiEditVersion, type PiSemanticEditPlan } from "../../../../../../rust/ad-script/pi-edit";
+import { directSemanticEdit, samePiEditVersion, type PiSemanticEditPlan } from "../../../../../../rust/ad-script/pi-edit";
 import type { ChatTurn } from "./chat-sidebar";
 import {
 	displaySecond,
@@ -95,7 +95,7 @@ export async function handleSemanticRevisionChat({
 		: previewOnly && parsed && parsed.kind !== "sources" ? { ...parsed, preview: true } : parsed;
 	if (request?.kind === "sources")
 		return replyTimelineSources({ request, projectId, editor, cards: semanticCards, signal });
-	if (plan && (plan.originalMessage !== message || !plan.request.preview || plan.scope.projectId !== projectId ||
+	if (plan && (plan.originalMessage !== message || (!plan.request.preview && !directSemanticEdit(message, plan.request)) || plan.scope.projectId !== projectId ||
 		plan.productionId !== productionId))
 		return { text: "本次提案与实际会话或项目不符，请重新定位调整。" };
 	const confirming = !previewOnly && !selectedSlot && confirmsSemanticEdit(message) && Boolean(semanticProposal);
@@ -356,7 +356,7 @@ export async function handleSemanticRevisionChat({
 	signal.throwIfAborted();
 	const run = await reserveSemanticRun({
 		projectId,
-		productionId: proposal?.productionId ?? plan?.productionId,
+		productionId: proposal?.productionId ?? plan?.productionId ?? productionId,
 		taskId,
 		chatId,
 		productId: baseRun.productId,
