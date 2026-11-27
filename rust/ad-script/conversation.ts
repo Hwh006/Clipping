@@ -18,7 +18,13 @@ export type Intent =
 	| "script_adjust"
 	/** 新建项目（有副作用，建完要切过去） */
 	| "project_create"
-	/** 兜底：解释、问答、查素材、导出引导、闲聊 */
+	| "project_delete"
+	| "project_rename"
+	| "asset_query"
+	| "asset_delete"
+	| "copy_generate"
+	| "copy_adjust"
+	/** 解释、来源回读和工作台指引 */
 	| "fallback";
 /**
  * 意图读出来时随身带的东西。意图只回答「这是哪一类事」，维度回答「落在谁身上、缺什么、
@@ -313,7 +319,7 @@ export function quotedShotTargets(
 }
 
 /**
- * 五个意图的维度表。放在这里而不是散在调用点，是为了让「这个意图缺什么、谁接着做、
+ * 已批准的业务意图及通用问答。放在这里而不是散在调用点，是为了让「这个意图缺什么、谁接着做、
  * 有没有副作用」有一个可查的单一来源；判定函数改了，这张表要跟着改。
  */
 export const intentDimensions: IntentDimension[] = [
@@ -351,6 +357,42 @@ export const intentDimensions: IntentDimension[] = [
 		handler: "storyboard_amend → timeline_replace_shot / timeline_reorder / timeline_update_subtitle",
 		effect: "write",
 		carriesRest: false,
+	},
+	{
+		id: "project_delete", label: "删除项目", purpose: "删除明确指定的项目",
+		recognizer: "识别目标对象与用户委托的删除项目动作",
+		required: ["projectId", "confirmation"], optional: [],
+		handler: "核查项目和副本及场景，确认范围后删除并读回", effect: "write", carriesRest: false,
+	},
+	{
+		id: "project_rename", label: "修改项目名称", purpose: "更新项目显示名称",
+		recognizer: "识别目标对象与用户委托的修改项目名称动作",
+		required: ["projectId", "newName"], optional: [],
+		handler: "读取目标项目、改名并核对同一项目的名称", effect: "write", carriesRest: false,
+	},
+	{
+		id: "asset_query", label: "素材查询", purpose: "查询原片清单、发布状态或画面",
+		recognizer: "识别目标对象与用户委托的素材查询动作",
+		required: ["projectId"], optional: [],
+		handler: "按问题查询原片或片段并交付真实来源", effect: "read", carriesRest: false,
+	},
+	{
+		id: "asset_delete", label: "素材删除", purpose: "删除工作台保存的素材及相关引用",
+		recognizer: "识别目标对象与用户委托的素材删除动作",
+		required: ["projectId", "assetId"], optional: [],
+		handler: "核查项目副本和轨道引用，确认受影响范围并读回", effect: "write", carriesRest: false,
+	},
+	{
+		id: "copy_generate", label: "文案生成", purpose: "按商品规格和写作要求拟稿",
+		recognizer: "识别目标对象与用户委托的文案生成动作",
+		required: ["product", "sku"], optional: [],
+		handler: "N2 写稿并将本次稿件存入会话", effect: "write", carriesRest: false,
+	},
+	{
+		id: "copy_adjust", label: "文案调整", purpose: "在原稿的指定范围调整文案",
+		recognizer: "识别目标对象与用户委托的文案调整动作",
+		required: ["manuscriptRef"], optional: [],
+		handler: "按定位范围改稿，保留范围外原文并保存新修订", effect: "write", carriesRest: false,
 	},
 	{
 		id: "fallback",

@@ -85,10 +85,11 @@ test("项目导航和具体动作可区分，文案内的导航用语作为内�
 		expect(isProjectNavigationOnly(message, projects)).toBe(false);
 });
 
-test("四个意图都有识别依据、承接动作和读写说明", () => {
+test("九项业务意图和通用问答都有识别依据、承接动作和读写说明", () => {
 	expect(intentDimensions.map((dimension) => dimension.id).sort()).toEqual([
+		"asset_delete", "asset_query", "copy_adjust", "copy_generate",
 		"fallback",
-		"project_create",
+		"project_create", "project_delete", "project_rename",
 		"script_adjust",
 		"script_generate",
 	]);

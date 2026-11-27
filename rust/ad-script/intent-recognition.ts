@@ -4,10 +4,11 @@ import { requestsCurrentCut } from "./generation";
 import { productionRequest, requestsShotDeletion } from "./production-request";
 import type { ProjectChoice } from "./project-requests";
 import { confirmsSemanticEdit, semanticEditRequest } from "./semantic-edit-request";
-import { semanticCutRequest } from "./semantic-request";
+import { semanticCutRequest, semanticDraftIntent } from "./semantic-request";
 import { previewTimelineRequest, timelineRequest } from "./timeline-request";
 
-const intents = ["script_generate", "script_adjust", "project_create", "fallback"] as const satisfies readonly Intent[];
+const intents = ["script_generate", "script_adjust", "project_create", "project_delete", "project_rename",
+	"asset_query", "asset_delete", "copy_generate", "copy_adjust", "fallback"] as const satisfies readonly Intent[];
 const multipleRequests = /(?:顺便|另外|然后|并且|同时|接着|[，,。；;？?]\s*(?:再|也|并)?(?:帮我|请帮我)|[，,。；;]\s*(?:再|也|并)(?:帮|给|查|找|做|剪|改|生成|(?:用|按|采用).{0,20}(?:生成|剪|做)))/;
 const anotherProjectAction = /[，,。；;\n]\s*[^，,。；;\n]{1,40}(?:项目|工程)(?:的|里|中)?\s*(?:把|将|改|换|删|补|查|做|生成|制作|剪)/u;
 const compoundRequest = /[，,。；;？！!?\n]\s*\S|@[^@]*@|以及|分别|顺带|(?:并|再)(?:\s*(?:在|将|把)[^，,。；;\n]{0,32})?\s*(?:改|换|查|找|删|剪|做|生成|制作|新建)/u;
@@ -277,6 +278,18 @@ function matchIntentByRules(message: string, projects: ProjectChoice[]): Intent 
 	if (parsed.generate || requestsCurrentCut(instruction)) return "script_generate";
 	if (parsed.copy !== undefined && !instruction) return "fallback";
 
+	// Classify the action outside the manuscript and quoted material.
+	if (!asksForExplanation(visible) && !/(?:不要|别|不用|无需|暂不|怎么|如何|能否|是否|如果)/u.test(visible)) {
+		if (/(?:删除|删掉|移除).{0,24}(?:项目|工程)|(?:项目|工程).{0,16}(?:删除|删掉)/u.test(visible)) return "project_delete";
+		if (/(?:项目|工程).{0,30}(?:改名|改称|改为|改成|重命名)|(?:重命名|改名).{0,12}(?:项目|工程)/u.test(visible)) return "project_rename";
+		if (/(?:删除|删掉|移除).{0,32}(?:素材|原片)|(?:素材|原片).{0,24}(?:删除|删掉)/u.test(visible)) return "asset_delete";
+		if (!/(?:镜头|时间线|字幕|视频中|成片中|分镜)/u.test(visible) &&
+			/(?:文案|口播稿|原稿|草稿|稿件).{0,20}(?:改成|改为|替换|修改|优化|调整|重写)|(?:修改|调整|优化|改写|重写).{0,20}(?:文案|原稿|口播稿|草稿)/u.test(visible)) return "copy_adjust";
+		if (semanticDraftIntent(instruction) === "draft-only") return "copy_generate";
+	}
+	if (!semanticEditRequest(instruction) && !/(?:如何|怎么|能否|是否能|可以.*吗)/u.test(visible) &&
+		/(?:查|找|列出|有哪些|有多少|看看).{0,28}(?:素材|原片)|(?:素材|原片).{0,16}(?:列表|清单|有哪些|状态)/u.test(visible)) return "asset_query";
+
 	const edit = semanticEditRequest(instruction);
 	if ((edit && "preview" in edit && edit.preview) || previewTimelineRequest(instruction)) return;
 	if (edit) return edit.kind === "sources" ? "fallback" : "script_adjust";
@@ -356,8 +369,8 @@ export const intentSystemPrompt = `# 角色与任务
 
 意图边界
 - 看用户是否要求交付整条视频，或续接已经确定的制作任务。续接对象不明确时交由指代和目标流程澄清。
-- 「参考 V2 重剪一版」仍是整条重做。「回到 V2」以及修改已有文案、镜头或字幕归 script_adjust。
-- 「文案：帮我生成视频。」只提交文案，归 fallback。只要求文字稿或通用制作方案也归 fallback。明确要求按稿出片才归制作。
+- 「参考 V2 重剪一版」仍是整条重做。「回到 V2」以及修改已入轨的文案、镜头或字幕归 script_adjust。
+- 「文案：帮我生成视频。」只提交文案，归 fallback。单独拟稿归 copy_generate；通用制作方案归 fallback。明确要求按稿出片才归制作。
 - 制作目标已明确但缺稿件、商品或规格时，保留 script_generate，交给制作流程补齐。
 
 ## script_adjust · 局部修改
@@ -378,10 +391,76 @@ export const intentSystemPrompt = `# 角色与任务
 - 目标或改法暂未定位时，保留已明确的 script_adjust。由后续流程只补问缺失的版本、对象或修改要求。
 - 「@项目A 调整123，@项目B 调整456，两个视频都加速」保留两项 script_adjust，分别保留项目范围和加速要求。
 
+## project_delete · 删除项目
+
+意图描述
+永久移除已定位项目及工作台关联数据。
+
+相似问法
+- 「删除厨房演示项目」
+
+意图边界
+- 须保留确认范围。询问删除方法或影响归 fallback。
+
+## project_rename · 修改项目名称
+
+意图描述
+修改已存在项目的名称。
+
+相似问法
+- 「把当前项目改名为「春季广告」」
+
+意图边界
+- 原项目和新名称分别定位，名称不全时补问。
+
+## asset_query · 素材查询
+
+意图描述
+查原片清单、状态、发布索引或符合要求的画面。
+
+相似问法
+- 「帮我找剪鸡肉的原片」
+
+意图边界
+- 查成片中的既有时间轴来源归 fallback。找素材并替换镜头有明确编辑目标时归 script_adjust。
+
+## asset_delete · 素材删除
+
+意图描述
+删除指定原片的工作台副本与索引，核对跨项目引用。
+
+相似问法
+- 「删除素材「片头.mp4」」
+
+意图边界
+- 从时间线上移除某次使用或剪掉该镜归 script_adjust。
+
+## copy_generate · 文案生成
+
+意图描述
+交付独立文字稿，按需查商品或实拍资料。
+
+相似问法
+- 「给黑柄款写一段口播文案」
+
+意图边界
+- 只写稿不启动制作。明确请求写好再制作时分别登记，采用稿要由用户确认。
+
+## copy_adjust · 文案调整
+
+意图描述
+调整会话稿件，可按指定范围精确替换或局部润色。
+
+相似问法
+- 「把刚写的口播稿第二句改短，保留结尾」
+
+意图边界
+- 改已入轨视频的字幕或画面归 script_adjust。仅改稿不改时间线。
+
 ## fallback · 其他请求
 
 意图描述
-用户已经明确要问答、素材或来源查询、能力咨询、导出指引、文字稿、通用制作方案或仅提交文案。按具体请求交付答复、查询事实、指引或稿件。
+用户已经明确要问答、成片来源核对、能力咨询、导出指引、通用制作方案或仅提交文案。按具体请求交付答复、查询事实、指引或稿件。
 
 相似问法
 - 典型「这段用的是哪条原片？」
@@ -390,7 +469,7 @@ export const intentSystemPrompt = `# 角色与任务
 - 稿件「只把下面文案记到这次任务」
 
 意图边界
-- 已明确的问答、查询、来源核对、工作台操作指引、通用方案或仅提交文案归本类。
+- 已明确的问答、成片来源核对、工作台操作指引、通用方案或仅提交文案归本类。
 - 「打开 A 项目」归工作台指引。若原话是「用 A 项目剪一条」，A 限定制作项目，意图归 script_generate。
 - 查来源只读取既有事实。只提交文案时，保存范围限于稿件。用户明确要制作视频时归 script_generate。
 - 面向已有镜头的定向换片预览归 script_adjust。用户只想了解通用剪辑方法或看一份通用方案时归本类。

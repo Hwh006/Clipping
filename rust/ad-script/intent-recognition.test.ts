@@ -194,7 +194,7 @@ test("条件、备选、待选操作和仅预览分别保留", () => {
 });
 
 test("意图提示词逐类描述边界并包含可直接解析的完整示例", () => {
-	for (const name of ["project_create", "script_generate", "script_adjust", "fallback"]) {
+	for (const name of ["project_create", "project_rename", "project_delete", "script_generate", "script_adjust", "asset_query", "asset_delete", "copy_generate", "copy_adjust", "fallback"]) {
 		const section = intentSystemPrompt.split(`## ${name} · `)[1].split(/\n##? /)[0];
 		for (const topic of ["意图描述", "相似问法", "意图边界"]) expect(section).toContain(topic);
 	}
@@ -202,4 +202,15 @@ test("意图提示词逐类描述边界并包含可直接解析的完整示例",
 		expect(intentSystemPrompt).toContain(boundary);
 	const example = JSON.parse(intentSystemPrompt.split("示例输出\n")[1]);
 	expect(parseIntentPlan(example, "新建项目 B 成功后，在里面剪一条").execution_order).toEqual(["q1", "q2"]);
+});
+
+
+test("区分项目、原片、独立稿件及只读指引", () => {
+	for (const [source, intent] of [
+		["删除当前项目", "project_delete"], ["把当前项目改名为「厨房演示」", "project_rename"],
+		["查一下厨房素材", "asset_query"], ["删除素材「kitchen.mp4」", "asset_delete"],
+		["给这把剪刀写一段口播稿", "copy_generate"], ["优化这篇文案", "copy_adjust"],
+	]) expect(recognizeIntentByRules(source, [])?.intents[0].intent).toBe(intent);
+	for (const source of ["不要删除当前项目", "怎么删除素材", "文案：删除当前项目"])
+		expect(recognizeIntentByRules(source, [])?.intents[0].intent ?? "").not.toMatch(/delete/);
 });
