@@ -1,24 +1,40 @@
 import type { EditorCore } from "@/core";
-import { runEditorTool, type ToolOutcome } from "@/lib/ad-runtime/host";
+import { runEditorTool, type StoredOperation, type ToolOutcome } from "@/lib/ad-runtime/host";
+import { projectOperations } from "@/lib/ad-runtime/storage";
 import { storageService } from "@/services/storage/service";
 import type { Intent, WaitingSlot } from "../../../../../../rust/ad-script/conversation";
-import { rankedByIntent } from "../../../../../../rust/ad-script/search";
 import { requestText } from "../../../../../../rust/ad-script/chat";
 import { api } from "../ad-library/client";
 import type { Asset } from "../ad-library/types";
 import { deleteMediaCopies, mediaUsageSignature, readMediaUsage } from "../ad-library/delete-copies";
-import { fetchCatalog } from "./projection";
+import { queryMaterials } from "./material-query";
 
 type ResourceAction = NonNullable<WaitingSlot["resource"]>;
 type Answer = { text: string; businessState?: "waiting" | "blocked" | "failed" | "succeeded" | "skipped";
-	waitingSlot?: WaitingSlot; clips?: { label: string; url: string }[] };
+	deletedProjectIds?: string[]; waitingSlot?: WaitingSlot; clips?: { label: string; url: string; kind?: "image" }[] };
 const cancelled: Answer = { text: "已取消这次操作。", businessState: "skipped" };
 const confirmChoices = [{ id: "confirm", label: "确认删除" }, { id: "cancel", label: "取消删除" }];
-const quoted = /[「“『"]([^」”』"]+)[」”』"]/u;
+const quoted = /[「“『"]([^」”』"]+)[」”』"]/gu;
+function requestedAssetNames(query: string, assets: Pick<Asset, "filename" | "assetId">[]) {
+	const names = new Set<string>();
+	const remaining = query.replace(quoted, (_, value: string) => { names.add(value); return "、"; });
+	const known = new Set(assets.flatMap(a => [a.filename, a.assetId]));
+	const clean = (part: string) => part.trim().replace(/^(?:(?:请|麻烦|帮我|把|将|删除|移除|删掉|批量|当前项目(?:中|里)?的?|素材(?:库中)?的?|原片|文件)\s*)+/u, "")
+		.replace(/(?:删掉|删除|移除)?[。！!？?]*$/u, "").trim();
+	for (const part of remaining.split(/[、，,；;\n]+/u)) {
+		const target = clean(part);
+		if (known.has(target)) { names.add(target); continue; }
+		for (const term of target.split(/(?:以及|还有|和|与|及|\s+and\s+)/iu)) {
+			const name = clean(term);
+			if (known.has(name) || /\.(?:mp4|mov|m4v|mkv|webm|avi|png|jpe?g|webp)$/iu.test(name)) names.add(name);
+		}
+	}
+	return [...names];
+}
 
-export async function handleResourceIntent({ intent, editor, projectId, runId, messageId, source, slot, reply, signal }: {
+export async function handleResourceIntent({ intent, editor, projectId, runId, messageId, source, slot, reply, signal, projectIds }: {
 	intent: Intent; editor: EditorCore; projectId: string; runId: string; messageId: string; source: string;
-	slot?: WaitingSlot; reply?: string; signal: AbortSignal;
+	projectIds?: string[]; slot?: WaitingSlot; reply?: string; signal: AbortSignal;
 }): Promise<Answer | undefined> {
 	if (intent !== "project_rename" && intent !== "project_delete" && intent !== "asset_delete" && intent !== "asset_query") return;
 	const pending = slot?.resource;
@@ -30,29 +46,8 @@ export async function handleResourceIntent({ intent, editor, projectId, runId, m
 	const project = await readProject();
 	if (!project) return { text: "无法读到目标项目，请重新选择。", businessState: "blocked" };
 	const list = async () => (await api.command<{ assets: Asset[] }>({ projectId, name: "asset_list", signal })).assets;
-	if (intent === "asset_query") {
-		const assets = await list();
-		const direct = assets.filter((asset) => original.includes(asset.filename) || original.includes(asset.assetId));
-		const listAll = /清单|列表|状态|多少|列出|所有|全部|有哪些素材|有(?:什么|哪些)原片|(?:素材|原片)有哪些/u.test(original) || direct.length > 0;
-		const catalog = await fetchCatalog({ projectId, signal });
-		const namedSkus = catalog.products.flatMap((product) => {
-			const skus = product.skus.filter((sku) => original.includes(sku.name));
-			return skus.length ? skus : original.includes(product.name) ? product.skus : [];
-		});
-		const scoped = (direct.length ? direct : assets).filter((asset) => !namedSkus.length || namedSkus.some(({ id }) => id === asset.boundSkuId));
-		if (listAll || !scoped.length) return { text: scoped.length ? scoped.map((a) =>
-			a.filename + " · " + a.status + (a.publishedRunId ? "（有已发布索引）" : "（未发布）")).join("\n") : "该项目在本次查询范围内没有原片。",
-			businessState: "succeeded" };
-		const sourceIds = new Set(scoped.map((a) => a.assetId));
-		const term = original.replace(/(?:查找|查询|找一下|找出|帮我|请问|查一下|查看|看看|的画面|的素材|的原片)/gu, " ");
-		const found = rankedByIntent(term, catalog.clips.filter((c) => c.sourceAssetId && sourceIds.has(c.sourceAssetId) && c.publishRevision)).filter((row) => row.score > 0);
-		const unpublished = scoped.filter((a) => !a.publishedRunId).length;
-		return { text: (found.length ? found.slice(0, 24).map(({ clip, matches }) =>
-			clip.sourceName + " " + clip.sourceIn + "–" + clip.sourceOut + " 秒 · " + clip.label + "（索引命中：" + matches.join("、") + "）").join("\n") : "已发布索引中没有匹配画面。") +
-			(unpublished ? "\n另有 " + unpublished + " 条原片尚无可用索引。" : ""),
-			clips: found.slice(0, 24).map(({ clip }) => ({ label: clip.sourceName, url: clip.sourceUrl + "#t=" + clip.sourceIn + "," + clip.sourceOut })),
-			businessState: found.length || !unpublished ? "succeeded" : "waiting" };
-	}
+	if (intent === "asset_query")
+		return queryMaterials({ source: original, projectId, runId, messageId, signal, assets: await list() });
 	const wait = (text: string, resource: ResourceAction, choices?: WaitingSlot["choices"]): Answer => ({
 		text, waitingSlot: { field: "resource", request: original, choices, resource }, businessState: "waiting",
 	});
@@ -61,15 +56,15 @@ export async function handleResourceIntent({ intent, editor, projectId, runId, m
 		!(intent === "project_rename" ? /改名|重命名|改成|改为|名称.*改/u : /删除|删掉|移除/u).test(words))
 		return { text: "需要明确说明要对哪个对象执行这项操作。", businessState: "waiting" };
 	const write = async (input: Record<string, unknown>, execute: () => Promise<void>,
-		readBack: () => Promise<ToolOutcome<string> | undefined>, validate: () => Promise<boolean>): Promise<Answer> => {
+		readBack: () => Promise<ToolOutcome<string> | undefined>, validate: () => Promise<boolean>, ownerId = projectId): Promise<Answer> => {
 		const receipt = await runEditorTool({
-			name: intent, entry: "chat", projectId, input: { ...input, projectId },
-			runId, traceId: messageId, callId: messageId + "/" + intent, operationId: runId + "/" + intent + "/" + messageId,
+			name: intent, entry: "chat", projectId: ownerId, input: { ...input, projectId: ownerId },
+			runId, traceId: messageId, callId: messageId + "/" + intent, operationId: runId + "/" + intent + "/" + String(input.assetId ?? ownerId),
 			validateTarget: async () => {
 				signal.throwIfAborted();
 				if (!await validate()) return { result: "conflict" as const, value: "操作范围已变化，请重新核对。" };
 			},
-			execute: async () => { await execute(); const verified = await readBack();
+			execute: async () => { try { await execute(); } catch (cause) { const observed = await readBack(); if (observed) return observed; throw cause; } const verified = await readBack();
 				if (!verified) throw new Error("已发出操作，正在核对是否写入。");
 				return verified; },
 			reconcile: readBack,
@@ -85,58 +80,137 @@ export async function handleResourceIntent({ intent, editor, projectId, runId, m
 		if (newName === project.metadata.name) return { text: "项目已经名为「" + newName + "」。", businessState: "succeeded" };
 		const baseline = project.metadata.updatedAt.toISOString();
 		return write({ name: newName, baseline }, () => editor.project.renameProject({ id: projectId, name: newName, expectedUpdatedAt: baseline }),
-			async () => (await readProject())?.metadata.name === newName ? { result: "success", value: "已将项目改名为「" + newName + "」。" } : undefined,
+			async () => (await readProject())?.metadata.name === newName ? { result: "success", value: "已将项目从「" + project.metadata.name + "」改名为「" + newName + "」。" } : undefined,
 			async () => (await readProject())?.metadata.updatedAt.toISOString() === baseline);
 	}
 	if (intent === "project_delete") {
-		const media = await storageService.listMediaMetadata(projectId);
-		const revision = project.metadata.updatedAt.toISOString();
-		const readScope = async () => JSON.stringify([(await readProject())?.metadata.updatedAt.toISOString(),
-			(await storageService.listMediaMetadata(projectId)).map((a) => a.id).sort()]);
-		const baseline = JSON.stringify([revision, media.map((a) => a.id).sort()]);
+		const ids = [...new Set(pending?.ids ?? projectIds ?? [projectId])];
+		const inspect = async (id: string) => {
+			const [saved, media] = await Promise.all([storageService.loadProject({ id }), storageService.listMediaMetadata(id)]);
+			return { id, name: saved?.project.metadata.name, revision: saved?.project.metadata.updatedAt.toISOString(),
+				scenes: saved?.project.scenes.length, media: media.map((a) => a.id).sort() };
+		};
+		const scope = await Promise.all(ids.map(inspect));
+		const baseline = JSON.stringify(scope);
 		if (reply !== "confirm" || pending?.baseline !== baseline)
-			return wait("删除项目「" + project.metadata.name + "」将移除 " + project.scenes.length + " 个场景及项目中的 " + media.length +
-				" 份媒体副本。确认删除？", { name: intent, projectId, baseline }, confirmChoices);
-		return write({ baseline }, () => editor.project.deleteProjects({ ids: [projectId], expectedUpdatedAt: revision }),
-			async () => { const [saved, copies] = await Promise.all([readProject(), storageService.listMediaMetadata(projectId)]);
-				if (saved) return;
-				return copies.length ? { result: "partial", value: "项目已移除，仍有 " + copies.length + " 份项目媒体待清理。" } :
-					{ result: "success", value: "已核对项目及其媒体副本均已删除。" }; }, async () => await readScope() === baseline);
+			return wait("以下项目及其中的场景与媒体副本将被删除：\n" + scope.map((p) => p.name ?
+				p.name + " · " + p.scenes + " 个场景，" + p.media.length + " 份媒体副本" : p.id + " · 已不可访问").join("\n") +
+				"\n确认删除？", { name: intent, projectId, ids, baseline }, confirmChoices);
+		const rows: Answer[] = [];
+		const deletedProjectIds: string[] = [];
+		for (const p of scope) {
+			signal.throwIfAborted();
+			if (!p.revision) { rows.push({ text: p.id + " · 未找到该项目。", businessState: "blocked" }); continue; }
+			const result = await write({ baseline: JSON.stringify(p), projectIds: [p.id], confirmationMessageId: messageId },
+				() => editor.project.deleteProjects({ ids: [p.id], expectedUpdatedAt: p.revision }),
+				async () => { const actual = await inspect(p.id);
+					if (actual.revision) return;
+					return actual.media.length ? { result: "partial", value: "已移除项目，仍有 " + actual.media.length + " 份媒体待清理。" } :
+						{ result: "success", value: "项目及其媒体副本均已删除。" }; },
+				async () => JSON.stringify(await inspect(p.id)) === JSON.stringify(p), p.id);
+			rows.push({ ...result, text: p.name + " · " + result.text });
+			if (result.businessState === "succeeded") deletedProjectIds.push(p.id);
+		}
+		return { deletedProjectIds, text: rows.map((row) => row.text).join("\n"),
+			businessState: deletedProjectIds.length === ids.length ? "succeeded" : deletedProjectIds.length ? "waiting" : "blocked" };
 	}
 	const assets = await list();
-	const requested = original.match(quoted)?.[1];
-	const matched = assets.filter((asset) => requested ? requested === asset.assetId || requested === asset.filename :
-		original.includes(asset.filename) || original.includes(asset.assetId));
-	const selectedId = pending?.id ?? (pending && !pending.baseline ? reply : undefined);
-	const asset = selectedId ? assets.find((entry) => entry.assetId === selectedId) : matched.length === 1 ? matched[0] : undefined;
-	if (!asset) {
-		const options = matched.length ? matched : assets;
-		if (!options.length) return { text: "目标项目中没有可删除的素材。", businessState: "blocked" };
-		return wait("请按名称选择要删除的原片。", { name: intent, projectId },
-			[...options.map(({ assetId, filename }) => ({ id: assetId, label: filename + " · " + assetId })), { id: "cancel", label: "取消删除" }]);
+	const previous = (await projectOperations<StoredOperation<string>>(projectId)).filter(row =>
+		row.receipt.name === "asset_delete" && row.receipt.runId === runId && typeof row.input?.assetId === "string");
+	const priorAssets = previous.flatMap(({ input }) => typeof input?.filename === "string" && typeof input.assetId === "string" ?
+		[{ filename: input.filename, assetId: input.assetId }] : []);
+	const objects = [...assets, ...priorAssets.filter(p => !assets.some(a => a.assetId === p.assetId))];
+	const sourceNames = requestedAssetNames(original, objects);
+	const selected = new Set(pending?.ids ?? (pending?.id ? [pending.id] : []));
+	if (pending && reply && reply !== "confirm" && slot?.choices?.some(choice => choice.id === reply)) selected.add(reply);
+	const choose = (label: string, options: Pick<Asset, "assetId" | "filename">[]) =>
+		wait(label, { name: intent, projectId, ids: [...selected] }, [
+			...options.map(a => ({ id: a.assetId, label: a.filename + " · " + a.assetId })),
+			{ id: "cancel", label: "取消删除" },
+		]);
+	if (!pending?.baseline) {
+		for (const name of sourceNames) {
+			const matches = objects.filter(a => a.filename === name || a.assetId === name);
+			if (!matches.length) return { text: "未找到素材「" + name + "」。请核对本次删除范围。", businessState: "blocked" };
+			if (matches.length === 1) selected.add(matches[0].assetId);
+			else if (!matches.some(a => selected.has(a.assetId))) return choose("有多份素材名为「" + name + "」，请选择具体原片。", matches);
+		}
 	}
-	if (["running", "queued", "cancel_requested"].includes(asset.status)) return { text: asset.filename + " 正在解析，请在解析结束后重试。", businessState: "waiting" };
-	const scope = { editor, projectId, localIds: [], catalogIds: [asset.assetId], sourceUrls: [api.mediaUrl(asset.mediaRef)] };
-	const usage = await readMediaUsage(scope);
-	const usageKey = mediaUsageSignature(usage);
-	const baseline = JSON.stringify([asset.assetId, asset.bindingRevision, asset.publishedRunId, usageKey]);
-	const references = usage.filter((row) => row.removed.length);
-	if (references.length && (reply !== "confirm" || pending?.baseline !== baseline))
-		return wait("素材「" + asset.filename + "」在以下项目被引用：\n" + references.map((row) =>
-			row.project.metadata.name + " · " + row.removed.length + " 个时间轴片段").join("\n") +
-			"\n确认删除这些片段及 OpenCut 保存的副本？", { name: intent, projectId, baseline, id: asset.assetId }, confirmChoices);
-	const check = async () => {
-		const current = (await list()).find((a) => a.assetId === asset.assetId);
-		return current?.bindingRevision === asset.bindingRevision && current.publishedRunId === asset.publishedRunId &&
-			!["running", "queued", "cancel_requested"].includes(current.status) &&
-			mediaUsageSignature(await readMediaUsage(scope)) === usageKey;
+	if (!selected.size) return assets.length ? choose("请按名称选择要删除的原片。", assets) :
+		{ text: "目标项目没有可删除的素材。", businessState: "blocked" };
+	const plans = [];
+	const rows: Answer[] = [];
+	const copyScope = (id: string, mediaRef: string) => ({
+		editor, projectId, localIds: [], catalogIds: [id], sourceUrls: [api.mediaUrl(mediaRef)],
+	});
+	const readRemoval = async (id: string, filename: string, mediaRef: string): Promise<ToolOutcome<string> | undefined> => {
+		const state = await api.command<{assetId: string; exists: boolean; cleanupPending: boolean}>({
+			projectId, name: "asset_usage_get", input: { assetId: id }, signal,
+		});
+		if (state.assetId !== id || state.exists !== false) return;
+		if (state.cleanupPending !== false) return { result: "partial", value: filename + " · 索引已移除，素材库文件仍待清理。" };
+		const left = await readMediaUsage(copyScope(id, mediaRef));
+		return left.length ? { result: "partial", value: filename + " · 索引已移除，" + left.length + " 个项目的副本仍待核对。" } :
+			{ result: "success", value: "已删除素材「" + filename + "」的索引和工作台副本。" };
 	};
-	return write({ assetId: asset.assetId, baseline }, async () => { await deleteMediaCopies({ ...scope, approvedUsage: usageKey }); },
-		async () => {
-			const exists = (await list()).some((a) => a.assetId === asset.assetId);
-			if (exists) return;
-			const rest = await readMediaUsage(scope);
-			return rest.length ? { result: "partial", value: "素材索引已删除，仍有 " + rest.length + " 个项目的副本待核对。" } :
-				{ result: "success", value: "已删除素材「" + asset.filename + "」的索引、工作台副本和已确认的轨道引用。" };
-		}, check);
+	for (const id of [...selected].sort()) {
+		const prior = previous.find(row => row.input?.assetId === id);
+		const a = assets.find(item => item.assetId === id);
+		if (prior) {
+			let outcome: ToolOutcome<string> | undefined;
+			if (prior.receipt.businessResult === "success")
+				outcome = { result: "success", value: prior.receipt.value ?? "已核对原删除回执。" };
+			else if (typeof prior.input?.filename === "string" && typeof prior.input.mediaRef === "string")
+				outcome = await readRemoval(id, prior.input.filename, prior.input.mediaRef);
+			rows.push({ text: outcome?.value || prior.receipt.message || "原删除操作结果仍待核对。",
+				businessState: outcome?.result === "success" ? "succeeded" : "waiting" });
+			continue;
+		}
+		if (!a) { rows.push({ text: id + " · 目标已不存在。", businessState: "blocked" }); continue; }
+		const asset = await api.command<Asset>({ projectId, name: "asset_get", input: { assetId: id }, signal });
+		if (asset.assetId !== id) throw new Error("素材详情与请求对象不符。");
+		if (["running", "queued", "cancel_requested"].includes(asset.status)) {
+			rows.push({ text: asset.filename + " 正在解析，待解析结束后可重试。", businessState: "waiting" }); continue;
+		}
+		const scope = copyScope(id, asset.mediaRef);
+		const receipt = await runEditorTool({
+			name: "asset_usage_get", entry: "chat", projectId, runId, traceId: messageId, callId: crypto.randomUUID(), input: { projectId, assetId: id },
+			execute: async () => {
+				const usage = await readMediaUsage(scope);
+				return { result: "success", value: { usageKey: mediaUsageSignature(usage), references: usage.filter(r => r.removed.length)
+					.map(r => ({ project: r.project.metadata.name, count: r.removed.length })) } };
+			},
+		});
+		if (!receipt.value) { rows.push({ text: asset.filename + " · " + (receipt.message || "未查齐素材引用。"), businessState: "blocked" }); continue; }
+		const { usageKey, references } = receipt.value;
+		const baseline = JSON.stringify([id, asset.bindingRevision, asset.publishedRunId, usageKey]);
+		plans.push({ asset, scope, usageKey, references, baseline });
+	}
+	const baseline = JSON.stringify(plans.map(p => p.baseline));
+	const affected = plans.filter(p => p.references.length);
+	if (plans.length && (affected.length || pending?.baseline) && (reply !== "confirm" || pending?.baseline !== baseline)) {
+		const details = plans.map(p => p.asset.filename + " · " + (p.references.map(r => r.project + " " + r.count + " 个时间轴片段").join("、") || "无轨道引用"));
+		return wait([...rows.map(r => r.text), ...details, "确认删除上述可删除素材、其工作台副本及列出的片段？"].join("\n"),
+			{ name: intent, projectId, baseline, ids: [...selected] }, confirmChoices);
+	}
+	for (const { asset, scope, usageKey, references, baseline: assetBaseline } of plans) {
+		signal.throwIfAborted();
+		const id = asset.assetId;
+		const result = await write({ assetId: id, assetIds: [id], filename: asset.filename, mediaRef: asset.mediaRef, baseline: assetBaseline, confirmationMessageId: references.length ? messageId : undefined },
+			async () => { await deleteMediaCopies({ ...scope, approvedUsage: usageKey }); },
+			async () => {
+				const observed = await readRemoval(id, asset.filename, asset.mediaRef);
+				if (observed?.result === "success" && references.length)
+					observed.value += references.map(r => r.project + " 已移除 " + r.count + " 个片段。").join(" ");
+				return observed;
+			}, async () => {
+				const current = (await list()).find(a => a.assetId === id);
+				return current?.bindingRevision === asset.bindingRevision && current?.publishedRunId === asset.publishedRunId &&
+					!!current && !["running", "queued", "cancel_requested"].includes(current.status) &&
+					mediaUsageSignature(await readMediaUsage(scope)) === usageKey;
+			});
+		rows.push(result);
+	}
+	return { text: rows.map(r => r.text).join("\n"), businessState: rows.every(r => r.businessState === "succeeded") ? "succeeded" :
+		rows.some(r => r.businessState === "waiting" || r.businessState === "succeeded") ? "waiting" : "blocked" };
 }

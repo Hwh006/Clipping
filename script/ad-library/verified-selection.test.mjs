@@ -324,3 +324,15 @@ test('media GET opens on demand and survives cancellation with a read still in f
   assert.equal(partial.headers.get('content-range'), `bytes 65520-65551/${bytes.length}`);
   assert.deepEqual(Buffer.from(await partial.arrayBuffer()), bytes.subarray(65520, 65552));
 });
+
+test('read-only material query checks real frame references without reserving a shot or admitting excluded assets', async () => {
+  const { tools, db } = setup();
+  const scope = { targetSkuId: 'sku', visual: '显示动作和结果', assetIds: [assetId] };
+  const receipt = await tools.query('p', scope, token, {});
+  assert.equal(receipt.status, 'selected');
+  assert.deepEqual([receipt.sourceIn, receipt.sourceOut], [1, 4.2]);
+  assert.deepEqual(receipt.evidence.map(f => f.frameAtSec), [1, 3, 4]);
+  assert.equal((await tools.query('p', { ...scope, assetIds: ['other'] }, token, {})).status, 'missing');
+  assert.equal(db.prepare('SELECT count(*) AS n FROM opencut_verified_shot').get().n, 0);
+  db.close();
+});

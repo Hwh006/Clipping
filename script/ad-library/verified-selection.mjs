@@ -28,6 +28,36 @@ export function verifiedSelection({ db, browse, getFrames, model, skill, validat
       publishedRunId: body.publishedRunId, fromSec: body.sourceIn, toSec: body.sourceOut });
     return result.matches.find((r) => covering.includes(r.segmentId));
   }
+  // A chat search needs evidence and source times without reserving a shot or creating a production task.
+  async function query(projectId, body, signal, profile) {
+    if (!identifier(projectId) || !identifier(body.targetSkuId) || typeof body.visual !== 'string' ||
+        !body.visual.trim() || body.visual.length > 20000 || !Array.isArray(body.assetIds) ||
+        !body.assetIds.length || !body.assetIds.every(identifier))
+      throw problem('请指定要查的画面、可见原片和规格。');
+    const ids = new Set(body.assetIds);
+    const index = await browse(projectId, body.targetSkuId, signal);
+    const candidates = (index.candidates ?? []).filter(asset => ids.has(asset.assetId));
+    const pending = (index.unprocessedAssetIds ?? []).filter(id => ids.has(id));
+    const picked = await runClipSelection({
+      shot: { visual: body.visual, tags: [] }, candidates, productFacts: index.productFacts, pending, signal,
+      skill: skill() + '\n用户只查询素材。按实际画面提供能说明其要求的区间，不需要预设成片时长。',
+      decide: args => model(args, profile),
+      getFrames: args => getFrames(args, projectId, body.targetSkuId),
+    });
+    signal.throwIfAborted();
+    const live = await browse(projectId, body.targetSkuId, signal);
+    if (live.publishRevision !== index.publishRevision || JSON.stringify(live.productFacts) !== JSON.stringify(index.productFacts))
+      throw problem('查证期间素材或商品资料已更新，请重查。', 409);
+    const receipt = { projectId, skuId: body.targetSkuId, status: picked.status, reason: picked.reason,
+      searchedAssetIds: candidates.map(asset => asset.assetId), unprocessedAssetIds: pending, trace: picked.trace };
+    if (picked.status !== 'selected') return receipt;
+    const asset = candidates.find(candidate => candidate.assetId === picked.assetId);
+    const clip = range(live, { ...picked, sourceIn: picked.fromSec, sourceOut: picked.toSec });
+    if (!asset || !clip || !current(projectId, clip)) throw problem('原片或发布索引已变化，请重查。', 409);
+    const evidence = picked.frames.filter(f => picked.evidenceIds.includes(f.id));
+    return { ...receipt, assetId: asset.assetId, sourceName: asset.sourceName, sourceUrl: asset.sourceUrl,
+      publishedRunId: asset.publishedRunId, sourceIn: picked.fromSec, sourceOut: picked.toSec, evidence };
+  }
   async function select(projectId, body, signal, profile) {
     const scope = owner(projectId, body), key = [...scope, body.queryId];
     if (!key.every(identifier) || !identifier(body.targetSkuId) || !Number.isSafeInteger(body.criteriaRevision) ||
@@ -166,5 +196,5 @@ export function verifiedSelection({ db, browse, getFrames, model, skill, validat
     return { evidence, reason: verdict.reason, omitted: body.omitted, messageId: body.messageId,
       sourceIn: start, sourceOut: end, modelId: profile.modelId, configRevision: profile.aiRevision };
   }
-  return { select, inspect, trim };
+  return { select, inspect, trim, query };
 }

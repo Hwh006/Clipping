@@ -492,6 +492,10 @@ async function openLibrary() {
 				throw Object.assign(error(failure.message, code === "QUERY_CHANGED" ? 409 : 422), { extra: { code } });
 			}
 		}
+		if (name === "clip_search" && body.verifyVisual === true) {
+			const profile = await media.execute(library, "getMediaProfile", {}, { aiProfile });
+			return verified.query(editorProject, body, signal, profile);
+		}
 		if (name === "select_shot") {
 			const profile = await media.execute(library, "getMediaProfile", {}, { aiProfile });
 			return verified.select(editorProject, body, signal, profile);
@@ -529,6 +533,12 @@ async function openLibrary() {
 		const excluded = new Set([...projectExclusions, ...taskExclusions]);
 		if (body.assetId && excluded.has(body.assetId))
 			throw error("原片不在本项目可用范围内", 404);
+		if (name === "asset_usage_get") {
+			if (!editorProject || typeof body.assetId !== "string" || !body.assetId.trim()) throw error("需要项目和素材身份。", 422);
+			const exists = !!db.prepare("SELECT 1 FROM ad_asset WHERE projectId=? AND assetId=?").get(id, body.assetId);
+			const cleanupPending = !!db.prepare("SELECT 1 FROM opencut_asset_cleanup WHERE assetId=?").get(body.assetId);
+			return { assetId: body.assetId, exists, cleanupPending };
+		}
 		if (name === "setOpeningTags" && body.assetId == null && typeof body.segmentId === "string") {
 			const legacy = db.prepare(`SELECT a.assetId FROM ad_asset a
 				JOIN ad_segment s ON s.runId=a.publishedRunId
@@ -953,7 +963,8 @@ export async function handle(request, parts) {
 				if (!body || typeof body !== "object" || Array.isArray(body))
 					throw error("无效的操作参数", 422);
 				const frozenRetry = (sub === "process_footage" || sub === "asset_process") && body.retryOf;
-				const aiProfile = modelCommands.has(sub) && !frozenRetry ? await aiProfileFor(request) : undefined;
+				const readsImages = sub === "clip_search" && body.verifyVisual === true;
+				const aiProfile = (modelCommands.has(sub) || readsImages) && !frozenRetry ? await aiProfileFor(request) : undefined;
 				return Response.json(await lib.command(sub, body, param("projectId"), request.signal, aiProfile));
 			}
 		} else if (action === "catalog") {

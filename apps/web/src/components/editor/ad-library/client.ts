@@ -33,6 +33,7 @@ export const api = {
 		signal?: AbortSignal;
 	}) {
 		const retry = (name === "process_footage" || name === "asset_process") && "retryOf" in input;
+		const readsImages = name === "clip_search" && "verifyVisual" in input && input.verifyVisual === true;
 		return checked<T>(
 			await fetch(
 				base +
@@ -42,7 +43,7 @@ export const api = {
 					encodeURIComponent(projectId),
 				{
 					method: "POST",
-					headers: modelCommands.has(name) && !retry ? await aiRequestHeaders(signal) : { "Content-Type": "application/json" },
+					headers: (modelCommands.has(name) || readsImages) && !retry ? await aiRequestHeaders(signal) : { "Content-Type": "application/json" },
 					body: JSON.stringify(input),
 					signal,
 				},
