@@ -247,7 +247,7 @@ export async function prepareSemanticCopy(input: PrepareCopyInput) {
 }
 
 export async function prepareSemanticCopyRevision({
-	baseline,
+	baseline: stored,
 	range,
 	replacement,
 	instruction,
@@ -258,6 +258,11 @@ export async function prepareSemanticCopyRevision({
 	replacement?: string;
 	instruction?: string;
 }) {
+	// N3 reviews the adopted text, including skipped rows. Mounted rows contribute their actual narration locks.
+	const liveRows = new Map(stored.segments.map((segment) => [segment.id, segment]));
+	const baseline: CopyReviewBaseline = stored.sourceSegments ? {
+		copy: stored.copy, segments: stored.sourceSegments.map((source) => liveRows.get(source.id) ?? source),
+	} : stored;
 	const prior = baseline.copy;
 	if (
 		prior.skuId !== args.skuId ||

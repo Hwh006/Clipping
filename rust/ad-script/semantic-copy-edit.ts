@@ -21,11 +21,12 @@ import {
 	type SemanticCaptionPlan,
 } from "./semantic-timeline";
 
-export type CopyReviewBaseline = Pick<SemanticArrangement, "copy"> & {
+export type CopyReviewBaseline = Pick<SemanticArrangement, "copy" | "sourceSegments"> & {
 	segments: (SemanticSegment & { timeline?: Pick<ArrangedSegment["timeline"], "basis"> })[];
 };
 
 export interface SemanticCopyRevision {
+	sourceSegments?: SemanticSegment[];
 	copy: SemanticCopy;
 	segments: SemanticSegment[];
 	affectedSegmentIds: string[];
@@ -519,6 +520,7 @@ export function assembleSemanticCopyEdit({
 	const context = {
 		...baseline,
 		...edit,
+		sourceSegments: edit.sourceSegments,
 		selections,
 		revision: baseline.revision + 1,
 	};
@@ -557,6 +559,7 @@ export function assembleSemanticCopyEdit({
 		...baseline,
 		copy: edit.copy,
 		segments,
+		...(edit.sourceSegments && { sourceSegments: edit.sourceSegments }),
 		revision: baseline.revision + 1,
 	};
 	validateSemanticArrangement(arrangement);

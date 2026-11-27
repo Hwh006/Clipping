@@ -118,7 +118,7 @@ async function prepareCopyEdit({
 	if (edition.request.kind !== "copy" || !edition.range)
 		throw new Error("改稿缺少原文范围。");
 	status("正在复核改稿范围和受影响文案段…");
-	const revision = await semanticCall<SemanticCopyRevision>({
+	const fullRevision = await semanticCall<SemanticCopyRevision>({
 		input: {
 			action: "reanalyze",
 			projectId: run.projectId,
@@ -126,12 +126,19 @@ async function prepareCopyEdit({
 			skuId: run.skuId,
 			baseline: baseline.arrangement,
 			copyRevision: run.copyRevision,
-			criteriaRevision: run.copyRevision,
+			criteriaRevision: Math.max(run.copyRevision, ...baseline.arrangement.segments.map(({ criteriaRevision }) => criteriaRevision + 1)),
 			range: edition.range,
 			replacement: edition.request.replacement,
 		},
 		signal,
 	});
+	const visible = new Set(baseline.arrangement.segments.map(({ id }) => id));
+	const revision = baseline.arrangement.sourceSegments ? {
+		...fullRevision, sourceSegments: fullRevision.segments,
+		segments: fullRevision.segments.filter(({ id }) => visible.has(id)),
+		changedTextSegmentIds: fullRevision.changedTextSegmentIds.filter((id) => visible.has(id)),
+		affectedSegmentIds: fullRevision.affectedSegmentIds.filter((id) => visible.has(id)),
+	} : fullRevision;
 	const verified = new Set<string>();
 	for (const segment of baseline.arrangement.segments) {
 		if (!revision.affectedSegmentIds.includes(segment.id)) continue;
@@ -216,6 +223,7 @@ async function prepareCopyEdit({
 				revision: baseline.arrangement.revision + 1,
 				copy: revision.copy,
 				segments: revision.segments,
+				sourceSegments: revision.sourceSegments,
 				selections,
 				captionSegmentIds: revision.changedTextSegmentIds,
 			},
@@ -517,6 +525,8 @@ export async function executeSemanticRevision({
 			});
 			if (waiting) {
 				await checkBaseline();
+				if (run.workbenchWait?.reason === "footage" && run.originalMessage && visualDispatchCondition(run.originalMessage))
+					return { text: waiting, visualConditionMatched: false };
 				return { text: waiting, semanticWaiting: true, semanticTaskId: taskId };
 			}
 		}
@@ -652,20 +662,24 @@ export async function executeSemanticRevision({
 		operationId: "semantic-revision/" + operationId,
 		confirmation,
 		validateTarget: async () => {
-				try {
-					signal.throwIfAborted();
-					await checkBaseline();
-					return undefined;
-				} catch (error) {
-					staleReason = signal.aborted ? "本次调整已取消。" :
-						error instanceof Error ? error.message : "调整的时间线修订已改变。";
-					return { result: "conflict" as const, value: null };
-				}
+			try {
+				signal.throwIfAborted();
+				await checkBaseline();
+				return undefined;
+			} catch (error) {
+				staleReason = signal.aborted ? "本次调整已取消。" :
+					error instanceof Error ? error.message : "调整的时间线修订已改变。";
+				return { result: "conflict" as const, value: null };
+			}
 		},
 		execute,
 		reconcile,
 		resumeAfterReconcile: execute,
 	});
+	if (receipt.status === "unknown" || receipt.status === "running") {
+		const text = "正在核对是否写入。" + (receipt.message ?? "") + " 可继续核对本次调整。";
+		return { text, semanticWaiting: true, semanticTaskId: taskId };
+	}
 	if (receipt.status !== "completed" || !receipt.value)
 		throw new Error(staleReason ?? receipt.message ?? "视频调整保存结果待核对。");
 	const result = await delivered({ projectId, card: receipt.value });
