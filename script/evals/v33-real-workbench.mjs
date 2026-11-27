@@ -95,14 +95,20 @@ try {
 		const previous = await records();
 		const [run] = previous.runs;
 		assert.equal(previous.runs.length, 1, "应续接此项目的唯一原制作任务");
-		const confirm = run.waiting?.reason === "authorization" && process.env.OPENCUT_V33_CONFIRM_GENERATION === "1";
-		assert.ok(run.exactManuscript && !run.gap && (run.waiting?.reason === "index-or-frames" || confirm),
-			"续接需核对原稿、技术暂停或本次明确制作授权；存在缺片或时长选择时由用户决定");
+		assert.ok(run.exactManuscript, "采用稿必须和原请求逐字相同");
 		evidence.resumedOperation = run.operationId;
-		evidence.confirmedGeneration = confirm;
-		const resumed = page.waitForRequest((req) => req.method() === "POST" && new URL(req.url()).pathname === "/api/ad-runtime/pi", { timeout: 30000 });
-		await page.getByRole("button", { name: confirm ? "确认生成" : "继续制作", exact: true }).click();
-		await resumed;
+		if (previous.versions.length) {
+			assert.equal(previous.versions.length, 1, "验收只续接此制作任务首次生成的版本");
+			evidence.reopenedVersion = previous.versions[0].revision;
+		} else {
+			const confirm = run.waiting?.reason === "authorization" && process.env.OPENCUT_V33_CONFIRM_GENERATION === "1";
+			assert.ok(!run.gap && (run.waiting?.reason === "index-or-frames" || confirm),
+				"续接需核对技术暂停或本次明确制作授权；存在缺片或时长选择时由用户决定");
+			evidence.confirmedGeneration = confirm;
+			const resumed = page.waitForRequest((req) => req.method() === "POST" && new URL(req.url()).pathname === "/api/ad-runtime/pi", { timeout: 30000 });
+			await page.getByRole("button", { name: confirm ? "确认生成" : "继续制作", exact: true }).click();
+			await resumed;
+		}
 	} else {
 		const field = page.getByLabel("给剪辑 Agent 发消息");
 		await field.fill(request);

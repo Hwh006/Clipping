@@ -92,14 +92,24 @@
   "confirmedWorkTrack": {
     "writes": [
       {
-        "segmentId": "seg-1",
         "operationId": "20c77a5d-7b7c-4748-beb2-0ad080e83306/segment/seg-1/1",
+        "segmentId": "seg-1",
         "revision": "ce52c0f7"
       },
       {
-        "segmentId": "seg-2",
         "operationId": "20c77a5d-7b7c-4748-beb2-0ad080e83306/segment/seg-2/1",
+        "segmentId": "seg-2",
         "revision": "ee7f9f05"
+      },
+      {
+        "operationId": "20c77a5d-7b7c-4748-beb2-0ad080e83306/segment/seg-3/1",
+        "segmentId": "seg-3",
+        "revision": "255725df"
+      },
+      {
+        "operationId": "20c77a5d-7b7c-4748-beb2-0ad080e83306/segment/seg-4/1",
+        "segmentId": "seg-4",
+        "revision": "cad40f54"
       }
     ],
     "sourceReceipts": [
@@ -110,8 +120,18 @@
             "assetId": "81c94827-1bce-4c5b-b66e-fe9c68f2639a",
             "sourceName": "IMG_1886.MP4",
             "sourceIn": 2.015,
-            "sourceOut": 6.615011,
+            "sourceOut": 6.615008333333333,
             "publishedRunId": "4947d9f2-71b2-4104-bb3a-3ca653e60d7f"
+          }
+        ],
+        "subtitleRanges": [
+          {
+            "start": 0,
+            "end": 13
+          },
+          {
+            "start": 13,
+            "end": 24
           }
         ]
       },
@@ -121,9 +141,87 @@
           {
             "assetId": "6ad6ebfe-be26-48f0-9e98-652fe16704e1",
             "sourceName": "IMG_8372.MOV",
-            "sourceIn": 5.001667,
+            "sourceIn": 5.001666666666667,
             "sourceOut": 8.6,
             "publishedRunId": "56cef833-75ea-46e0-8ea9-5bb71431730c"
+          }
+        ],
+        "subtitleRanges": [
+          {
+            "start": 24,
+            "end": 31
+          },
+          {
+            "start": 31,
+            "end": 39
+          }
+        ]
+      },
+      {
+        "segmentId": "seg-3",
+        "sources": [
+          {
+            "assetId": "862608c4-7f19-473f-a920-7eeda3e20188",
+            "sourceName": "IMG_5647.MP4",
+            "sourceIn": 8.005,
+            "sourceOut": 13.671666666666667,
+            "publishedRunId": "f1d628c0-e7d5-42b3-ad4f-e1ac0fa504ff"
+          }
+        ],
+        "subtitleRanges": [
+          {
+            "start": 39,
+            "end": 45
+          },
+          {
+            "start": 45,
+            "end": 52
+          },
+          {
+            "start": 52,
+            "end": 60
+          },
+          {
+            "start": 60,
+            "end": 67
+          },
+          {
+            "start": 67,
+            "end": 76
+          }
+        ]
+      },
+      {
+        "segmentId": "seg-4",
+        "sources": [
+          {
+            "assetId": "ebeba7d7-e437-40ab-a37b-945edc862084",
+            "sourceName": "IMG_8380.MOV",
+            "sourceIn": 2.0016666666666665,
+            "sourceOut": 8.503333333333334,
+            "publishedRunId": "20c4d0b2-17f6-4635-a111-c5a16dbfdfb3"
+          }
+        ],
+        "subtitleRanges": [
+          {
+            "start": 76,
+            "end": 83
+          },
+          {
+            "start": 83,
+            "end": 91
+          },
+          {
+            "start": 91,
+            "end": 99
+          },
+          {
+            "start": 99,
+            "end": 107
+          },
+          {
+            "start": 107,
+            "end": 117
           }
         ]
       }
@@ -134,5 +232,69 @@
       "result": "CANDIDATE_NOT_FOUND",
       "writtenSegments": 2
     }
+  },
+  "latestCheck": {
+    "finished": "2026-11-27T22:53:03.664Z",
+    "exactManuscript": true,
+    "writtenSegments": 4,
+    "versions": 0,
+    "exported": false,
+    "waiting": {
+      "reason": "footage",
+      "detail": "已写入 4 段。第 5 段「而且它还配了一个磁吸刀套剪完直接收进去吸在冰箱侧面\n不用担心随手乱放，也不占抽层空间」的目标「展示剪切使用结束后，将厨房剪刀放回磁吸刀套并收纳到位。」仍待处理。文案段 seg-5 已查证 2.00 秒画面，可用范围为 6.67–13.33 秒。请调整选段或时长要求。\n可以跳过该段（省略画面和字幕，后段前移），或提供该段的新文案重新查片。",
+      "segments": [
+        "seg-5"
+      ]
+    },
+    "gap": {
+      "segmentId": "seg-5",
+      "targetId": "seg-5:target:1",
+      "criteriaRevision": 1,
+      "reason": "文案段 seg-5 已查证 2.00 秒画面，可用范围为 6.67–13.33 秒。请调整选段或时长要求。",
+      "canSkip": true
+    }
+  },
+  "fifthSegmentReview": {
+    "finished": "complete",
+    "budget": {
+      "modelRounds": 12,
+      "toolCalls": 11,
+      "cost": 12,
+      "autoRetries": 0
+    },
+    "searches": [
+      {
+        "targetId": "seg-5:target:1",
+        "queryId": "8950ebce-0ec0-45b9-aad1-67da443db60b"
+      },
+      {
+        "targetId": "seg-5:target:1",
+        "queryId": "207d5503-fa8d-4581-afe8-75c0ccf085dd"
+      },
+      {
+        "targetId": "seg-5:target:2",
+        "queryId": "ccceece4-2403-4446-b980-4afe29324065"
+      }
+    ],
+    "coverage": [
+      {
+        "targetId": "seg-5:target:1",
+        "status": "missing",
+        "detail": "已完成两轮检索并读取相关候选实帧。IMG_5079..MP4（assetId 8d9c1e78-cf37-4d6b-a023-bc6da7986c28，0.501667–4.498333）在 1.003333、2.006667、3.011667、4.015 秒均为手持三把带刀套剪刀的静态展示，未见剪刀套入刀套、收纳到位或吸附冰箱侧面。其余候选为静态展示、取出/拆除保护套、食材剪切、冲洗或桌面陈列，均不满足本目标。"
+      },
+      {
+        "targetId": "seg-5:target:2",
+        "status": "partial",
+        "detail": "已核对 IMG_5753.MP4 的重新挂回动作。4.516667 秒实帧中手持黑色手柄、紫色刀套的剪刀靠近白色竖直表面；5.018333 秒实帧中剪刀继续向原悬挂位置移动；5.520000 秒实帧显示剪刀已重新与其他剪刀并列竖直挂回；6.021667 秒实帧显示手部撤离后剪刀仍保持竖直悬挂。画面支持‘重新挂回’及松手后的稳定悬挂，但白色表面无法仅凭实帧确认是冰箱侧面，也未能独立核对磁吸吸附关系，因此缺少指定冰箱位置和磁吸机制证据。"
+      }
+    ],
+    "verifiedPartialSource": {
+      "sourceName": "IMG_5753.MP4",
+      "sourceIn": 4.516667,
+      "sourceOut": 6.521667,
+      "durationSec": 2.005
+    },
+    "minimumDurationSec": 6.67,
+    "maximumDurationSec": 13.33
   }
 }
