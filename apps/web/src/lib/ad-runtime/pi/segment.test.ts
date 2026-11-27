@@ -56,7 +56,7 @@ async function fixture({ steps, segmentId = "A", prior, usedSources, v33 = false
 		ready, signal: new AbortController().signal,
 		run: (decide, signal) => selectSemanticSegment({
 			scope: { projectId: "P", taskId: "T", copyRevision: 1,
-				...(v33 && { protocol: "v3.3", skuId: "sku", mode: "generate" }) },
+				...(v33 && { protocol: "v3.3", skuId: "sku", mode: "generate", storyboardVersion: "19" }) },
 			segment: { id: segmentId, criteriaRevision: 1, text: "剪开蟹壳。", targets },
 			manuscript: "剪开蟹壳。", signal, skill: {
 				name: "clip-selection", version: "18", body: "用本次查片返回的 `assetId`、`publishedRunId` 和原片时码调用 `get_frames`。",
@@ -199,12 +199,17 @@ test("AC33-02 invalid Codex response after 19 hits consumes one model round and 
 test("AC33-03 after 44 hits a model may read, requery, or pause and resume without reissuing the successful search", async () => {
 	for (const requery of [false, true]) {
 		const out = await fixture({ v33: true, hits: 44, steps: [searchCall("剪壳", "query"), idle(),
-			...(requery ? [searchCall("切入蟹壳", "requery")] : []),
+			...(requery ? [searchCall("切入蟹壳", "ask-n3"), searchCall("切入蟹壳", "n3-requery")] : []),
 			read([0.6, 0.8], false, "frames"), resolve([0, 1], "resolve"), fauxAssistantMessage("完成"),
 		] });
 		expect(out.result.selection.coverage[0].status).toBe("covered");
 		expect(out.result.selection.searches?.[0].candidates.flatMap((c) => c.ranges)).toHaveLength(44);
 		expect(out.searches.length).toBe(requery ? 2 : 1);
+		if (requery) {
+			expect(out.result.selection.searches?.[1].n3Revision).toMatchObject({ skill: "storyboard", version: "19",
+				priorQueryId: "query-v1", skuId: "sku", targetId: "crab-target" });
+			expect(out.result.pi.events).toContainEqual(expect.objectContaining({ type: "model_request", stage: "n3_reword", tools: ["clip_search"] }));
+		}
 	}
 	const paused = await fixture({ v33: true, hits: 44, steps: [searchCall("剪壳", "query"), idle(), idle(), idle()] });
 	expect(paused.result.pi.reason).toBe("no-progress");

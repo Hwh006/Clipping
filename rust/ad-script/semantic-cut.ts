@@ -64,12 +64,20 @@ export type TargetCoverage = { targetId: string } & (
 	| { status: "pending" }
 );
 
+interface N3QueryRevision {
+	skill: "storyboard"; version: string; priorQueryId: string; priorTerms: string[]; proposedTerms: string[];
+	projectId: string; taskId: string; copyRevision: number; segmentId: string; targetId: string;
+	criteriaRevision: number; skuId: string; publishRevision: string; tags: string[];
+}
+
 export interface SegmentSelection {
 	protocol?: "v3.3";
 	skuId?: string;
 	mode?: "generate" | "adjust";
 	searches?: {
 		targetId: string; queryId: string; publishRevision: string; terms: string[];
+		n3Revision?: N3QueryRevision;
+		excluded?: { assetId: string; segmentId: string; code: string }[];
 		candidates: { assetId: string; publishedRunId: string; ranges: { rangeId: string; ranking?: unknown }[] }[];
 	}[];
 	frameRefs?: (SelectionFrame & { supplement?: boolean })[];
@@ -85,7 +93,7 @@ export interface SegmentSelection {
 	pictureOffsets?: { pictureId: string; startSec: number }[];
 	coverage: TargetCoverage[];
 	/** Positions from unfinished checks. Evidence must be read again before adoption. */
-	resume?: { targetId: string; queryId?: string; assetId?: string; times?: number[]; framesRead?: boolean; nextCheck?: string }[];
+	resume?: { targetId: string; n3Review?: N3QueryRevision; queryId?: string; assetId?: string; times?: number[]; framesRead?: boolean; nextCheck?: string }[];
 }
 
 export type UsedSemanticSource = Pick<

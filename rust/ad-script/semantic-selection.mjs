@@ -239,7 +239,7 @@ export async function selectSemanticSegment({
 	const searches = [];
 	const queryTermsKey = (terms) => JSON.stringify([...new Set(terms.map((term) => term.normalize("NFKC").trim().toLowerCase()))].sort());
 	const targetSearches = (targetId) => searches.filter((item) => item.targetId === targetId);
-	const rechecked = (targetId) => new Set(targetSearches(targetId).map(({ terms }) => queryTermsKey(terms))).size >= 2;
+	const rechecked = (targetId) => targetSearches(targetId).some((item) => item.n3Revision);
 	const placementDurationSec = window ? window.endSec - window.startSec : null;
 	const estimated = window?.basis === "estimated";
 	const maxPlacementDurationSec = estimated ? (v33 ? 2 * placementDurationSec : null) : placementDurationSec;
@@ -317,8 +317,18 @@ export async function selectSemanticSegment({
 			throw problem("查片期间素材发布或访问范围已变化，请重新核对。", "QUERY_CHANGED");
 		return result;
 	};
-	const searchIndex = async ({ targetId, terms, tags }) => {
-		const result = validateIndex(await search({ terms, tags, signal }));
+	const searchIndex = async ({ targetId, terms, tags, n3Revision }) => {
+		const raw = validateIndex(await search({ terms, tags, signal }));
+		const excluded = [];
+		const candidates = (raw.candidates ?? []).filter((candidate) => {
+			if (!(v33 && scope.mode === "generate")) return true;
+			const fingerprint = raw.matches?.find((match) => match.assetId === candidate.assetId &&
+				match.publishRevision === candidate.publishedRunId)?.sourceFingerprint;
+			const used = usedSources.find((source) => sameOriginalSource(source, { ...candidate, sourceFingerprint: fingerprint }));
+			if (used) excluded.push({ assetId: candidate.assetId, segmentId: used.segmentId, code: "SOURCE_ALREADY_USED" });
+			return !used;
+		});
+		const result = { ...raw, candidates };
 		trace.push({
 			tool: "clip_search",
 			targetId,
@@ -326,6 +336,7 @@ export async function selectSemanticSegment({
 			tags,
 			queryId: result.queryId,
 			publishRevision: result.publishRevision,
+			...(excluded.length && { excluded }),
 			assetIds: (result.candidates ?? []).map(({ assetId }) => assetId),
 			matches: (result.candidates ?? []).flatMap(({ assetId, ranges }) =>
 				ranges.filter(({ ranking }) => ranking?.score > 0)
@@ -338,6 +349,7 @@ export async function selectSemanticSegment({
 			if (!usableText(result.queryId)) throw problem("查询未返回可核对的 queryId。", "INDEX_UNAVAILABLE");
 			searches.push({
 				targetId, terms: [...terms], queryId: result.queryId, publishRevision: result.publishRevision,
+				...(n3Revision && { n3Revision }), ...(excluded.length && { excluded }),
 				candidates: (result.candidates ?? []).map(({ assetId, publishedRunId, ranges }) => ({
 					assetId, publishedRunId,
 					ranges: ranges.map(({ rangeId, ranking }) => ({ rangeId, ...(ranking && { ranking }) })),
@@ -459,6 +471,7 @@ export async function selectSemanticSegment({
 					code: "INDEX_INCOMPLETE", detail: "仍有授权素材未解析或解析失败。",
 				} : undefined);
 			let resume = resumePoints.get(target.id) ?? { targetId: target.id };
+			let n3Review = restored ? resume.n3Review : undefined;
 			const rememberPosition = (position) => {
 				resume = { ...resume, ...position };
 				resumePoints.set(target.id, resume);
@@ -473,7 +486,12 @@ export async function selectSemanticSegment({
 				const queries = targetSearches(target.id);
 				const matched = searched ? index.candidates ?? [] : [];
 				const eligibleFrames = orderedFrames.filter((frame) => matched.some((candidate) => sameSource(candidate, frame)));
-				const canResolve = (searched && (eligibleFrames.length >= 2 || rechecked(target.id) || target.level !== "must")) || Boolean(searchFailure || (searched && blocker()));
+				const canResolve = (searched && (eligibleFrames.length >= 2 || rechecked(target.id) || target.level !== "must" && (matched.length || pictures.length))) || Boolean(searchFailure || (searched && blocker()));
+				const noMatchesAfterReview = rechecked(target.id) && !matched.length && !searchFailure;
+				const allowedActions = n3Review ? ["clip_search"] : [
+					...(noMatchesAfterReview ? [] : ["clip_search"]),
+					...(matched.length ? ["get_frames"] : []), ...(canResolve ? ["resolve"] : []),
+				];
 				const request = {
 					instructions,
 					outputSchema: object(fields),
@@ -499,8 +517,8 @@ export async function selectSemanticSegment({
 							queryId: queries.at(-1)?.queryId,
 							searchTerms: queries.map(({ terms }) => terms),
 							rechecked: rechecked(target.id),
-							allowedActions: ["clip_search", ...(matched.length ? ["get_frames"] : []), ...(canResolve ? ["resolve"] : [])],
-							progress: [target.id, queries.length > 0, rechecked(target.id),
+							allowedActions, n3Review, excludedSources: queries.at(-1)?.excluded,
+							progress: [target.id, Boolean(n3Review), queries.length > 0, rechecked(target.id),
 								[...new Set(queries.flatMap((query) => query.candidates.flatMap((candidate) =>
 									candidate.ranges.filter((range) => !range.ranking || range.ranking.score > 0)
 										.map((range) => candidate.assetId + "/" + range.rangeId))))].length,
@@ -553,6 +571,8 @@ export async function selectSemanticSegment({
 				toolError = undefined;
 				frameRead = undefined;
 				try {
+					if (n3Review && step?.action !== "clip_search")
+						throw problem("当前为 N3 局部换词回合，只能提交当前目标的修订词项。", "N3_REWRITE_REQUIRED");
 					if (step?.action === "clip_search") {
 						if (
 							!Array.isArray(step.terms) ||
@@ -564,13 +584,35 @@ export async function selectSemanticSegment({
 								"请用最多 12 条简短可见线索查片。",
 								"INVALID_SEARCH_TERMS",
 							);
+						if (noMatchesAfterReview)
+							throw problem("该目标已完成 N3 换词复查且无可用候选，请提交缺口。", "RECHECK_EXHAUSTED");
+						if (v33 && searched && !rechecked(target.id)) {
+							const first = queries[0];
+							if (!n3Review) {
+								n3Review = {
+									skill: "storyboard", version: scope.storyboardVersion,
+									priorQueryId: first.queryId, priorTerms: first.terms, proposedTerms: step.terms,
+									projectId: scope.projectId, taskId: scope.taskId, copyRevision: scope.copyRevision,
+									segmentId: segment.id, targetId: target.id, criteriaRevision: segment.criteriaRevision,
+									skuId: scope.skuId, publishRevision: index.publishRevision, tags: target.tags,
+								};
+								rememberPosition({ n3Review });
+								trace.push({ tool: "n3_rewrite_requested", ...n3Review });
+								checkpoint?.(makeReceipt());
+								continue;
+							}
+							if (queryTermsKey(first.terms) === queryTermsKey(step.terms))
+								throw problem("N3 换词需要不同于初查的可见词项，不能重复相同词或只调整顺序。", "N3_TERMS_UNCHANGED");
+						}
 						try {
-							await searchIndex({ targetId: target.id, terms: step.terms, tags: target.tags });
+							await searchIndex({ targetId: target.id, terms: step.terms, tags: target.tags, n3Revision: n3Review });
 							searched = true;
 							searchFailure = undefined;
 							if (v33) {
-								rememberPosition({ queryId: index.queryId });
-									checkpoint?.(makeReceipt());
+								if (n3Review) trace.push({ tool: "n3_rewrite_applied", ...n3Review, queryId: index.queryId, terms: step.terms });
+								n3Review = undefined;
+								rememberPosition({ queryId: index.queryId, n3Review: undefined });
+								checkpoint?.(makeReceipt());
 							}
 						} catch (failure) {
 							searchFailure = { code: problemCode(failure) ?? "INDEX_UNAVAILABLE", detail: failure.message };
@@ -728,7 +770,7 @@ export async function selectSemanticSegment({
 					const unresolved = blocker();
 					if ((step.outcome === "missing" || step.outcome === "partial") && unresolved)
 						throw problem(unresolved.detail, unresolved.code);
-					if (v33 && target.level === "must" && ["partial", "missing"].includes(step.outcome) && !rechecked(target.id))
+					if (v33 && (target.level === "must" || !matched.length && !pictures.length) && ["partial", "missing"].includes(step.outcome) && !rechecked(target.id))
 						throw problem("该必需目标仍缺匹配。请按 N3 的目标和检索条件改用其他可见词项，再调用 clip_search。", "RECHECK_REQUIRED");
 					if (step.outcome === "blocked" || step.outcome === "missing") {
 						if (!usableText(step.detail) || step.pictures?.length)

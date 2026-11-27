@@ -441,7 +441,7 @@ async function openLibrary() {
 				...(orchestration ? [orchestration.decisionIdentity, "v3.3", mode] : [])])).digest("hex");
 			const past = loadSemanticSelection.get(...key, inputHash);
 			const run = (decide, activeSignal = signal) => selectSemanticSegment({
-				scope: { projectId, taskId, copyRevision, ...(orchestration && { protocol: "v3.3", skuId: scope.skuId, mode }) }, segment, manuscript, contextSegments, window, replaceSource, usedSources, repair, signal: activeSignal, skill,
+				scope: { projectId, taskId, copyRevision, ...(orchestration && { protocol: "v3.3", skuId: scope.skuId, mode, storyboardVersion: orchestration.storyboardVersion }) }, segment, manuscript, contextSegments, window, replaceSource, usedSources, repair, signal: activeSignal, skill,
 				prior: past ? JSON.parse(past.receipt) : undefined,
 				checkpoint: (receipt) => saveSemanticSelection.run(...key, inputHash, JSON.stringify(receipt)),
 				search: ({ terms, tags, signal }) => command("clip_search", { ...scope, terms, tags, rankedOnly: Boolean(orchestration) }, projectId, signal),

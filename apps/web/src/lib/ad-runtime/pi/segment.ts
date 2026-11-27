@@ -59,7 +59,7 @@ const toolSpecs = [
 		name: "clip_search",
 		label: "查找来源片段",
 		description: "先按当前目标查询候选；证据不足时按新的可见线索继续查。项目、任务、商品和索引范围由工作台绑定。",
-		stages: ["evidence", "search", "search_read", "search_resolve", "search_read_resolve"],
+		stages: ["evidence", "search", "search_read", "search_resolve", "search_read_resolve", "n3_reword"],
 		parameters: Type.Object({ terms: Type.Array(text(100), { maxItems: 12 }), ...decisionNotes }, { additionalProperties: false }),
 	},
 	{
@@ -76,7 +76,7 @@ const toolSpecs = [
 		name: "resolve",
 		label: "提交实际证据结论",
 		description: "提交当前目标的采用区间、画面变化和实帧编号。只有实际覆盖、合法部分覆盖或核对后确定缺片才能通过。",
-		stages: ["evidence", "search_resolve", "search_read_resolve", "placement_review"],
+		stages: ["evidence", "search_resolve", "search_read_resolve", "resolve_only", "placement_review"],
 		parameters: Type.Object({
 			outcome: Type.Union([Type.Literal("covered"), Type.Literal("partial"), Type.Literal("missing"), Type.Literal("blocked")]),
 			detail: text(1600), pictures: Type.Array(picture, { maxItems: 8 }),
@@ -87,8 +87,10 @@ const toolSpecs = [
 ] as const;
 
 const stageFor = ({ context }: HostRequest) => {
+	if (context.n3Review) return "n3_reword";
 	if (context.placementReview) return "placement_review";
 	if (!Array.isArray(context.allowedActions)) return "evidence";
+	if (!context.allowedActions.includes("clip_search")) return "resolve_only";
 	return "search" + (context.allowedActions.includes("get_frames") ? "_read" : "") +
 		(context.allowedActions.includes("resolve") ? "_resolve" : "");
 };
@@ -165,6 +167,7 @@ export async function drivePiSegment({ run, ready, signal, resources }: { run: D
 						...(stage !== nextStage && { nextStage }),
 						value: {
 							...event.request.context,
+							...(event.request.context.n3Review && { instructions: "当前切换至 N3 storyboard 局部筛选条件复核。依据该 Skill 正文、当前段与目标、商品规格和初查回执，选择可见同义线索、部件、动作或可查证结果。用 clip_search 提交改变后的 terms。只替换当前目标检索词，原文、项目、SKU、发布、目标及标签保持绑定。" }),
 							newImageIds: event.request.context.images.filter(({ id }) =>
 								!previous.request.context.images.some((frame) => frame.id === id)).map(({ id }) => id),
 							...(event.request.instructions !== initialInstructions && {
@@ -209,6 +212,7 @@ type LocalLibrary = {
 		signal: AbortSignal;
 		orchestration: {
 			skill: ReturnType<typeof readPiSegmentSkill>;
+			storyboardVersion: string;
 			decisionIdentity: string[];
 			drive: (run: DriveSelection) => ReturnType<typeof drivePiSegment>;
 		};
@@ -238,6 +242,7 @@ export async function selectPiSegment({ request, body, projectId, signal = reque
 		request, body, projectId, signal,
 		orchestration: {
 			skill,
+			storyboardVersion: resources.skills.find((item) => item.name === "storyboard")!.version,
 			decisionIdentity: ["pi", ready.model.provider, ready.model.id, skill.fingerprint, ...resources.skills.map(({ fingerprint }) => fingerprint)],
 			drive: (run) => drivePiSegment({ run, ready, signal, resources }),
 		},
