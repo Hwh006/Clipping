@@ -1,0 +1,138 @@
+{
+  "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
+  "model": {
+    "provider": "codex",
+    "chatModel": "Codex CLI 默认",
+    "mediaModel": "gpt-5.6-luna"
+  },
+  "manuscriptSha256": "a42acfd2d94f7fcb8010187af8950fe3bbbb2fadf19688fdb598399e01fb5065",
+  "product": {
+    "id": "1991f743-1526-4039-bf6d-6d4ae2599caa",
+    "name": "瑞士力康磁吸厨房剪刀"
+  },
+  "publishedClips": 85,
+  "chatId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+  "taskId": "semantic-20c77a5d-7b7c-4748-beb2-0ad080e83306:88c9ac54-f0d3-4756-bb35-566d81a38916",
+  "operationId": "20c77a5d-7b7c-4748-beb2-0ad080e83306",
+  "initialAttempt": {
+    "started": "2026-11-27T22:08:13.714Z",
+    "finished": "2026-11-27T22:12:01.437Z",
+    "segments": 8,
+    "firstQuery": {
+      "id": "344d203a-8d76-48ee-ae61-a6ae8bf891c3",
+      "terms": [
+        "展示对象/磁吸厨房剪刀",
+        "内容类别/操作呈现/磁吸收纳",
+        "场所/厨房",
+        "磁吸刀套",
+        "剪刀吸在冰箱侧面",
+        "厨房剪刀收纳"
+      ],
+      "target": "seg-1:target:1",
+      "assetCount": 4
+    },
+    "firstSelection": {
+      "source": {
+        "assetId": "81c94827-1bce-4c5b-b66e-fe9c68f2639a",
+        "publishedRunId": "4947d9f2-71b2-4104-bb3a-3ca653e60d7f",
+        "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+        "clipId": "4947d9f2-71b2-4104-bb3a-3ca653e60d7f:1",
+        "sourceName": "IMG_1886.MP4",
+        "sourceFingerprint": "d266a8430a33f6a8675a8b8d3c262ba3531bc3beaab01e9bf192946338c43032",
+        "sourceIn": 2.015,
+        "sourceOut": 6.615011
+      },
+      "coverage": [
+        {
+          "targetId": "seg-1:target:1",
+          "status": "covered",
+          "pictureIds": [
+            "picture-1"
+          ]
+        }
+      ],
+      "sourceFrameSeconds": [
+        1.008333,
+        2.015,
+        4.501667,
+        6.013333
+      ]
+    },
+    "writes": 0,
+    "savedVersions": 0,
+    "status": "index-or-frames",
+    "detail": "制作已暂停，已写入 0 段。续查位置：我觉得所\n有厨房剪刀都应该和瑞士力康好好学一学\n。运行原因：no-progress。连续两次续跑仍无新增候选、实帧或业务状态。",
+    "rejected": [
+      {
+        "name": "timeline_get",
+        "value": "当前未打开该任务的保存版。请指定保存版号或查询工作轨道。",
+        "callId": "d5e47ede-a716-4f89-8ed5-6c74096bcace"
+      },
+      {
+        "name": "timeline_write_segment",
+        "value": "调用的 expectedRevision 与当前业务对象或修订不符。",
+        "callId": "fff8c4fc-6951-42a6-81af-37b6fc46b3c2"
+      }
+    ]
+  },
+  "firstWriteRecovery": {
+    "tool": "timeline_write_segment",
+    "expectedRevision": "empty",
+    "authorizedWith": "工作台确认生成",
+    "source": "IMG_1886.MP4",
+    "sourceBytes": 19151095,
+    "rangeTransferBytes": [
+      8388608,
+      8388608,
+      2373879
+    ],
+    "initialWholeRead": "net::ERR_FAILED",
+    "recovery": "原项目与原操作续跑并采用分段读取"
+  },
+  "confirmedWorkTrack": {
+    "writes": [
+      {
+        "segmentId": "seg-1",
+        "operationId": "20c77a5d-7b7c-4748-beb2-0ad080e83306/segment/seg-1/1",
+        "revision": "ce52c0f7"
+      },
+      {
+        "segmentId": "seg-2",
+        "operationId": "20c77a5d-7b7c-4748-beb2-0ad080e83306/segment/seg-2/1",
+        "revision": "ee7f9f05"
+      }
+    ],
+    "sourceReceipts": [
+      {
+        "segmentId": "seg-1",
+        "sources": [
+          {
+            "assetId": "81c94827-1bce-4c5b-b66e-fe9c68f2639a",
+            "sourceName": "IMG_1886.MP4",
+            "sourceIn": 2.015,
+            "sourceOut": 6.615011,
+            "publishedRunId": "4947d9f2-71b2-4104-bb3a-3ca653e60d7f"
+          }
+        ]
+      },
+      {
+        "segmentId": "seg-2",
+        "sources": [
+          {
+            "assetId": "6ad6ebfe-be26-48f0-9e98-652fe16704e1",
+            "sourceName": "IMG_8372.MOV",
+            "sourceIn": 5.001667,
+            "sourceOut": 8.6,
+            "publishedRunId": "56cef833-75ea-46e0-8ea9-5bb71431730c"
+          }
+        ]
+      }
+    ],
+    "thirdSegmentResume": {
+      "restoredQuery": true,
+      "restoredCheckpoint": true,
+      "result": "CANDIDATE_NOT_FOUND",
+      "writtenSegments": 2
+    }
+  }
+}

@@ -33,11 +33,17 @@ page.on("request", (req) => {
 	if (req.method() === "GET" || !path.startsWith("/api/ad-runtime/")) return;
 	const data = req.postDataJSON();
 	evidence.calls.push({ at: Date.now(), path, stage: data.initialStage, action: data.action, status: data.status, nextStage: data.nextStage });
-	console.log(path, data.action ?? data.status ?? data.initialStage ?? "");
+	console.log(path, data.action ?? data.status ?? data.initialStage ?? "",
+		data.status !== "completed" && typeof data.value === "string" ? data.value.slice(0, 400) : "");
 });
 page.on("requestfailed", (req) => {
-	const path = new URL(req.url()).pathname;
-	if (path.startsWith("/api/ad-runtime/")) evidence.errors.push(path + " " + req.failure()?.errorText);
+	const url = new URL(req.url());
+	const path = url.origin === origin ? url.pathname : url.protocol;
+	evidence.errors.push(path + " " + req.failure()?.errorText);
+	console.log("request failed", path, req.failure()?.errorText);
+});
+page.on("console", (message) => {
+	if (message.type() === "error") console.log("browser", message.text().slice(0, 280));
 });
 async function records() {
 	return page.evaluate(async ({ projectId, manuscript }) => {
