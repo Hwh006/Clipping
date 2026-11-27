@@ -227,16 +227,6 @@ export const toolRegistry = {
 		{ jobRef: "string" },
 		{ entries: library, write: true, cancel: true, resource: "jobRef" },
 	),
-	preview_show: define(
-		"editor",
-		"显示方案或工作台预览",
-		{},
-		{ entries: ["button"] },
-	),
-	export_prepare: define("export", "为工作台导出冻结快照", timelineEdit, {
-		entries: ["button"],
-		baseline: "expectedRevision",
-	}),
 	export_start: define(
 		"export",
 		"按确认快照受理渲染",

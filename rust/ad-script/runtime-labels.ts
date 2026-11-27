@@ -35,18 +35,22 @@ const operations: Record<ToolName, string> = {
 	asset_process: "运行原片解析",
 	job_get: "查看作业状态",
 	job_cancel: "取消作业",
-	preview_show: "打开预览",
-	export_prepare: "准备导出",
 	export_start: "运行导出",
 };
 
-export function operationLabel(event: LoopEvent): string | undefined {
+// Stored events can refer to operations retired from the executable registry.
+type DisplayEvent = Omit<LoopEvent, "name"> & { name?: string };
+const retired = new Map([
+	["preview_show", { label: "打开预览", purpose: "显示方案或工作台预览" }],
+	["export_prepare", { label: "准备导出", purpose: "为工作台导出冻结快照" }],
+]);
+export function operationLabel(event: DisplayEvent): string | undefined {
 	switch (event.type) {
 		case "tool_started":
 		case "tool_finished":
 			return event.name && isToolName(event.name)
 				? operations[event.name]
-				: "运行工具";
+				: (event.name && retired.get(event.name)?.label) || "运行工具";
 		case "model_task_started":
 			if (event.summary === "文案优化") return "优化广告文案";
 			if (event.summary === "文案拟写") return "拟写广告文案";
@@ -56,13 +60,12 @@ export function operationLabel(event: LoopEvent): string | undefined {
 	}
 }
 
-export function toolEventStatus(event: LoopEvent): string | undefined {
+export function toolEventStatus(event: DisplayEvent): string | undefined {
 	if (event.type === "tool_started") return "执行中";
 	if (event.type !== "tool_finished") return;
-	const prefix =
-		event.name && isToolName(event.name)
-			? toolRegistry[event.name].purpose + " · "
-			: "";
+	const purpose = event.name && (isToolName(event.name) ? toolRegistry[event.name].purpose :
+		retired.get(event.name)?.purpose);
+	const prefix = purpose ? purpose + " · " : "";
 	const status = event.summary.startsWith(prefix)
 		? event.summary.slice(prefix.length)
 		: event.summary;

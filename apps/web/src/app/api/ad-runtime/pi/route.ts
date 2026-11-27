@@ -13,6 +13,7 @@ import { resolvePiModel } from "@/lib/ad-runtime/pi/model-provider";
 import { piSemanticEditParameters, piUndoEditParameters } from "@/lib/ad-runtime/pi/edit-tool";
 import { runOpenCutPi, type PiBusinessTool } from "@/lib/ad-runtime/pi/session";
 
+import { readPiResources } from "@/lib/ad-runtime/pi/resources";
 import { workTrackTools } from "@/lib/ad-runtime/pi/production-tools";
 import { productionActions } from "../../../../../../../rust/ad-script/production-track";
 
@@ -78,6 +79,8 @@ export async function POST(request: Request) {
 		if (kind === "production" && (!context.productionId || !context.taskId || !context.sequence || !context.ownerId || !initialStage))
 			return Response.json({ error: "制作运行缺少已绑定的任务或阶段。" }, { status: 422 });
 		const workTrack = kind === "production" && initialStage && Object.hasOwn(productionActions, initialStage);
+		if (kind === "production" && !workTrack && !resuming)
+			return Response.json({ error: "旧制作工具仅对已有任务续跑开放。" }, { status: 409 });
 		const binding = JSON.stringify([
 			context.projectId,
 			context.conversationId,
@@ -140,9 +143,12 @@ export async function POST(request: Request) {
 				};
 				void (async () => {
 					try {
+						const runtimeEvents: import("@/lib/ad-runtime/pi/session").PiRunEvent[] = [];
 						const outcome = await runOpenCutPi({
+							onEvent: workTrack ? (event) => runtimeEvents.push(event) : undefined,
 							model: model.model,
 							modelRuntime: model.modelRuntime,
+							resources: readPiResources(kind),
 							initialStage: kind === "production" ? initialStage! : kind,
 							...(kind === "production" && {
 								terminalStage: "delivered",
@@ -182,7 +188,7 @@ export async function POST(request: Request) {
 								name, label: description, description, stages: [stage],
 								parameters: Type.Object({}, { additionalProperties: false }), execute: dispatch,
 							})) : [{
-								name: "production_get_context",
+								name: "context_get",
 								label: "读取制作条件",
 								description: "核对本轮项目、制作任务、商品规格、待答和 N1 解析或发布状态。",
 								parameters: Type.Object({}),
@@ -205,7 +211,7 @@ export async function POST(request: Request) {
 								execute: dispatch,
 							}, ...(kind === "adjustment" ? [{
 								name: "timeline_edit_list", label: "查询调整记录", description: "读取本任务已保存的操作、目标、版本和撤销记录。",
-								parameters: Type.Object({ taskId: Type.String() }), stages: ["adjustment", "proposal"], execute: dispatch,
+								parameters: Type.Object({ taskId: Type.String(), operationId: Type.Optional(Type.String()) }), stages: ["adjustment", "proposal"], execute: dispatch,
 							}, {
 								name: "timeline_undo_edit", label: "撤销一次调整", description: "从已读记录选择用户所指操作，只恢复其实际影响范围。",
 								parameters: piUndoEditParameters, stages: ["proposal"], execute: dispatch,
@@ -222,7 +228,8 @@ export async function POST(request: Request) {
 								execute: dispatch,
 							}] : [])],
 						});
-						send({ type: "done", text: outcome.text, reason: deadline?.aborted ? "timeout" : outcome.reason, calls: outcome.receipts.length });
+						send({ type: "done", text: outcome.text, reason: deadline?.aborted ? "timeout" : outcome.reason, calls: outcome.receipts.length,
+							...(workTrack && { trace: { events: runtimeEvents, used: outcome.used, error: outcome.error, reason: outcome.reason } }) });
 					} catch {
 						send({ type: "error", message: "Pi 工作台运行失败，请检查模型服务或重试。" });
 					} finally {

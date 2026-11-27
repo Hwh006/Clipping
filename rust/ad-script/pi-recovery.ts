@@ -70,3 +70,19 @@ export function requireActivePiExecutionAttempt(current: PiExecutionAttempt | un
 export function piAttemptKey({ projectId, productionId }: Pick<PiExecutionIdentity, "projectId" | "productionId">) {
 	return ["pi-attempt-v1", projectId, productionId];
 }
+
+// Old releases persisted their executor or their prepared work in the editor's task ledger.
+export function legacyPiStage(
+	run: { projectId: string; chatId: string; productionId?: string; taskId: string; operationId: string;
+		executor?: "semantic" | "pi"; track?: unknown; arrangement?: unknown; prepared?: unknown; manuscript?: unknown } | undefined,
+	context: { projectId: string; conversationId: string; productionId?: string; taskId?: string; runId: string },
+) {
+	if (!run || run.track || run.executor === "semantic" || !context.productionId || !context.taskId ||
+		run.projectId !== context.projectId || run.chatId !== context.conversationId ||
+		run.productionId !== context.productionId || run.taskId !== context.taskId || run.operationId !== context.runId ||
+		(run.executor !== "pi" && !run.arrangement && !run.prepared))
+		return;
+	if (run.arrangement) return "generate";
+	if (run.prepared) return "selection";
+	return run.manuscript ? "analysis" : "manuscript";
+}

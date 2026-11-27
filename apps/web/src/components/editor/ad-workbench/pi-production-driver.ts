@@ -3,6 +3,9 @@ import { runPiWorkbench } from "@/lib/ad-runtime/pi-workbench-client";
 import { piProductionTimeoutMs } from "@/lib/ad-runtime/pi-workbench-contract";
 import type { PiWorkbenchReply, PiWorkbenchRequest } from "@/lib/ad-runtime/pi-workbench-contract";
 
+import { readSemanticRun } from "./semantic-ledger";
+import { legacyPiStage } from "../../../../../../rust/ad-script/pi-recovery";
+
 const toolStage = {
 	adopt_manuscript: "manuscript",
 	analyze_manuscript: "analysis",
@@ -50,6 +53,10 @@ export async function runPiProduction<T>({
 	readContext?: () => Promise<unknown>;
 	process: (gate: ProductionGate, signal: AbortSignal) => Promise<T>;
 }) {
+	const previous = await readSemanticRun({ projectId: context.projectId, operationId: context.runId });
+	if (legacyPiStage(previous, context) !== initialStage)
+		throw new Error("旧制作工具需要同一任务、操作和阶段的已保存记录。");
+	await validate?.();
 	const stop = new AbortController();
 	const deadline = AbortSignal.timeout(piProductionTimeoutMs);
 	const workSignal = AbortSignal.any([signal, stop.signal, deadline]);
@@ -85,7 +92,7 @@ export async function runPiProduction<T>({
 	try {
 		const bridge = await runPiWorkbench({
 			kind: "production",
-			resuming,
+			resuming: resuming || Boolean(previous?.arrangement || previous?.prepared),
 			context,
 			initialStage,
 			message,
