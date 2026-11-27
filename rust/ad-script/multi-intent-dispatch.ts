@@ -95,9 +95,12 @@ export function planIntentDispatch({ plan, originalQuery, projectReferences, pro
 		const fromSource = projectNames(task.user_request, projects);
 		const sourceInstruction = productionRequest(task.user_request).instruction.trim();
 		if (!fromSource.length && explicitProjectLead.test(sourceInstruction) &&
-			!/^(?:(?:在|用|对|把|将|请|帮我)\s*)*(?:项目|工程)(?:里|内|中|第|的)/u.test(sourceInstruction))
+			!/^(?:(?:在|用|对|把|将|请|帮我)\s*)*(?:项目|工程)(?:里|内|中|第|的|改名|重命名)/u.test(sourceInstruction))
 			return { ...result, projectChoices: [] };
 		const candidates = fromSource.length ? fromSource : projectNames(task.rewritten_request, projects);
+		if ((task.intent === "project_delete" || task.intent === "project_rename") && !fromSource.length &&
+			!/(?:当前|本项目|本工程|这个|这项|刚建|刚才|刚创建)/u.test(sourceInstruction))
+			return { ...result, projectChoices: [] };
 		if (candidates.length === 1) return { ...result, project: candidates[0] };
 		if (candidates.length > 1) return { ...result, projectChoices: candidates };
 		const current = currentProjectId && catalog.get(currentProjectId);

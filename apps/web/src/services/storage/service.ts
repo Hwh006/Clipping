@@ -304,8 +304,10 @@ class StorageService {
 		);
 	}
 
-	async deleteProject({ id }: { id: string }): Promise<void> {
-		await this.projectsAdapter.remove(id);
+	async deleteProject({ id, expectedUpdatedAt }: { id: string; expectedUpdatedAt?: string }): Promise<void> {
+		await this.projectsAdapter.remove(id, expectedUpdatedAt ? (current) => {
+			if (current?.metadata.updatedAt !== expectedUpdatedAt) throw new Error("确认后项目已变化，请重新核对删除范围。");
+		} : undefined);
 	}
 
 	async saveMediaAsset({

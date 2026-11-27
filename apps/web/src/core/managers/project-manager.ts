@@ -283,18 +283,16 @@ export class ProjectManager {
 		}
 	}
 
-	async deleteProjects({ ids }: { ids: string[] }): Promise<void> {
+	async deleteProjects({ ids, expectedUpdatedAt }: { ids: string[]; expectedUpdatedAt?: string }): Promise<void> {
 		const uniqueIds = Array.from(new Set(ids));
 		if (uniqueIds.length === 0) return;
 
 		try {
 			await Promise.all(
-				uniqueIds.map((id) =>
-					Promise.all([
-						storageService.deleteProjectMedia({ projectId: id }),
-						storageService.deleteProject({ id }),
-					]),
-				),
+				uniqueIds.map(async (id) => {
+					await storageService.deleteProject({ id, expectedUpdatedAt });
+					await storageService.deleteProjectMedia({ projectId: id });
+				}),
 			);
 
 			const idSet = new Set(uniqueIds);
@@ -315,6 +313,7 @@ export class ProjectManager {
 			this.notify();
 		} catch (error) {
 			console.error("Failed to delete projects:", error);
+			if (expectedUpdatedAt) throw error;
 		}
 	}
 
@@ -329,10 +328,10 @@ export class ProjectManager {
 
 	async renameProject({
 		id,
-		name,
+		name, expectedUpdatedAt,
 	}: {
 		id: string;
-		name: string;
+		name: string; expectedUpdatedAt?: string;
 	}): Promise<void> {
 		try {
 			const result = await storageService.loadProject({ id });
@@ -352,7 +351,7 @@ export class ProjectManager {
 				},
 			};
 
-			await storageService.saveProject({ project: updatedProject });
+			await storageService.saveProject({ project: updatedProject, expectedUpdatedAt });
 
 			if (this.active?.metadata.id === id) {
 				this.active = updatedProject;
@@ -362,6 +361,7 @@ export class ProjectManager {
 			this.updateMetadata(updatedProject);
 		} catch (error) {
 			console.error("Failed to rename project:", error);
+			if (expectedUpdatedAt) throw error;
 			toast.error("项目重命名失败", {
 				description:
 					error instanceof Error ? error.message : "请重试",

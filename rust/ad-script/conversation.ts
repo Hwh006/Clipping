@@ -69,6 +69,7 @@ export interface WaitingSlot {
 		| "semanticTarget"
 		| "multiProject"
 		| "storyboard"
+		| "resource"
 		| "projectName"
 		| "project"
 		| "shot"
@@ -77,6 +78,7 @@ export interface WaitingSlot {
 		| "focus"
 		| "copy";
 	request: string;
+	resource?: { projectId: string; name: "asset_delete" | "project_delete" | "project_rename"; id?: string; baseline?: string };
 	shotChoiceBase?: { taskId: string; revision: number };
 	historyChoice?: { taskId: string; revision: number; version: number; source: string; target: string; side: "source" | "target" };
 	semanticChoice?: { taskId: string; revision: string; version: number; side: "source" | "target" | "copy"; targetElementId?: string; piEdit?: PiSemanticEditPlan };
@@ -291,6 +293,7 @@ export function resumesSlot(
 		/(?:新任务|帮我|查询|找.*素材)/.test(message)
 	)
 		return;
+	if (slot.field === "resource" && !slot.choices?.length && text && !/[？?]/u.test(text)) return true;
 	if (slot.field === "projectName" && nameForNewProject(text, true))
 		return true;
 	if (slot.field === "focus" && statedFocus(text)) return true;

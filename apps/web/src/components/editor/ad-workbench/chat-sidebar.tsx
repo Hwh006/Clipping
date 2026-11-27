@@ -29,6 +29,7 @@ import { useContainerSize } from "@/hooks/use-container-size";
 import { Button } from "@/components/ui/button";
 import { useOverlayOpenChange } from "@/components/ui/use-overlay-open-change";
 import { requestsCurrentCut, type PendingAdBrief } from "@/lib/ad-script";
+import { handleResourceIntent } from "./resource-intent";
 import type { PendingProjectChoice, ProjectReply } from "./project-chat";
 import { bindCreatedProduction, chooseProduction, productionTarget, type ProductionBinding } from "../../../../../../rust/ad-script/production";
 import { planPiProjectBatch } from "../../../../../../rust/ad-script/pi-project-batch";
@@ -855,7 +856,7 @@ function ProjectChat({
 
 	async function send({
 		selection,
-		slotSelection,
+		slotSelection, replyTo,
 		retryRewrite,
 		dispatched,
 	}: {
@@ -863,12 +864,21 @@ function ProjectChat({
 			pending: PendingProjectChoice;
 			projectId: string;
 		};
-		slotSelection?: SlotChoice;
+		slotSelection?: SlotChoice; replyTo?: ChatMessage;
 		retryRewrite?: ChatMessage;
 		dispatched?: DispatchedTurn;
 	} = {}): Promise<void> {
 		const activeChat = dispatched?.chat ?? current;
-		const selectedId = dispatched?.targetProjectId ?? activeChat?.selectedProjectId ?? projectId;
+		const pendingItems = Object.values(activeChat?.bindings ?? {}).flatMap((binding) =>
+			[binding.pending, ...(binding.suspended ?? [])].flatMap((wait) => wait?.slot ? [{ projectId: binding.projectId, wait }] : []));
+		const matching = !dispatched && !selection && !retryRewrite ? pendingItems.filter(({ wait }) => replyTo ? wait.runId === replyTo.runId :
+			wait.slot?.choices?.some((option) => option.id === text.trim() || option.label === text.trim())) : [];
+		const distinct = [...new Map(matching.map((item) => [item.wait.runId, item])).values()];
+		if (replyTo && (distinct.length !== 1 || replyTo.projectId !== distinct[0].projectId)) {
+			setError("该问题已被处理，请核对最新任务。"); return;
+		}
+		if (!replyTo && distinct.length > 1) { setError("多个任务都在等这个答复，请在对应问题下选择。"); return; }
+		const selectedId = dispatched?.targetProjectId ?? distinct[0]?.projectId ?? activeChat?.selectedProjectId ?? projectId;
 		const latestReply = activeChat?.messages.at(-1);
 		const dispatch = dispatched?.row.queryTask;
 		const retrySource = retryRewrite && activeChat?.messages.find(({ id }) => id === retryRewrite.sourceMessageId);
@@ -878,8 +888,8 @@ function ProjectChat({
 			? activeProduction : chooseProduction({
 				records: Object.values(activeChat?.productions ?? {}), projectId: selectedId,
 			});
-		const projectWait = activeChat?.bindings[selectedId]?.pending;
-		const boundWait = dispatched ? undefined : projectWait && (projectWait.slot?.field === "intent" ||
+		const projectWait = distinct[0]?.wait ?? activeChat?.bindings[selectedId]?.pending;
+		const boundWait = dispatched ? undefined : projectWait && (projectWait.slot?.field === "intent" || projectWait.slot?.field === "resource" ||
 			activeChat?.messages.some((item) => item.runId === projectWait.runId && ["copy_adjust","copy_generate"].includes(item.intent)) ||
 			activeChat?.messages.some((item) => item.queryTask && item.runId === projectWait.runId))
 			? projectWait
@@ -996,7 +1006,7 @@ function ProjectChat({
 			let originalQuery = input;
 			let queryContext: QueryRewriteInput["business_context"] = {};
 			let trustedProjects: QueryRewriteInput["business_context"]["project_references"] = [];
-			if (!choice && !slotSelection && !dispatched) {
+			if (!choice && !slotSelection && !dispatched && !distinct.length) {
 				const prior = chat.messages.findLast((item) => item.role === "assistant" && item.state === "done" &&
 					item.projectId && (item.semanticTaskId || item.taskId || item.productionId));
 				const priorProject = available.find((project) => project.id === prior?.projectId);
@@ -1524,8 +1534,12 @@ function ProjectChat({
 					immediate = { text: "已创建项目「" + name + "」。" };
 			}
 			const binding = chat.bindings[targetId];
+			const resource = !immediate && !previewOnly ? await handleResourceIntent({
+				intent, editor, projectId: targetId, runId, messageId, source: sourceRequest, signal,
+				slot: candidate && slot?.resource ? slot : undefined, reply: candidate ? typeof candidate === "boolean" ? input : candidate.id : undefined,
+			}) : undefined;
 			const result: Reply =
-				immediate ??
+				immediate ?? resource ??
 				(await navigator.locks.request("ad-chat-turn:" + messageId, () => onSend({
 					message,
 					intentRecognition,
@@ -1569,6 +1583,7 @@ function ProjectChat({
 					throw cause;
 				})));
 			signal.throwIfAborted();
+			if (resource?.businessState === "succeeded" && (intent === "project_rename" || intent === "project_delete")) await refreshProjects();
 			const draft = result.taskId
 				? (await loadTasks(targetId)).find((item) => item.id === result.taskId)
 				: undefined;
@@ -1606,11 +1621,12 @@ function ProjectChat({
 						!choice &&
 						(intent !== "fallback" ||
 							/找.*素材|查找|查询|帮我导出|导出吗/.test(input));
+					const activeSuspended = prior.suspended?.filter((p) => !candidate || p.runId !== runId);
 					const suspended =
 						prior.pending && prior.pending.slot?.field !== "intent" &&
 						(independent || pending?.slot?.field === "intent")
-							? [...(prior.suspended ?? []), prior.pending]
-							: prior.suspended;
+							? [...(activeSuspended ?? []), prior.pending]
+							: activeSuspended;
 					const bindings = {
 						...c.bindings,
 						[targetId]: {
@@ -1618,7 +1634,7 @@ function ProjectChat({
 							draftId: (latest ? draft?.id : undefined) ?? prior.draftId,
 							sceneId: draft?.sceneId ?? prior.sceneId,
 							suspended,
-							pending: !latest ? prior.pending :
+							pending: !latest || (candidate && prior.pending && prior.pending.runId !== runId && !pending) ? prior.pending :
 								pending ??
 								(candidate || choice || independent || boundWait?.slot?.field === "intent"
 									? undefined
@@ -1639,6 +1655,10 @@ function ProjectChat({
 							} },
 						} : {}),
 						bindings,
+						...(resource?.businessState === "succeeded" && intent === "project_delete" && c.selectedProjectId === targetId && {
+							selectedProjectId: c.projectIds.find((id) => id !== targetId && available.some((p) => p.id === id)) ?? "",
+							currentProductionId: undefined,
+						}),
 						projectIds: [...new Set([...c.projectIds, targetId])],
 						messages: c.messages.map((m) =>
 							m.id === pendingId
@@ -2160,10 +2180,7 @@ function ProjectChat({
 												</button>
 											)}
 										{m.waitingSlot?.choices &&
-											current?.bindings[selectedId]?.pending?.slot?.field === m.waitingSlot.field &&
-											current?.bindings[selectedId]?.pending?.runId ===
-												m.runId &&
-											m.projectId === selectedId &&
+											[current?.bindings[m.projectId]?.pending, ...(current?.bindings[m.projectId]?.suspended ?? [])].some((wait) => wait?.runId === m.runId && wait.slot?.field === m.waitingSlot?.field) &&
 											m.waitingSlot.choices.map((item) => (
 												<button
 													type="button"
@@ -2173,7 +2190,7 @@ function ProjectChat({
 													onClick={() =>
 														void send({
 															selection: undefined,
-															slotSelection: item,
+															slotSelection: item, replyTo: m,
 														})
 													}
 												>
