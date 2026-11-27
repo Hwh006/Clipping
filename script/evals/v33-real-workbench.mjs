@@ -19,6 +19,8 @@ const prd = await readFile(new URL("../../docs/v3.3/prd.md", import.meta.url), "
 const request = prd.split("#### AC33-12")[1].split("```text\n")[1].split("\n```")[0];
 const copy = request.slice(request.indexOf("文案:") + 3);
 const profile = process.env.OPENCUT_V33_BROWSER_PROFILE;
+const resumeProject = process.env.OPENCUT_V33_RESUME_PROJECT;
+assert.ok(!resumeProject || (profile && /^[a-f0-9-]{36}$/.test(resumeProject)), "恢复验收需要原项目和持久浏览器资料");
 const browser = profile ? await chromium.launchPersistentContext(profile, { channel: "chrome", headless: true, acceptDownloads: true })
 	: await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage();
@@ -38,7 +40,7 @@ page.on("requestfailed", (req) => {
 	if (path.startsWith("/api/ad-runtime/")) evidence.errors.push(path + " " + req.failure()?.errorText);
 });
 async function records() {
-	return page.evaluate(async (projectId) => {
+	return page.evaluate(async ({ projectId, manuscript }) => {
 		const db = await new Promise((resolve, reject) => {
 			const req = indexedDB.open("opencut-ad-storyboards");
 			req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error);
@@ -51,6 +53,7 @@ async function records() {
 			});
 			return { runs: rows.filter((r) => r.projectId === projectId && r.chatId && r.operationId).map((r) => ({
 				taskId: r.taskId, chatId: r.chatId, operationId: r.operationId, selectionTraces: r.selectionTraces,
+				exactManuscript: r.prepared?.copy?.text === manuscript, attempts: r.track?.runs,
 				writes: r.track?.writes, tools: r.track?.calls, skipped: r.track?.skips, gap: r.track?.gap, waiting: r.workbenchWait,
 			})), versions: rows.filter((r) => r.number && r.arrangement?.projectId === projectId).map((r) => ({
 				number: r.number, revision: r.revision, operationId: r.operationId, scene: r.snapshot.scene.name, sceneId: r.sceneId,
@@ -59,15 +62,18 @@ async function records() {
 					.map((e) => ({ id: e.id, text: e.params.content }))),
 			})) };
 		} finally { db.close(); }
-	}, evidence.projectId);
+	}, { projectId: evidence.projectId, manuscript: copy });
 }
 try {
 	await page.addInitScript(() => {
 		localStorage.setItem("hasSeenOnboarding", "true");
 		localStorage.setItem("opencut-storage-persist-dismissed", "true");
 	});
-	await page.goto(origin + "/projects", { waitUntil: "domcontentloaded" });
-	await page.getByRole("button", { name: "创建第一个项目" }).click({ timeout: 90000 });
+	if (resumeProject) await page.goto(origin + "/editor/" + resumeProject, { waitUntil: "domcontentloaded" });
+	else {
+		await page.goto(origin + "/projects", { waitUntil: "domcontentloaded" });
+		await page.getByRole("button", { name: "创建第一个项目" }).click({ timeout: 90000 });
+	}
 	await page.waitForURL("**/editor/**");
 	evidence.projectId = new URL(page.url()).pathname.split("/").at(-1);
 	const get = (path) => page.request.get(origin + path).then((r) => r.json());
@@ -79,13 +85,27 @@ try {
 	evidence.product = { id: product.id, name: product.name };
 	evidence.publishedClips = catalog.clips?.filter((c) => c.productId === product.id && c.publishRevision).length;
 	assert.ok(evidence.publishedClips > 0, "当前 SKU 尚无已发布的实拍素材");
-	const field = page.getByLabel("给剪辑 Agent 发消息");
-	await field.fill(request);
-	await page.getByRole("button", { name: "发送消息", exact: true }).click();
+	if (resumeProject) {
+		const previous = await records();
+		const [run] = previous.runs;
+		assert.equal(previous.runs.length, 1, "应续接此项目的唯一原制作任务");
+		const confirm = run.waiting?.reason === "authorization" && process.env.OPENCUT_V33_CONFIRM_GENERATION === "1";
+		assert.ok(run.exactManuscript && !run.gap && (run.waiting?.reason === "index-or-frames" || confirm),
+			"续接需核对原稿、技术暂停或本次明确制作授权；存在缺片或时长选择时由用户决定");
+		evidence.resumedOperation = run.operationId;
+		evidence.confirmedGeneration = confirm;
+		const resumed = page.waitForRequest((req) => req.method() === "POST" && new URL(req.url()).pathname === "/api/ad-runtime/pi", { timeout: 30000 });
+		await page.getByRole("button", { name: confirm ? "确认生成" : "继续制作", exact: true }).click();
+		await resumed;
+	} else {
+		const field = page.getByLabel("给剪辑 Agent 发消息");
+		await field.fill(request);
+		await page.getByRole("button", { name: "发送消息", exact: true }).click();
+	}
 	console.log("editor", page.url());
 	await page.waitForFunction(() => {
 		const row = [...document.querySelectorAll('[data-role="assistant"]')].at(-1);
-		return row && ["done", "error", "stopped"].includes(row.getAttribute("data-state"));
+		return row && !row.querySelector(".ad-chat-run") && ["done", "error", "stopped"].includes(row.getAttribute("data-state"));
 	}, null, { timeout: 1250000 });
 	evidence.reply = await page.locator('[data-role="assistant"]').last().innerText();
 	evidence.saved = await records();

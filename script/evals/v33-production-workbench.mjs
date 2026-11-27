@@ -84,6 +84,7 @@ const search = ["select_semantic_segment", "search"], write = ["timeline_write_s
 const finish = [["timeline_save", "save"], ["timeline_get", "verify"]];
 async function scenario(browser, mode) {
 	const page = await browser.newPage();
+	await page.routeWebSocket(/\/_next\/[^?]*hmr/, () => {});
 	page.setDefaultTimeout(35000);
 	const calls = [], requests = [], commands = new Map();
 	const failure = Promise.withResolvers();
@@ -159,6 +160,7 @@ async function scenario(browser, mode) {
 			if (cmd.invalid) assert.equal(data.status, "retryable");
 			else if (cmd.waiting) assert.equal(data.status, "waiting", JSON.stringify(data.value));
 			else assert.equal(data.status, "completed", JSON.stringify({ cmd, data }));
+			if (cmd.name === "timeline_get" && data.value?.status === "empty") assert.equal(data.value.revision, "empty");
 			if (cmd.name === write[0] && !mid && mode !== "skip") {
 				mid = await state(page, projectId);
 				assert.equal(mid.run.track.writes.length, 1); assert.equal(mid.versions.length, 0);
@@ -184,7 +186,8 @@ async function scenario(browser, mode) {
 		assert.equal(data.initialStage, steps[0][1]);
 		const token = randomUUID();
 		const frames = steps.map(([name, stage, flag]) => {
-			const cmd = { type: "tool", name, stage, args: {}, context: id, token, requestId: randomUUID(), callId: randomUUID() };
+			const args = !resume && name === "timeline_write_segment" ? { expectedRevision: "empty" } : {};
+			const cmd = { type: "tool", name, stage, args, context: id, token, requestId: randomUUID(), callId: randomUUID() };
 			commands.set(cmd.requestId, { ...cmd, invalid: flag === "invalid", waiting: flag === "waiting" });
 			return cmd;
 		});
@@ -197,7 +200,8 @@ async function scenario(browser, mode) {
 			await page.getByRole("button", { name: "创建第一个项目" }).click();
 			await page.waitForURL("**/editor/**"); projectId = new URL(page.url()).pathname.split("/").at(-1);
 			const field = page.getByLabel("给剪辑 Agent 发消息");
-			await field.fill(instruction); await field.press("Enter");
+			await field.fill(instruction);
+			await page.getByRole("button", { name: "发送消息", exact: true }).click();
 			if (mode === "lost-ack") {
 				await page.getByText("夹具丢失首次写轨回执", { exact: false }).first().waitFor();
 				await page.reload({ waitUntil: "domcontentloaded" });
