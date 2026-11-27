@@ -21,6 +21,10 @@ import {
 	type SemanticCaptionPlan,
 } from "./semantic-timeline";
 
+export type CopyReviewBaseline = Pick<SemanticArrangement, "copy"> & {
+	segments: (SemanticSegment & { timeline?: Pick<ArrangedSegment["timeline"], "basis"> })[];
+};
+
 export interface SemanticCopyRevision {
 	copy: SemanticCopy;
 	segments: SemanticSegment[];
@@ -32,7 +36,7 @@ function requireEditedRange({
 	baseline,
 	range,
 }: {
-	baseline: SemanticArrangement;
+	baseline: CopyReviewBaseline;
 	range: CopyRange;
 }) {
 	if (!validCopyRange(baseline.copy.text, range))
@@ -42,7 +46,7 @@ function requireEditedRange({
 	);
 	if (!segment)
 		throw new Error("修改跨越已有文案段，请分别指定各段的改动范围。");
-	if (segment.timeline.basis === "audio-aligned")
+	if (segment.timeline?.basis === "audio-aligned")
 		throw new Error(
 			"这段已与配音对齐。请先提供改后可靠的配音时码，再更新文案和字幕。",
 		);
@@ -65,7 +69,7 @@ export function applySemanticCopyReplacement({
 	replacement,
 	copyRevision,
 }: {
-	baseline: SemanticArrangement;
+	baseline: CopyReviewBaseline;
 	range: CopyRange;
 	replacement: string;
 	copyRevision: number;
@@ -113,7 +117,7 @@ export function scopeSemanticCopyEdit({
 	copy,
 	range,
 }: {
-	baseline: SemanticArrangement;
+	baseline: CopyReviewBaseline;
 	copy: SemanticCopy;
 	range: CopyRange;
 }) {
@@ -226,7 +230,7 @@ export function finalizeSemanticCopyRevision({
 	segments,
 	criteriaRevision,
 }: {
-	baseline: SemanticArrangement;
+	baseline: CopyReviewBaseline;
 	copy: SemanticCopy;
 	range: CopyRange;
 	segments: SemanticSegment[];

@@ -12,11 +12,12 @@ import {
 import {
 	validCopyRange,
 	type CopyRange,
-	type SemanticArrangement,
+
 	type SemanticCopy,
 } from "../../../../../rust/ad-script/semantic-cut";
 import {
 	applySemanticCopyReplacement,
+	type CopyReviewBaseline,
 	finalizeSemanticCopyRevision,
 	scopeSemanticCopyEdit,
 } from "../../../../../rust/ad-script/semantic-copy-edit";
@@ -92,7 +93,7 @@ type PrepareCopyInput = {
 	signal: AbortSignal;
 	model: Model;
 	registry?: Registry;
-	edit?: { baseline: SemanticArrangement; range: CopyRange };
+	edit?: { baseline: CopyReviewBaseline; range: CopyRange };
 };
 
 function resolveManuscriptScope({
@@ -252,7 +253,7 @@ export async function prepareSemanticCopyRevision({
 	instruction,
 	...args
 }: Omit<Parameters<typeof prepareSemanticCopy>[0], "request" | "edit"> & {
-	baseline: SemanticArrangement;
+	baseline: CopyReviewBaseline;
 	range: CopyRange;
 	replacement?: string;
 	instruction?: string;
@@ -275,7 +276,7 @@ export async function prepareSemanticCopyRevision({
 		(segment) =>
 			segment.range.start <= range.start && segment.range.end >= range.end,
 	);
-	if (!touched || touched.timeline.basis === "audio-aligned")
+	if (!touched || touched.timeline?.basis === "audio-aligned")
 		throw new Error(
 			touched
 				? "这段已有配音对齐，改稿前需取得新的可靠时码。"

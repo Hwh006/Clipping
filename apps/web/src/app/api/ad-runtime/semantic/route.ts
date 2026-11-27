@@ -16,6 +16,7 @@ import { readPiSegmentSkill } from "@/lib/ad-runtime/pi/segment-skill";
 import {
 	validateSegmentSelection,
 	validateArrangementSegments,
+	validateSemanticSegments,
 	validateSemanticArrangement,
 	type SemanticArrangement,
 	type SegmentSelection,
@@ -132,12 +133,22 @@ const reanalyze = prepare.omit({ action: true, request: true }).extend({
 	instruction: text.optional(),
 });
 
+const revisePending = prepare.omit({ action: true, request: true }).extend({
+	action: z.literal("revise_pending_segment"),
+	baseline: z.object({
+		copy: copyData.extend({ skuId: id, revision }),
+		segments: z.array(z.custom<SemanticSegment>()).min(1).max(150),
+	}),
+	range,
+	replacement: text.min(1),
+});
+
 export async function POST(request: Request) {
 	if (rejectsRemoteRequest(request))
 		return Response.json({ error: "仅支持本地工作台调用。" }, { status: 403 });
 	try {
 		const input = z
-			.discriminatedUnion("action", [prepare, manuscript, analyze, reanalyze, captions])
+			.discriminatedUnion("action", [prepare, manuscript, analyze, reanalyze, captions, revisePending])
 			.parse(await readJson(request));
 		if (["prepare", "analyze"].includes(input.action) && !newTasksEnabled())
 			return Response.json({ error: semanticCreationClosed }, { status: 409 });
@@ -160,7 +171,8 @@ export async function POST(request: Request) {
 			if (!response.ok) throw new Error("无法读取当前项目的商品与素材目录。");
 			const catalog: AdCatalog = await response.json();
 			const services = { catalog, signal, model };
-			if (input.action === "reanalyze")
+			if (input.action === "revise_pending_segment") validateSemanticSegments(input.baseline.copy, input.baseline.segments);
+			if (input.action === "reanalyze" || input.action === "revise_pending_segment")
 				return Response.json(await prepareSemanticCopyRevision({ ...input, ...services }));
 			if (input.action === "manuscript")
 				return Response.json(await prepareSemanticManuscript({ ...input, ...services }));
