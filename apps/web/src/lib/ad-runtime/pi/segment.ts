@@ -227,7 +227,7 @@ export async function selectPiSegment({ request, body, projectId, signal = reque
 	expectedSkillFingerprint?: string;
 }) {
 	const route = await localAiSettings().aiRouteForRequest(request);
-	const ready = await resolvePiModel({ ...route, chatModel: route.mediaModel });
+	const ready = await resolvePiModel({ ...route, chatModel: route.mediaModel }, { requireActiveTool: true });
 	if (ready.status !== "ready")
 		throw Object.assign(problem("PI_MODEL_UNAVAILABLE", ready.reason), { status: 409 });
 	const skill = readPiSegmentSkill();

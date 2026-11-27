@@ -59,13 +59,13 @@ export async function createDeepSeekPiModel({
 }
 
 /** Resolve only the model and credential pinned to the accepted workbench operation. */
-export async function resolvePiModel(route: AiRoute): Promise<PiModelResolution> {
+export async function resolvePiModel(route: AiRoute, options: { requireActiveTool?: boolean } = {}): Promise<PiModelResolution> {
 	const unavailable = (reason: string): PiModelResolution => ({
 		status: "unavailable", provider: route.provider, reason,
 	});
 	if (route.provider === "codex") {
 		try {
-			return { status: "ready", ...await createCodexPiModel({ route: { ...route, provider: "codex" } }) };
+			return { status: "ready", ...await createCodexPiModel({ route: { ...route, provider: "codex" }, ...options }) };
 		} catch {
 			return unavailable("无法启动 Codex CLI 的工作台工具回合。");
 		}

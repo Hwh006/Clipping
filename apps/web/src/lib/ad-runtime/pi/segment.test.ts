@@ -39,7 +39,7 @@ async function fixture({ steps, segmentId = "A", prior, usedSources, v33 = false
 	faux.setResponses(steps);
 	const ready = { status: "ready" as const, ...(codex ? await createCodexPiModel({
 		route: { provider: "codex", chatModel: "fixture", revision: "fixture", mediaModel: "fixture", legacyMedia: false },
-		invoke: codex,
+		invoke: codex, requireActiveTool: true,
 	}) : { model: faux.getModel(), modelRuntime }) };
 	const sources = Array.from({ length: Math.min(hits - 1, 12) }, (_, i) => ({
 		...crab, assetId: "extra-" + i, ranges: Array.from({ length: Math.floor((hits - 1) / 12) +
@@ -174,9 +174,13 @@ test("AC33-01 a second target starts with only its own search and can reuse the 
 test("AC33-02 invalid Codex response after 19 hits consumes one model round and leaves the original query usable", async () => {
 	const declarations: string[][] = [];
 	let correction = "";
-	const out = await fixture({ v33: true, hits: 19, steps: [], codex: async ({ prompt }) => {
+	const out = await fixture({ v33: true, hits: 19, steps: [], codex: async ({ prompt, outputSchema }) => {
 		const { active_tools, history } = JSON.parse(prompt);
 		declarations.push(active_tools.map((item: {name: string}) => item.name));
+		const names = declarations.at(-1) ?? [];
+		if (names.length) expect(outputSchema).toMatchObject({ properties: {
+			tool: { type: "string", enum: names }, arguments_json: { type: "string" }, text: { type: "null" },
+		} });
 		const step = declarations.length;
 		if (step === 1) return { tool: "clip_search", arguments_json: JSON.stringify({ terms: ["剪蟹"] }), text: null };
 		if (step === 2) return { tool: "get_frames", arguments_json: "[", text: null };
