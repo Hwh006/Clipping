@@ -636,6 +636,18 @@ async function replay33({ catalog, steps, segment: selectedSegment = singleTarge
 	return { ...receipt, contexts, checkpoints };
 }
 
+test("a mistyped candidate ID is rejected with the exact current source of the cited frames", async () => {
+	const asset = candidate("original-uuid");
+	const picture = pick(asset, [0, 1]);
+	const result = await replay33({ catalog: publication([asset]), steps: [
+		searchWith("剪刀"), read(asset, [1, 2]), cover({ ...picture, assetId: "original-uuld" }), cover(picture),
+	] });
+	const rejection = result.trace.find((step) => step.code === "CANDIDATE_NOT_FOUND");
+	assert.ok(rejection.error.includes(asset.assetId));
+	assert.equal(result.selection.pictures.length, 1);
+	assert.equal(result.selection.pictures[0].source.assetId, asset.assetId);
+});
+
 test("AC33-04 preserves the half-open cut and independently labels source-boundary references", async () => {
 	const asset = { ...candidate("knife"), durationSec: 15,
 		ranges: [{ rangeId: "knife-0", sourceIn: 0, sourceOut: 15, description: "剪刀", tags: [] }] };

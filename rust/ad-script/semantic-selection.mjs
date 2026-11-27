@@ -243,9 +243,16 @@ export async function selectSemanticSegment({
 	const placementDurationSec = window ? window.endSec - window.startSec : null;
 	const estimated = window?.basis === "estimated";
 	const maxPlacementDurationSec = estimated ? (v33 ? 2 * placementDurationSec : null) : placementDurationSec;
-	const currentCandidate = (assetId) => {
+	const currentCandidate = (assetId, evidenceIds) => {
 		const candidate = index?.candidates?.find((item) => item.assetId === assetId);
-		if (!candidate) throw problem("assetId 未匹配当前候选，请使用 context.candidates 中的素材 ID。", "CANDIDATE_NOT_FOUND", { assetId });
+		if (!candidate) {
+			const referenced = (Array.isArray(evidenceIds) ? evidenceIds : []).map((id) => frames.get(id)).filter(Boolean);
+			const sources = (index?.candidates ?? []).filter((item) => referenced.some((frame) => sameSource(frame, item)));
+			const hint = sources.map((item) => item.sourceName + "：" + item.assetId).join("；");
+			const detail = "assetId 未匹配当前候选，请使用 context.candidates 中的素材 ID。" +
+				(hint ? "已引用实帧对应的有效候选为 " + hint + "。请核对后重新提交。" : "");
+			throw problem(detail, "CANDIDATE_NOT_FOUND", { assetId });
+		}
 		return candidate;
 	};
 	const inspectUnused = (source) => {
@@ -793,7 +800,7 @@ export async function selectSemanticSegment({
 							);
 						const review = (source) =>
 							reviewPicture({
-								source: { ...source, publishedRunId: currentCandidate(source?.assetId).publishedRunId },
+								source: { ...source, publishedRunId: currentCandidate(source?.assetId, source?.evidenceIds).publishedRunId },
 								frames, v33,
 								inspect: inspectUnused,
 							});
