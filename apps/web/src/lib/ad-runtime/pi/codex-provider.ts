@@ -30,7 +30,8 @@ const replySchema = {
 	},
 };
 
-function readReply(value: unknown, toolNames: string[]) {
+type CodexReply = { error: string } | { text: string } | { tool: string; args: JsonObject };
+function readReply(value: unknown, toolNames: string[]): CodexReply {
 	const parsed = assistantReply.safeParse(value);
 	if (!parsed.success) return { error: "回复必须含 tool、arguments_json 和 text 三个字段。" } as const;
 	const reply = parsed.data;
