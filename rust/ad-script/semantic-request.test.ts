@@ -1,5 +1,17 @@
 import { expect, test } from "bun:test";
-import { semanticCutRequest, semanticDraftIntent } from "./semantic-request";
+import { preserveSuppliedManuscript, semanticCutRequest, semanticDraftIntent } from "./semantic-request";
+
+test("制作交接保留用户提交的多行原稿，即使改写省略或修改了正文", () => {
+	const copy = "我觉得所有厨房剪刀都应该好好学一学\n它在开合结构上做了弹簧助力\n这样剪食材就轻松多了";
+	const original = "做一条瑞士力康磁吸厨房剪刀的广告，文案:" + copy;
+	const instruction = "制作一条瑞士力康磁吸厨房剪刀的广告";
+	for (const rewritten of [instruction, instruction + "，文案：模型缩写的版本"]) {
+		expect(semanticCutRequest(preserveSuppliedManuscript(rewritten, original))).toEqual({
+			instruction: semanticCutRequest(rewritten).instruction, copy, generate: true,
+		});
+	}
+	expect(preserveSuppliedManuscript(instruction, "做一条厨房剪刀广告")).toBe(instruction);
+});
 
 test("distinguishes drafting alone from drafting and cutting", () => {
 	expect(semanticDraftIntent("请帮我写一份厨房剪刀广告文案")).toBe("draft-only");

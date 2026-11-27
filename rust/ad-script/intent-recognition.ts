@@ -252,8 +252,13 @@ export function recognizeIntentByRules(
 	projects: ProjectChoice[],
 	originalQuery = rewrittenQuery,
 ): RuleRecognition | undefined {
-	if (rewrittenQuery !== originalQuery) return;
-	const message = originalQuery;
+	const intent = matchIntentByRules(rewrittenQuery, projects);
+	if (!intent) return;
+	if (rewrittenQuery !== originalQuery && matchIntentByRules(originalQuery, projects) !== intent) return;
+	return recognizedIntent(intent, originalQuery, rewrittenQuery);
+}
+
+function matchIntentByRules(message: string, projects: ProjectChoice[]): Intent | undefined {
 	const parsed = semanticCutRequest(message);
 	const instruction = parsed.instruction;
 	// A trailing production command can also follow another request rather than pasted copy.
@@ -264,22 +269,22 @@ export function recognizeIntentByRules(
 
 	if (scopedInstruction !== instruction.trim()) {
 		if (semanticCutRequest(scopedInstruction).generate || requestsCurrentCut(scopedInstruction))
-			return recognizedIntent("script_generate", message);
+			return "script_generate";
 	}
 	if (!asksForExplanation(visible) && explicitProjectCreate.test(instruction.trim()) && !/(?:怎么|如何|为何|为什么|[吗么呢？?]$)/.test(visible))
-		return recognizedIntent("project_create", message);
-	if (isProjectNavigationOnly(instruction, projects)) return recognizedIntent("fallback", message);
-	if (parsed.generate || requestsCurrentCut(instruction)) return recognizedIntent("script_generate", message);
-	if (parsed.copy !== undefined && !instruction) return recognizedIntent("fallback", message);
+		return "project_create";
+	if (isProjectNavigationOnly(instruction, projects)) return "fallback";
+	if (parsed.generate || requestsCurrentCut(instruction)) return "script_generate";
+	if (parsed.copy !== undefined && !instruction) return "fallback";
 
 	const edit = semanticEditRequest(instruction);
 	if ((edit && "preview" in edit && edit.preview) || previewTimelineRequest(instruction)) return;
-	if (edit) return recognizedIntent(edit.kind === "sources" ? "fallback" : "script_adjust", message);
+	if (edit) return edit.kind === "sources" ? "fallback" : "script_adjust";
 	if (timelineRequest(instruction) || requestsShotDeletion(instruction) || confirmsSemanticEdit(instruction))
-		return recognizedIntent("script_adjust", message);
+		return "script_adjust";
 	const fixed = fixedChatPlan(instruction);
-	if (fixed) return recognizedIntent(fixed.action === "amend" ? "script_adjust" : "fallback", message);
-	if (asksForExplanation(instruction)) return recognizedIntent("fallback", message);
+	if (fixed) return fixed.action === "amend" ? "script_adjust" : "fallback";
+	if (asksForExplanation(instruction)) return "fallback";
 }
 
 export function recognizedIntent(intent: Intent, message: string, rewrittenRequest = message): RuleRecognition {

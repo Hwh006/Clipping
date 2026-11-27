@@ -1,8 +1,8 @@
 "use client";
 
 import { previewCaptionUrl } from "@/lib/ad-script/preview-caption";
-import { aiRequestHeaders, bindAiOperation, AI_PROVIDER_EVENT, openAiSettings, saveAiSettings, useAiSettings, type AiProvider } from "@/lib/ad-runtime/ai-settings-client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { aiRequestHeaders, bindAiOperation, openAiSettings, saveAiSettings, useAiSettings, type AiProvider } from "@/lib/ad-runtime/ai-settings-client";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
 	ArrowUp,
@@ -10,13 +10,10 @@ import {
 	Check,
 	ChevronRight,
 	CircleAlert,
-	FileText,
 	Film,
 	History,
 	LoaderCircle,
 	MessageSquare,
-	Camera,
-	Paperclip,
 	PanelRightClose,
 	PanelRightOpen,
 	Plus,
@@ -31,7 +28,7 @@ import {
 import { useContainerSize } from "@/hooks/use-container-size";
 import { Button } from "@/components/ui/button";
 import { useOverlayOpenChange } from "@/components/ui/use-overlay-open-change";
-import { requestsCurrentCut, type AdCatalog, type PendingAdBrief } from "@/lib/ad-script";
+import { requestsCurrentCut, type PendingAdBrief } from "@/lib/ad-script";
 import type { PendingProjectChoice, ProjectReply } from "./project-chat";
 import { bindCreatedProduction, chooseProduction, productionTarget, type ProductionBinding } from "../../../../../../rust/ad-script/production";
 import { planPiProjectBatch } from "../../../../../../rust/ad-script/pi-project-batch";
@@ -39,7 +36,7 @@ import { intentDispatchGate, planIntentDispatch, type IntentDispatchReceipt, typ
 import { visualDispatchCondition } from "../../../../../../rust/ad-script/visual-dispatch-condition";
 import { SemanticPictureEditError } from "../../../../../../rust/ad-script/semantic-picture-edit";
 import { projectReferencesInText, verifiedProjectReferences } from "../../../../../../rust/ad-script/project-references";
-import { semanticCutRequest } from "../../../../../../rust/ad-script/semantic-request";
+import { preserveSuppliedManuscript, semanticCutRequest } from "../../../../../../rust/ad-script/semantic-request";
 import { suppliedCopyReply } from "../../../../../../rust/ad-script/production-request";
 import { declinedCopy } from "../../../../../../rust/ad-script/copy";
 import { parseQueryRewrite, recentQueryTurns, resumeQuery, type QueryRewriteInput, type QueryRewriteResult } from "../../../../../../rust/ad-script/query-rewrite";
@@ -74,7 +71,6 @@ import {
 	type WaitingSlot,
 } from "@/lib/ad-script/conversation";
 import { RuntimeEvents } from "./runtime-events";
-import { imageDataUrl } from "@/media/image-data-url";
 import { readDraftCheckpoint, pauseTurn, pausedAt, continueTurn } from "@/lib/ad-runtime/storage";
 import { loadProjectQueue } from "./project-queue";
 import { readSemanticRun, type SemanticCard } from "./semantic-ledger";
@@ -107,9 +103,6 @@ interface ChatImage {
 	dataUrl: string;
 	name: string;
 }
-type DraftFile =
-	| { kind: "image"; name: string; dataUrl: string }
-	| { kind: "script"; name: string; content: string };
 interface ChatMessage extends Reply {
 	projectBatch?: { message: string; order: number; parent: string; intent: "fallback" | "script_generate" };
 	queryTask?: { parentId: string; task: IntentDispatchTask; receipt?: IntentDispatchReceipt; openProject?: boolean; issued?: boolean };
@@ -222,8 +215,6 @@ export interface ChatTurn {
 }
 export interface ChatSidebarProps {
 	projectId: string;
-	engine: "local" | "codex";
-	onEngine: (v: "local" | "codex") => void;
 	busy: boolean;
 	status: string;
 	onStop: () => void;
@@ -231,16 +222,15 @@ export interface ChatSidebarProps {
 	onResume: (input: {
 		sourceId: string;
 		sourceProjectId: string;
+		reportStatus: (detail: string) => void;
 		approvalEventId?: string;
 		relaxDuration?: boolean;
 		chatId: string;
 		signal: AbortSignal;
 	}) => Promise<Reply | undefined>;
-	captureFrame?: () => Promise<string>;
 	onOpenSemantic: (card: SemanticCard) => void;
 	collapsed: boolean;
 	onFold: (value: boolean) => void;
-	catalog: AdCatalog;
 }
 
 // A read/modify/write in one IndexedDB transaction preserves replies when
@@ -392,12 +382,6 @@ function setPreference({ key, value }: { key: string; value: string }) {
 	}
 }
 
-async function thumbnail(blob: Blob): Promise<string> {
-	if (blob.type !== "image/jpeg" && blob.type !== "image/png")
-		throw new Error("参考图支持 JPEG 和 PNG。");
-	return imageDataUrl(blob);
-}
-
 export function ChatSidebar(props: ChatSidebarProps) {
 	return <ProjectChat key={props.projectId} {...props} />;
 }
@@ -457,9 +441,6 @@ function QueueRecovery({
 
 function ProjectChat({
 	projectId,
-	catalog,
-	engine,
-	onEngine,
 	busy,
 	status,
 	onSend,
@@ -468,17 +449,11 @@ function ProjectChat({
 	onOpenSemantic,
 	collapsed,
 	onFold,
-	captureFrame,
 }: ChatSidebarProps) {
 	const editor = useEditor();
 	const router = useRouter();
 	const aiSettings = useAiSettings((state) => state.settings);
 	const [switchingService, setSwitchingService] = useState(false);
-	useEffect(() => {
-		const useModel = () => onEngine("codex");
-		window.addEventListener(AI_PROVIDER_EVENT, useModel);
-		return () => window.removeEventListener(AI_PROVIDER_EVENT, useModel);
-	}, [onEngine]);
 	const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
 	const refreshProjects = useCallback(
 		() =>
@@ -516,10 +491,6 @@ function ProjectChat({
 		};
 	}, [live]);
 	const [media, setMedia] = useState<ClipLink | null>(null);
-	const [files, setFiles] = useState<DraftFile[]>([]);
-	const [loadingFiles, setLoadingFiles] = useState(false);
-	const filePicker = useRef<HTMLInputElement>(null);
-	const preparing = useRef(false);
 	const automaticRecoveries = useRef(new Set<string>());
 	const controllers = useRef(new Map<string, {
 		controller: AbortController; sourceId: string; chatId: string; productionId?: string;
@@ -596,28 +567,6 @@ function ProjectChat({
 			if (alive.current) setError(cause instanceof Error ? cause.message : "无法打开任务所属项目。");
 		}
 	}
-	const [foreignCatalog, setForeignCatalog] = useState<{
-		projectId: string;
-		value: AdCatalog;
-	}>();
-	useEffect(() => {
-		if (selectedId === projectId) return;
-		let live = true;
-		void fetchCatalog({ projectId: selectedId })
-			.then((value) => {
-				if (live) setForeignCatalog({ projectId: selectedId, value });
-			})
-			.catch(() => {});
-		return () => {
-			live = false;
-		};
-	}, [selectedId, projectId]);
-	const visibleCatalog =
-		selectedId === projectId
-			? catalog
-			: foreignCatalog?.projectId === selectedId
-				? foreignCatalog.value
-				: undefined;
 	useEffect(() => {
 		if (!current) return;
 		const chat = current;
@@ -683,7 +632,6 @@ function ProjectChat({
 		setMedia(null);
 	}
 	function activate(chat: Chat) {
-		setFiles([]);
 		setActiveId(chat.id);
 		setBlank(chat);
 		setPreference({ key: pref + ":active", value: chat.id });
@@ -697,84 +645,13 @@ function ProjectChat({
 		focusChat(false);
 		onFold(value);
 	}
-	function addReference(value: string) {
-		setText((s) => (s && !s.endsWith(" ") ? s + " " : s) + value + " ");
-		setReferences(false);
-		setSearch("");
-		textarea.current?.focus();
-	}
-	const refs = useMemo(() => {
-		const all = new Map<string, string>();
-		for (const p of visibleCatalog?.products ?? [])
-			for (const s of p.skus)
-				all.set(
-					p.name + " · " + s.name,
-					"@规格「" + p.name + " / " + s.name + "」",
-				);
-		for (const clip of visibleCatalog?.clips ?? []) {
-			all.set(clip.sourceName, "@原片「" + clip.sourceName + "」");
-			for (const tag of clip.tags) all.set(tag, "@标签「" + tag + "」");
-		}
-		const needle = search.trim().toLowerCase();
-		return Array.from(all)
-			.filter(([label]) => label.toLowerCase().includes(needle))
-			.slice(0, 24);
-	}, [visibleCatalog, search]);
-	async function attach(picked?: File[]) {
-		if (preparing.current) return;
-		preparing.current = true;
-		setLoadingFiles(true);
-		setError("");
-		try {
-			const next = [...files];
-			const addImage = async ({ name, blob }: { name: string; blob: Blob }) => {
-				if (next.filter((f) => f.kind === "image").length >= 2)
-					throw new Error("每条消息最多附两张参考图。");
-				const dataUrl = await thumbnail(blob);
-				const total = next.reduce(
-					(n, f) => n + (f.kind === "image" ? f.dataUrl.length : 0),
-					dataUrl.length,
-				);
-				if (total > 3 * 1024 * 1024)
-					throw new Error("两张参考图压缩后总量超过 3 MiB，请减少图片。");
-				next.push({ kind: "image", name, dataUrl });
-			};
-			if (picked) {
-				for (const file of picked) {
-					if (/\.(txt|md)$/i.test(file.name)) {
-						const content = await file.text();
-						if (!content.trim()) throw new Error("脚本文件没有正文。");
-						next.push({ kind: "script", name: file.name, content });
-					} else await addImage({ name: file.name, blob: file });
-				}
-			} else if (captureFrame) {
-				const frame = await captureFrame();
-				if (!/^data:image\/(png|jpeg);base64,/i.test(frame))
-					throw new Error("未能获取可用的当前画面。");
-				await addImage({
-					name: "当前画面.jpg",
-					blob: await (await fetch(frame)).blob(),
-				});
-			}
-			if (alive.current) setFiles(next);
-		} catch (e) {
-			if (alive.current)
-				setError(e instanceof Error ? e.message : "附件读取失败。");
-		} finally {
-			preparing.current = false;
-			if (alive.current) setLoadingFiles(false);
-		}
-	}
-	const hasImages = files.some((f) => f.kind === "image");
-	async function chooseAiService(provider: AiProvider | "local") {
-		if (provider === "local") return onEngine("local");
-		if (provider === aiSettings?.provider) return onEngine("codex");
+	async function chooseAiService(provider: AiProvider) {
+		if (provider === aiSettings?.provider) return;
 		if (provider === "deepseek" && !aiSettings?.deepseekSource) return openAiSettings(true);
 		setSwitchingService(true);
 		setError("");
 		try {
 			await saveAiSettings({ provider });
-			onEngine("codex");
 		} catch (cause) {
 			setError(cause instanceof Error ? cause.message : "切换 AI 服务失败。");
 		} finally {
@@ -784,11 +661,9 @@ function ProjectChat({
 	const canSend =
 		!busy &&
 		!switchingService &&
-		!loadingFiles &&
 		loaded &&
-		(engine === "local" || Boolean(aiSettings)) &&
-		(!!text.trim() || files.length > 0) &&
-		(!hasImages || engine === "codex");
+		Boolean(aiSettings) &&
+		Boolean(text.trim());
 	function sendBatchTurn({
 		chat, item, signal,
 	}: { chat: Chat; item: ChatMessage; signal: AbortSignal }) {
@@ -1014,7 +889,7 @@ function ProjectChat({
 			ordinalReply && waiting?.candidates[Number(ordinalReply[1]) - 1];
 		const choice =
 			selection ??
-			(selected && waiting && !files.length
+			(selected && waiting
 				? { pending: waiting, projectId: selected.id }
 				: undefined);
 		if (
@@ -1024,16 +899,9 @@ function ProjectChat({
 					!waiting?.candidates.some((item) => item.id === choice.projectId)))
 		)
 			return;
-		const attachments = choice || retryRewrite || dispatched ? [] : files;
-		const images = dispatched ? activeChat?.messages.find(({ id }) => id === dispatch?.parentId)?.images ?? []
-			: retrySource?.images ?? attachments.flatMap((f) =>
-			f.kind === "image" ? [{ name: f.name, dataUrl: f.dataUrl }] : [],
-		);
-		const scripts = attachments.flatMap((f) =>
-			f.kind === "script"
-				? ["【附带脚本原文 · " + f.name + "】\n" + f.content]
-				: [],
-		);
+		const images = dispatched
+			? activeChat?.messages.find(({ id }) => id === dispatch?.parentId)?.images ?? []
+			: retrySource?.images ?? [];
 		const input = dispatch?.task.user_request ?? retrySource?.text ??
 			(
 			selection?.projectId === "cancel"
@@ -1048,8 +916,7 @@ function ProjectChat({
 							"（" +
 							selection.projectId +
 							"）"
-						: [text.trim() ? text : "", ...scripts].filter(Boolean).join("\n\n") ||
-							(images.length ? "请查看本轮附带的参考图。" : "")
+						: text
 			);
 		if (
 			(!dispatched && (selection || slotSelection || retryRewrite ? busy || !loaded || !!live : !canSend)) ||
@@ -1087,7 +954,7 @@ function ProjectChat({
 				...saved, title: saved.messages.length ? saved.title : input.slice(0, 48),
 				messages: [...saved.messages, {
 					id: messageId, projectId: selectedId, runId, intent, role: "user", text: input, rawText: text,
-					state: "done", ...(images.length ? { images } : {}),
+					state: "done",
 				}, { id: pendingId, projectId: selectedId, runId, intent, sourceMessageId,
 					role: "assistant", text: "", state: "running" }],
 			}) });
@@ -1148,17 +1015,16 @@ function ProjectChat({
 				rewriteInput.business_context = { ...rewriteInput.business_context, project_references: refs };
 				originalQuery = rewriteInput.query;
 				queryContext = rewriteInput.business_context;
+				if (refs.length !== trustedProjects.length)
+					throw new Error("引用的项目已不可用，请重新选择项目。");
+				bindAiOperation({ signal, operationId: messageId });
 				await save({ chat, edit: (saved) => ({
 					...saved, messages: saved.messages.map((item) => item.id === pendingId
 						? { ...item, queryTurn: { input: rewriteInput } } : item),
 				}) });
-				setFiles([]);
 				setText("");
 				reportStatus(pendingId, "正在理解请求…");
-				bindAiOperation({ signal, operationId: messageId });
 				try {
-					if (refs.length !== trustedProjects.length)
-						throw new Error("引用的项目已不可用，请重新选择项目。");
 					const response = await fetch("/api/ad-runtime/query-rewrite", {
 						method: "POST", headers: await aiRequestHeaders(signal),
 						body: JSON.stringify(rewriteInput), signal,
@@ -1195,7 +1061,8 @@ function ProjectChat({
 				: chosenIntent?.user_request ?? effectiveInput;
 			const copyReply = base?.slot?.field === "copy" && suppliedCopyReply(input) !== undefined;
 			const selectedReply = choice || slotSelection;
-			const rule = selectedReply || dispatched ? undefined : recognizeIntentByRules(effectiveInput, available, originalQuery);
+			const rule = selectedReply || dispatched ? undefined
+				: recognizeIntentByRules(effectiveInput, available, originalQuery);
 			const directReply =
 				selectedReply || (slotReply && typeof slotReply !== "boolean") ||
 				(copyReply && !originalRequest.instruction.trim()) ||
@@ -1247,7 +1114,12 @@ function ProjectChat({
 			}
 			const executable = dispatched || !chosenIntent
 				? plan?.tasks.find(({ query_task_id }) => query_task_id === plan.execution_order[0]) : undefined;
-			const executionText = dispatched?.visualCondition?.editMessage ?? executable?.rewritten_request ?? requestText;
+			const rewrittenRequest = dispatched?.visualCondition?.editMessage ?? executable?.rewritten_request ?? requestText;
+			const sourceRequest = dispatch?.task.user_request ?? chosenIntent?.user_request ??
+				(tasks.length === 1 ? originalQuery : executable?.user_request ?? primary?.user_request ?? input);
+			const executionText = intent === "script_generate"
+				? preserveSuppliedManuscript(rewrittenRequest, sourceRequest)
+				: rewrittenRequest;
 			let previewOnly = asksForPreview(input, (dispatch?.task ?? executable)?.execution_constraints);
 			const reading = readIntent((resumedProjectIntent && base?.slot?.request) || executionText);
 			if (reading.intent === intent) facts = reading.facts;
@@ -1290,7 +1162,6 @@ function ProjectChat({
 						...items,
 					],
 				}) });
-				setFiles([]);
 				setText("");
 				for (const item of items) {
 					if (runner.signal.aborted) {
@@ -1529,7 +1400,6 @@ function ProjectChat({
 			});
 			sent = true;
 			if (!selection && !dispatched) {
-				setFiles([]);
 				setText("");
 			}
 			setPreference({ key: pref + ":active", value: chat.id });
@@ -1838,7 +1708,7 @@ function ProjectChat({
 		controllers.current.set(message.id, {
 			controller: runner, sourceId: message.sourceMessageId, chatId: chat.id, productionId: message.productionId,
 		});
-		reportStatus(message.id, "");
+		reportStatus(message.id, "正在恢复项目任务…");
 		setError("");
 		try {
 			const sourceId = message.sourceMessageId;
@@ -1850,13 +1720,17 @@ function ProjectChat({
 				return onResume({
 				sourceId,
 				sourceProjectId: message.projectId,
+				reportStatus: (detail) => reportStatus(message.id, detail),
 				approvalEventId,
 				relaxDuration,
 				chatId: chat.id,
 				signal: runner.signal,
 				});
 			});
-			if (reply === null) return;
+			if (reply === null) {
+				if (explicit && alive.current) setError("这条任务已在另一处恢复。");
+				return;
+			}
 			if (!reply) throw new Error("未找到本对话的任务记录。");
 			if (message.projectBatch) {
 				await saveBatchTurn({ chat, item: message, result: reply });
@@ -1902,6 +1776,7 @@ function ProjectChat({
 		} catch (cause) {
 			if (alive.current) {
 				const detail = cause instanceof Error ? cause.message : "无法恢复项目任务。";
+				if (explicit && !runner.signal.aborted) setError(detail);
 				await save({
 					chat,
 					edit: (saved) => ({
@@ -2010,7 +1885,7 @@ function ProjectChat({
 							size="icon"
 							aria-label="新建对话"
 							title="新建对话"
-							disabled={working || !loaded || loadingFiles}
+							disabled={working || !loaded}
 							onClick={() => activate(emptyChat(projectId))}
 						>
 							<Plus />
@@ -2046,7 +1921,7 @@ function ProjectChat({
 									{chats.map((chat) => (
 										<button
 											key={chat.id}
-											disabled={working || loadingFiles}
+											disabled={working}
 											onClick={() => activate(chat)}
 											aria-current={chat.id === activeId ? "true" : undefined}
 										>
@@ -2089,7 +1964,7 @@ function ProjectChat({
 												剪辑 Agent
 											</small>
 										)}
-										{m.state === "running" ? (
+										{m.state === "running" || m.id in activeRuns ? (
 											<p className="ad-chat-run">
 												{m.id in activeRuns ? (
 													<>
@@ -2105,9 +1980,6 @@ function ProjectChat({
 												{m.state === "error" && <CircleAlert size={13} />}{" "}
 												{m.text}
 											</p>
-										)}
-										{m.id in activeRuns && m.state === "running" && (
-											<Button size="sm" variant="ghost" onClick={() => stopRun(m.id)}>停止此任务</Button>
 										)}
 										{m.state === "error" && m.queryTurn && !m.queryTurn.result && m.id === current.messages.at(-1)?.id && (
 											<Button size="sm" variant="outline" disabled={working} onClick={() => void send({ retryRewrite: m })}>
@@ -2369,80 +2241,20 @@ function ProjectChat({
 								{references && (
 									<section
 										className="ad-conversation-menu ad-chat-refs"
-										aria-label="引用项目内容"
+										aria-label="引用项目"
 									>
 										<input
 											value={search}
 											onChange={(e) => setSearch(e.target.value)}
 											aria-label="查找项目引用"
-											placeholder="搜索项目、原片、规格或标签"
+											placeholder="搜索项目"
 										/>
 										<ProjectMentionOptions projects={projects} search={search} onSelect={(project) => {
 											insertProjectReference(project);
 											setReferences(false);
 											setSearch("");
 										}} />
-										{refs.map(([label, ref]) => (
-											<button
-												key={ref}
-												type="button"
-												onClick={() => addReference(ref)}
-											>
-												<AtSign size={13} />
-												<span>{label}</span>
-											</button>
-										))}
-										{!refs.length && !projects.some(({ name }) => name.trim() && name.toLowerCase().includes(search.trim().toLowerCase())) && (
-											<p>没有匹配的项目或素材。</p>
-										)}
 									</section>
-								)}
-								<input
-									ref={filePicker}
-									type="file"
-									hidden
-									multiple
-									accept="image/jpeg,image/png,.txt,.md"
-									aria-label="选择参考图或脚本"
-									onChange={(e) => {
-										const picked = Array.from(e.currentTarget.files ?? []);
-										e.currentTarget.value = "";
-										if (picked.length) void attach(picked);
-									}}
-								/>
-								{files.length > 0 && (
-									<ul className="ad-chat-files">
-										{files.map((f, i) => (
-											<li key={i}>
-												{f.kind === "image" ? (
-													<img src={f.dataUrl} alt={f.name} />
-												) : (
-													<FileText size={15} />
-												)}
-												<span title={f.name}>{f.name}</span>
-												<Button
-													size="icon"
-													variant="ghost"
-													aria-label={"移除附件 " + f.name}
-													disabled={loadingFiles || working}
-													onClick={() =>
-														setFiles((items) => items.filter((_, n) => n !== i))
-													}
-												>
-													<X size={12} />
-												</Button>
-											</li>
-										))}
-									</ul>
-								)}
-								{hasImages && engine === "local" && (
-									<button
-										type="button"
-										className="ad-chat-switch"
-										onClick={() => onEngine("codex")}
-									>
-										切换到模型助手发送参考图
-									</button>
 								)}
 								<textarea
 									ref={textarea}
@@ -2468,30 +2280,8 @@ function ProjectChat({
 									<Button
 										variant="ghost"
 										size="icon"
-										title="添加参考图或脚本"
-										aria-label="添加参考图或脚本"
-										disabled={working || loadingFiles}
-										onClick={() => filePicker.current?.click()}
-									>
-										<Paperclip />
-									</Button>
-									{captureFrame && selectedId === projectId && (
-										<Button
-											variant="ghost"
-											size="icon"
-											title="引用当前画面"
-											aria-label="引用当前画面"
-											disabled={working || loadingFiles}
-											onClick={() => void attach()}
-										>
-											<Camera />
-										</Button>
-									)}
-									<Button
-										variant="ghost"
-										size="icon"
-										title="引用项目内容"
-										aria-label="引用项目内容"
+										title="引用项目"
+										aria-label="引用项目"
 										aria-expanded={references}
 										onClick={() => setReferences((v) => !v)}
 									>
@@ -2499,17 +2289,16 @@ function ProjectChat({
 									</Button>
 									<select
 									aria-label="AI 服务"
-									value={engine === "local" ? "local" : aiSettings?.provider ?? ""}
+									value={aiSettings?.provider ?? ""}
 									disabled={working || switchingService || !aiSettings}
 									onChange={(event) => {
 										const value = event.currentTarget.value;
-										if (value === "codex" || value === "deepseek" || value === "local") void chooseAiService(value);
+										if (value === "codex" || value === "deepseek") void chooseAiService(value);
 									}}
 									>
 									{!aiSettings && <option value="">正在读取 AI 服务…</option>}
 									<option value="codex">Codex</option>
 									<option value="deepseek">DeepSeek</option>
-									<optgroup label="本地对话"><option value="local">本地规则</option></optgroup>
 									</select>
 									{live ? (
 										<Button

@@ -75,6 +75,7 @@ export type PiRunInput = {
 	terminalStage?: string;
 	signal?: AbortSignal;
 	limits?: Partial<PiRunLimits>;
+	pauseActiveTimeoutDuringTools?: boolean;
 	onEvent?: (event: PiRunEvent) => void;
 };
 
@@ -166,7 +167,9 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 		abortSession = session?.abort().catch(() => {});
 	};
 	const cancel = () => stopRun("cancelled");
-	const timer = setTimeout(() => stopRun("timeout"), limits.activeMs);
+	let activeRemainingMs = limits.activeMs;
+	let activeSince = performance.now();
+	let timer = setTimeout(() => stopRun("timeout"), activeRemainingMs);
 	input.signal?.addEventListener("abort", cancel, { once: true });
 	if (input.signal?.aborted) cancel();
 
@@ -189,6 +192,12 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 			used.toolCalls++;
 			inFlight++;
 			try {
+				if (input.pauseActiveTimeoutDuringTools && inFlight === 1) {
+					clearTimeout(timer);
+					activeRemainingMs -= performance.now() - activeSince;
+					if (activeRemainingMs <= 0) stopRun("timeout");
+					else timer = setTimeout(() => stopRun("timeout"), limits.activeMs);
+				}
 				emit({ type: "tool_started", ...call });
 				signal.throwIfAborted();
 				const { images, ...receipt } = await tool.execute({ ...call, args, signal });
@@ -202,6 +211,11 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 				return { content, details: receipt };
 			} finally {
 				inFlight--;
+				if (input.pauseActiveTimeoutDuringTools && inFlight === 0 && !stop.signal.aborted) {
+					clearTimeout(timer);
+					activeSince = performance.now();
+					timer = setTimeout(() => stopRun("timeout"), activeRemainingMs);
+				}
 			}
 		},
 	}));

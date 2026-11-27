@@ -18,8 +18,10 @@ export async function runPiWorkbench({
 }) {
 	const endpoint = "/api/ad-runtime/pi";
 	const configuration = await fetch(endpoint, { cache: "no-store", signal });
-	if (!configuration.ok || (!(await configuration.json()).enabled && !input.resuming))
-		return undefined;
+	if (!configuration.ok) return;
+	const state = await configuration.json();
+	const enabled = input.kind === "production" ? state.productionEnabled ?? state.enabled : state.enabled;
+	if (!enabled && !input.resuming) return;
 	const response = await fetch(endpoint, {
 		method: "POST",
 		headers: await aiRequestHeaders(signal),
@@ -61,7 +63,10 @@ export async function runPiWorkbench({
 					body: JSON.stringify({ token: frame.token, requestId: frame.requestId, context: frame.context, ...reply }),
 					signal,
 				});
-				if (!acknowledgement.ok) throw new Error("Pi 未接受当前工作台回执。");
+				if (!acknowledgement.ok) {
+					const result = await acknowledgement.json().catch(() => null);
+					throw new Error(typeof result?.error === "string" ? result.error : "Pi 未接受当前工作台回执。");
+				}
 			}
 		}
 		throw new Error("Pi 工作台连接中断。");

@@ -443,6 +443,7 @@ async function openLibrary() {
 				prior: past ? JSON.parse(past.receipt) : undefined,
 				checkpoint: (receipt) => saveSemanticSelection.run(...key, inputHash, JSON.stringify(receipt)),
 				search: ({ terms, tags, signal }) => command("clip_search", { ...scope, terms, tags }, projectId, signal),
+				readIndex: ({ signal }) => command("browseClips", scope, projectId, signal),
 				readFrames: ({ asset, times, supplement, window, signal }) => readSelectionFrames({ ...scope,
 					assetId: asset.assetId, publishedRunId: asset.publishedRunId, times, supplement, window }, projectId, signal),
 				inspect: (index, source) => {
@@ -486,7 +487,7 @@ async function openLibrary() {
 			const profile = await media.execute(library, "getMediaProfile", {}, { aiProfile });
 			return verified.select(editorProject, body, signal, profile);
 		}
-		const segmentRequest = body.protocol === "v3.2" && (name === "clip_search" || name === "get_frames");
+		const segmentRequest = body.protocol === "v3.2" && ["clip_search", "get_frames", "browseClips"].includes(name);
 		if (segmentRequest) {
 			if (![editorProject, body.taskId, body.skuId].every((value) => typeof value === "string" && value.trim()))
 				throw error("查片或取帧需要当前项目、制作任务和商品规格。", 422);
@@ -498,7 +499,8 @@ async function openLibrary() {
 				body = { ...body, assetId: body.assetId.trim(), publishedRunId: body.publishedRunId.trim() };
 			}
 		}
-		if (name === "clip_search") body = { ...body, targetSkuId: body.skuId ?? body.targetSkuId };
+		if (name === "clip_search" || (name === "browseClips" && segmentRequest))
+			body = { ...body, targetSkuId: body.skuId ?? body.targetSkuId };
 		if (name === "asset_get") return command("getAsset", body, editorProject);
 		if (name === "asset_list")
 			return command("listAssets", body, editorProject);
@@ -628,7 +630,7 @@ async function openLibrary() {
 					excluded,
 				);
 				selectionWrites.complete(query, response);
-				if (name === "clip_search")
+				if (name === "clip_search" || segmentRequest)
 					return {
 						...response,
 						...(segmentRequest && { candidates: rankSegmentCandidates(response.candidates ?? [], terms, tags) }),

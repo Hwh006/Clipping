@@ -17,10 +17,19 @@ const copy = "剪蟹后放回刀套。";
 const fingerprint = "f".repeat(64);
 const settings = { provider: "deepseek", revision: "fixture", chatModel: "fixture", mediaModel: "fixture", deepseekSource: "saved" };
 const mediaSource = { clipId: "fixture-clip", assetId: "fixture-asset", sourceFingerprint: "fixture-source", sourceName: "fixture-scissors.mp4", skuId, publishedRunId: "fixture-index", sourceIn: 0.5, sourceOut: 2.25 };
-const stages = ["manuscript", "analysis", "selection", "assembly", "generate", "delivered"];
-const names = ["adopt_manuscript", "analyze_manuscript", "select_semantic_segment", "assemble_timeline", "timeline_generate"];
+const initialTools = [
+	["adopt_manuscript", "manuscript", "analysis"],
+	["analyze_manuscript", "analysis", "selection"],
+	["select_semantic_segment", "selection", "assembly"],
+	["assemble_timeline", "assembly", "selection"],
+	["select_semantic_segment", "selection", "assembly"],
+	["assemble_timeline", "assembly", "generate"],
+];
 const receipts = [];
 const calls = [];
+const attempts = [];
+const firstSelection = Promise.withResolvers();
+let productionEnabled = false;
 let rejectedBeforeAdoption;
 let capturedContext;
 let commands;
@@ -49,38 +58,51 @@ await page.route("**/api/ad-runtime/intent", (route) => {
 });
 await page.route("**/api/ad-runtime/pi", (route) => {
 	const request = route.request();
-	if (request.method() === "GET") return route.fulfill({ json: { enabled: true } });
+	if (request.method() === "GET") return route.fulfill({ json: { enabled: true, productionEnabled } });
 	const payload = request.postDataJSON();
 	if (request.method() === "PUT") {
-		if (!rejectedBeforeAdoption) {
-			assert.equal(payload.requestId, commands[0].requestId);
+		const command = commands.find(({ requestId }) => requestId === payload.requestId);
+		assert.ok(command);
+		if (command.callId === "early-generate") {
 			assert.equal(payload.status, "retryable");
 			assert.match(payload.value, /只接受 adopt_manuscript/);
 			assert.deepEqual(calls, []);
 			rejectedBeforeAdoption = payload.value;
 			return route.fulfill({ status: 204 });
 		}
-		const command = commands[receipts.length + 1];
 		assert.equal(payload.token, command.token);
 		assert.equal(payload.requestId, command.requestId);
 		assert.deepEqual(payload.context, capturedContext);
 		assert.equal(payload.status, "completed", JSON.stringify(payload));
-		assert.equal(payload.nextStage, stages[receipts.length + 1]);
+		assert.equal(payload.nextStage, command.expectedNextStage);
+		if (command.name === "assemble_timeline" && command.expectedNextStage === "selection")
+			assert.match(payload.value.repair.reason, /缺少连续画面/);
 		receipts.push({ tool: command.name, status: payload.status, nextStage: payload.nextStage, value: payload.value });
 		return route.fulfill({ status: 204 });
 	}
+	assert.equal(productionEnabled, true);
 	assert.equal(payload.kind, "production");
-	assert.equal(payload.initialStage, "manuscript");
 	assert.equal(request.headers()["x-opencut-ai-operation"], "fixture");
 	assert.ok(payload.context.productionId && payload.context.taskId && payload.context.runId);
+	const resuming = attempts.length === 1;
+	assert.equal(payload.resuming, resuming);
+	assert.equal(payload.initialStage, resuming ? "generate" : "manuscript");
+	if (resuming) {
+		for (const key of ["projectId", "conversationId", "productionId", "taskId", "runId"])
+			assert.equal(payload.context[key], capturedContext[key]);
+		assert.ok(payload.context.sequence > capturedContext.sequence);
+	}
+	attempts.push(payload);
 	capturedContext = payload.context;
 	const token = randomUUID();
-	commands = ["timeline_generate", ...names].map((name, index) => ({
-		type: "tool", name, stage: index === 0 ? "generate" : stages[index - 1], args: {}, token,
-		requestId: randomUUID(), callId: `fixture-call-${index}`, context: capturedContext,
+	const steps = resuming ? [["timeline_generate", "generate", "delivered"]]
+		: [["timeline_generate", "generate"], ...initialTools];
+	commands = steps.map(([name, stage, expectedNextStage], index) => ({
+		type: "tool", name, stage, expectedNextStage, args: {}, token,
+		requestId: randomUUID(), callId: !resuming && index === 0 ? "early-generate" : randomUUID(), context: capturedContext,
 	}));
 	return route.fulfill({ contentType: "application/x-ndjson", body:
-		[...commands, { type: "done", text: "完成", reason: "complete", calls: commands.length }]
+		[...commands, { type: "done", text: resuming ? "完成" : "尚未执行生成", reason: resuming ? "complete" : "incomplete", calls: commands.length }]
 			.map((frame) => JSON.stringify(frame) + "\n").join(""),
 	});
 });
@@ -106,18 +128,21 @@ await page.route("**/api/ad-runtime/semantic", (route) => {
 	assert.equal(input.selections[0].pictures[0].source.sourceIn, mediaSource.sourceIn);
 	return route.fulfill({ json: { skill: { name: "clip-selection", version: "18" }, captions: [{ segmentId: "fixture-segment", ranges: [{ start: 0, end: copy.length }] }] } });
 });
-await page.route("**/api/ad-runtime/pi/segment", (route) => {
+await page.route("**/api/ad-runtime/pi/segment", async (route) => {
 	const { projectId, input, expectedSkillFingerprint } = route.request().postDataJSON();
 	assert.equal(projectId, capturedContext.projectId);
 	assert.equal(input.taskId, capturedContext.taskId);
-	assert.equal(expectedSkillFingerprint, undefined);
-	calls.push("N4");
+	assert.equal(expectedSkillFingerprint, input.repair ? fingerprint : undefined);
+	if (input.repair) assert.match(input.repair.reason, /缺少连续画面/);
+	calls.push(input.repair ? "N4-repair" : "N4");
+	if (!input.repair) await firstSelection.promise;
 	return route.fulfill({ json: {
 		skillVersion: "18", skillFingerprint: fingerprint, trace: [], pi: { reason: "complete", events: [] },
 		selection: { projectId, taskId: input.taskId, copyRevision: input.copyRevision, segmentId: input.segment.id, criteriaRevision: input.segment.criteriaRevision,
 			publishRevision: "fixture-publication", coverage: [{ targetId: "fixture-target", status: "covered", pictureIds: ["fixture-picture"] }],
-			pictures: [{ id: "fixture-picture", source: mediaSource, description: "剪蟹和收起刀具", reason: "固定回执实帧索引", targetIds: ["fixture-target"],
-				evidence: [0.75, 1.5].map((frameAtSec, index) => ({ id: index + 1, assetId: mediaSource.assetId, publishedRunId: mediaSource.publishedRunId, frameAtSec, requestedAtSec: frameAtSec, frameRef: `fixture-frame-${index}` })),
+			pictures: [{ id: "fixture-picture", source: input.repair ? mediaSource : { ...mediaSource, sourceOut: 1.25 },
+				description: "剪蟹和收起刀具", reason: "固定回执实帧索引", targetIds: ["fixture-target"],
+				evidence: (input.repair ? [0.75, 1.5] : [0.75, 1.05]).map((frameAtSec, index) => ({ id: index + 1, assetId: mediaSource.assetId, publishedRunId: mediaSource.publishedRunId, frameAtSec, requestedAtSec: frameAtSec, frameRef: `fixture-frame-${index}` })),
 			}],
 		},
 	} });
@@ -140,6 +165,27 @@ await page.route("**/api/ad-library/**", (route) => {
 	return route.fulfill({ json: action === "listProducts" ? [] : { assets: [] } });
 });
 
+const readProductionState = (projectId) => page.evaluate(async (id) => {
+	const read = (database, store, select) => new Promise((resolve, reject) => {
+		const open = indexedDB.open(database);
+		open.onerror = () => reject(open.error);
+		open.onsuccess = () => {
+			const db = open.result;
+			const request = select(db.transaction(store).objectStore(store));
+			request.onerror = () => { db.close(); reject(request.error); };
+			request.onsuccess = () => { db.close(); resolve(request.result); };
+		};
+	});
+	const [writes, project] = await Promise.all([
+		read("opencut-ad-storyboards", "storyboardWrites", (store) => store.getAll()),
+		read("video-editor-projects", "projects", (store) => store.get(id)),
+	]);
+	return {
+		versions: writes.filter((entry) => entry.format === "semantic-cut-v1"),
+		scenes: project.scenes.map(({ id: sceneId }) => sceneId),
+	};
+}, projectId);
+
 try {
 	await page.goto(origin + "/projects", { waitUntil: "domcontentloaded" });
 	await page.getByRole("button", { name: "创建第一个项目" }).click();
@@ -150,32 +196,38 @@ try {
 	await field.press("Enter");
 	await page.getByText(/采用稿已保存/).waitFor();
 	assert.deepEqual(calls, []);
+	const projectId = new URL(page.url()).pathname.split("/").at(-1);
 	await field.fill("用这段文案生成视频，商品是厨房剪刀。");
 	await field.press("Enter");
+	await page.getByLabel("对话消息").getByText(/制作 Agent 暂不可用/).waitFor({ timeout: 20000 });
+	const recovery = page.getByRole("button", { name: "恢复项目任务", exact: true });
+	const before = await readProductionState(projectId);
+	assert.deepEqual(before.versions, []);
+	assert.deepEqual(calls, [], "An unavailable production Agent must not adopt a copy or begin analysis.");
+	assert.deepEqual(attempts, []);
+	productionEnabled = true;
+	await recovery.click();
+	await page.getByText("正在核对第 1/1 段画面…", { exact: true }).waitFor();
+	firstSelection.resolve();
+	await page.getByText(/Pi 制作运行已停止（incomplete）/).first().waitFor({ timeout: 20000 });
+	const assembled = await readProductionState(projectId);
+	assert.deepEqual(assembled, before, "A verified assembly receipt alone must not persist a timeline or open a new scene.");
+	assert.deepEqual(receipts.map(({ tool }) => tool), initialTools.map(([tool]) => tool));
+	await recovery.click();
 	const card = page.getByRole("button", { name: "查看视频 V1" });
 	await card.waitFor({ timeout: 20000 });
-	assert.deepEqual(calls, ["manuscript", "analyze", "N4", "captions"]);
+	assert.deepEqual(calls, ["manuscript", "analyze", "N4", "captions", "N4-repair"]);
 	assert.ok(rejectedBeforeAdoption);
-	assert.deepEqual(receipts.map(({ tool }) => tool), names);
+	assert.deepEqual(receipts.map(({ tool }) => tool), [...initialTools.map(([tool]) => tool), "timeline_generate"]);
 	await page.reload({ waitUntil: "domcontentloaded" });
 	await card.waitFor();
 	assert.equal(await card.count(), 1);
 	await card.click();
 	const dialog = page.getByRole("dialog", { name: /视频 V1/ });
 	await dialog.getByText(/fixture-scissors\.mp4 · 原片 0\.5–2\.25 秒 · 成片 0–1\.75 秒/).waitFor();
-	const versions = await page.evaluate(() => new Promise((resolve, reject) => {
-		const open = indexedDB.open("opencut-ad-storyboards");
-		open.onerror = () => reject(open.error);
-		open.onsuccess = () => {
-			const access = open.result.transaction("storyboardWrites").objectStore("storyboardWrites").getAll();
-			access.onerror = () => reject(access.error);
-			access.onsuccess = () => {
-				open.result.close();
-				resolve(access.result.filter((entry) => entry.format === "semantic-cut-v1"));
-			};
-		};
-	}));
+	const { versions, scenes } = await readProductionState(projectId);
 	assert.equal(versions.length, 1);
+	assert.equal(scenes.length, before.scenes.length + 1);
 	const [version] = versions;
 	assert.equal(version.arrangement.copy.text, copy);
 	assert.equal(version.number, 1);
@@ -188,11 +240,13 @@ try {
 	const adjustment = await checkPiWorkbenchAdjustment({ page, version, context: capturedContext, mediaSource, file, product });
 	console.log(JSON.stringify({ projectId: capturedContext.projectId, taskId: capturedContext.taskId, productionId: capturedContext.productionId,
 		operationId: capturedContext.runId, versions: versions.length, revision: version.revision, sceneId: version.sceneId,
-		rejectedBeforeAdoption, receipts, calls, adjustment }));
+		rejectedBeforeAdoption, noWritesWithoutGenerate: true, attempts: attempts.map(({ initialStage }) => initialStage),
+		receipts, calls, adjustment }));
 } catch (error) {
 	console.error((await page.locator("body").innerText()).slice(-4500));
 	throw error;
 } finally {
+	firstSelection.resolve();
 	await page.context().close();
 	await browser.close();
 }

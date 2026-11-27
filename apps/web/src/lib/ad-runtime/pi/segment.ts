@@ -13,6 +13,7 @@ type HostRequest = {
 	context: Record<string, unknown> & {
 		images: Array<{ id: number }>;
 		feedback: string;
+		toolError?: { code: string; detail: string };
 		placementReview?: unknown;
 	};
 	frames: Array<{ bytes: Uint8Array; mimeType: string }>;
@@ -39,11 +40,16 @@ type EngineStep = {
 type EngineEvent = EngineStep | { kind: "result"; result: HostResult } | { kind: "failure"; error: unknown };
 
 const text = (maxLength: number) => Type.String({ maxLength });
+const decisionNotes = {
+	observation: Type.Optional(text(500)),
+	gap: Type.Optional(text(500)),
+	nextCheck: Type.Optional(text(500)),
+};
 const candidate = Type.Object({
 	assetId: text(256), sourceIn: Type.Number(), sourceOut: Type.Number(), reason: text(500),
 }, { additionalProperties: false });
 const picture = Type.Object({
-	assetId: text(256), publishedRunId: text(256), sourceIn: Type.Number(), sourceOut: Type.Number(),
+	assetId: text(256), sourceIn: Type.Number(), sourceOut: Type.Number(),
 	description: text(1600), reason: text(1600), evidenceIds: Type.Array(Type.Integer(), { minItems: 2, maxItems: 32 }),
 	startOffsetSec: Type.Optional(Type.Union([Type.Null(), Type.Number()])),
 }, { additionalProperties: false });
@@ -51,9 +57,9 @@ const toolSpecs = [
 	{
 		name: "clip_search",
 		label: "查找来源片段",
-		description: "按本段目标补查当前规格的候选索引。只提供可见线索，宿主保留项目、任务、商品和索引范围。",
+		description: "先按当前目标查询候选；证据不足时按新的可见线索继续查。项目、任务、商品和索引范围由工作台绑定。",
 		stages: ["evidence"],
-		parameters: Type.Object({ terms: Type.Array(text(100), { maxItems: 12 }) }, { additionalProperties: false }),
+		parameters: Type.Object({ terms: Type.Array(text(100), { maxItems: 12 }), ...decisionNotes }, { additionalProperties: false }),
 	},
 	{
 		name: "get_frames",
@@ -61,8 +67,8 @@ const toolSpecs = [
 		description: "从当前候选原片读取 1–4 个源时码的实际帧。补帧只能先粗读同一原片，再在已授权的范围内加密。",
 		stages: ["evidence"],
 		parameters: Type.Object({
-			assetId: text(256), publishedRunId: text(256), times: Type.Array(Type.Number(), { minItems: 1, maxItems: 4 }),
-			supplement: Type.Boolean(),
+			assetId: text(256), times: Type.Array(Type.Number()),
+			supplement: Type.Boolean(), ...decisionNotes,
 		}, { additionalProperties: false }),
 	},
 	{
@@ -71,9 +77,10 @@ const toolSpecs = [
 		description: "提交当前目标的采用区间、画面变化和实帧编号。只有实际覆盖、合法部分覆盖或核对后确定缺片才能通过。",
 		stages: ["evidence", "placement_review"],
 		parameters: Type.Object({
-			outcome: Type.Union([Type.Literal("covered"), Type.Literal("partial"), Type.Literal("missing")]),
+			outcome: Type.Union([Type.Literal("covered"), Type.Literal("partial"), Type.Literal("missing"), Type.Literal("blocked")]),
 			detail: text(1600), pictures: Type.Array(picture, { maxItems: 8 }),
 			candidateDecisions: Type.Optional(Type.Array(candidate, { maxItems: 24 })),
+			...decisionNotes,
 		}, { additionalProperties: false }),
 	},
 ] as const;
@@ -147,7 +154,7 @@ export async function drivePiSegment({ run, ready, signal }: { run: DriveSelecti
 					const nextStage = stageFor(event.request);
 					const images = newImages(event.request);
 					return {
-						status: stage === nextStage && event.request.context.feedback ? "retryable" : "completed",
+					status: stage === nextStage && event.request.context.toolError ? "retryable" : "completed",
 						...(stage !== nextStage && { nextStage }),
 						value: {
 							...event.request.context,
@@ -168,7 +175,7 @@ export async function drivePiSegment({ run, ready, signal }: { run: DriveSelecti
 			model: ready.model, modelRuntime: ready.modelRuntime, signal: live,
 			systemPrompt: initialInstructions + "\n每次只调用一个声明的业务工具，对照回执结果再决定下一步。使用工具参数表达原规则中的 action，不要用正文输出 JSON。回执 newImageIds 按本次图像顺序对应实际实帧，先前图像留在上下文中。仅收到完成回执后结束。",
 			message: JSON.stringify(first.request.context), images: newImages(first.request),
-			tools, initialStage: stageFor(first.request),
+			tools, initialStage: stageFor(first.request), terminalStage: "resolved",
 			limits: { modelRounds: 25, toolCalls: 24, concurrency: 1, maxCost: 25 },
 			onEvent(event) {
 				if (event.type === "model_request") actionTaken = false;

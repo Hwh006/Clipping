@@ -1,7 +1,10 @@
 import { expect, test } from "bun:test";
+import { setTimeout as delay } from "node:timers/promises";
 import type { Message } from "@earendil-works/pi-ai";
 import { Type } from "@earendil-works/pi-ai";
+import { createCodexPiModel } from "./codex-provider";
 import { createDeepSeekPiModel, resolvePiModel } from "./model-provider";
+import { runOpenCutPi, type PiBusinessTool } from "./session";
 
 function stubFetch(handler: (...args: Parameters<typeof fetch>) => Promise<Response>): typeof fetch {
 	return Object.assign(handler, { preconnect: () => {} });
@@ -73,12 +76,117 @@ test("DeepSeek errors do not leak remote payloads or cause hidden provider retri
 	expect(requests).toBe(1);
 });
 
-test("Codex and unconfigured DeepSeek explicitly select the existing executor", async () => {
+test("Codex has an Agent model route; unconfigured DeepSeek is unavailable", async () => {
 	const route = { revision: "fixture", mediaModel: "fixture", legacyMedia: false };
-	for (const provider of ["codex", "deepseek"] as const) {
-		expect(await resolvePiModel({ ...route, provider })).toMatchObject({
-			status: "unavailable", provider, fallback: "semantic", reason: expect.any(String),
-		});
-	}
+	expect(await resolvePiModel({ ...route, provider: "codex" })).toMatchObject({
+		status: "ready", model: { id: "cli-default" },
+	});
+	expect(await resolvePiModel({ ...route, provider: "deepseek" })).toMatchObject({
+		status: "unavailable", provider: "deepseek", reason: expect.any(String),
+	});
 	await expect(createDeepSeekPiModel({ modelId: "deepseek-v4-pro", key: "fixture-key" })).rejects.toThrow("图像通道");
+});
+
+test("production keeps receiving completed host tools after total tool waiting exceeds its active budget", async () => {
+	const route = { provider: "codex", chatModel: "fixture", revision: "fixture", mediaModel: "fixture", legacyMedia: false } as const;
+	let requests = 0;
+	const { model, modelRuntime } = await createCodexPiModel({
+		route,
+		invoke: async () => ++requests <= 2
+			? { tool: "select_semantic_segment", arguments_json: "{}", text: null }
+			: { tool: null, arguments_json: null, text: "查证已完成" },
+	});
+	const selectSegment: PiBusinessTool = {
+		name: "select_semantic_segment", label: "查片", description: "等待浏览器查片回执",
+		stages: ["selection"], parameters: Type.Object({}),
+		async execute({ signal }) {
+			await delay(340, undefined, { signal });
+			return { status: "completed", value: "已保存查片结果" };
+		},
+	};
+	const result = await runOpenCutPi({
+		model, modelRuntime, initialStage: "selection", message: "逐段查片", systemPrompt: "只调用当前工具。",
+		tools: [selectSegment], limits: { activeMs: 600, concurrency: 1 }, pauseActiveTimeoutDuringTools: true,
+	});
+	expect(result.reason).toBe("complete");
+	expect(result.receipts.map(({ receipt }) => receipt.value)).toEqual(["已保存查片结果", "已保存查片结果"]);
+	expect(requests).toBe(3);
+});
+
+test("a production deadline aborts an in-flight host tool even while the active timer is paused", async () => {
+	const route = { provider: "codex", chatModel: "fixture", revision: "fixture", mediaModel: "fixture", legacyMedia: false } as const;
+	const { model, modelRuntime } = await createCodexPiModel({
+		route,
+		invoke: async () => ({ tool: "select_semantic_segment", arguments_json: "{}", text: null }),
+	});
+	const deadline = new AbortController();
+	let toolSignal: AbortSignal | undefined;
+	const result = await runOpenCutPi({
+		model, modelRuntime, initialStage: "selection", message: "逐段查片", systemPrompt: "只调用当前工具。",
+		signal: deadline.signal, pauseActiveTimeoutDuringTools: true,
+		tools: [{
+			name: "select_semantic_segment", label: "查片", description: "等待浏览器查片回执",
+			stages: ["selection"], parameters: Type.Object({}),
+			async execute({ signal }) {
+				toolSignal = signal;
+				deadline.abort(new DOMException("本次制作已超时", "TimeoutError"));
+				await delay(1000, undefined, { signal });
+				return { status: "completed", value: null };
+			},
+		}],
+	});
+	expect(toolSignal?.aborted).toBe(true);
+	expect(result.reason).toBe("cancelled");
+	expect(result.receipts).toEqual([]);
+});
+
+test("Codex's decisions activate assembly and writing only in successive Agent tool rounds", async () => {
+	const route = { provider: "codex", chatModel: "fixture", revision: "fixture", mediaModel: "fixture", legacyMedia: false } as const;
+	for (const [first, recover, expected] of [
+		["timeline_generate", false, []],
+		["timeline_generate", true, ["assemble_timeline", "timeline_generate"]],
+		["bad-json", true, ["assemble_timeline", "timeline_generate"]],
+		["assemble_timeline", true, ["assemble_timeline", "timeline_generate"]],
+	] as const) {
+		const executed: string[] = [];
+		const requested: string[][] = [];
+		const { modelRuntime, model } = await createCodexPiModel({
+			route,
+			invoke: async ({ prompt, outputSchema, route: configured }) => {
+				expect(configured).toEqual(route);
+				const { active_tools, history, correction } = JSON.parse(prompt) as {
+					active_tools: { name: string }[]; history: unknown[]; correction?: string;
+				};
+				const names = active_tools.map(({ name }) => name);
+				requested.push(names);
+				expect(outputSchema).toMatchObject({ properties: { tool: { enum: [...names, null] } } });
+				if (requested.length === 2 && first !== "assemble_timeline")
+					expect(correction).toContain(first === "bad-json" ? "JSON 对象" : "工具当前未开放");
+				if (names[0] === "timeline_generate") expect(JSON.stringify(history)).toContain("verified-assembly");
+				if (!names.length) return { tool: null, arguments_json: null, text: "已保存" };
+				if (first === "bad-json" && requested.length === 1)
+					return { tool: "assemble_timeline", arguments_json: "[]", text: null };
+				return { tool: requested.length === 1 || !recover ? first : names[0], arguments_json: "{}", text: "" };
+			},
+		});
+		const tool = (name: string, stage: string, nextStage: string, value: string): PiBusinessTool => ({
+			name, label: name, description: name, stages: [stage], parameters: Type.Object({}),
+			execute: async () => {
+				executed.push(name);
+				return { status: "completed", value, nextStage };
+			},
+		});
+		const result = await runOpenCutPi({
+			model, modelRuntime, initialStage: "assembly", terminalStage: "delivered",
+			message: "用采用稿生成视频。", systemPrompt: "根据已核对的回执调用制作工具。",
+			tools: [
+				tool("assemble_timeline", "assembly", "generate", "verified-assembly"),
+				tool("timeline_generate", "generate", "delivered", "saved-version"),
+			],
+		});
+		expect(executed).toEqual([...expected]);
+		expect(result.reason).toBe(expected.length ? "complete" : "model-error");
+		const assemblyCalls = first === "assemble_timeline" ? [["assemble_timeline"]] : [["assemble_timeline"], ["assemble_timeline"]];
+		expect(requested).toEqual(expected.length ? [...assemblyCalls, ["timeline_generate"], []] : assemblyCalls);
+	}
 });

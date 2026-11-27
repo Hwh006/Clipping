@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { z } from "zod";
-import { modelProvider, runModel } from "./model-server";
+import { modelProvider, runModel, toolEvidenceImage } from "./model-server";
 
 const schema = { type: "object", properties: { rows: { type: "array" } } };
 const original = { ...process.env };
@@ -120,4 +120,24 @@ test("兼容端点：视觉模型把图片放进消息体", async () => {
 		images: [{ dataUrl: "data:image/png;base64,AA" }],
 	});
 	expect(sent).toContain("image_url");
+});
+
+test("Codex accepts more image bytes only for bounded server-issued tool evidence", async () => {
+	const jpeg = Buffer.alloc(256 * 1024);
+	jpeg.set([0xff, 0xd8, 0xff], 0);
+	jpeg.set([0xff, 0xd9], jpeg.length - 2);
+	const dataUrl = "data:image/jpeg;base64," + jpeg.toString("base64");
+	const options = {
+		prompt: "test", outputSchema: schema,
+		route: { provider: "codex", mediaModel: "fixture", revision: "fixture", legacyMedia: false } as const,
+		signal: AbortSignal.abort(new Error("cancelled before launching the fixture CLI")),
+	};
+	const ordinary = Array.from({ length: 13 }, () => ({ dataUrl }));
+	const evidence = { dataUrl, [toolEvidenceImage]: true } as const;
+	await expect(runModel({ ...options, images: ordinary })).rejects.toThrow("3 MiB");
+	await expect(runModel({ ...options, images: Array(32).fill(evidence) }))
+		.rejects.toThrow("cancelled before launching the fixture CLI");
+	await expect(runModel({ ...options, images: Array(33).fill(evidence) })).rejects.toThrow("32 张");
+	await expect(runModel({ ...options, images: [{ ...evidence, dataUrl: "data:image/jpeg;base64,AAAA" }] }))
+		.rejects.toThrow("格式不符");
 });

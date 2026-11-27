@@ -75,6 +75,8 @@ export interface SegmentSelection {
 	/** Proposed start times relative to the semantic segment, in picture order. */
 	pictureOffsets?: { pictureId: string; startSec: number }[];
 	coverage: TargetCoverage[];
+	/** Positions from unfinished checks. Evidence must be read again before adoption. */
+	resume?: { targetId: string; assetId?: string; times?: number[]; framesRead?: boolean; nextCheck?: string }[];
 }
 
 export type UsedSemanticSource = Pick<

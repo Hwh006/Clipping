@@ -105,7 +105,7 @@ async function create(name) {
 	return new URL(page.url()).pathname.split("/").at(-1);
 }
 async function insertProject(name, prefix) {
-	await page.getByRole("button", { name: "引用项目内容", exact: true }).click();
+	await page.getByRole("button", { name: "引用项目", exact: true }).click();
 	await page.getByRole("button", { name: "项目 · " + name, exact: true }).click();
 	await page.waitForFunction((value) => {
 		const input = document.activeElement;

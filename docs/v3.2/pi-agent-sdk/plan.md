@@ -12,14 +12,16 @@ OpenCut 对话入口 → 独立意图识别 → 声明本轮任务绑定与待�
                             Node 中的 Pi 会话
                     核对制作条件 → 取得可用采用稿
                                    ↓
-                     N3 分析 → N4 按段查片与补证
+                     N3 分析 → N4 按段查片、取帧、核对
                                    ↓
-                         字幕与画面编排 → 写入
+                   制作 Agent 请求编排 → 请求写入
                                    ↕
             浏览器工程宿主与素材服务 → 校验 → 执行 → 留存回执
                                    ↓
                       OpenCut 工作台显示状态与版本
 ```
+
+查证循环和编排、写入的触发条件见 [Spec §2.4 N4 查证与制作循环](spec.md#n4-production-loop)。段内由 N4 根据实帧和错误回执选下一步。制作 Agent 消费宿主确认的段级结果，按实际前置回执推进。宿主保留权限、索引、项目、时长和持久化校验。
 
 - Node 侧使用 `createAgentSession`、业务工具全集、受控 Resource Loader、项目指定的模型配置和 `SessionManager.inMemory`。通过公开的 `session.prompt`、`session.subscribe`、`session.abort`、`session.dispose` 接入对话和取消。第一轮与阶段变化后用 `session.setActiveToolsByName()` 切换当前子集，原话使用 `expandPromptTemplates: false` 送入。隔离探针已验证该公开接口可在同一 SDK 会话内改变下一次模型请求的工具声明。实际 OpenCut 阶段前置条件和格式由 PI-T01 再验证。[SDK 工具切换](https://github.com/earendil-works/pi/blob/abe508e1b89912adde45528136c3221eb69acdd7/packages/coding-agent/src/core/agent-session.ts#L1512-L1547) · [原话进入 SDK 的处理](https://github.com/earendil-works/pi/blob/abe508e1b89912adde45528136c3221eb69acdd7/packages/coding-agent/src/core/agent-session.ts#L1968-L2025)
 - 新增 Node 与浏览器的命令与事件桥，复用现有 Web 宿主。[Spec §1.2](spec.md#12-工作台与-node-的执行回执) 定义 `request → accepted → receipt`、持久化接受边界、运行序号与断线重连。浏览器从本地记录核对任务和待执行命令，权限与写入仍经现有宿主。页面关闭或挂载项目改变时，暂停依赖该浏览器的写入，待绑定的工程宿主可用再续跑。
