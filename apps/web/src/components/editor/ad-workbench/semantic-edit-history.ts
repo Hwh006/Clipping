@@ -47,3 +47,44 @@ export function selectSemanticEdit(records: SemanticEditRecord[], ordinal: numbe
 	const matches = (row: SemanticEditRecord) => !filter || (filter === "picture" ? ["fill", "replace", "reference"].includes(row.kind) : row.kind === "copy");
 	return ordinal === "last" ? records.findLast((item) => !item.undoneBy && matches(item)) : records.find((item) => item.ordinal === ordinal);
 }
+
+type SavedElement = SavedSemanticVersion["segmentElements"][number];
+type ChangedField =
+	| { kind: "picture"; segmentId: string } & Pick<SavedElement["pictures"][number], "source" | "timeline">
+	| { kind: "subtitle"; segmentId: string; text: string } & Pick<SavedElement["subtitles"][number], "range" | "timeline">;
+
+function editFields(version: SavedSemanticVersion) {
+	const fields = new Map<string, ChangedField>();
+	for (const { segmentId, pictures, subtitles } of version.segmentElements) {
+		for (const { elementId, source, timeline } of pictures)
+			fields.set(elementId, { kind: "picture", segmentId, source, timeline });
+		for (const { elementId, range, timeline } of subtitles) {
+			const text = version.arrangement.copy.text.slice(range.start, range.end);
+			fields.set(elementId, { kind: "subtitle", segmentId, text, range, timeline });
+		}
+	}
+	return fields;
+}
+
+/** Changes refer to the two persisted versions of the operation, including an undo. */
+export async function readSemanticEditChanges(
+	scope: { projectId: string; taskId: string },
+	record: Pick<SemanticEditRecord, "operationId" | "version" | "baselineVersion">,
+) {
+	const [before, after] = await Promise.all([record.baselineVersion, record.version].map((number) =>
+		readSemanticVersion({ ...scope, number })));
+	if (!before || !after || after.operationId !== record.operationId || after.edit?.baselineSceneId !== before.sceneId ||
+		after.edit.baselineRevision !== before.revision || after.edit.baselineVersion !== before.number)
+		throw new Error("该调整的前后版本回执不完整，无法核对影响范围。");
+	const previous = editFields(before), current = editFields(after);
+	const changes = [...new Set([...previous.keys(), ...current.keys()])].flatMap((elementId) => {
+		const oldValue = previous.get(elementId) ?? null, newValue = current.get(elementId) ?? null;
+		return JSON.stringify(oldValue) === JSON.stringify(newValue) ? [] : [{ elementId, before: oldValue, after: newValue }];
+	});
+	return {
+		...record,
+		before: { version: before.number, sceneId: before.sceneId, revision: before.revision },
+		after: { version: after.number, sceneId: after.sceneId, revision: after.revision },
+		changes,
+	};
+}

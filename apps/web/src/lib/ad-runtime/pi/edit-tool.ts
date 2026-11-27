@@ -33,6 +33,6 @@ export const piSemanticEditParameters = Type.Object({
 
 export const piUndoEditParameters = Type.Object({
 	taskId: Type.String({ minLength: 1 }), sceneId: Type.String({ minLength: 1 }),
-	version: Type.Integer({ minimum: 1 }), revision: Type.String({ minLength: 1 }),
-	operationId: Type.String({ minLength: 1, description: "本轮 timeline_edit_list 返回的原调整 ID。" }),
+	version: Type.Integer({ minimum: 1 }), expectedRevision: Type.String({ minLength: 1 }),
+	editId: Type.String({ minLength: 1, description: "本轮 timeline_edit_list 返回的原调整 ID。" }),
 }, { additionalProperties: false });

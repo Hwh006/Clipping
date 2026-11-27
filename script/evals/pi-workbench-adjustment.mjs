@@ -14,8 +14,16 @@ export async function checkPiWorkbenchAdjustment({ page, version, context, media
 	const confirmText = "确认执行方案";
 	const conditionalEdit = "找到剪鸡特写，就换掉第一镜，找不到就保留原镜头。";
 	const matchedEdit = "找到一条新的操作特写，就换掉第一镜，找不到就保留原镜头。";
+	const copyEdit = "把成片中的字幕「放回」改成「放入」";
+	const undoEdit = "撤销第一次调整";
+	const overlappingUndo = "撤销第三次调整";
+	let thirdOperationId;
+	const thirdEdit = "请" + editText;
+	const unavailableEdit = "把剪蟹那段换成剪鸡特写";
+	let lostAck = false;
 	let missingMatches = 0;
-	const adjustmentRequests = new Set([editText, previewText, confirmText, conditionalEdit, matchedEdit]);
+	let firstOperationId;
+	const adjustmentRequests = new Set([editText, previewText, confirmText, conditionalEdit, matchedEdit, copyEdit, undoEdit, thirdEdit, unavailableEdit, overlappingUndo]);
 	const fixtureAlternate = (index) => ({
 		...mediaSource,
 		assetId: `adjustment-asset-${index}`,
@@ -86,33 +94,58 @@ export async function checkPiWorkbenchAdjustment({ page, version, context, media
 			outstanding.delete(payload.requestId);
 			assert.deepEqual(payload.context, command.context);
 			assert.equal(payload.token, command.token);
-			assert.equal(payload.status, "completed", JSON.stringify(payload));
+			if (command.name === "timeline_undo_edit" && command.args.editId === thirdOperationId) {
+				assert.equal(payload.status, "waiting");
+				assert.match(payload.value.text, /后续编辑.*重叠/);
+			} else if (command.name === "timeline_write_segment" && command.args.edit?.visual === "剪鸡特写") {
+				assert.equal(payload.status, "waiting", JSON.stringify(payload));
+				assert.match(payload.value.text, /剪鸡特写[\s\S]*原轨已保留/);
+			} else assert.equal(payload.status, "completed", JSON.stringify(payload));
 			if (command.name === "timeline_get") {
 				assert.equal(payload.nextStage, "proposal");
 				assert.equal(payload.value.kind, "saved-version");
 				assert.equal(payload.value.version, baseline.number);
 				assert.equal(payload.value.revision, baseline.revision);
 				assert.equal(payload.value.segments[0].pictures[0].sourceAvailability, "available");
+			} else if (command.name === "timeline_edit_list") {
+				assert.equal(payload.value[0].operationId, firstOperationId);
+			} else if (command.name !== "semantic_edit_propose") {
+				if (payload.status === "completed") {
+					assert.ok(payload.value.semanticCard);
+					assert.ok(payload.value.edit.changes.length);
+					assert.equal(payload.value.edit.after.version, payload.value.semanticCard.number);
+					assert.equal(payload.value.edit.before.version, baseline.number);
+					assert.equal(payload.value.edit.operationId, payload.value.semanticCard.operationId);
+				}
 			} else {
 				assert.equal(payload.value.status, "awaiting_host_preview");
 				assert.equal(payload.value.kind, "replace");
 				assert.equal(payload.value.scope.taskId, taskId);
 			}
 			bridgeCalls.push({ tool: command.name, stage: command.stage, callId: command.callId, operationId: command.context.runId, status: payload.status });
+			if (command.name === "timeline_write_segment" && !lostAck && payload.status === "completed") {
+				lostAck = true;
+				return route.abort("connectionreset");
+			}
 			return route.fulfill({ status: 204 });
 		}
 		if (payload.kind !== "adjustment") return route.fallback();
-		assert.ok(payload.message.includes(editText));
+		assert.ok(adjustmentRequests.has(payload.message), payload.message);
 		assert.equal(payload.context.projectId, projectId);
 		assert.equal(payload.context.taskId, taskId);
 		assert.equal(payload.context.productionId, productionId);
 		const token = randomUUID();
+		const bind = { taskId, sceneId: baseline.sceneId, version: baseline.number, revision: baseline.revision };
 		const commands = [
 			{ name: "timeline_get", stage: "adjustment", args: { selector: "latest" } },
-			{ name: "semantic_edit_propose", stage: "proposal", args: {
-				taskId, sceneId: baseline.sceneId, version: baseline.number, revision: baseline.revision,
-				edit: { kind: "replace", target: { query: "剪蟹" }, visual: "一条新的操作特写" },
-			} },
+			...([undoEdit, overlappingUndo].includes(payload.message) ? [
+				{ name: "timeline_edit_list", stage: "proposal", args: { taskId } },
+				{ name: "timeline_undo_edit", stage: "proposal", args: { taskId, sceneId: bind.sceneId, version: bind.version, expectedRevision: bind.revision, editId: payload.message === overlappingUndo ? thirdOperationId : firstOperationId } },
+			] : payload.message === copyEdit ? [
+				{ name: "timeline_revise_copy", stage: "proposal", args: { ...bind, edit: { kind: "copy", original: "放回", replacement: "放入" } } },
+			] : [{ name: [editText, unavailableEdit].includes(payload.message) ? "timeline_write_segment" : "semantic_edit_propose", stage: "proposal", args: {
+				...bind, edit: { kind: "replace", target: { query: "剪蟹" }, visual: payload.message === unavailableEdit ? "剪鸡特写" : "一条新的操作特写" },
+			} }]),
 		].map((command) => ({
 			...command, type: "tool", token, requestId: randomUUID(), callId: randomUUID(), context: payload.context,
 		}));
@@ -141,16 +174,22 @@ export async function checkPiWorkbenchAdjustment({ page, version, context, media
 				sourceUrl: `/api/ad-library/media?ref=${source.assetId}`, previewUrl: "", outputKind: "clip_index", label: "固定特写", tags: [],
 			} } });
 		}
-		if (name !== "select_semantic_segment") return route.fallback();
-		const { taskId: inputTaskId, segment, copyRevision, window, replaceSource } = request.postDataJSON();
+		return route.fallback();
+	});
+	await page.route("**/api/ad-runtime/pi/segment", (route) => {
+		const { projectId: actualProjectId, input: { taskId: inputTaskId, segment, copyRevision, window, replaceSource, selectionMode } } = route.request().postDataJSON();
+		assert.equal(selectionMode, "adjust");
 		assert.equal(inputTaskId, taskId);
-		assert.equal(url.searchParams.get("projectId"), projectId);
+		assert.equal(actualProjectId, projectId);
 		assert.equal(segment.targets.length, 1);
 		if (segment.targets[0].description.includes("剪鸡特写")) {
 			missingMatches++;
-			return route.fulfill({ json: { skillVersion: "18", trace: [], selection: {
+			return route.fulfill({ json: { skillVersion: "18", skillFingerprint: "f".repeat(64), trace: [], selection: {
 				projectId, taskId, copyRevision, segmentId: segment.id, criteriaRevision: segment.criteriaRevision,
-				publishRevision: "fixture-publication", pictures: [],
+				publishRevision: "fixture-publication", pictures: [], searches: [
+					{ queryId: "initial", terms: ["剪鸡特写"], targetId: segment.targets[0].id, candidates: [] },
+					{ queryId: "recheck", terms: ["剪切禽肉"], targetId: segment.targets[0].id, candidates: [] },
+				],
 				coverage: [{ targetId: segment.targets[0].id, status: "missing", detail: "素材中没有剪鸡特写" }],
 			} } });
 		}
@@ -161,7 +200,7 @@ export async function checkPiWorkbenchAdjustment({ page, version, context, media
 		materialCalls.push({ target: segment.targets[0].id, source: next, replaced: replaceSource.assetId });
 		const pictureId = `adjusted-picture-${materialCalls.length}`;
 		const targetId = segment.targets[0].id;
-		return route.fulfill({ json: { skillVersion: "18", trace: [], selection: {
+		return route.fulfill({ json: { skillVersion: "18", skillFingerprint: "f".repeat(64), trace: [], selection: {
 			projectId, taskId, copyRevision, segmentId: segment.id, criteriaRevision: segment.criteriaRevision,
 			publishRevision: "fixture-publication", coverage: [{ targetId, status: "covered", pictureIds: [pictureId] }],
 			pictures: [{ id: pictureId, source: next, description: "剪蟹操作特写", reason: "固定素材证据", targetIds: [targetId],
@@ -170,6 +209,23 @@ export async function checkPiWorkbenchAdjustment({ page, version, context, media
 				})),
 			}],
 		} } });
+	});
+
+	await page.route("**/api/ad-runtime/semantic", (route) => {
+		if (route.request().method() !== "POST") return route.fallback();
+		const input = route.request().postDataJSON();
+		if (input.action === "reanalyze") {
+			const old = input.baseline.segments[0], text = input.baseline.copy.text.replace("放回", "放入");
+			assert.equal(input.replacement, "放入");
+			const segment = { id: old.id, criteriaRevision: input.criteriaRevision, text, range: old.range,
+				meaning: old.meaning, targets: old.targets, estimatedSeconds: old.estimatedSeconds };
+			return route.fulfill({ json: { copy: { ...input.baseline.copy, text, revision: input.copyRevision },
+				segments: [segment], affectedSegmentIds: [old.id], changedTextSegmentIds: [old.id] } });
+		}
+		if (input.action === "captions") return route.fulfill({json: {skill: {version: "18"}, captions: [
+			{segmentId: input.segments[0].id, ranges: [input.segments[0].range]},
+		]}});
+		return route.fallback();
 	});
 
 	const field = page.getByLabel("给剪辑 Agent 发消息");
@@ -192,16 +248,15 @@ export async function checkPiWorkbenchAdjustment({ page, version, context, media
 	const review = await send(previewText, /V1 的调整方案[\s\S]*fixture-crab-closeup-1\.mp4/);
 	assert.doesNotMatch(review, /确认执行方案/);
 	assert.deepEqual(await state(), v1);
-	await send(editText, /V1 的调整方案[\s\S]*fixture-crab-closeup-2\.mp4[\s\S]*确认执行方案/);
-	assert.deepEqual(await state(), v1);
-	await send(confirmText, /已保存视频 V2/);
+	await send(editText, /已保存视频 V2/);
 	const after = await state();
-	assert.equal(materialCalls.length, 2, "confirmation reuses the exact candidate already checked in preview");
+	assert.equal(materialCalls.length, 2, "the explicit write uses its own verified candidate");
 	assert.equal(after.versions.length, 2);
 	assert.equal(after.scenes.length, v1.scenes.length + 1);
 	assert.deepEqual(after.versions.find(({ number }) => number === 1), version);
 	baseline = after.versions.find(({ number }) => number === 2);
 	const confirmed = baseline;
+	firstOperationId = baseline.operationId;
 	assert.equal(baseline.arrangement.taskId, taskId);
 	assert.deepEqual(baseline.arrangement.copy, version.arrangement.copy);
 	assert.deepEqual(baseline.segmentElements[0].subtitles, version.segmentElements[0].subtitles);
@@ -209,22 +264,54 @@ export async function checkPiWorkbenchAdjustment({ page, version, context, media
 	assert.equal(baseline.segmentElements[0].pictures[0].source.sourceIn, fixtureAlternate(2).sourceIn);
 	assert.deepEqual(baseline.segmentElements[0].pictures[0].timeline, version.segmentElements[0].pictures[0].timeline);
 
+	await send(copyEdit, /已保存视频 V3/);
+	baseline = (await state()).versions.find((item) => item.number === 3);
+	assert.equal(baseline.arrangement.copy.text, version.arrangement.copy.text.replace("放回", "放入"));
+	await send(undoEdit, /已撤销第 1 次/);
+	baseline = (await state()).versions.find((item) => item.number === 4);
+	assert.equal(baseline.segmentElements[0].pictures[0].source.assetId, mediaSource.assetId);
+	assert.equal(baseline.arrangement.copy.text, version.arrangement.copy.text.replace("放回", "放入"));
+	const undone = await state();
+	await send(unavailableEdit, /剪鸡特写[\s\S]*原轨已保留/);
+	assert.deepEqual(await state(), undone);
+	const failedSearch = await page.evaluate(({projectId, unavailableEdit}) => new Promise((resolve, reject) => {
+		const open = indexedDB.open("opencut-ad-storyboards");
+		open.onerror = () => reject(open.error);
+		open.onsuccess = () => {
+			const db = open.result;
+			const read = db.transaction("storyboardWrites").objectStore("storyboardWrites").getAll();
+			read.onerror = () => reject(read.error);
+			read.onsuccess = () => {
+				const run = read.result.find((r) => r.projectId === projectId && r.instruction === unavailableEdit);
+				db.close(); resolve({wait: run?.workbenchWait, trace: Object.values(run?.selectionTraces ?? {})[0]});
+			};
+		};
+	}), { projectId, unavailableEdit });
+	assert.equal(failedSearch.wait.reason, "footage");
+	assert.deepEqual(failedSearch.trace.selection.searches.map((q) => q.queryId), ["initial", "recheck"]);
+
 	await field.fill(conditionalEdit);
 	await field.press("Enter");
 	await page.getByText("未找到符合要求的特写，已保留原镜头。").waitFor({ timeout: 20000 });
 	assert.ok(missingMatches > 0);
-	assert.deepEqual(await state(), after);
+	assert.deepEqual(await state(), undone);
 
 	await field.fill(matchedEdit);
 	await field.press("Enter");
-	await page.getByText("已保存视频 V3", { exact: false }).waitFor({ timeout: 20000 });
+	await page.getByText("已保存视频 V5", { exact: false }).waitFor({ timeout: 20000 });
 	const matched = await state();
-	assert.equal(matched.versions.length, 3);
-	baseline = matched.versions.find(({ number }) => number === 3);
+	assert.equal(matched.versions.length, 5);
+	baseline = matched.versions.find(({ number }) => number === 5);
 	assert.equal(baseline.segmentElements[0].pictures[0].source.assetId, fixtureAlternate(3).assetId);
-	assert.deepEqual(baseline.segmentElements[0].subtitles, confirmed.segmentElements[0].subtitles);
+	assert.deepEqual(baseline.segmentElements[0].subtitles, undone.versions.at(-1).segmentElements[0].subtitles);
 
-	await send(editText, /V3 的调整方案[\s\S]*fixture-crab-closeup-4\.mp4/);
+	thirdOperationId = baseline.operationId;
+	await send(editText, /已保存视频 V6/);
+	const overlapping = await state();
+	baseline = overlapping.versions.find(({ number }) => number === 6);
+	await send(overlappingUndo, /后续编辑.*重叠/);
+	assert.deepEqual(await state(), overlapping);
+	await send(thirdEdit, /V6 的调整方案[\s\S]*fixture-crab-closeup-5\.mp4/);
 	const changeSavedScene = () => page.evaluate(({ projectId, sceneId }) => new Promise((resolve, reject) => {
 		const open = indexedDB.open("video-editor-projects");
 		open.onerror = () => reject(open.error);
@@ -254,12 +341,17 @@ export async function checkPiWorkbenchAdjustment({ page, version, context, media
 	}
 	await send(confirmText, /时间线.*更新|调整依据已失效/, "error");
 	const stale = await state();
-	assert.equal(stale.versions.length, 3);
-	assert.equal(stale.scenes.length, matched.scenes.length);
-	assert.equal(materialCalls.length, 4);
+	assert.equal(stale.versions.length, 6);
+	assert.equal(stale.scenes.length, overlapping.scenes.length);
+	assert.equal(materialCalls.length, 5);
 	assert.equal(outstanding.size, 0);
-	assert.deepEqual(bridgeCalls.map(({ tool }) => tool), Array.from({ length: 3 }, () => ["timeline_get", "semantic_edit_propose"]).flat());
+	assert.ok(lostAck);
+	assert.deepEqual(bridgeCalls.map(({ tool }) => tool), [
+		"timeline_get", "semantic_edit_propose", "timeline_get", "timeline_write_segment", "timeline_get", "timeline_revise_copy",
+		"timeline_get", "timeline_edit_list", "timeline_undo_edit", "timeline_get", "timeline_write_segment",
+		"timeline_get", "timeline_write_segment", "timeline_get", "timeline_edit_list", "timeline_undo_edit", "timeline_get", "semantic_edit_propose",
+	]);
 	return { initialRevision: version.revision, confirmedRevision: confirmed.revision, source: confirmed.segmentElements[0].pictures[0].source,
 		savedVersions: stale.versions.length, materialCalls, bridgeCalls, staleConfirmationRejected: true,
-		conditionalFallbackVerified: true, conditionalReplacementVerified: true };
+		conditionalFallbackVerified: true, conditionalReplacementVerified: true, singleEditUndoPreservedLaterCopy: true, overlappingUndoPreservedLatest: true, verifiedAckLoss: lostAck, gapQueries: ["initial", "recheck"] };
 }
