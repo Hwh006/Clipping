@@ -1,8 +1,8 @@
+import { readMediaFile } from "@/media/read-media-file";
 import { imageDataUrl } from "@/media/image-data-url";
 import { aiRequestHeaders, loadAiSettings } from "@/lib/ad-runtime/ai-settings-client";
 
 const base = "/api/ad-library";
-const MEDIA_CHUNK_SIZE = 8 * 1024 * 1024;
 const modelCommands = new Set(["verifyAuthorizedTrim", "find_clips", "select_shot", "select_semantic_segment", "bindAsset", "asset_bind", "process_footage", "asset_process", "refreshAffectedAssets"]);
 
 export class ApiError extends Error {
@@ -128,48 +128,7 @@ export const api = {
 	mediaUrl(ref: string) {
 		return base + "/media?ref=" + encodeURIComponent(ref);
 	},
-	async downloadMedia({
-		ref,
-		name,
-		size,
-	}: {
-		ref: string;
-		name: string;
-		size: number;
-	}) {
-		const url = api.mediaUrl(ref);
-		try {
-			if (size <= MEDIA_CHUNK_SIZE) {
-				const response = await fetch(url);
-				if (!response.ok) throw new Error(`读取原片失败（${response.status}）`);
-				return new File([await response.blob()], name, {
-					type: response.headers.get("content-type") ?? undefined,
-				});
-			}
-			const parts: Blob[] = [];
-			for (let start = 0; start < size; start += MEDIA_CHUNK_SIZE) {
-				const end = Math.min(size, start + MEDIA_CHUNK_SIZE) - 1;
-				const response = await fetch(url, {
-					headers: { Range: `bytes=${start}-${end}` },
-				});
-				if (
-					response.status !== 206 ||
-					response.headers.get("content-range") !==
-						`bytes ${start}-${end}/${size}`
-				) {
-					void response.body?.cancel().catch(() => {});
-					throw new Error("原片读取范围已变化，请刷新素材后重试。");
-				}
-				const part = await response.blob();
-				if (part.size !== end - start + 1)
-					throw new Error("原片传输不完整，请重试。");
-				parts.push(part);
-			}
-			return new File(parts, name, { type: parts[0].type });
-		} catch (error) {
-			if (error instanceof TypeError)
-				throw new Error(`无法读取「${name}」，请重试。`, { cause: error });
-			throw error;
-		}
+	downloadMedia({ ref, name, size }: { ref: string; name: string; size: number }) {
+		return readMediaFile({ url: api.mediaUrl(ref), name, size });
 	},
 };

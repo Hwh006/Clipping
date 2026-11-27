@@ -1,4 +1,5 @@
 import type { EditorCore } from "@/core";
+import { readMediaFile } from "@/media/read-media-file";
 import { readVideoFile } from "@/media/mediabunny";
 import type { MediaAsset } from "@/media/types";
 import { storageService } from "@/services/storage/service";
@@ -16,10 +17,7 @@ export function checkProject({
 }
 
 async function probe({ url, name, signal }: { url: string; name: string; signal?: AbortSignal }) {
-	const response = await fetch(url, { signal });
-	if (!response.ok) throw new Error(`读取视频失败（${response.status}）`);
-	const blob = await response.blob();
-	const file = new File([blob], name, { type: blob.type || "video/mp4" });
+	const file = await readMediaFile({ url, name, signal, fallbackType: "video/mp4" });
 	const data = await readVideoFile({ file });
 	if (!data.canDecode || !Number.isFinite(data.duration) || data.duration <= 0)
 		throw new Error("浏览器无法解码这条视频");
