@@ -162,12 +162,12 @@ export async function drivePiSegment({ run, ready, signal, resources }: { run: D
 					const nextStage = stageFor(event.request);
 					const images = newImages(event.request);
 					return {
-					status: event.request.context.toolError ? "retryable" : "completed",
+						status: event.request.context.toolError ? "retryable" : "completed",
 						...(Array.isArray(event.request.context.progress) && { progressKey: JSON.stringify(event.request.context.progress) }),
 						...(stage !== nextStage && { nextStage }),
 						value: {
 							...event.request.context,
-							...(event.request.context.n3Review && { instructions: "当前切换至 N3 storyboard 局部筛选条件复核。依据该 Skill 正文、当前段与目标、商品规格和初查回执，选择可见同义线索、部件、动作或可查证结果。用 clip_search 提交改变后的 terms。只替换当前目标检索词，原文、项目、SKU、发布、目标及标签保持绑定。" }),
+							...(Boolean(event.request.context.n3Review) && { instructions: "当前切换至 N3 storyboard 局部筛选条件复核。依据该 Skill 正文、当前段与目标、商品规格和初查回执，选择可见同义线索、部件、动作或可查证结果。用 clip_search 提交改变后的 terms。只替换当前目标检索词，原文、项目、SKU、发布、目标及标签保持绑定。" }),
 							newImageIds: event.request.context.images.filter(({ id }) =>
 								!previous.request.context.images.some((frame) => frame.id === id)).map(({ id }) => id),
 							...(event.request.instructions !== initialInstructions && {

@@ -268,6 +268,7 @@ export function validateSegmentSelection(
 	const pictures = new Map<string, VerifiedPicture>();
 	for (const picture of selection.pictures) {
 		const { source } = picture;
+		const classified = selection.protocol === "v3.3" || picture.sourceDurationSec !== undefined;
 		if (
 			!picture.id ||
 			pictures.has(picture.id) ||
@@ -284,7 +285,7 @@ export function validateSegmentSelection(
 			new Set(picture.targetIds).size !== picture.targetIds.length ||
 			picture.targetIds.some((id) => !targets.has(id)) ||
 			!picture.evidence.length ||
-			(selection.protocol === "v3.3" && (
+			(classified && (
 				source.sourceOut > (picture.sourceDurationSec ?? 0) ||
 				new Set(picture.evidence.map((frame) => frame.frameAtSec)).size < 2 ||
 				!picture.evidence.some((frame) => frame.playbackRole === "playback")
@@ -294,7 +295,7 @@ export function validateSegmentSelection(
 					frame.assetId !== source.assetId ||
 					frame.publishedRunId !== source.publishedRunId ||
 					!frame.frameRef ||
-					(selection.protocol === "v3.3"
+					(classified
 						? !frame.playbackRole || frame.playbackRole !== framePlaybackRole(frame, source, picture.sourceDurationSec)
 						: !frameMatchesSourceWindow(frame, source)),
 			)
