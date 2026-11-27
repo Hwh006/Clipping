@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
 	SEMANTIC_CUT_FORMAT,
 	validateSemanticArrangement,
+	validateSegmentSelection, verifyRoughCutSegment,
 	type ArrangedSegment,
 	type SemanticArrangement,
 	type SemanticVideoVersion,
@@ -251,4 +252,42 @@ test("新版文案段可放多张字幕卡，单张允许 18 字并拒绝 19 字
 	expect(() => validateSemanticArrangement(planned)).toThrow(
 		"字幕原文范围、字数或时间窗无效",
 	);
+});
+
+test("AC33-04 save and readback preserve reference-only frames without extending playback", () => {
+	const cut = arrangement();
+	const s = cut.segments[0];
+	const picture = s.selection.pictures[0];
+	s.selection.protocol = "v3.3";
+	s.selection.mode = "generate";
+	s.selection.skuId = cut.copy.skuId;
+	for (const p of s.selection.pictures) {
+		p.sourceDurationSec = 20;
+		p.evidence[0].playbackRole = "playback";
+		p.evidence[0].requestedAtSec = p.evidence[0].frameAtSec;
+		p.evidence.push({ ...p.evidence[0], id: 2, frameAtSec: p.source.sourceOut,
+			requestedAtSec: p.source.sourceOut, playbackRole: "reference" });
+	}
+	const saved = JSON.parse(JSON.stringify(cut));
+	validateSemanticArrangement(saved);
+	const boundary = picture.evidence[1];
+	for (const bad of [{ playbackRole: "playback" }, { frameAtSec: -0.1 }, { frameAtSec: 20 },
+		{ assetId: "other" }, { publishedRunId: "stale" }]) {
+		picture.evidence[1] = { ...boundary, ...bad } as typeof boundary;
+		expect(() => validateSegmentSelection(s.selection, cut, s)).toThrow("实帧证据");
+	}
+	expect(saved.segments[0].selection.pictures[0].source.sourceOut).toBe(12);
+});
+
+test("AC33-14 retain verified partial footage, block required gaps and check inclusive duration bounds", () => {
+	const s = arrangement().segments[0];
+	const item = s.selection.coverage[0];
+	s.targets.push({ id: "other", level: "flexible", tags: [], description: "辅助" });
+	s.selection.coverage.push({ targetId: "other", status: "missing", detail: "已查证，可省略。" });
+	for (const estimate of [1, 2]) expect(verifyRoughCutSegment(s, s.selection, estimate).kind).toBe("ready");
+	for (const estimate of [0.99, 2.01]) expect(verifyRoughCutSegment(s, s.selection, estimate).kind).toBe("waiting-user");
+	s.selection.coverage[0] = { targetId: item.targetId, status: "partial",
+		pictureIds: s.selection.pictures.map(({ id }) => id), detail: "结果动作缺失" };
+	expect(verifyRoughCutSegment(s, s.selection, 1)).toMatchObject({ kind: "waiting-user", targetIds: [item.targetId] });
+	expect(s.selection.pictures.length).toBe(2);
 });

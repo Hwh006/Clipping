@@ -136,9 +136,10 @@ export function buildSemanticPicture({
 		duration <= 0 ||
 		trimEnd < 0 ||
 		picture.evidence.some(
-			({ frameAtSec }) =>
-				frameAtSec < trimStart / TICKS_PER_SECOND - semanticTick ||
-				frameAtSec >= (trimStart + duration) / TICKS_PER_SECOND,
+			({ frameAtSec, playbackRole }) =>
+				frameAtSec < 0 || frameAtSec >= asset.duration || (playbackRole !== "reference" &&
+				(frameAtSec < trimStart / TICKS_PER_SECOND - semanticTick ||
+				 frameAtSec >= (trimStart + duration) / TICKS_PER_SECOND)),
 		)
 	)
 		throw new Error(

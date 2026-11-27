@@ -1,4 +1,4 @@
-import { frameMatchesSourceWindow, sourceWindowsOverlap } from "./semantic-window.mjs";
+import { frameMatchesSourceWindow, framePlaybackRole, sameOriginalSource, sourceWindowsOverlap } from "./semantic-window.mjs";
 
 const fields = {
 	action: { type: "string", enum: ["clip_search", "get_frames", "resolve"] },
@@ -48,6 +48,8 @@ remainingPlacementSec 是以段窗计算的未覆盖时长参考。查询时给�
 选择 get_frames 时提交候选 assetId 和 1–4 个有效原片时码。resolve 的每条画面也用 assetId 指定候选，索引版本由宿主记录和核验。若相关的起手、操作或结果分布在相邻索引段，粗读各相关段的内部时码，确认它们是否属于同一次动作。向动作前后扩大已读范围时，用 supplement=false 继续读取原片，包括命中索引段之外。已粗读窗口内需要更密的帧时用 supplement=true。实际图片按 context.images 顺序提供，以 frameAtSec 判断实际时码。粗读可能返回请求时码之后的索引帧。若要看边界前的动作却读到了边界后的帧，请向前调取帧时码，或在已粗读窗口内用 supplement=true 读取。目标要求包含准备动作时，须看到动作起效之前的实帧再确认完整。
 repair 有值时，按 reason 修正空档或字幕错位，cues 是各目标相对本段起点的实际字幕时窗。用 resolve 提交当前目标的 covered、partial、missing 或 blocked。操作画面交 covered 前，在 reason 写明每次「起效前实帧 → 起效实帧」「完成前实帧 → 结果实帧」的实际时码与可见变化。缺相邻对照时继续读帧。covered/partial 交一条或多条按播放顺序排列的 pictures。evidenceIds 填同一原片及发布版本、实际时码位于采用区间 [sourceIn, sourceOut) 的实帧 id，至少两个不同时刻，覆盖每个采用的索引段。请求时码在入点和出点之间（含两端），实际时码因取帧偏差越界且与请求时码相差不超过 0.2 秒时，仍可引用并保留实际时码。主动请求的范围外对照帧留作上下文。相关候选仍可能补齐证据时继续查；核对完才交 partial 或 missing，并说明已查范围和缺口。查询失败、素材未就绪或实际取帧失败导致无法查完时，先尝试可用的修正路径，仍受阻则交 blocked 并说明恢复条件。candidateDecisions 记录看过但排除的重要候选及其时码和理由。startOffsetSec 表示相对本段起点的位置，暂不确定填 null。闲置字段使用空串、空数组或 false。`;
 
+const v33Protocol = `V3.3 当前契约：每个目标先按 N3 条件查片。有候选时可重查或取帧，同目标检索证据与同源帧均已取得时可直接提交。素材不合适时使用 storyboard 的 N3 规则调整可见词项并重新 clip_search，保持绑定的标签、SKU 和目标不变。必需目标提交 partial 或 missing 之前必须有实际换词查询。辅助或灵活目标可说明省略理由。当前段有缺口时保留已核对部分。生成时排除前段已经采用的整个原片。无配音采用画面合计为段估时的 1 至 2 倍。evidenceIds 可附上同源区间外实帧作为 reference，对其实际时码和播出作用分别描述。区间外参考只支持前后对照；每个采用的索引段须引用至少一张实际播放区间内的实帧。`;
+
 const sameSource = (a, b) =>
 	a.assetId === b.assetId && a.publishedRunId === b.publishedRunId;
 const samePlacement = (a, b) =>
@@ -82,6 +84,9 @@ export function semanticSource({
 	current,
 }) {
 	const asset = index.candidates?.find((item) => sameSource(item, source));
+	if (!Number.isFinite(source.sourceIn) || !Number.isFinite(source.sourceOut) ||
+		source.sourceIn < 0 || source.sourceIn >= source.sourceOut)
+		throw problem("请提交有效的原片半开区间。");
 	if (!asset || source.sourceOut > asset.durationSec)
 		throw problem("原片发布版本或时长已改变。", "QUERY_CHANGED");
 	const rangeIds = validateContinuousRange({
@@ -145,7 +150,7 @@ function scopedCandidates(index) {
 	);
 }
 
-function reviewPicture({ source, frames, inspect }) {
+function reviewPicture({ source, frames, inspect, v33 }) {
 	if (
 		!usableText(source.description) ||
 		!usableText(source.reason) ||
@@ -163,19 +168,20 @@ function reviewPicture({ source, frames, inspect }) {
 		if (!ref) throw problem(`实帧 #${id} 未在本次读取中取得。`);
 		if (!sameSource(ref, source))
 			throw problem(`实帧 #${id} 来自其他原片或发布版本。`);
-		if (!frameMatchesSourceWindow(ref, source))
+		const role = framePlaybackRole(ref, source, inspected.asset.durationSec);
+		if (v33 ? !role : !frameMatchesSourceWindow(ref, source))
 			throw problem(
 				`实帧 #${id} 的实际时码 ${ref.frameAtSec} 秒超出采用区间 [${source.sourceIn}, ${source.sourceOut})，且请求时码 ${ref.requestedAtSec} 秒不满足 0.2 秒取帧容差。请引用区间内实帧或重新取帧。`,
 			);
-		refs.push(ref);
+		refs.push(v33 ? { ...ref, playbackRole: role } : ref);
 	}
 	if (new Set(refs.map(({ frameAtSec }) => frameAtSec)).size < 2)
 		throw problem("采用区间需要引用至少两个不同时码的实帧。");
 	for (const range of inspected.asset.ranges) {
 		if (
 			inspected.rangeIds.includes(range.rangeId) &&
-			!refs.some(({ frameAtSec }) =>
-				inRange(frameAtSec, range.sourceIn, range.sourceOut),
+			!refs.some(({ frameAtSec, playbackRole }) =>
+				(!v33 || playbackRole === "playback") && inRange(frameAtSec, range.sourceIn, range.sourceOut),
 			)
 		)
 			throw problem(
@@ -184,6 +190,7 @@ function reviewPicture({ source, frames, inspect }) {
 	}
 	return {
 		source: inspected.identity,
+		...(v33 && { sourceDurationSec: inspected.asset.durationSec }),
 		description: source.description.trim(),
 		reason: source.reason.trim(),
 		startOffsetSec: source.startOffsetSec ?? null,
@@ -207,13 +214,16 @@ export async function selectSemanticSegment({
 	search,
 	readIndex,
 	readFrames,
+	restoreFrame,
 	inspect,
 	checkpoint,
 	frameBudget = 32,
 	turnBudget = 24,
 }) {
 	// Adapt the legacy tool example without changing the skill fingerprint of resumable runs.
-	const instructions = skill.body.replaceAll("、`publishedRunId`", "") + "\n" + protocol;
+	const v33 = scope.protocol === "v3.3";
+	const instructions = skill.body.replaceAll("、`publishedRunId`", "") + "\n" +
+		(v33 ? protocol.replace(/usedSources 是[^\n]+?可继续取帧和选用。/, "").replace(/evidenceIds 填[^\n]+?留作上下文。/, "") + "\n" + v33Protocol : protocol);
 	const trace = [];
 	const pictures = [];
 	const coverage = new Map();
@@ -226,9 +236,13 @@ export async function selectSemanticSegment({
 	let pictureId = 0;
 	let turns = 0;
 	const resumePoints = new Map();
+	const searches = [];
+	const queryTermsKey = (terms) => JSON.stringify([...new Set(terms.map((term) => term.normalize("NFKC").trim().toLowerCase()))].sort());
+	const targetSearches = (targetId) => searches.filter((item) => item.targetId === targetId);
+	const rechecked = (targetId) => new Set(targetSearches(targetId).map(({ terms }) => queryTermsKey(terms))).size >= 2;
 	const placementDurationSec = window ? window.endSec - window.startSec : null;
 	const estimated = window?.basis === "estimated";
-	const maxPlacementDurationSec = estimated ? null : placementDurationSec;
+	const maxPlacementDurationSec = estimated ? (v33 ? 2 * placementDurationSec : null) : placementDurationSec;
 	const currentCandidate = (assetId) => {
 		const candidate = index?.candidates?.find((item) => item.assetId === assetId);
 		if (!candidate) throw problem("assetId 未匹配当前候选，请使用 context.candidates 中的素材 ID。", "CANDIDATE_NOT_FOUND", { assetId });
@@ -236,13 +250,15 @@ export async function selectSemanticSegment({
 	};
 	const inspectUnused = (source) => {
 		const inspected = inspect(index, source);
-		const conflict = usedSources.find((used) => sourceWindowsOverlap(inspected.identity, used));
+		const wholeSource = v33 && scope.mode === "generate";
+		const conflict = usedSources.find((used) => wholeSource ? sameOriginalSource(inspected.identity, used) : sourceWindowsOverlap(inspected.identity, used));
 		if (conflict)
-			throw problem(`该源区间与文案段 ${conflict.segmentId} 已采用的 ${conflict.sourceIn}–${conflict.sourceOut} 秒重叠，请换区间或候选。`, "SOURCE_OVERLAP", {
+			throw problem(wholeSource ? `文案段 ${conflict.segmentId} 已采用该原片，请在当前查片条件内选择其他原片。` : `该源区间与文案段 ${conflict.segmentId} 已采用的 ${conflict.sourceIn}–${conflict.sourceOut} 秒重叠，请换区间或候选。`, wholeSource ? "SOURCE_ALREADY_USED" : "SOURCE_OVERLAP", {
 				assetId: source.assetId, segmentId: conflict.segmentId, sourceIn: conflict.sourceIn, sourceOut: conflict.sourceOut,
 			});
 		return inspected;
 	};
+	/** @returns {import("./semantic-cut").SegmentSelection} */
 	const makeReceipt = () => {
 		const byOffset = [...pictures].sort(
 			(a, b) => a.startOffsetSec - b.startOffsetSec,
@@ -270,6 +286,8 @@ export async function selectSemanticSegment({
 		const resume = [...resumePoints.values()].filter(({ targetId }) =>
 			!["covered", "partial", "missing"].includes(coverage.get(targetId)?.status));
 		return {
+			...(v33 && { protocol: "v3.3", skuId: scope.skuId, mode: scope.mode, searches: [...searches],
+				...(resume.length && { frameRefs: [...frames.values()].map(withoutPixels) }) }),
 			projectId: scope.projectId,
 			taskId: scope.taskId,
 			copyRevision: scope.copyRevision,
@@ -316,6 +334,16 @@ export async function selectSemanticSegment({
 			unprocessed: result.coverage?.unprocessedDetails ?? [],
 		});
 		index = result;
+		if (v33) {
+			if (!usableText(result.queryId)) throw problem("查询未返回可核对的 queryId。", "INDEX_UNAVAILABLE");
+			searches.push({
+				targetId, terms: [...terms], queryId: result.queryId, publishRevision: result.publishRevision,
+				candidates: (result.candidates ?? []).map(({ assetId, publishedRunId, ranges }) => ({
+					assetId, publishedRunId,
+					ranges: ranges.map(({ rangeId, ranking }) => ({ rangeId, ...(ranking && { ranking }) })),
+				})),
+			});
+		}
 	};
 	let activeTarget;
 	try {
@@ -327,9 +355,26 @@ export async function selectSemanticSegment({
 				prior.taskId === scope.taskId &&
 				prior.copyRevision === scope.copyRevision &&
 				prior.criteriaRevision === segment.criteriaRevision &&
-				prior.segmentId === segment.id;
-			if (validPrior && prior.publishRevision === index.publishRevision)
+				prior.segmentId === segment.id && (!v33 || prior.protocol === "v3.3" &&
+				prior.skuId === scope.skuId && prior.mode === scope.mode);
+			if (validPrior && prior.publishRevision === index.publishRevision) {
 				for (const point of prior.resume ?? []) resumePoints.set(point.targetId, point);
+				for (const query of prior.searches ?? []) {
+					if (query.publishRevision === index.publishRevision && segment.targets.some(({ id }) => id === query.targetId) &&
+						query.candidates.every((saved) => index.candidates.some((candidate) => sameSource(candidate, saved) &&
+							saved.ranges.every(({ rangeId }) => candidate.ranges.some((range) => range.rangeId === rangeId)))))
+						searches.push(query);
+				}
+				for (const ref of prior.frameRefs ?? []) {
+					const asset = index.candidates.find((item) => sameSource(item, ref));
+					if (!asset || !restoreFrame || frames.has(ref.id) || frames.size >= frameBudget) continue;
+					const bytes = await restoreFrame(ref, signal);
+					if (!bytes?.length) continue;
+					frames.set(ref.id, { ...ref, bytes, mimeType: "image/jpeg" });
+					imageId = Math.max(imageId, ref.id + 1);
+					if (!ref.supplement) coarseReads.set(asset.assetId, [...(coarseReads.get(asset.assetId) ?? []), ref.requestedAtSec, ref.frameAtSec]);
+				}
+			}
 			const validPictures = new Map();
 			if (validPrior)
 				for (const item of prior.pictures) {
@@ -392,7 +437,21 @@ export async function selectSemanticSegment({
 			let feedback = "";
 			let toolError;
 			let frameRead;
-			let searched = false;
+			const restored = targetSearches(target.id).at(-1);
+			let searched = Boolean(restored);
+			if (restored) {
+				const catalog = validateIndex(await readIndex({ signal }));
+				index = { ...catalog, candidates: restored.candidates.flatMap((saved) => {
+					const asset = catalog.candidates.find((item) => sameSource(saved, item));
+					if (!asset) return [];
+					const ranges = saved.ranges.flatMap(({ rangeId, ranking }) => {
+						const range = asset.ranges.find((item) => item.rangeId === rangeId);
+						return range ? [{ ...range, ranking }] : [];
+					});
+					return [{ ...asset, ranges }];
+				}) };
+				trace.push({ targetId: target.id, tool: "query_resume", queryId: restored.queryId });
+			}
 			let searchFailure;
 			const frameFailures = new Map();
 			const blocker = () => searchFailure ?? frameFailures.values().next().value ??
@@ -411,6 +470,10 @@ export async function selectSemanticSegment({
 					(a, b) =>
 						a.assetId.localeCompare(b.assetId) || a.frameAtSec - b.frameAtSec,
 				);
+				const queries = targetSearches(target.id);
+				const matched = searched ? index.candidates ?? [] : [];
+				const eligibleFrames = orderedFrames.filter((frame) => matched.some((candidate) => sameSource(candidate, frame)));
+				const canResolve = (searched && (eligibleFrames.length >= 2 || rechecked(target.id) || target.level !== "must")) || Boolean(searchFailure || (searched && blocker()));
 				const request = {
 					instructions,
 					outputSchema: object(fields),
@@ -432,6 +495,17 @@ export async function selectSemanticSegment({
 						replaceSource: replaceSource && modelSource(replaceSource),
 						product: index?.productFacts,
 						searched,
+						...(v33 && {
+							queryId: queries.at(-1)?.queryId,
+							searchTerms: queries.map(({ terms }) => terms),
+							rechecked: rechecked(target.id),
+							allowedActions: ["clip_search", ...(matched.length ? ["get_frames"] : []), ...(canResolve ? ["resolve"] : [])],
+							progress: [target.id, queries.length > 0, rechecked(target.id),
+								[...new Set(queries.flatMap((query) => query.candidates.flatMap((candidate) =>
+									candidate.ranges.filter((range) => !range.ranking || range.ranking.score > 0)
+										.map((range) => candidate.assetId + "/" + range.rangeId))))].length,
+								orderedFrames.length, coverage.size],
+						}),
 						candidates: searched ? scopedCandidates(index) : [],
 						unprocessed: searched ? index.coverage?.unprocessedDetails : undefined,
 						resume,
@@ -482,6 +556,7 @@ export async function selectSemanticSegment({
 					if (step?.action === "clip_search") {
 						if (
 							!Array.isArray(step.terms) ||
+							(v33 && !step.terms.length) ||
 							step.terms.length > 12 ||
 							step.terms.some((term) => !usableText(term, 100))
 						)
@@ -493,6 +568,10 @@ export async function selectSemanticSegment({
 							await searchIndex({ targetId: target.id, terms: step.terms, tags: target.tags });
 							searched = true;
 							searchFailure = undefined;
+							if (v33) {
+								rememberPosition({ queryId: index.queryId });
+									checkpoint?.(makeReceipt());
+							}
 						} catch (failure) {
 							searchFailure = { code: problemCode(failure) ?? "INDEX_UNAVAILABLE", detail: failure.message };
 							throw failure;
@@ -586,6 +665,7 @@ export async function selectSemanticSegment({
 								if (!priorFrame)
 									frames.set(imageId, {
 										id: imageId++,
+										...(v33 && { supplement }),
 										assetId: asset.assetId,
 										publishedRunId: asset.publishedRunId,
 										frameAtSec,
@@ -610,6 +690,7 @@ export async function selectSemanticSegment({
 								attempts.add(key);
 								rememberPosition({ framesRead: true });
 							}
+							if (v33) checkpoint?.(makeReceipt());
 							trace.push({
 								targetId: target.id,
 								tool: "get_frames",
@@ -647,6 +728,8 @@ export async function selectSemanticSegment({
 					const unresolved = blocker();
 					if ((step.outcome === "missing" || step.outcome === "partial") && unresolved)
 						throw problem(unresolved.detail, unresolved.code);
+					if (v33 && target.level === "must" && ["partial", "missing"].includes(step.outcome) && !rechecked(target.id))
+						throw problem("该必需目标仍缺匹配。请按 N3 的目标和检索条件改用其他可见词项，再调用 clip_search。", "RECHECK_REQUIRED");
 					if (step.outcome === "blocked" || step.outcome === "missing") {
 						if (!usableText(step.detail) || step.pictures?.length)
 							throw problem("请说明本目标的阻断或缺片情况，画面列表应为空。");
@@ -669,7 +752,7 @@ export async function selectSemanticSegment({
 						const review = (source) =>
 							reviewPicture({
 								source: { ...source, publishedRunId: currentCandidate(source?.assetId).publishedRunId },
-								frames,
+								frames, v33,
 								inspect: inspectUnused,
 							});
 						let selected = step.pictures.map(review);

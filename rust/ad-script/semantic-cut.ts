@@ -1,6 +1,6 @@
 import type { AdoptedCopy, CopyVisualNeed } from "./copy";
 import type { ChosenRange, SelectionFrame } from "./types";
-import { frameMatchesSourceWindow, sourceWindowsOverlap } from "./semantic-window.mjs";
+import { frameMatchesSourceWindow, framePlaybackRole, sameOriginalSource, sourceWindowsOverlap } from "./semantic-window.mjs";
 
 export const SEMANTIC_CUT_FORMAT = "semantic-cut-v1";
 
@@ -47,6 +47,7 @@ export interface TimelineWindow {
 }
 
 export interface VerifiedPicture {
+	sourceDurationSec?: number;
 	id: string;
 	source: ChosenRange & { sourceName: string };
 	description: string;
@@ -64,6 +65,14 @@ export type TargetCoverage = { targetId: string } & (
 );
 
 export interface SegmentSelection {
+	protocol?: "v3.3";
+	skuId?: string;
+	mode?: "generate" | "adjust";
+	searches?: {
+		targetId: string; queryId: string; publishRevision: string; terms: string[];
+		candidates: { assetId: string; publishedRunId: string; ranges: { rangeId: string; ranking?: unknown }[] }[];
+	}[];
+	frameRefs?: (SelectionFrame & { supplement?: boolean })[];
 	projectId: string;
 	taskId: string;
 	copyRevision: number;
@@ -76,7 +85,7 @@ export interface SegmentSelection {
 	pictureOffsets?: { pictureId: string; startSec: number }[];
 	coverage: TargetCoverage[];
 	/** Positions from unfinished checks. Evidence must be read again before adoption. */
-	resume?: { targetId: string; assetId?: string; times?: number[]; framesRead?: boolean; nextCheck?: string }[];
+	resume?: { targetId: string; queryId?: string; assetId?: string; times?: number[]; framesRead?: boolean; nextCheck?: string }[];
 }
 
 export type UsedSemanticSource = Pick<
@@ -99,12 +108,13 @@ export function usedSemanticSources(
 
 export function validateDistinctSemanticSources(selections: readonly SegmentSelection[]) {
 	const inspected: UsedSemanticSource[] = [];
+	const wholeSource = selections.some((item) => item.protocol === "v3.3" && item.mode === "generate");
 	for (const source of usedSemanticSources(selections)) {
 		const conflict = inspected.find(
-			(prior) => prior.segmentId !== source.segmentId && sourceWindowsOverlap(prior, source),
+			(prior) => prior.segmentId !== source.segmentId && (wholeSource ? sameOriginalSource(prior, source) : sourceWindowsOverlap(prior, source)),
 		);
 		if (conflict)
-			throw new Error(`文案段 ${source.segmentId} 与 ${conflict.segmentId} 重用了同一原片的重叠区间，请另选片段。`);
+			throw new Error(`文案段 ${source.segmentId} 与 ${conflict.segmentId} 重用了同一原片，请另选片段。`);
 		inspected.push(source);
 	}
 }
@@ -240,7 +250,8 @@ export function validateSegmentSelection(
 		selection.taskId !== context.taskId ||
 		selection.copyRevision !== context.copy.revision ||
 		selection.segmentId !== segment.id ||
-		selection.criteriaRevision !== segment.criteriaRevision
+		selection.criteriaRevision !== segment.criteriaRevision ||
+		(selection.protocol === "v3.3" && selection.skuId !== context.copy.skuId)
 	)
 		throw new Error(
 			"查片回执与当前项目、任务、采用稿修订、文案段或查片条件修订不符。",
@@ -265,12 +276,19 @@ export function validateSegmentSelection(
 			new Set(picture.targetIds).size !== picture.targetIds.length ||
 			picture.targetIds.some((id) => !targets.has(id)) ||
 			!picture.evidence.length ||
+			(selection.protocol === "v3.3" && (
+				source.sourceOut > (picture.sourceDurationSec ?? 0) ||
+				new Set(picture.evidence.map((frame) => frame.frameAtSec)).size < 2 ||
+				!picture.evidence.some((frame) => frame.playbackRole === "playback")
+			)) ||
 			picture.evidence.some(
 				(frame) =>
 					frame.assetId !== source.assetId ||
 					frame.publishedRunId !== source.publishedRunId ||
 					!frame.frameRef ||
-					!frameMatchesSourceWindow(frame, source),
+					(selection.protocol === "v3.3"
+						? !frame.playbackRole || frame.playbackRole !== framePlaybackRole(frame, source, picture.sourceDurationSec)
+						: !frameMatchesSourceWindow(frame, source)),
 			)
 		)
 			throw new Error(
@@ -310,6 +328,26 @@ export function validateSegmentSelection(
 		seen.add(item.targetId);
 	}
 	if (seen.size !== targets.size) throw new Error("查片回执缺少目标状态。");
+}
+
+/** Admission for a new rough cut, after validateSegmentSelection checks the receipt identity. */
+export function verifyRoughCutSegment(
+	segment: SemanticSegment, selection: SegmentSelection,
+	estimatedSeconds = segment.estimatedSeconds ?? countSubtitleCharacters(segment.text) / 6,
+): { kind: "ready" | "paused" | "waiting-user"; targetIds: string[]; detail: string } {
+	const unfinished = selection.coverage.filter((item) => item.status === "pending" || item.status === "blocked");
+	if (unfinished.length) return { kind: "paused", targetIds: unfinished.map((item) => item.targetId),
+		detail: unfinished.map((item) => item.status === "blocked" ? item.detail : "尚未完成查证").join("；") };
+	const gaps = selection.coverage.filter((item) => item.status !== "covered" &&
+		segment.targets.some((target) => target.id === item.targetId && target.level === "must"));
+	if (gaps.length || !selection.pictures.length) return { kind: "waiting-user",
+		targetIds: gaps.length ? gaps.map((item) => item.targetId) : segment.targets.map((target) => target.id),
+		detail: gaps.map((item) => "detail" in item ? item.detail : item.targetId).join("；") || "该段没有可采用的画面。" };
+	const duration = selection.pictures.reduce((sum, p) => sum + p.source.sourceOut - p.source.sourceIn, 0);
+	if (duration + 1e-8 < estimatedSeconds || duration - 1e-8 > 2 * estimatedSeconds)
+		return { kind: "waiting-user", targetIds: segment.targets.map(({ id }) => id),
+			detail: `文案段 ${segment.id} 已查证 ${duration.toFixed(2)} 秒画面，可用范围为 ${estimatedSeconds.toFixed(2)}–${(estimatedSeconds * 2).toFixed(2)} 秒。请调整选段或时长要求。` };
+	return { kind: "ready", targetIds: [], detail: "" };
 }
 
 function validWindow({ startSec, endSec }: TimelineWindow): boolean {

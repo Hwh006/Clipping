@@ -393,6 +393,8 @@ async function openLibrary() {
 		const scope = semanticScope(body, projectId);
 		const { segment, manuscript, copyRevision, contextSegments, window, replaceSource, usedSources = [], repair } = body;
 		const taskId = body.productionTaskId ?? scope.taskId;
+		const mode = body.selectionMode ?? (window?.basis === "estimated" ? "generate" : "adjust");
+		if (!["generate", "adjust"].includes(mode)) throw error("查片用途无效。", 422);
 		if (typeof taskId !== "string" || !taskId.trim() || taskId.length > 256 ||
 			!Number.isSafeInteger(copyRevision) || copyRevision < 0 ||
 			typeof manuscript !== "string" || manuscript.length > 20000 ||
@@ -436,16 +438,23 @@ async function openLibrary() {
 			const profile = await media.execute(library, "getMediaProfile", {}, { aiProfile });
 			const inputHash = createHash("sha256").update(JSON.stringify([scope, copyRevision, manuscript, segment, contextSegments, window, replaceSource, usedSources, repair,
 				skill.version, skill.body, profile.modelId, profile.aiRevision,
-				...(orchestration ? [orchestration.decisionIdentity] : [])])).digest("hex");
+				...(orchestration ? [orchestration.decisionIdentity, "v3.3", mode] : [])])).digest("hex");
 			const past = loadSemanticSelection.get(...key, inputHash);
 			const run = (decide, activeSignal = signal) => selectSemanticSegment({
-				scope: { projectId, taskId, copyRevision }, segment, manuscript, contextSegments, window, replaceSource, usedSources, repair, signal: activeSignal, skill,
+				scope: { projectId, taskId, copyRevision, ...(orchestration && { protocol: "v3.3", skuId: scope.skuId, mode }) }, segment, manuscript, contextSegments, window, replaceSource, usedSources, repair, signal: activeSignal, skill,
 				prior: past ? JSON.parse(past.receipt) : undefined,
 				checkpoint: (receipt) => saveSemanticSelection.run(...key, inputHash, JSON.stringify(receipt)),
-				search: ({ terms, tags, signal }) => command("clip_search", { ...scope, terms, tags }, projectId, signal),
+				search: ({ terms, tags, signal }) => command("clip_search", { ...scope, terms, tags, rankedOnly: Boolean(orchestration) }, projectId, signal),
 				readIndex: ({ signal }) => command("browseClips", scope, projectId, signal),
 				readFrames: ({ asset, times, supplement, window, signal }) => readSelectionFrames({ ...scope,
 					assetId: asset.assetId, publishedRunId: asset.publishedRunId, times, supplement, window }, projectId, signal),
+				restoreFrame: async (frame, signal) => {
+					const ref = new URL(frame.frameRef, "http://localhost").searchParams.get("ref");
+					if (!ref) return undefined;
+					return readFile(inside(library.path, ref), { signal }).catch((failure) => {
+						if (failure.code !== "ENOENT") throw failure;
+					});
+				},
 				inspect: (index, source) => {
 					if (replaceSource && source.assetId === replaceSource.assetId &&
 						Math.abs(source.sourceIn - replaceSource.sourceIn) < 1e-6 && Math.abs(source.sourceOut - replaceSource.sourceOut) < 1e-6)
@@ -633,7 +642,9 @@ async function openLibrary() {
 				if (name === "clip_search" || segmentRequest)
 					return {
 						...response,
-						...(segmentRequest && { candidates: rankSegmentCandidates(response.candidates ?? [], terms, tags) }),
+						...(segmentRequest && { queryId: response.queryId || randomUUID(),
+							candidates: rankSegmentCandidates(response.candidates ?? [], terms, tags)
+								.filter((item) => !body.rankedOnly || !terms.length && !tags.length || item.ranking.score > 0) }),
 						productFacts: factsForSku.get(body.targetSkuId) ?? null,
 					};
 				return response;

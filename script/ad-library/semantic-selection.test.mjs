@@ -611,3 +611,82 @@ test("同一批时码在工具失败后可以重试，恢复后可按实帧确�
 	assert.equal(calls, 2);
 	assert.equal(result.selection.coverage[0].status, "missing");
 });
+
+const searchWith = (...terms) => ({ action: "clip_search", terms });
+const singleTarget = { ...segment, targets: [target("edge")] };
+const v33Scope = { ...scope, protocol: "v3.3", mode: "generate", skuId: "sku" };
+
+async function replay33({ catalog, steps, segment: selectedSegment = singleTarget, ...options }) {
+	const checkpoints = [];
+	const contexts = [];
+	let query = 0;
+	const receipt = await selectSemanticSegment({
+		scope: v33Scope, segment: selectedSegment, manuscript: segment.text, skill,
+		search: async () => ({ ...catalog, queryId: "query-" + (++query) }),
+		readIndex: async () => catalog, readFrames: frameRead, inspect,
+		restoreFrame: async () => Buffer.from([1, 2, 3]),
+		signal: new AbortController().signal, checkpoint: (selection) => checkpoints.push(structuredClone(selection)),
+		decide: ({ context }) => {
+			contexts.push(context);
+			const step = steps.shift();
+			if (!step) throw Object.assign(new Error("暂停运行"), { code: "PI_SELECTION_INTERRUPTED" });
+			return step;
+		}, ...options,
+	});
+	return { ...receipt, contexts, checkpoints };
+}
+
+test("AC33-04 preserves the half-open cut and independently labels source-boundary references", async () => {
+	const asset = { ...candidate("knife"), durationSec: 15,
+		ranges: [{ rangeId: "knife-0", sourceIn: 0, sourceOut: 15, description: "剪刀", tags: [] }] };
+	const catalog = publication([asset]);
+	const selected = { ...pick(asset, [0, 1, 2]), sourceIn: 6.5, sourceOut: 12.5 };
+	const result = await replay33({ catalog, steps: [
+		searchWith("剪刀"), read(asset, [6.5, 8, 12.5]), cover(selected),
+	] });
+	const picture = result.selection.pictures[0];
+	assert.equal(picture.source.sourceOut, 12.5);
+	assert.deepEqual(picture.evidence.map((frame) => frame.playbackRole), ["playback", "playback", "reference"]);
+	assert.equal(picture.sourceDurationSec, 15);
+	assert.equal(result.selection.searches[0].queryId, "query-1");
+	const rejected = await replay33({ catalog, steps: [
+		searchWith("剪刀"), read(asset, [12.5, 13]), cover({ ...selected, evidenceIds: [0, 1] }),
+	] });
+	assert.equal(rejected.selection.pictures.length, 0);
+	assert.ok(rejected.trace.some((event) => event.code === "INVALID_SELECTION"));
+});
+
+test("AC33-01/07 enforce target-local search, explicit rewording for a required gap and source-wide generation exclusions", async () => {
+	const asset = candidate("knife");
+	const catalog = publication([asset]);
+	const absent = { action: "resolve", outcome: "missing", detail: "已核对仍没有对应画面", pictures: [] };
+	const segment = { ...singleTarget, targets: [target("first"), target("second")] };
+	const result = await replay33({ catalog, segment, steps: [
+		searchWith("剪"), read(asset), cover(pick(asset, [0, 1])),
+		cover(pick(asset, [0, 1])), searchWith("鱼"), absent, searchWith(" 鱼 "), absent, searchWith("鱼鳍"), absent,
+	] });
+	assert.deepEqual(result.contexts[3].allowedActions, ["clip_search"]);
+	assert.equal(result.contexts[4].toolError.code, "SEARCH_REQUIRED");
+	assert.equal(result.contexts[5].allowedActions.includes("resolve"), true);
+	assert.equal(result.contexts[8].toolError.code, "RECHECK_REQUIRED");
+	assert.deepEqual(result.selection.coverage.map((item) => item.status), ["covered", "missing"]);
+	assert.deepEqual(result.selection.searches.map((item) => item.targetId), ["first", "second", "second", "second"]);
+	const used = [{ segmentId: "previous", assetId: "reimport", sourceFingerprint: "hash-knife", sourceIn: 3, sourceOut: 4 }];
+	const blocked = await replay33({ catalog, usedSources: used, steps: [searchWith("剪刀"), read(asset), cover(pick(asset, [0, 1]))] });
+	assert.ok(blocked.trace.some((event) => event.code === "SOURCE_ALREADY_USED"));
+	assert.equal(blocked.selection.pictures.length, 0);
+});
+
+test("AC33-03 durable target search and available frame bytes survive a fresh run; changed publications recheck", async () => {
+	const asset = candidate("knife");
+	const catalog = publication([asset]);
+	const interrupted = await replay33({ catalog, steps: [searchWith("剪刀"), read(asset)] });
+	assert.ok(interrupted.selection.resume.some((point) => point.queryId === "query-1"));
+	const resumed = await replay33({ catalog, prior: interrupted.selection, steps: [cover(pick(asset, [0, 1]))] });
+	assert.deepEqual(resumed.contexts[0].allowedActions, ["clip_search", "get_frames", "resolve"]);
+	assert.equal(resumed.contexts[0].queryId, "query-1");
+	assert.equal(resumed.selection.pictures.length, 1);
+	const changed = await replay33({ catalog: { ...catalog, publishRevision: "new" }, prior: interrupted.selection, steps: [] });
+	assert.deepEqual(changed.contexts[0].allowedActions, ["clip_search"]);
+	assert.deepEqual(changed.contexts[0].images, []);
+});
