@@ -88,6 +88,8 @@ export type GapDecision = Omit<SemanticGap, "canSkip"> & { userMessageId: string
 	({ type: "skip"; text?: undefined } | { type: "revise"; text: string });
 interface Reply extends ProjectReply {
 	semanticGap?: SemanticGap;
+	manuscriptRef?: string;
+	businessState?: IntentDispatchReceipt["state"];
 	visualConditionMatched?: boolean;
 	semanticTaskId?: string;
 	semanticCard?: SemanticCard;
@@ -180,6 +182,7 @@ function replyReceipt(result: Reply, intent: Intent, createdId?: string, conditi
 	if (createdId) return { state: "succeeded", result: { projectId: createdId } };
 	if (result.waitingSlot || result.pendingBrief || result.pendingProject || result.semanticQueued || result.semanticWaiting)
 		return { state: "waiting" };
+	if (result.businessState) return { state: result.businessState };
 	if (conditions?.length) {
 		const matched = result.visualConditionMatched ?? (result.semanticCard ? true : undefined);
 		if (matched === undefined) return { state: "blocked" };
@@ -877,6 +880,7 @@ function ProjectChat({
 			});
 		const projectWait = activeChat?.bindings[selectedId]?.pending;
 		const boundWait = dispatched ? undefined : projectWait && (projectWait.slot?.field === "intent" ||
+			activeChat?.messages.some((item) => item.runId === projectWait.runId && ["copy_adjust","copy_generate"].includes(item.intent)) ||
 			activeChat?.messages.some((item) => item.queryTask && item.runId === projectWait.runId))
 			? projectWait
 			: currentProduction ? currentProduction.pending : projectWait;
@@ -1141,7 +1145,7 @@ function ProjectChat({
 				(tasks.length === 1 ? originalQuery : executable?.user_request ?? primary?.user_request ?? input);
 			const executionText = intent === "script_generate"
 				? preserveSuppliedManuscript(rewrittenRequest, sourceRequest)
-				: rewrittenRequest;
+				: ["project_rename", "project_delete", "asset_delete", "copy_adjust"].includes(intent) ? sourceRequest : rewrittenRequest;
 			let previewOnly = asksForPreview(input, (dispatch?.task ?? executable)?.execution_constraints);
 			const reading = readIntent((resumedProjectIntent && base?.slot?.request) || executionText);
 			if (reading.intent === intent) facts = reading.facts;

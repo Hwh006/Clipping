@@ -1877,6 +1877,14 @@ export function AdWorkbench({
 				}
 				const startSemanticCut = productionIntent(message, intentRecognition) && (!pendingBrief ||
 					pendingBrief.semanticCut === true || productionRequest(message).copy !== undefined);
+				const copyIntent = intentRecognition.intents[0]?.intent;
+				if (copyIntent === "copy_adjust" || copyIntent === "copy_generate") {
+					const catalog = await latestCatalog(scope);
+					return await handleSemanticChat({
+						copyIntent, turn: { message, chatId, draftId, messageId, pendingBrief, selectedSlot, targetProjectId: scope, images, signal: activeSignal },
+						projectId, catalog, engine, editor, status: showStatus,
+					}) ?? { text: "请说明本次文案目标。", businessState: "waiting" as const };
+				}
 				const adjustment = intentRecognition.intents.some(({ intent }) => intent === "script_adjust");
 				const copyReply = pendingBrief && (pendingBrief.ambiguousBody !== undefined || pendingBrief.awaitingCopy)
 					? suppliedCopyReply(message) : undefined;
