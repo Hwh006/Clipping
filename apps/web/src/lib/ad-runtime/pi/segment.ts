@@ -5,6 +5,7 @@ import type { SegmentSelection } from "../../../../../../rust/ad-script/semantic
 import { localAiSettings } from "../ai-settings-server";
 import { resolvePiModel, type PiModelResolution } from "./model-provider";
 import { runOpenCutPi, type PiBusinessTool, type PiRunEvent } from "./session";
+import { readPiResources, type PiResources } from "./resources";
 import { readPiSegmentSkill } from "./segment-skill";
 
 type ReadyModel = Extract<PiModelResolution, { status: "ready" }>;
@@ -58,14 +59,14 @@ const toolSpecs = [
 		name: "clip_search",
 		label: "查找来源片段",
 		description: "先按当前目标查询候选；证据不足时按新的可见线索继续查。项目、任务、商品和索引范围由工作台绑定。",
-		stages: ["evidence"],
+		stages: ["evidence", "search", "search_read", "search_resolve", "search_read_resolve"],
 		parameters: Type.Object({ terms: Type.Array(text(100), { maxItems: 12 }), ...decisionNotes }, { additionalProperties: false }),
 	},
 	{
 		name: "get_frames",
 		label: "读取候选实帧",
 		description: "从当前候选原片读取 1–4 个源时码的实际帧。补帧只能先粗读同一原片，再在已授权的范围内加密。",
-		stages: ["evidence"],
+		stages: ["evidence", "search_read", "search_read_resolve"],
 		parameters: Type.Object({
 			assetId: text(256), times: Type.Array(Type.Number()),
 			supplement: Type.Boolean(), ...decisionNotes,
@@ -75,7 +76,7 @@ const toolSpecs = [
 		name: "resolve",
 		label: "提交实际证据结论",
 		description: "提交当前目标的采用区间、画面变化和实帧编号。只有实际覆盖、合法部分覆盖或核对后确定缺片才能通过。",
-		stages: ["evidence", "placement_review"],
+		stages: ["evidence", "search_resolve", "search_read_resolve", "placement_review"],
 		parameters: Type.Object({
 			outcome: Type.Union([Type.Literal("covered"), Type.Literal("partial"), Type.Literal("missing"), Type.Literal("blocked")]),
 			detail: text(1600), pictures: Type.Array(picture, { maxItems: 8 }),
@@ -85,11 +86,16 @@ const toolSpecs = [
 	},
 ] as const;
 
-const stageFor = ({ context }: HostRequest) => context.placementReview ? "placement_review" : "evidence";
+const stageFor = ({ context }: HostRequest) => {
+	if (context.placementReview) return "placement_review";
+	if (!Array.isArray(context.allowedActions)) return "evidence";
+	return "search" + (context.allowedActions.includes("get_frames") ? "_read" : "") +
+		(context.allowedActions.includes("resolve") ? "_resolve" : "");
+};
 const problem = (code: string, message: string) => Object.assign(new Error(message), { code });
 
 /** Keep the existing selection engine in charge of source identity, authorization, and checkpoints. */
-export async function drivePiSegment({ run, ready, signal }: { run: DriveSelection; ready: ReadyModel; signal: AbortSignal }) {
+export async function drivePiSegment({ run, ready, signal, resources }: { run: DriveSelection; ready: ReadyModel; signal: AbortSignal; resources?: PiResources }) {
 	const driver = new AbortController();
 	const live = AbortSignal.any([signal, driver.signal]);
 	live.throwIfAborted();
@@ -154,7 +160,8 @@ export async function drivePiSegment({ run, ready, signal }: { run: DriveSelecti
 					const nextStage = stageFor(event.request);
 					const images = newImages(event.request);
 					return {
-					status: stage === nextStage && event.request.context.toolError ? "retryable" : "completed",
+					status: event.request.context.toolError ? "retryable" : "completed",
+						...(Array.isArray(event.request.context.progress) && { progressKey: JSON.stringify(event.request.context.progress) }),
 						...(stage !== nextStage && { nextStage }),
 						value: {
 							...event.request.context,
@@ -172,7 +179,7 @@ export async function drivePiSegment({ run, ready, signal }: { run: DriveSelecti
 			},
 		}));
 		const result = await runOpenCutPi({
-			model: ready.model, modelRuntime: ready.modelRuntime, signal: live,
+			model: ready.model, modelRuntime: ready.modelRuntime, signal: live, resources,
 			systemPrompt: initialInstructions + "\n每次只调用一个声明的业务工具，对照回执结果再决定下一步。使用工具参数表达原规则中的 action，不要用正文输出 JSON。回执 newImageIds 按本次图像顺序对应实际实帧，先前图像留在上下文中。仅收到完成回执后结束。",
 			message: JSON.stringify(first.request.context), images: newImages(first.request),
 			tools, initialStage: stageFor(first.request), terminalStage: "resolved",
@@ -186,7 +193,7 @@ export async function drivePiSegment({ run, ready, signal }: { run: DriveSelecti
 			const code = result.reason.includes("budget") ? "SELECTION_BUDGET" : "PI_SELECTION_INTERRUPTED";
 			current.reject(problem(code, result.error ?? `Pi 查片未收到最终宿主回执（${result.reason}）。`));
 		}
-		return { ...await engine, pi: { reason: result.reason, events, used: result.used } };
+		return { ...await engine, pi: { reason: result.reason, error: result.error, events, used: result.used } };
 	} finally {
 		live.removeEventListener("abort", stop);
 		driver.abort();
@@ -220,6 +227,7 @@ export async function selectPiSegment({ request, body, projectId, signal = reque
 	if (ready.status !== "ready")
 		throw Object.assign(problem("PI_MODEL_UNAVAILABLE", ready.reason), { status: 409 });
 	const skill = readPiSegmentSkill();
+	const resources = readPiResources("segment");
 	if (expectedSkillFingerprint && expectedSkillFingerprint !== skill.fingerprint)
 		throw Object.assign(problem("PI_SKILL_CHANGED", "N4 规则已更新，请重新核对本轮查片。"), { status: 409 });
 	const nodeModule = process.getBuiltinModule("node:module") as typeof Module;
@@ -230,8 +238,8 @@ export async function selectPiSegment({ request, body, projectId, signal = reque
 		request, body, projectId, signal,
 		orchestration: {
 			skill,
-			decisionIdentity: ["pi", ready.model.provider, ready.model.id, skill.fingerprint],
-			drive: (run) => drivePiSegment({ run, ready, signal }),
+			decisionIdentity: ["pi", ready.model.provider, ready.model.id, skill.fingerprint, ...resources.skills.map(({ fingerprint }) => fingerprint)],
+			drive: (run) => drivePiSegment({ run, ready, signal, resources }),
 		},
 	});
 	return {

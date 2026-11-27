@@ -3,6 +3,7 @@ import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { InMemoryCredentialStore, fauxAssistantMessage, fauxProvider, fauxToolCall, type FauxResponseStep, type JsonObject } from "@earendil-works/pi-ai";
 import type { SegmentSelection, UsedSemanticSource } from "../../../../../../rust/ad-script/semantic-cut";
 import { semanticSource, selectSemanticSegment } from "../../../../../../rust/ad-script/semantic-selection.mjs";
+import { createCodexPiModel } from "./codex-provider";
 import { drivePiSegment } from "./segment";
 
 const crab = { assetId: "crab-source", publishedRunId: "n1-run", sourceName: "剪蟹.mov", durationSec: 3,
@@ -25,7 +26,9 @@ const read = (times: number[], supplement: boolean, id: string) =>
 const resolve = (evidenceIds: number[], id: string) =>
 	functionCall("resolve", { outcome: "covered", detail: "", pictures: [{ ...picked, evidenceIds }] }, id);
 
-async function fixture({ steps, segmentId = "A", prior, usedSources }: {
+async function fixture({ steps, segmentId = "A", prior, usedSources, v33 = false, hits = 1, targetCount = 1, codex }: {
+	v33?: boolean; hits?: number; targetCount?: number;
+	codex?: NonNullable<Parameters<typeof createCodexPiModel>[0]["invoke"]>;
 	steps: FauxResponseStep[]; segmentId?: string;
 	prior?: SegmentSelection;
 	usedSources?: UsedSemanticSource[];
@@ -34,24 +37,35 @@ async function fixture({ steps, segmentId = "A", prior, usedSources }: {
 	const faux = fauxProvider();
 	modelRuntime.registerNativeProvider(faux.provider);
 	faux.setResponses(steps);
-	const ready = { status: "ready" as const, model: faux.getModel(), modelRuntime };
+	const ready = { status: "ready" as const, ...(codex ? await createCodexPiModel({
+		route: { provider: "codex", chatModel: "fixture", revision: "fixture", mediaModel: "fixture", legacyMedia: false },
+		invoke: codex,
+	}) : { model: faux.getModel(), modelRuntime }) };
+	const sources = Array.from({ length: Math.min(hits - 1, 12) }, (_, i) => ({
+		...crab, assetId: "extra-" + i, ranges: Array.from({ length: Math.floor((hits - 1) / 12) +
+			(i < (hits - 1) % 12 ? 1 : 0) }, (_, n) => ({ ...crab.ranges[0], rangeId: "extra-" + i + "-" + n })),
+	}));
+	const catalog = { ...publication, candidates: [crab, ...sources] };
+	const targets = Array.from({ length: targetCount }, (_, i) => ({
+		id: i ? "second" : "crab-target", description: "蟹壳从切入到分开", tags: [], level: "must",
+	}));
 	const reads: Array<{ times: number[]; supplement: boolean; window?: { fromSec: number; toSec: number } }> = [];
 	const searches: string[][] = [];
 	const checkpoints: SegmentSelection[] = [];
 	const result = await drivePiSegment({
 		ready, signal: new AbortController().signal,
 		run: (decide, signal) => selectSemanticSegment({
-			scope: { projectId: "P", taskId: "T", copyRevision: 1 },
-			segment: { id: segmentId, criteriaRevision: 1, text: "剪开蟹壳。", targets: [{
-				id: "crab-target", description: "蟹壳从切入到分开", tags: [], level: "must",
-			}] },
+			scope: { projectId: "P", taskId: "T", copyRevision: 1,
+				...(v33 && { protocol: "v3.3", skuId: "sku", mode: "generate" }) },
+			segment: { id: segmentId, criteriaRevision: 1, text: "剪开蟹壳。", targets },
 			manuscript: "剪开蟹壳。", signal, skill: {
 				name: "clip-selection", version: "18", body: "用本次查片返回的 `assetId`、`publishedRunId` 和原片时码调用 `get_frames`。",
 			},
 			decide, prior, usedSources: usedSources as Parameters<typeof selectSemanticSegment>[0]["usedSources"],
 			contextSegments: [], window: undefined, repair: undefined, replaceSource: undefined,
-			search: async ({ terms }: { terms: string[] }) => { searches.push(terms); return publication; },
-			readIndex: async () => publication,
+			search: async ({ terms }: { terms: string[] }) => { searches.push(terms); return { ...catalog, queryId: "query-v" + searches.length }; },
+			readIndex: async () => catalog,
+			restoreFrame: async () => Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
 			readFrames: async ({ times, supplement, window }: typeof reads[number]) => {
 				reads.push({ times, supplement, window });
 				return times.map((at) => ({ requestedAtSec: at, frameAtSec: at + (supplement ? 0 : 0.05),
@@ -139,4 +153,66 @@ test("the agent can retry a proposal after the tool returns the source conflict"
 	});
 	expect(data.result.selection.coverage).toMatchObject([{ status: "covered" }]);
 	expect(data.result.selection.pictures).toMatchObject([{ source: { sourceIn: 1.5, sourceOut: 2.2 } }]);
+});
+
+const searchCall = (term: string, id: string) => functionCall("clip_search", { terms: [term] }, id);
+const idle = () => fauxAssistantMessage("我还没有发起下一步。");
+
+test("AC33-01 a second target starts with only its own search and can reuse the first target's verified frames", async () => {
+	const out = await fixture({ v33: true, targetCount: 2, steps: [
+		searchCall("蟹壳", "first-search"), read([0.6, 0.8], false, "frames"),
+		resolve([0, 1], "first-resolve"), resolve([0, 1], "premature"),
+		searchCall("切入", "second-search"), resolve([0, 1], "second-resolve"), fauxAssistantMessage("完成"),
+	] });
+	expect(out.searches.length).toBe(2);
+	expect(out.reads.length).toBe(1);
+	expect(out.result.pi.events).toContainEqual({ type: "tool_finished", stage: "search", callId: "premature", name: "resolve", status: "rejected" });
+	expect(out.result.selection.coverage.map((item) => item.status)).toEqual(["covered", "covered"]);
+	expect(out.result.selection.pictures[0].targetIds).toEqual(["crab-target", "second"]);
+});
+
+test("AC33-02 invalid Codex response after 19 hits consumes one model round and leaves the original query usable", async () => {
+	const declarations: string[][] = [];
+	let correction = "";
+	const out = await fixture({ v33: true, hits: 19, steps: [], codex: async ({ prompt }) => {
+		const { active_tools, history } = JSON.parse(prompt);
+		declarations.push(active_tools.map((item: {name: string}) => item.name));
+		const step = declarations.length;
+		if (step === 1) return { tool: "clip_search", arguments_json: JSON.stringify({ terms: ["剪蟹"] }), text: null };
+		if (step === 2) return { tool: "get_frames", arguments_json: "[", text: null };
+		if (step === 3) {
+			correction = JSON.stringify(history);
+			return { tool: "get_frames", arguments_json: JSON.stringify({ assetId: crab.assetId, times: [0.6, 0.8], supplement: false }), text: null };
+		}
+		if (step === 4) return { tool: "resolve", arguments_json: JSON.stringify({ outcome: "covered", detail: "", pictures: [{ ...picked, evidenceIds: [0, 1] }] }), text: null };
+		return { tool: null, arguments_json: null, text: "完成" };
+	} });
+	expect(declarations[1]).toEqual(declarations[2]);
+	expect(correction).toContain("[PI_INVALID_REPLY]");
+	expect(correction).toContain("query-v1");
+	expect(out.result.pi.events.some((e) => e.type === "model_reply" && e.category === "invalid-provider-reply")).toBe(true);
+	expect(out.result.selection.searches?.[0].candidates.flatMap((c) => c.ranges)).toHaveLength(19);
+	expect(out.result.selection.coverage[0].status).toBe("covered");
+	expect(out.result.pi.used?.modelRounds).toBe(declarations.length);
+});
+
+test("AC33-03 after 44 hits a model may read, requery, or pause and resume without reissuing the successful search", async () => {
+	for (const requery of [false, true]) {
+		const out = await fixture({ v33: true, hits: 44, steps: [searchCall("剪壳", "query"), idle(),
+			...(requery ? [searchCall("切入蟹壳", "requery")] : []),
+			read([0.6, 0.8], false, "frames"), resolve([0, 1], "resolve"), fauxAssistantMessage("完成"),
+		] });
+		expect(out.result.selection.coverage[0].status).toBe("covered");
+		expect(out.result.selection.searches?.[0].candidates.flatMap((c) => c.ranges)).toHaveLength(44);
+		expect(out.searches.length).toBe(requery ? 2 : 1);
+	}
+	const paused = await fixture({ v33: true, hits: 44, steps: [searchCall("剪壳", "query"), idle(), idle(), idle()] });
+	expect(paused.result.pi.reason).toBe("no-progress");
+	expect(paused.result.selection.coverage[0].status).toBe("blocked");
+	expect(paused.checkpoints.at(-1)?.resume?.[0]).toMatchObject({ queryId: "query-v1", targetId: "crab-target" });
+	const resumed = await fixture({ v33: true, hits: 44, prior: paused.checkpoints.at(-1), steps: [
+		read([0.6, 0.8], false, "frames"), resolve([0, 1], "resolve"), fauxAssistantMessage("完成"),
+	] });
+	expect(resumed.searches.length).toBe(0);
+	expect(resumed.result.selection.coverage[0].status).toBe("covered");
 });
