@@ -95,6 +95,7 @@ async function executeAdmittedSemanticRun(options: RunOptions) {
 		if (run.workbenchWait?.reason !== "duration")
 			throw new Error("当前任务没有等待确认的时长取舍。");
 		run.durationConstraint = undefined;
+		run.durationReleaseMessageId = options.continuation?.messageId;
 		await saveSemanticRun(run, attempt);
 	}
 	if (approvalEventId) {

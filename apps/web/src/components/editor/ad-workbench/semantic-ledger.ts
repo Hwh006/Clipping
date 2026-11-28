@@ -77,6 +77,7 @@ export interface SemanticRun {
 	request: CopySource;
 	copyRevision: number;
 	durationConstraint?: DurationConstraint;
+	durationReleaseMessageId?: string;
 	prepared?: {
 		copy: SemanticCopy;
 		segments: SemanticSegment[];

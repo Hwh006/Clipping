@@ -142,7 +142,8 @@ async function scenario(browser, mode) {
 	const newCopy = initial[0] + "用完挂回墙上。";
 	const adoptMessage = "原制作任务改为采用刚保存的新整稿，继续制作。";
 	let draftRef;
-	const skipped = mode === "skip" || restoring || constrained;
+	const interruptedAnswer = ["accepted-refresh","issued-refresh"].includes(mode);
+	const skipped = mode === "skip" || restoring || constrained || interruptedAnswer;
 	const instruction = "做一条磁吸厨房剪刀的广告，" + (constrained ? "沿用已有配音，保留全部字幕，硬性时长固定为 10 秒，" : "") + "文案：" + initial.join("");
 	const stale = mode === "republish" || mode === "product-change";
 	const firstAlreadyWritten = stale || skipLast || supplemented || adopting;
@@ -332,6 +333,20 @@ async function scenario(browser, mode) {
 				else if (supplemented) await page.getByRole("button",{name:"已补素材，重新查片"}).click();
 				else if (mode === "constrained-skip") {
 					await field.fill("省略本段配音和字幕，取消时长要求，并跳过这段"); await field.press("Enter");
+				} else if (interruptedAnswer) {
+					await skip.waitFor();
+					await page.evaluate((prefix) => {
+						const acquire = navigator.locks.request.bind(navigator.locks);
+						navigator.locks.request = (name,...args) => {
+							if (!name.startsWith(prefix)) return acquire(name,...args);
+							window.answerStoppedAt = name;
+							return new Promise(() => {});
+						};
+					}, mode === "accepted-refresh" ? "ad-question-decision:" : "ad-chat-turn:");
+					await skip.click();
+					await page.waitForFunction(() => Boolean(window.answerStoppedAt));
+					assert.equal((await state(page,projectId)).run.track.skips.length,0);
+					await page.reload({waitUntil:"domcontentloaded"});
 				} else if (skipped || mode === "republish") await skip.click();
 				else {
 					await page.getByLabel("该段替换文案").fill(replacement);

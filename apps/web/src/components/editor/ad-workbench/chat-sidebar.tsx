@@ -460,6 +460,7 @@ function ProjectChat({
 	}, [live]);
 	const [media, setMedia] = useState<ClipLink | null>(null);
 	const automaticRecoveries = useRef(new Set<string>());
+	const checkedDecisions = useRef(new Set<string>());
 	const controllers = useRef(new Map<string, {
 		controller: AbortController; sourceId: string; chatId: string; productionId?: string;
 	}>());
@@ -523,6 +524,15 @@ function ProjectChat({
 		};
 	}, [pref, projectId, refresh]);
 	const current = chats.find((c) => c.id === activeId) ?? blank;
+	useEffect(() => {
+		if (!loaded || !current?.questionLedger) return;
+		for (const d of current.questionLedger.decisions) {
+			if (!["accepted","issued","unknown"].includes(d.status) || checkedDecisions.current.has(d.operationId)) continue;
+			checkedDecisions.current.add(d.operationId);
+			void dispatchQuestionDecision(current, d.operationId).catch(e => { if (alive.current) setError(String(e)); });
+		}
+	}, [loaded, current]);
+
 	const latestTurnId = current?.messages.findLast((item) => item.role === "user")?.id;
 	const selectedId = current?.selectedProjectId ?? projectId;
 	async function openTaskProject({ chatId, targetId }: { chatId: string; targetId: string }) {
@@ -864,9 +874,10 @@ function ProjectChat({
 			await submitQuestionAnswer(activeChat, inputId, text)) return;
 		const pendingItems = Object.values(activeChat?.bindings ?? {}).flatMap((binding) =>
 			[binding.pending, ...(binding.suspended ?? [])].flatMap((wait) => wait?.slot ? [{ projectId: binding.projectId, wait }] : []));
-		const matching = !dispatched && !selection && !retryRewrite ? pendingItems.filter(({ wait }) => replyTo ? wait.runId === replyTo.runId :
-			wait.slot?.choices?.some((option) => option.id === text.trim() || option.label === text.trim())) : [];
 		const shownRow = activeChat?.messages.find(item => item.id === shownQuestion?.messageId);
+		const matching = !dispatched && !selection && !retryRewrite ? pendingItems.filter(({ wait }) => replyTo ? wait.runId === replyTo.runId :
+			(wait.runId === shownRow?.runId && wait.slot && resumesSlot(wait.slot, text)) ||
+			wait.slot?.choices?.some((option) => option.id === text.trim() || option.label === text.trim())) : [];
 		const selectedMatches = !replyTo && matching.some(item => item.wait.runId === shownRow?.runId)
 			? matching.filter(item => item.wait.runId === shownRow?.runId) : matching;
 		const distinct = [...new Map(selectedMatches.map((item) => [item.wait.runId, item])).values()];
@@ -1716,58 +1727,91 @@ function ProjectChat({
 				return {...next, messages};
 			}});
 			setText("");
-			await Promise.all(decisions.map(async decision => {
-				const question = accepted.questionLedger!.questions.find(q => q.id === decision.questionId)!;
-				const owner = accepted.messages.find(m => m.id === question.messageId)!;
-				const scope = {projectId: question.projectId, operationId: question.sourceId};
-				const settle = async (state: "applied"|"unknown"|"not-applied", detail: string) => {
-					await save({chat:accepted, edit:saved => settleChatDecision(saved, decision.operationId, state, detail)});
-				};
-				if (decision.status !== "accepted") {
-					if (decision.status === "issued" || decision.status === "unknown") {
-						const observed = readGapDecisionResult(await readSemanticRun(scope), question, decision.messageId);
-						if (observed?.status === "applied") await settle(observed.status, observed.receipt);
-					}
-					return;
-				}
+			await Promise.all(decisions.map(decision => dispatchQuestionDecision(accepted, decision.operationId)));
+		} catch (cause) { setError(cause instanceof Error ? cause.message : "待答操作未完成。"); }
+		return true;
+	}
+
+	async function dispatchQuestionDecision(chat: Chat, operationId: string) {
+		await navigator.locks.request("ad-question-decision:" + operationId, {ifAvailable:true}, async lock => {
+			if (!lock) return;
+			const accepted = (await projectChats(chat.projectId)).find(c => c.id === chat.id);
+			const ledger = accepted?.questionLedger;
+			const decision = ledger?.decisions.find(d => d.operationId === operationId);
+			if (!accepted || !ledger || !decision || !["accepted","issued","unknown"].includes(decision.status)) return;
+			const {messageId} = decision;
+			const question = ledger.questions.find(q => q.id === decision.questionId);
+			const owner = accepted.messages.find(m => m.id === question?.messageId);
+			const rawText = ledger.messages.find(m => m.id === messageId)?.text;
+			if (!question || !owner || rawText === undefined) return;
+			const scope = {projectId:question.projectId, operationId:question.sourceId};
+			const settle = async (state: "applied"|"unknown"|"not-applied", detail: string) => {
+				await save({chat:accepted, edit:saved => settleChatDecision(saved, operationId, state, detail)});
+			};
+			if (decision.status === "accepted") {
 				let claimed = false;
-				await save({chat:accepted, edit: saved => {
-					const claim = claimChatDecision(saved, decision.operationId);
+				await save({chat:accepted, edit:saved => {
+					const claim = claimChatDecision(saved, operationId);
 					claimed = claim.claimed;
 					return claim.chat;
 				}});
 				if (!claimed) return;
-				const checkpoint = (await conversationCheckpoints(accepted, projects)).find(c => c.operationId === question.sourceId);
-				const continuation: ContinuationTurn | undefined = checkpoint && {checkpoint, messageId, rawText, intent:"script_generate", action:"answer"};
-				const gap = question.gap;
-				const gapDecision: GapDecision | undefined = gap && (decision.type === "skip" || decision.type === "revise") ?
-					{segmentId:gap.segmentId,targetId:gap.targetId,criteriaRevision:gap.criteriaRevision,queryId:gap.queryId,
-						type:decision.type, userMessageId:messageId,text:decision.text, acceptedImpact:decision.acceptImpact ? gap.impact : undefined} : undefined;
-				const prior = accepted.questionLedger!.decisions.find(d => d.operationId === decision.previousOperationId);
-				const undoSkip = decision.type === "undo-skip" && gap && prior ? {
-					projectId:question.projectId, taskId:question.taskId, segmentId:gap.segmentId, criteriaRevision:gap.criteriaRevision,
-					originalMessageId:prior.messageId, userMessageId:messageId
-				} : undefined;
-				const result = await recover({chat:accepted, message:owner, explicit:true, gapDecision, continuation, undoSkip,
-					approvalEventId:decision.type === "approve" ? messageId : undefined, relaxDuration:decision.type === "relax-duration"});
+			} else {
 				const run = await readSemanticRun(scope);
-				if (undoSkip) {
-					const restored = run?.track?.skipRestorations?.find(r => r.userMessageId === messageId);
-					await settle(restored ? "applied" : "unknown", restored ? JSON.stringify(restored) : result?.text ?? "正在核对原跳过操作。");
+				if (!run || run.taskId !== question.taskId || run.chatId !== accepted.id) return;
+				const previous = decision.type === "undo-skip" ? run.track?.skipRestorations?.find(r => r.userMessageId === messageId) :
+					decision.type === "approve" && run.generationApproval?.eventId === messageId ? run.generationApproval :
+					decision.type === "relax-duration" && run.durationReleaseMessageId === messageId ? {userMessageId: messageId} :
+					decision.type === "retry" ? run.conversationTurns?.find(turn => turn.messageId === messageId) : undefined;
+				const observed = readGapDecisionResult(run, question, messageId);
+				if (previous || observed?.status === "applied") {
+					await settle("applied", previous ? JSON.stringify(previous) : observed!.receipt);
+					if (owner.semanticWaiting && run.track?.verifiedVersion)
+						await recover({chat:accepted, message:owner, explicit:true});
 					return;
 				}
-				const observed = gapDecision && readGapDecisionResult(run, question, messageId);
-				if (observed) await settle(observed.status, observed.receipt);
-				else await settle(result ? "applied" : "unknown", result?.text ?? "正在核对原任务的操作结果。");
-			}));
-		} catch (cause) { setError(cause instanceof Error ? cause.message : "待答操作未完成。"); }
-		return true;
+				const original = question.gap;
+				const gap = run.track?.gap;
+				if (original && decision.type !== "undo-skip" && run.track?.decision?.userMessageId !== messageId &&
+					(!gap || gap.segmentId !== original.segmentId || gap.targetId !== original.targetId || gap.criteriaRevision !== original.criteriaRevision || gap.queryId !== original.queryId)) {
+					await settle("not-applied", "原问题的制作位置或筛选条件已变化，未查到本次决定的回执。");
+					return;
+				}
+			}
+			const checkpoint = (await conversationCheckpoints(accepted, projects)).find(c => c.operationId === question.sourceId);
+			const continuation: ContinuationTurn | undefined = checkpoint && {checkpoint, messageId, rawText, intent:"script_generate", action:"answer"};
+			const gap = question.gap;
+			const gapDecision: GapDecision | undefined = gap && (decision.type === "skip" || decision.type === "revise") ?
+				{segmentId:gap.segmentId,targetId:gap.targetId,criteriaRevision:gap.criteriaRevision,queryId:gap.queryId,
+					type:decision.type, userMessageId:messageId,text:decision.text, acceptedImpact:decision.acceptImpact ? gap.impact : undefined} : undefined;
+			const prior = accepted.questionLedger!.decisions.find(d => d.operationId === decision.previousOperationId);
+			const undoSkip = decision.type === "undo-skip" && gap && prior ? {
+				projectId:question.projectId, taskId:question.taskId, segmentId:gap.segmentId, criteriaRevision:gap.criteriaRevision,
+				originalMessageId:prior.messageId, userMessageId:messageId
+			} : undefined;
+			const result = await recover({chat:accepted, message:owner, explicit:true, decisionOperationId:operationId, gapDecision, continuation, undoSkip,
+				approvalEventId:decision.type === "approve" ? messageId : undefined, relaxDuration:decision.type === "relax-duration"});
+			const run = await readSemanticRun(scope);
+			if (undoSkip) {
+				const restored = run?.track?.skipRestorations?.find(r => r.userMessageId === messageId);
+				await settle(restored ? "applied" : "unknown", restored ? JSON.stringify(restored) : result?.text ?? "正在核对原跳过操作。");
+				return;
+			}
+			const observed = gapDecision && readGapDecisionResult(run, question, messageId);
+			if (observed) await settle(!result && observed.status === "not-applied" ? "unknown" : observed.status, observed.receipt);
+			else await settle(result ? "applied" : "unknown", result?.text ?? "正在核对原任务的操作结果。");
+		});
 	}
 
 	async function showAnswerReceipt(chat: Chat, decision: QuestionDecision) {
 		const q = chat.questionLedger?.questions.find(item => item.id === decision.questionId);
 		if (!q) return;
 		try {
+			if (["accepted","issued","unknown"].includes(decision.status)) {
+				await dispatchQuestionDecision(chat, decision.operationId);
+				const saved = (await projectChats(chat.projectId)).find(c => c.id === chat.id);
+				decision = saved?.questionLedger?.decisions.find(d => d.operationId === decision.operationId) ?? decision;
+			}
 			const run = await readSemanticRun({projectId:q.projectId, operationId:q.sourceId});
 			const observed = readGapDecisionResult(run, q, decision.messageId);
 			const facts = observed?.status === "applied" ? observed.receipt : decision.receipt;
@@ -1786,14 +1830,14 @@ function ProjectChat({
 
 	async function recover({
 		chat,
-		message, explicit, approvalEventId, relaxDuration, gapDecision, sourceText, continuation, undoSkip, adoptDraft, dispatchParent,
+		message, explicit, approvalEventId, relaxDuration, gapDecision, sourceText, continuation, undoSkip, adoptDraft, dispatchParent, decisionOperationId,
 	}: {
 		chat: Chat;
-		message: ChatMessage; explicit: boolean; approvalEventId?: string; relaxDuration?: boolean; gapDecision?: GapDecision; sourceText?: string; continuation?: ContinuationTurn; undoSkip?: UndoSkip; adoptDraft?: AdoptTaskDraft; dispatchParent?: string;
+		message: ChatMessage; explicit: boolean; approvalEventId?: string; relaxDuration?: boolean; gapDecision?: GapDecision; sourceText?: string; continuation?: ContinuationTurn; undoSkip?: UndoSkip; adoptDraft?: AdoptTaskDraft; dispatchParent?: string; decisionOperationId?: string;
 	}) {
-		const controlId = undoSkip ? undoSkip.userMessageId : message.id;
+		const controlId = decisionOperationId ?? message.id;
 		if (controllers.current.has(controlId) || !message.sourceMessageId) return;
-		if (!undoSkip && message.productionId && [...controllers.current.values()].some((run) =>
+		if (!decisionOperationId && message.productionId && [...controllers.current.values()].some((run) =>
 			run.chatId === chat.id && run.productionId === message.productionId)) return;
 		if (!explicit) {
 			if (automaticRecoveries.current.has(message.id)) return;
@@ -1807,7 +1851,7 @@ function ProjectChat({
 		setError("");
 		try {
 			const sourceId = message.sourceMessageId;
-			const reply = await navigator.locks.request("ad-chat-turn:" + sourceId, undoSkip ? { signal:runner.signal } : { ifAvailable:true }, async (lock) => {
+			const reply = await navigator.locks.request("ad-chat-turn:" + sourceId, decisionOperationId ? { signal:runner.signal } : { ifAvailable:true }, async (lock) => {
 				if (!lock) return null;
 				if (gapDecision) {
 					await save({ chat, edit: (saved) => {
