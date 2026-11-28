@@ -30,7 +30,7 @@ type Sessions = {
 };
 // POST and later PUT requests may load different revisions of a route in the same local server.
 const server = globalThis as typeof globalThis & { openCutPiWorkbenchSessions?: Sessions };
-const { active, pending } = server.openCutPiWorkbenchSessions ??= { active: new Map(), pending: new Map() };
+const { active, pending }: Sessions = server.openCutPiWorkbenchSessions ??= { active: new Map(), pending: new Map() };
 const allowedTransitions: Record<string, readonly string[]> = {
 	adopt: ["analyze"], analyze: ["search"], search: ["write", "decision"],
 	write: ["search", "save"], decision: ["search", "save"], save: ["verify"], verify: ["delivered"],
