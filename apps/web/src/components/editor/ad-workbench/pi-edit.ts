@@ -15,10 +15,11 @@ import { delivered } from "./semantic-io";
 import type { ChatTurn } from "./chat-sidebar";
 import { readWorkbenchTimeline } from "./timeline-read";
 
-export async function planWithPiSemanticEdit({ turn, editor, signal, previewOnly, requestedVersion }: {
+export async function planWithPiSemanticEdit({ turn, editor, signal, status, previewOnly, requestedVersion }: {
 	turn: Pick<ChatTurn, "message" | "chatId" | "messageId" | "productionId" | "projectProductions" | "targetProjectId" | "semanticCards">;
 	editor: EditorCore;
 	signal: AbortSignal;
+	status: (message: string) => void;
 	previewOnly?: boolean;
 	requestedVersion?: number;
 }): Promise<{ plan: PiSemanticEditPlan } | Awaited<ReturnType<typeof handleSemanticRevisionChat>> > {
@@ -104,15 +105,15 @@ export async function planWithPiSemanticEdit({ turn, editor, signal, previewOnly
 			} else candidate = bindPiSemanticEdit({ message, candidate: args, baseline, history });
 			if (!candidate) return { status: "no-match", value: "请求与已读取的版本、原始委托或历史来源不匹配。" };
 			if (name === "semantic_edit_propose") {
-				plan = { ...candidate, productionId, request: { ...candidate.request, preview: true } };
+				plan = { ...candidate, productionId };
 				await record(name, `已核对 V${baseline.version} ${candidate.request.kind} 提案`, callId);
-				return { status: "completed", value: { scope: baseline, kind: candidate.request.kind, status: "awaiting_host_preview" } };
+				return { status: "completed", value: { scope: baseline, kind: candidate.request.kind, status: previewOnly || candidate.request.preview ? "awaiting_host_preview" : "awaiting_host_write" } };
 			}
 			if (previewOnly || candidate.reviewOnly || candidate.request.preview ||
 				(name === "timeline_write_segment" && !["replace","fill","reference"].includes(candidate.request.kind)) ||
 				(name === "timeline_revise_copy" && candidate.request.kind !== "copy"))
 				return { status: "no-match", value: "本轮许可或调整方式与请求工具不符。可提交预览或补问具体范围。" };
-			reply = await handleSemanticRevisionChat({ turn: { ...turn, signal }, editor, engine: "codex", status: () => {},
+			reply = await handleSemanticRevisionChat({ turn: { ...turn, signal }, editor, engine: "codex", status,
 				piEdit: { ...candidate, productionId }, previewOnly, requestedVersion });
 			if (!reply) return { status: "no-match", value: "当前时间线缺少可操作的目标。" };
 				if ("semanticCard" in reply && reply.semanticCard) {
@@ -135,6 +136,7 @@ export async function planWithPiSemanticEdit({ turn, editor, signal, previewOnly
 		}
 		return undefined;
 	});
+	signal.throwIfAborted();
 	if (reply) return reply;
 	if (listOnly && (editRecords || !outcome || outcome.type === "fallback"))
 		return listReply(editRecords ?? await list());
@@ -143,7 +145,7 @@ export async function planWithPiSemanticEdit({ turn, editor, signal, previewOnly
 		await record("semantic_edit_propose", outcome.reason);
 		return;
 	}
+	if (plan && (outcome.reason === "complete" || outcome.reason === "model-budget")) return { plan };
 	if (outcome.reason !== "complete") return { text: `本次调整提案未完成（${outcome.reason}）。请重试。` };
-	if (!plan) return { text: "这次还不能定位调整。请指出要修改的文案段、成片秒数或历史版本，并说明改动。" };
-	return { plan };
+	return { text: "这次还不能定位调整。请指出要修改的文案段、成片秒数或历史版本，并说明改动。" };
 }

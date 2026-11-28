@@ -276,7 +276,7 @@ async function preparePictureEdit({
 	const searchSegment = requestedVisual ? {
 		...segment,
 		targets: segment.targets.map((target) => ({
-			...target, description: target.description + "。本次换片的用户画面要求：" + requestedVisual,
+			...target, description: requestedVisual, tags: [],
 		})),
 	} : segment;
 	const plan = ({
@@ -344,7 +344,7 @@ async function preparePictureEdit({
 	} catch (cause) {
 		if (cause instanceof SemanticPictureEditError && (cause.code === "NO_CANDIDATE" || cause.code === "SEARCH_INCOMPLETE")) {
 			const missing = cause.code === "NO_CANDIDATE";
-			const detail = `文案段「${segment.text}」，画面目标「${target.description}」：${cause.message}`;
+			const detail = `文案段「${segment.text}」，画面目标「${requestedVisual ?? target.description}」：${cause.message}`;
 			run.workbenchWait = { reason: missing ? "footage" : "index-or-frames", detail, segments: [segment.id] };
 			await saveSemanticRun(run);
 			return detail + (missing ? "。原轨已保留。可补充素材后继续，或指定新的替换条件。" : "。原轨已保留。恢复后可在同一调整里继续核对。");

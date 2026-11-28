@@ -175,7 +175,7 @@ export async function POST(request: Request) {
 								"收到等待或失败时说明真实缺项。只有成功保存回执才能交付视频。",
 							].join("\n") : kind === "adjustment" ? [
 								"你是 OpenCut 的视频调整 Agent。读取当前制作任务的实际时间线，使用历史来源时先读取对应的保存版本。",
-								"目标和改法明确，使用 timeline_write_segment 或 timeline_revise_copy 请求实际写入。只看方案、整版恢复或当前授权不足时用 semantic_edit_propose。撤销先用 timeline_edit_list 查原操作，再用 timeline_undo_edit。只按真实回执交付。",
+								"目标和改法明确，使用 timeline_write_segment 或 timeline_revise_copy 请求实际写入。只看方案时用 semantic_edit_propose。范围有歧义时请用户指明位置或版本。撤销先用 timeline_edit_list 查原操作，再用 timeline_undo_edit。只按真实回执交付。",
 								"用户明确指定的画面、时长、原文与替换文字按原话传递，不能编造范围、依据或许可。目标有歧义时请出实际缺项。",
 							].join("\n") : [
 								"你是 OpenCut 工作台的剪辑助手。此运行仅可读取工程和回答问题。",
@@ -228,7 +228,7 @@ export async function POST(request: Request) {
 							})), {
 								name: "semantic_edit_propose",
 								label: "提交语义调整预览",
-								description: "根据已读取的版本提出换片、补片、改稿、历史引用或恢复方案。提案不执行写入。",
+								description: "根据已读取的版本提出换片、补片、改稿、历史引用或恢复方案。宿主按用户本轮授权决定预览或写入。",
 								parameters: piSemanticEditParameters,
 								stages: ["proposal"],
 								execute: dispatch,

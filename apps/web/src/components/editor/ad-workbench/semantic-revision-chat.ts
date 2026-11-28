@@ -99,9 +99,9 @@ export async function handleSemanticRevisionChat({
 	if (plan && (plan.originalMessage !== message || (!plan.request.preview && !directSemanticEdit(message, plan.request)) || plan.scope.projectId !== projectId ||
 		plan.productionId !== productionId))
 		return { text: "本次提案与实际会话或项目不符，请重新定位调整。" };
-	const confirming = !previewOnly && !selectedSlot && confirmsSemanticEdit(message) && Boolean(semanticProposal);
+	const confirming = !previewOnly && !selectedSlot && confirmsSemanticEdit(message);
 	if (!request && !confirming) return;
-	if (!semanticCards.length) return;
+	if (!semanticCards.length) return confirming ? { text: "当前项目没有可执行的调整方案。" } : undefined;
 	signal.throwIfAborted();
 	if (editor.project.getActiveOrNull()?.metadata.id !== projectId)
 		return { text: "请打开目标项目的时间线，再调整其中的视频版本。" };
@@ -109,8 +109,8 @@ export async function handleSemanticRevisionChat({
 	const activeCard = semanticCards.find(
 		({ sceneId }) => sceneId === mounted?.id,
 	);
-	const proposal = confirming
-		? await readSemanticRun({ projectId, operationId: semanticProposal! })
+	const proposal = confirming && semanticProposal
+		? await readSemanticRun({ projectId, operationId: semanticProposal })
 		: undefined;
 	if (
 		confirming &&
@@ -179,7 +179,7 @@ export async function handleSemanticRevisionChat({
 				baselineVersion: baseline.number,
 				baselineSceneId: baseline.sceneId,
 				baselineRevision: baseline.revision,
-				...(plan?.visual && { requestedVisual: plan.visual }),
+				requestedVisual: plan?.visual ?? (userRequest.kind === "replace" ? userRequest.visual : undefined),
 				...(visualCondition && { requestedVisual: visualCondition.visual }),
 				...((previewOnly || plan?.reviewOnly) && { reviewOnly: true }),
 				...(plan && { piProposal: true as const }),

@@ -88,6 +88,7 @@ import { sameGapImpact, skipGapLabel } from "../../../../../../rust/ad-script/ga
 import { readDraftCheckpoint, pauseTurn, pausedAt, continueTurn } from "@/lib/ad-runtime/storage";
 import { loadProjectQueue } from "./project-queue";
 import { readSemanticRun, type SemanticCard } from "./semantic-ledger";
+import { confirmsSemanticEdit } from "../../../../../../rust/ad-script/semantic-edit-request";
 import { ProjectMentionOptions, useProjectMentionDraft } from "./project-mention-input";
 import "./chat-sidebar.css";
 
@@ -1015,6 +1016,7 @@ function ProjectChat({
 				return;
 			}
 		}
+		const confirmingEdit = !dispatched && !choice && !slotSelection && confirmsSemanticEdit(input);
 		const messageId = dispatched?.row.sourceMessageId ?? retrySource?.id ?? inputId;
 		const sourceMessageId = choice?.pending.source.messageId ?? messageId;
 		const chat = activeChat,
@@ -1056,12 +1058,12 @@ function ProjectChat({
 				? latestReply.intentRecognition : undefined;
 			const ambiguity = previousRewrite?.result?.clarification_question ?? clarifiedIntent?.clarification_question;
 			const clarification = previousRewrite && ambiguity ? previousRewrite : undefined;
-			const base = clarification ? undefined : boundWait;
+			const base = clarification || confirmingEdit ? undefined : boundWait;
 			let effectiveInput = dispatch?.task.rewritten_request ?? input;
 			let originalQuery = input;
 			let queryContext: QueryRewriteInput["business_context"] = {};
 			let trustedProjects: QueryRewriteInput["business_context"]["project_references"] = [];
-			if (!choice && !slotSelection && !dispatched && !distinct.length) {
+			if (!confirmingEdit && !choice && !slotSelection && !dispatched && !distinct.length) {
 				const prior = chat.messages.findLast((item) => item.role === "assistant" && item.state === "done" &&
 					item.projectId && (item.semanticTaskId || item.taskId || item.productionId));
 				const priorProject = available.find((project) => project.id === prior?.projectId);
@@ -1166,7 +1168,8 @@ function ProjectChat({
 				selectedReply || (slotReply && typeof slotReply !== "boolean") ||
 				(copyReply && !originalRequest.instruction.trim()) ||
 				(base?.slot?.field === "copy" && declinedCopy(input));
-			let intentRecognition: IntentRecognition | undefined = dispatch ? recognizedIntent(dispatch.task.intent, input, effectiveInput) :
+			let intentRecognition: IntentRecognition | undefined = confirmingEdit ? recognizedIntent("script_adjust", input) :
+				dispatch ? recognizedIntent(dispatch.task.intent, input, effectiveInput) :
 				chosenIntent ? recognizedIntent(chosenIntent.intent, chosenIntent.user_request) :
 				resumedProjectIntent ?? rule ?? (directReply ? recognizedIntent("fallback", input) : undefined);
 			if (!intentRecognition) {
@@ -1353,7 +1356,7 @@ function ProjectChat({
 				intent = "script_adjust";
 				intentRecognition = recognizedIntent(intent, base.project.source.text);
 			}
-			let message = executionText;
+			let message = intent === "script_adjust" && !dispatched?.visualCondition ? sourceRequest : executionText;
 			let requestedVersion = dispatch?.task.requestedVersion ?? scopedTask?.requestedVersion;
 			let isNewProject = false;
 			let createdId: string | undefined;
@@ -1560,6 +1563,15 @@ function ProjectChat({
 				projectIds: (dispatch?.task ?? scopedTask)?.batchProjects?.map((p) => p.id),
 				slot: candidate && slot?.resource ? slot : undefined, reply: candidate ? typeof candidate === "boolean" ? input : candidate.id : undefined,
 			}) : undefined;
+			let proposal: string | undefined;
+			if (confirmingEdit) {
+				const confirmations = new Set(chat.messages.filter(item => item.role === "user" && confirmsSemanticEdit(item.text)).map(item => item.id));
+				proposal = chat.messages.findLast(item => item.projectId === targetId &&
+					item.role === "assistant" && item.state === "done" && (item.intent === "script_adjust" || item.semanticProposal) &&
+					(!item.productionId || item.productionId === productionId) &&
+					(!item.sourceMessageId || !confirmations.has(item.sourceMessageId) || item.semanticCard))?.semanticProposal;
+			}
+			if (intent === "script_adjust" && !immediate) reportStatus(pendingId, "正在定位要调整的视频版本…");
 			const result: Reply =
 				immediate ?? resource ??
 				(await navigator.locks.request("ad-chat-turn:" + messageId, () => onSend({
@@ -1600,7 +1612,7 @@ function ProjectChat({
 					semanticCards: chat.messages.flatMap((item) => item.projectId === targetId && item.semanticCard &&
 						(intent !== "script_adjust" || !linkedProduction || item.productionId === linkedProduction.id ||
 							item.semanticCard.taskId === linkedProduction.taskId) ? [item.semanticCard] : []),
-					semanticProposal: chat.messages.findLast((item) => item.projectId === targetId && item.role === "assistant" && item.state === "done")?.semanticProposal,
+					semanticProposal: proposal,
 				}).catch((cause: unknown) => {
 					if (dispatched?.visualCondition && cause instanceof SemanticPictureEditError && cause.code === "NO_CANDIDATE")
 						return { text: "未找到符合要求的特写，换片条件未触发。", visualConditionMatched: false } satisfies Reply;

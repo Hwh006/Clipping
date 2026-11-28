@@ -139,3 +139,14 @@ test("撤销对应同一任务的单次调整，纯预览和来源错误均不�
 	expect(acceptsConfirmation("timeline_undo_edit", "chat", { ...source, text: "只看方案：撤销第一次调整" }, input)).toBe(false);
 	expect(acceptsConfirmation("timeline_undo_edit", "chat", { ...source, kind: "model" }, input)).toBe(false);
 });
+
+test("明确换片保留编号和新画面，用户可以要求回退", () => {
+	const request = "将第三段的视频内容换成剪鱼的";
+	expect(semanticEditRequest(request)).toEqual({
+		kind: "replace", target: { segmentNumber: 3 }, visual: "剪鱼的", preview: false,
+	});
+	expect(semanticEditRequest("只看方案：" + request)).toMatchObject({ preview: true });
+	expect(semanticEditRequest("第三段改成「新品上线」")).toBeUndefined();
+	expect(semanticEditRequest("回退上一次换片")).toMatchObject({ kind: "undo", ordinal: "last", filter: "picture", preview: false });
+	expect(semanticEditRequest("回退到 V1")).toMatchObject({ kind: "restore", sourceVersion: 1, preview: false });
+});

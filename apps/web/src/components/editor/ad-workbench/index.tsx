@@ -1917,13 +1917,15 @@ export function AdWorkbench({
 					message, messageId, chatId, productionId, targetProjectId: scope,
 					signal: activeSignal, selectedSlot, semanticCards, semanticProposal,
 				};
+				const hasExactEdit = sourceQuery?.kind === "restore" || (sourceQuery?.kind === "replace" && sourceQuery.visual);
 				const piEdit = !visualCondition && !startSemanticCut && !pendingBrief && !selectedSlot && !images?.length &&
-					!confirmsSemanticEdit(message)
-					? await planWithPiSemanticEdit({ turn: { ...revisionTurn, projectProductions }, editor, signal: activeSignal, previewOnly, requestedVersion })
+					!confirmsSemanticEdit(message) && !hasExactEdit
+					? await planWithPiSemanticEdit({ turn: { ...revisionTurn, projectProductions }, editor, signal: activeSignal,
+						status: reportStatus ?? setStatus, previewOnly, requestedVersion })
 					: undefined;
 				if (piEdit && "text" in piEdit) return piEdit;
 				const revision = await handleSemanticRevisionChat({
-					turn: revisionTurn, editor, engine, status: setStatus, piEdit: piEdit?.plan, previewOnly, visualCondition, requestedVersion,
+					turn: revisionTurn, editor, engine, status: reportStatus ?? setStatus, piEdit: piEdit?.plan, previewOnly, visualCondition, requestedVersion,
 				});
 				if (revision) return revision;
 				const preview = previewTimelineRequest(message);
