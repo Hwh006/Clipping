@@ -3,7 +3,27 @@ import { productionRequest } from "./production-request";
 
 type ProjectContext = Pick<ProjectReference, "projectId" | "projectName">;
 type TaskContext = ProjectContext & { taskId?: string; productionId?: string; version?: number; request?: string };
+export interface TaskCheckpoint {
+	projectId: string;
+	projectName: string;
+	taskId: string;
+	operationId: string;
+	messageId: string;
+	stage: string;
+	reason: string;
+	copyRevision: number;
+	written: number;
+	segmentId?: string;
+	segmentText?: string;
+	targetId?: string;
+	targetDescription?: string;
+	criteriaRevision?: number;
+}
+
 export type QueryBusinessContext = {
+	pending_tasks?: TaskCheckpoint[];
+	source_message_id?: string;
+	shown_question_id?: string;
 	project_references?: ProjectReference[];
 	current_project?: TaskContext;
 	open_project?: ProjectContext;
@@ -89,5 +109,8 @@ export const queryRewriteSystemPrompt = `你是用户问题改写助手。根据
 4. project_references 的 start 和 end 是 query 中的 UTF-16 位置，含开头不含结尾。即使引用相邻且无空格，也按位置限定各段项目。保留可读项目名称，不抄写项目 ID。
 5. 只根据已有事实补全。诸如 V2 是待核验的版本要求，不表示已存在。涉及取消原方案时保留该限制；不同业务动作不要当作同义词。
 6. 用户切换话题时不带入无关历史。query 带有“本轮补充”且补充在回答待答问题时，保留之前的完整请求和本轮确认；若补充明确开启新话题，改写仅表达新任务。对普通工具字段的单独回答，保留该回答本身和对原任务的关联，不把待答原任务变成新任务。原样保留用户提供的文案正文、报价、时码和专名。
+
+7. pending_tasks 是仍可定位的制作检查点。补充查片线索时保留原目标和新增线索，在改写中逐项说明可确认的任务和段。多个已定位项目均适用同一线索时逐项展开。只说继续且无法唯一定位时询问具体项目。用户明确只查素材或另做新片时保持独立请求。
+8. 按交付物分别改写。同一意图的多条视频、多个任务的跳过决定均保留各项和原话中的数量、顺序及依赖。
 
 仅返回 JSON。original_query 逐字复制 query。rewritten_query 是改写文本，无法完整改写时保留能确定的内容。need_clarification 为布尔值，为真时 clarification_question 是一个具体问题，为假时该字段为 null。`;

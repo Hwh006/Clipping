@@ -1,3 +1,4 @@
+import { supplementTarget } from "../../../../../../rust/ad-script/task-continuation";
 import { bindAiOperation } from "@/lib/ad-runtime/ai-settings-client";
 import { runPiWorkbench } from "@/lib/ad-runtime/pi-workbench-client";
 import { piProductionTimeoutMs, type PiWorkbenchCommand, type PiWorkbenchReply } from "@/lib/ad-runtime/pi-workbench-contract";
@@ -27,7 +28,7 @@ type Prepared = NonNullable<SemanticRun["prepared"]>;
 type TrackReply = { text: string; semanticWaiting?: boolean; semanticCard?: SemanticCard;
 	semanticGap?: NonNullable<ProductionTrack["gap"]>; semanticApproval?: boolean; semanticDurationChoice?: boolean };
 
-export async function executeWorkTrack({ run, editor, signal: parentSignal, status, attempt, gapDecision }: RunOptions): Promise<TrackReply> {
+export async function executeWorkTrack({ run, editor, signal: parentSignal, status, attempt, gapDecision, continuation }: RunOptions): Promise<TrackReply> {
 	if (!attempt || !run.productionId) throw new Error("制作缺少可核实的任务和执行身份。");
 	const signal = AbortSignal.any([parentSignal, AbortSignal.timeout(piProductionTimeoutMs)]);
 	const { projectId, sceneId, taskId, operationId, skuId, productId, productionId } = run;
@@ -67,6 +68,24 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			semanticApproval: reason === "authorization", semanticDurationChoice: reason === "duration" };
 		return detail;
 	};
+	if (continuation && !run.conversationTurns?.some(turn => turn.messageId === continuation.messageId)) {
+		const cp = continuation.checkpoint;
+		if (cp.taskId !== taskId || cp.projectId !== projectId || cp.operationId !== operationId || cp.copyRevision !== run.copyRevision ||
+			cp.segmentId !== current()?.id || cp.criteriaRevision !== current()?.criteriaRevision)
+			throw new Error("原任务的待办或修订已变化，请按最新进度继续。");
+		if (continuation.action === "add_search_clue") {
+			if (track.pending || track.finalizing || track.decision || !run.prepared || !current())
+				throw new Error("请先核对原写入结果或已受理决定。");
+			const revised = supplementTarget(current()!, continuation);
+			run.prepared.segments = run.prepared.segments.map(s => s.id === revised.id ? revised : s);
+			run.selections = run.selections?.filter(s => s.segmentId !== revised.id);
+			track.repair = undefined;
+			track.gap = undefined;
+			run.workbenchWait = undefined;
+		}
+		run.conversationTurns = [...(run.conversationTurns ?? []), continuation];
+		await persist();
+	}
 	const previous = selection();
 	const pendingSegment = current();
 	if (track.gap && pendingSegment && previous && admissionFor(pendingSegment, previous).kind !== "waiting-user") {
@@ -404,7 +423,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 	const callsBeforeRun = track.calls?.length ?? 0;
 	const result = await runPiWorkbench({
 		kind: "production", context, initialStage, resuming, message: JSON.stringify({
-			userRequest: run.originalMessage ?? run.instruction, facts: facts(),
+			userRequest: run.originalMessage ?? run.instruction, conversationTurn: continuation, facts: facts(),
 		}), signal, execute: async (command): Promise<PiWorkbenchReply> => {
 			await verify();
 			const before = stage();

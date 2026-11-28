@@ -44,3 +44,22 @@ test("rejects rewrite output that alters the adopted copy", () => {
 	expect(() => parseQueryRewrite(result, original_query)).toThrow();
 	expect(parseQueryRewrite({ ...result, rewritten_query: original_query }, original_query).original_query).toBe(original_query);
 });
+
+test("scopes a continuation to its verified project, operation, target and criteria revision", async () => {
+	const { bindTaskContinuation, supplementTarget } = await import("./task-continuation");
+	const cp = { projectId: "a", projectName: "A", taskId: "t", operationId: "o", messageId: "card", stage: "paused",
+		reason: "查证暂停", copyRevision: 2, written: 7, segmentId: "s8", targetId: "g8", criteriaRevision: 3 };
+	const task = { query_task_id: "1", intent: "script_generate" as const, user_request: "找剪鸡和剪鱼", rewritten_request: "补充查片方向",
+		continuation: { taskId: "t", operationId: "o", action: "add_search_clue" as const, targetId: "g8", terms: ["剪鸡","剪鱼"] } };
+	expect(bindTaskContinuation(task, [cp], ["a"])).toEqual(cp);
+	expect(() => bindTaskContinuation(task, [cp], ["b"])).toThrow();
+	expect(() => bindTaskContinuation(task, [{ ...cp, targetId: "g9" }], [])).toThrow();
+	const segment = {id:"s8", criteriaRevision:3, text:"处理食材", range:{start:0,end:4},meaning:"剪切演示",
+		targets:[{id:"g8",description:"剪切全程",level:"must" as const,tags:["使用演示"]}]};
+	const turn = {messageId:"answer", rawText:task.user_request, intent:task.intent, checkpoint:cp, action:task.continuation.action, terms:task.continuation.terms};
+	const next = supplementTarget(segment, turn);
+	expect(next.targets).toEqual(segment.targets);
+	expect(next.criteriaRevision).toBe(4);
+	expect(supplementTarget(next, turn)).toEqual(next);
+	expect(() => supplementTarget(next, {...turn,messageId:"late"})).toThrow();
+});

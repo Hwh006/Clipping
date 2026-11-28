@@ -687,7 +687,9 @@ export async function selectSemanticSegment({
 								throw problem("N3 换词需要不同于初查的可见词项，不能重复相同词或只调整顺序。", "N3_TERMS_UNCHANGED");
 						}
 						try {
-							await searchIndex({ targetId: target.id, terms: step.terms, tags: target.tags, n3Revision: n3Review });
+							const clues = !searched && v33 ? (segment.searchClues ?? []).filter(clue => clue.targetId === target.id).flatMap(clue => clue.terms) : [];
+							const terms = [...new Set([...clues, ...step.terms])].slice(0, 12);
+							await searchIndex({ targetId: target.id, terms, tags: target.tags, n3Revision: n3Review });
 							searched = true;
 							searchFailure = undefined;
 							if (v33) {
