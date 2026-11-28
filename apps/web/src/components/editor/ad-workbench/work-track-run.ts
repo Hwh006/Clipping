@@ -525,6 +525,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 	}
 	// A lost acknowledgement can follow a completed native save. Reconcile that operation before offering recovery.
 	if ((track.finalizing || track.verifiedVersion) && !outcome?.semanticCard && run.arrangement) {
+		status("正在核对是否写入，读取原操作的时间轴和版本。");
 		const scene = await readWorkTrack(binding);
 		if (scene?.tracks.main.adSemanticGeneration?.operationId === finalOperationId) {
 			const receipt = readSemanticTimeline({ scene, arrangement:run.arrangement, operationId:finalOperationId, assets:editor.media.getAssets() });

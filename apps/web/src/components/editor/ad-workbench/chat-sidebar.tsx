@@ -411,7 +411,6 @@ function QueueRecovery({
 function ProjectChat({
 	projectId,
 	busy,
-	status,
 	onSend,
 	onResume,
 	onStop,
@@ -464,7 +463,7 @@ function ProjectChat({
 	const automaticRecoveries = useRef(new Set<string>());
 	const checkedDecisions = useRef(new Set<string>());
 	const controllers = useRef(new Map<string, {
-		controller: AbortController; sourceId: string; chatId: string; productionId?: string;
+		controller: AbortController; sourceId: string; chatId: string; productionId?: string; rowId?: string;
 	}>());
 	function reportStatus(id: string, detail: string) {
 		if (alive.current && controllers.current.has(id))
@@ -1867,7 +1866,7 @@ function ProjectChat({
 		}
 		const runner = new AbortController();
 		controllers.current.set(controlId, {
-			controller: runner, sourceId: message.sourceMessageId, chatId: chat.id, productionId: message.productionId,
+			controller: runner, sourceId: message.sourceMessageId, chatId: chat.id, productionId: message.productionId, rowId:message.id,
 		});
 		reportStatus(controlId, "正在恢复项目任务…");
 		setError("");
@@ -2122,7 +2121,8 @@ function ProjectChat({
 									const question = chatQuestionForMessage(current, m.id);
 									const asked = Boolean(question && question.id === displayedQuestion?.id);
 									const hideQuestion = Boolean(question && !asked);
-									const rowWorking = m.id in activeRuns;
+									const runningId = m.id in activeRuns ? m.id : Object.keys(activeRuns).find(id => controllers.current.get(id)?.rowId === m.id);
+									const rowWorking = runningId !== undefined;
 									const needsTarget = m.semanticQueued === true && m.projectId !== projectId && !m.productionId;
 									const task = m.queryTask;
 									const waitingTask = task?.receipt?.state === "waiting";
@@ -2145,12 +2145,12 @@ function ProjectChat({
 												剪辑 Agent{m.projectName && " · " + m.projectName}
 											</small>
 										)}
-										{m.state === "running" || m.id in activeRuns ? (
+										{m.state === "running" || rowWorking ? (
 											<p className="ad-chat-run">
-												{m.id in activeRuns ? (
+												{runningId !== undefined ? (
 													<>
 														<LoaderCircle className="animate-spin" size={13} />
-														{activeRuns[m.id] || status || "正在处理…"}
+														{activeRuns[runningId] || "正在处理…"}
 													</>
 												) : needsTarget ? (
 													`任务等待在「${m.projectName ?? "目标项目"}」（${m.projectId.slice(0, 8)}）继续。`
@@ -2214,7 +2214,7 @@ function ProjectChat({
 												<Button type="submit" variant="outline" size="sm" disabled={rowWorking}>改稿后重查</Button>
 											</form>
 										)}
-										{m.semanticWaiting && !hideQuestion && !m.semanticGap && !(m.id in activeRuns) && current && (
+										{m.semanticWaiting && !hideQuestion && !m.semanticGap && !rowWorking && current && (
 											<Button variant="outline" size="sm" disabled={rowWorking}
 												onClick={() => {
 													if (m.semanticApproval) answerCard(current, m, {type:"approve"}, "确认生成");
@@ -2226,7 +2226,7 @@ function ProjectChat({
 										)}
 										{m.sourceMessageId &&
 											(m.state === "running" || m.state === "error" || m.state === "stopped") &&
-											!(m.id in activeRuns) &&
+											!rowWorking &&
 											current && (
 												<QueueRecovery
 													projectId={m.projectId}
@@ -2246,7 +2246,7 @@ function ProjectChat({
 											<RuntimeEvents
 												key={latestTurnId}
 												turnId={latestTurnId}
-												active={m.id in activeRuns}
+												active={rowWorking}
 												outcome={m.state}
 											/>
 										)}
