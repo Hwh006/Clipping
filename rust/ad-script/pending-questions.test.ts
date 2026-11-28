@@ -107,3 +107,24 @@ test("different explicit replies share one message without splitting a quoted re
 	expect(quoted.results.map(r=>r.decision.taskId)).toEqual(["task-A"]);
 	expect(send(start(),"conflict","A 第 8 段跳过，A 第 8 段改成新的文案").results).toEqual([]);
 });
+
+test("fast reply rewrites keep both scopes in source order when only the second request can execute", async () => {
+	const {rewriteQuestionReply} = await import("./question-rewrite");
+	const constrained = {...a, gap:{...a.gap!, targetId:"a-target", queryId:"q2", canSkip:false, impact:{retainSubtitles:true as const}}};
+	const mixed = send(syncQuestions(undefined,[constrained,b]),"mixed","A 第 8 段跳过，B 第 3 段改成新文案。");
+	const rewrite = rewriteQuestionReply(mixed.ledger, "mixed", mixed.route.items, mixed.results.map(r=>r.decision), projects);
+	expect(rewrite.originalQuery).toBe("A 第 8 段跳过，B 第 3 段改成新文案。");
+	expect(rewrite.items.map(i => [i.sourceMessageId, i.questionId, i.projectId, i.taskId, i.segmentId, i.action, i.status])).toEqual([
+		["mixed","A","A","task-A","s-8","skip","needs_clarification"],["mixed","B","B","task-B","s-3","revise","accepted"]]);
+	expect(rewrite.items[0]).toMatchObject({criteriaRevision:1, targetId:"a-target", queryId:"q2", questionMessageId:"prompt-A", productionOperationId:"source-A"});
+	expect(rewrite.items[0].decisionOperationId).toBeUndefined();
+	expect(rewrite.items[1].rewrittenRequest).toContain("新文案。");
+	expect(rewrite.items[1].decisionOperationId).toBe(mixed.results[0].decision.operationId);
+	const conflicting = send(syncQuestions(undefined,[constrained,b]),"conflict","A 第 8 段跳过，A 第 8 段改成开场白。");
+	expect(conflicting.results).toEqual([]);
+	expect(conflicting.route.items.every(item => item.clarification?.includes("不同决定"))).toBe(true);
+	const ambiguous = send(syncQuestions(undefined,[a,{...b,segmentNumber:8}]),"amb","第8段跳过");
+	const [item] = rewriteQuestionReply(ambiguous.ledger,"amb",ambiguous.route.items,[],projects).items;
+	expect(item.questionId).toBeUndefined();
+	expect(item.candidates?.map(q => q.projectId)).toEqual(["A","B"]);
+});

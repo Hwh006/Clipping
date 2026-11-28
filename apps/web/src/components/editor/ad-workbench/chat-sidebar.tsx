@@ -31,6 +31,7 @@ import { Button } from "@/components/ui/button";
 import { useOverlayOpenChange } from "@/components/ui/use-overlay-open-change";
 import { requestsCurrentCut, type PendingAdBrief } from "@/lib/ad-script";
 import { handleResourceIntent } from "./resource-intent";
+import { rewriteQuestionReply } from "../../../../../../rust/ad-script/question-rewrite";
 import type { QuestionAction, QuestionDecision, QuestionLedger } from "../../../../../../rust/ad-script/pending-questions";
 import { syncChatQuestions, currentChatQuestion, chatQuestionForMessage, captureQuestionMessage,
 	routeQuestionReply, acceptQuestionReply, claimChatDecision, settleChatDecision, readGapDecisionResult } from "./pending-questions";
@@ -132,6 +133,7 @@ interface ChatMessage extends Reply {
 	sourceMessageId?: string;
 	productionId?: string;
 	rawText?: string;
+	questionRewrite?: ReturnType<typeof rewriteQuestionReply>;
 	queryTurn?: { input: QueryRewriteInput; result?: QueryRewriteResult };
 	intentRecognition?: IntentRecognition;
 	images?: ChatImage[];
@@ -1709,7 +1711,7 @@ function ProjectChat({
 		const shownQuestionId = currentChatQuestion(chat)?.id;
 		const capture = {id:messageId, text:rawText, shownQuestionId, cardQuestionId:card?.questionId};
 		const captured = captureQuestionMessage(chat, capture);
-		const route = card ? {handled:true, actions:[card.action], clarifications:[] as string[]} : routeQuestionReply(captured, messageId, projects);
+		const route = card ? {handled:true, actions:[card.action], clarifications:[] as string[], items:[{...card.action,sourceText:rawText}]} : routeQuestionReply(captured, messageId, projects);
 		if (!route.handled) return false;
 		try {
 			let decisions: QuestionDecision[] = [];
@@ -1722,14 +1724,15 @@ function ProjectChat({
 					decisions.push(acceptance.decision);
 				}
 				if (state.messages.some(m => m.id === messageId)) return next;
-				const owner = next.questionLedger.questions.find(q => q.id === decisions[0]?.questionId);
+				const questionRewrite = rewriteQuestionReply(next.questionLedger, messageId, route.items, decisions, projects);
+				const owner = next.questionLedger.questions.find(q => q.id === questionRewrite.items[0]?.questionId);
 				const row = state.messages.find(m => m.id === owner?.messageId);
 				const id = owner?.projectId ?? state.selectedProjectId;
-				const user: ChatMessage = {id:messageId, role:"user", text:rawText, rawText, state:"done", projectId:id,
+				const user: ChatMessage = {id:messageId, role:"user", text:rawText, rawText, questionRewrite, state:"done", projectId:id,
 					runId:row?.runId ?? messageId, intent:"script_generate", sourceMessageId:row?.id, productionId:row?.productionId};
 				const messages = [...next.messages, user];
 				if (route.clarifications.length) messages.push({...user, role:"assistant", id:crypto.randomUUID(),
-					sourceMessageId:messageId, text:route.clarifications.join("\n")});
+					sourceMessageId:messageId, questionRewrite:undefined, text:route.clarifications.join("\n")});
 				return {...next, messages};
 			}});
 			setText("");

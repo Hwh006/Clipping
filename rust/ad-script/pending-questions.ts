@@ -133,7 +133,16 @@ export function recordQuestionResult(ledger: QuestionLedger, operationId: string
 }
 
 interface ProjectName { id: string; name: string }
-interface Route { handled: boolean; actions: QuestionAction[]; clarifications: string[] }
+export interface QuestionRouteItem {
+	sourceText: string;
+	selector?: string;
+	type: QuestionAction["type"];
+	text?: string;
+	questionId?: string;
+	candidateIds?: string[];
+	clarification?: string;
+}
+export interface QuestionRoute { handled: boolean; actions: QuestionAction[]; clarifications: string[]; items: QuestionRouteItem[] }
 /** A restricted grammar for immediate decisions. General requests go to the Query/intent pipeline. */
 function namesProject(name: string, project: ProjectName) {
 	return [project.id, project.name, "项目" + project.name, "项目 " + project.name, "@" + project.name, "「" + project.name + "」"].includes(name);
@@ -157,27 +166,30 @@ function splitExplicitAnswers(text: string, projects: ProjectName[]) {
 	parts.push(text.slice(start).trim());
 	return parts;
 }
-export function routeQuestions(ledger: QuestionLedger, messageId: string, projects: ProjectName[]): Route {
+export function routeQuestions(ledger: QuestionLedger, messageId: string, projects: ProjectName[]): QuestionRoute {
 	const source = ledger.messages.find(m => m.id === messageId);
-	if (!source) return {handled:false,actions:[],clarifications:[]};
+	if (!source) return {handled:false,actions:[],clarifications:[],items:[]};
 	const parts = splitExplicitAnswers(source.text,projects);
 	if (parts.length === 1) return routeQuestionPart(ledger,messageId,projects,source.text);
-	if (parts.some(part => /^(?:如果|要是|只要|只有|除非|等到|等|当|先|然后|再)/u.test(part))) return {handled:false,actions:[],clarifications:[]};
+	if (parts.some(part => /^(?:如果|要是|只要|只有|除非|等到|等|当|先|然后|再)/u.test(part))) return {handled:false,actions:[],clarifications:[],items:[]};
 	const routes = parts.map(part => routeQuestionPart(ledger,messageId,projects,part));
-	if (routes.some(r => !r.handled)) return {handled:false,actions:[],clarifications:[]};
+	if (routes.some(r => !r.handled)) return {handled:false,actions:[],clarifications:[],items:[]};
 	const clarifications = routes.flatMap(r => r.clarifications);
 	const actions = routes.flatMap(r => r.actions);
+	const items = routes.flatMap(r => r.items);
 	const resolved:QuestionAction[]=[];
 	for (const id of new Set(actions.map(action=>action.questionId))) {
-		const related=actions.filter(action=>action.questionId===id);
+		const related=items.filter(item=>item.questionId===id);
 		if (related.some(action=>action.type!==related[0].type || action.text!==related[0].text)) {
-			clarifications.push("同一项待办收到了不同决定，请明确这个段最终要怎样处理。");
-		} else resolved.push(related[0]);
+			const clarification = "同一项待办收到了不同决定，请明确这个段最终要怎样处理。";
+			clarifications.push(clarification);
+			for (const item of items) if (item.questionId === id) item.clarification = clarification;
+		} else resolved.push(actions.find(action=>action.questionId===id)!);
 	}
-	return {handled:true,actions:resolved,clarifications};
+	return {handled:true,actions:resolved,clarifications,items};
 }
-function routeQuestionPart(ledger: QuestionLedger, messageId: string, projects: ProjectName[], original:string): Route {
-	const result: Route = { handled: false, actions: [], clarifications: [] };
+function routeQuestionPart(ledger: QuestionLedger, messageId: string, projects: ProjectName[], original:string): QuestionRoute {
+	const result: QuestionRoute = { handled: false, actions: [], clarifications: [], items: [] };
 	const source = ledger.messages.find(m => m.id === messageId);
 	if (!source) return result;
 	const recorded = ledger.decisions.filter(d => d.messageId === messageId);
@@ -195,7 +207,8 @@ function routeQuestionPart(ledger: QuestionLedger, messageId: string, projects: 
 	const special = available.find(q => q.id === focus && q.gap?.impact && explicitlyRelaxesGap(text, q.gap.impact));
 	const displayedImpact = available.find(q => q.id === focus)?.gap?.impact;
 	if (!special && displayedImpact && /(?:[，,、;；]|并且?|然后|同时)(?:请|确认|同意)?跳过(?:当前|这个|该|本|这)段/u.test(text)) {
-		return { handled: true, actions: [], clarifications: ["请在待处理的文案段下逐项核对配音、字幕和时长，确认展示的跳过范围，或继续等补片、改稿。"] };
+		const clarification = "请在待处理的文案段下逐项核对配音、字幕和时长，确认展示的跳过范围，或继续等补片、改稿。";
+		return { handled:true, actions:[], clarifications:[clarification], items:[{sourceText:original, questionId:focus, type:"skip", clarification}] };
 	}
 	const command = special ? "skip" : undo ? "undo-skip" : skip ? "skip" : defer ? "defer" : reopen ? "reopen" :
 		revise ? "revise" : retry ? "retry" : approve ? "approve" : duration ? "relax-duration" : undefined;
@@ -224,24 +237,33 @@ function routeQuestionPart(ledger: QuestionLedger, messageId: string, projects: 
 	if (allowed.length === 0) return result;
 	for (const selector of selectors) {
 		const matches = resolve(selector, allowed);
+		const item: QuestionRouteItem = {sourceText:original, selector, type:command,
+			...(command === "revise" && {text:revise![2].trim()})};
+		function clarify(clarification: string) {
+			result.items.push({...item, clarification});
+			result.clarifications.push(clarification);
+		}
 		if (matches.length !== 1) {
 			// A general editing request with unrelated words still belongs to intent recognition.
 			if (!matches.length && selectors.length === 1 && selector && !/项目|第\s*\d+\s*段/u.test(selector) && command === "revise") return result;
-			result.clarifications.push(`请明确${selector ? `「${selector}」对应的` : "要处理的"}项目和待答事项。`);
+			item.candidateIds = matches.map(q => q.id);
+			clarify(`请明确${selector ? `「${selector}」对应的` : "要处理的"}项目和待答事项。`);
 			continue;
 		}
 		const question = matches[0];
+		item.questionId = question.id;
 		if (result.actions.some(a => a.questionId === question.id)) continue;
 		if (command === "skip" && question.gap?.impact && !special) {
-			result.clarifications.push(selectors.length > 1 ? question.prompt : "这段有关联配音、字幕或时长要求，需先处理其影响。");
+			clarify(selectors.length > 1 ? question.prompt : "这段有关联配音、字幕或时长要求，需先处理其影响。");
 			continue;
 		}
 		let nextQuestionId: string | undefined;
 		if (defer?.[2]) {
 			const next = resolve(defer[2], eligible.filter(q => q.id !== question.id && openQuestion(q)));
-			if (next.length !== 1) { result.clarifications.push(`请明确接下来要问的项目「${defer[2]}」及待办。`); continue; }
+			if (next.length !== 1) { clarify(`请明确接下来要问的项目「${defer[2]}」及待办。`); continue; }
 			nextQuestionId = next[0].id;
 		}
+		result.items.push(item);
 		result.actions.push({ questionId: question.id, type: command, ...(command === "revise" && { text: revise![2].trim() }),
 			...(special && { acceptImpact: true }), ...(nextQuestionId && { nextQuestionId }) });
 	}
