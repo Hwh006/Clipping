@@ -138,8 +138,14 @@ export function validateDistinctSemanticSources(selections: readonly SegmentSele
 }
 
 export interface SubtitlePlacement {
+	/** Explicit editor text. Omit to render the original manuscript range. */
+	text?: string;
 	range: CopyRange;
 	timeline: TimelineWindow;
+}
+
+export function semanticSubtitleText(copy: SemanticCopy, card: SubtitlePlacement) {
+	return card.text ?? copy.text.slice(card.range.start, card.range.end);
 }
 
 export function countSubtitleCharacters(text: string): number {
@@ -437,20 +443,17 @@ export function validateSemanticArrangement(arrangement: SemanticArrangement) {
 		endSec = segment.timeline.endSec;
 		let cursor = segment.range.start;
 		let subtitleEnd = segment.timeline.startSec;
-		for (const { range, timeline } of segment.subtitles) {
-			const text = arrangement.copy.text.slice(range.start, range.end);
-			const count = countSubtitleCharacters(text);
+		for (const { range, timeline, text } of segment.subtitles) {
 			if (
 				range.start !== cursor ||
 				!validCopyRange(arrangement.copy.text, range) ||
 				range.end > segment.range.end ||
-				count < 4 ||
-				count > 18 ||
+				(text !== undefined && typeof text !== "string") ||
 				!inside(timeline, segment.timeline) ||
 				timeline.startSec < subtitleEnd
 			)
 				throw new Error(
-					`文案段 ${segment.id} 的字幕原文范围、字数或时间窗无效。`,
+					`文案段 ${segment.id} 的字幕内容、原文范围或时间窗无效。`,
 				);
 			cursor = range.end;
 			subtitleEnd = timeline.endSec;

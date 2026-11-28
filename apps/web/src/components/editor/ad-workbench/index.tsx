@@ -1917,7 +1917,9 @@ export function AdWorkbench({
 					message, messageId, chatId, productionId, targetProjectId: scope,
 					signal: activeSignal, selectedSlot, semanticCards, semanticProposal,
 				};
-				const hasExactEdit = sourceQuery?.kind === "restore" || (sourceQuery?.kind === "replace" && sourceQuery.visual);
+				const hasExactEdit = sourceQuery?.kind === "restore" || sourceQuery?.kind === "subtitle" ||
+					(sourceQuery?.kind === "undo" && sourceQuery.filter === "subtitle") ||
+					(sourceQuery?.kind === "replace" && sourceQuery.visual);
 				const piEdit = !visualCondition && !startSemanticCut && !pendingBrief && !selectedSlot && !images?.length &&
 					!confirmsSemanticEdit(message) && !hasExactEdit
 					? await planWithPiSemanticEdit({ turn: { ...revisionTurn, projectProductions }, editor, signal: activeSignal,

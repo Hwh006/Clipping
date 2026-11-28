@@ -1,3 +1,4 @@
+import { semanticSubtitleText } from "../../../../../../rust/ad-script/semantic-cut";
 import { readLatestSemanticVersion, readSemanticVersion, type SavedSemanticVersion } from "./semantic-ledger";
 
 export type SemanticEditRecord = {
@@ -43,8 +44,14 @@ export async function readSemanticEdits(scope: { projectId: string; taskId: stri
 	return records;
 }
 
-export function selectSemanticEdit(records: SemanticEditRecord[], ordinal: number | "last", filter?: "picture" | "copy") {
-	const matches = (row: SemanticEditRecord) => !filter || (filter === "picture" ? ["fill", "replace", "reference"].includes(row.kind) : row.kind === "copy");
+export function selectSemanticEdit(records: SemanticEditRecord[], ordinal: number | "last", filter?: "picture" | "copy" | "subtitle") {
+	const matches = (row: SemanticEditRecord) => {
+		if (!filter) return true;
+		if (filter === "picture") return ["fill", "replace", "reference"].includes(row.kind);
+		// Older saved versions used the copy route for explicit subtitle edits.
+		const subtitle = row.kind === "subtitle" || (row.kind === "copy" && /字幕/u.test(row.instruction));
+		return filter === "subtitle" ? subtitle : row.kind === "copy" && !subtitle;
+	};
 	return ordinal === "last" ? records.findLast((item) => !item.undoneBy && matches(item)) : records.find((item) => item.ordinal === ordinal);
 }
 
@@ -58,8 +65,9 @@ function editFields(version: SavedSemanticVersion) {
 	for (const { segmentId, pictures, subtitles } of version.segmentElements) {
 		for (const { elementId, source, timeline } of pictures)
 			fields.set(elementId, { kind: "picture", segmentId, source, timeline });
-		for (const { elementId, range, timeline } of subtitles) {
-			const text = version.arrangement.copy.text.slice(range.start, range.end);
+		for (const card of subtitles) {
+			const { elementId, range, timeline } = card;
+			const text = semanticSubtitleText(version.arrangement.copy, card);
 			fields.set(elementId, { kind: "subtitle", segmentId, text, range, timeline });
 		}
 	}

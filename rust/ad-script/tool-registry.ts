@@ -120,7 +120,7 @@ const semanticRevision = define(
 		baselineSceneId: "string", baselineVersion: "integer", expectedRevision: "string" },
 	{ write: true, confirm: true, baseline: "expectedRevision" },
 );
-const semanticRevisionTools = ["timeline_restore", "timeline_replace_shot", "timeline_revise_copy", "timeline_undo_edit"] as const;
+const semanticRevisionTools = ["timeline_restore", "timeline_replace_shot", "timeline_revise_copy", "timeline_undo_edit", "timeline_update_subtitle"] as const;
 function withSemanticInput(legacy: ReturnType<typeof define>, semantic: ReturnType<typeof define>) {
 	return { ...legacy, inputSchema: { oneOf: [
 		{ ...legacy.inputSchema, not: { required: ["format"] } },
@@ -189,12 +189,12 @@ export const toolRegistry = {
 	timeline_edit_list: define("editor", "读取同一制作任务的逐次调整记录", { taskId: "string" }),
 	timeline_undo_edit: semanticRevision,
 	timeline_reorder: define("editor", "应用镜头改序方案", timelineEdit, edit),
-	timeline_update_subtitle: define(
+	timeline_update_subtitle: withSemanticInput(define(
 		"editor",
 		"保存明确指定的字幕修改",
 		timelineEdit,
 		{ ...edit, confirm: false },
-	),
+	), semanticRevision),
 	asset_list: define("library", "列出项目原片"),
 	asset_get: define("library", "读取原片绑定及发布状态", { assetId: "string" }),
 	asset_bind: define(
@@ -342,6 +342,7 @@ export function acceptsConfirmation(
 		if (!command || command.kind === "sources" || command.preview) return false;
 		if (name === "timeline_restore") return command.kind === "restore";
 		if (name === "timeline_revise_copy") return command.kind === "copy";
+		if (name === "timeline_update_subtitle") return command.kind === "subtitle";
 		return ["replace", "fill", "reference"].includes(command.kind);
 	}
 	if (source.kind === "button")

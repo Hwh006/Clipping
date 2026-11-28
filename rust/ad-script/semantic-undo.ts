@@ -56,8 +56,8 @@ function relative(segment: ArrangedSegment) {
 	const row = structuredClone(segment);
 	const offset = row.range.start;
 	row.range = { start: 0, end: row.text.length };
-	row.subtitles = row.subtitles.map(({ range, timeline }) => ({
-		range: { start: range.start - offset, end: range.end - offset }, timeline,
+	row.subtitles = row.subtitles.map((card) => ({
+		...card, range: { start: card.range.start - offset, end: card.range.end - offset },
 	}));
 	row.criteriaRevision = row.selection.criteriaRevision = row.selection.copyRevision = 0;
 	delete row.selection.pictureOffsets;
@@ -101,6 +101,8 @@ export function undoSemanticArrangement({ before, after, current, copyRevision }
 			return match;
 		});
 		const previous = priorRows.get(row.id);
+		if (previous?.selection.pictureOffsets && equal(previous.pictures, row.pictures))
+			row.selection.pictureOffsets = previous.selection.pictureOffsets;
 		const changed = !previous || !equal(relative(previous).targets, row.targets) || previous.text !== row.text;
 		row.criteriaRevision = row.selection.criteriaRevision = (previous?.criteriaRevision ?? 0) + Number(changed);
 	}

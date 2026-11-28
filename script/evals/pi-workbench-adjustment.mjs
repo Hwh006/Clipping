@@ -14,7 +14,7 @@ export async function checkPiWorkbenchAdjustment({ page, version, context, media
 	const confirmText = "确认执行方案";
 	const conditionalEdit = "找到剪鸡特写，就换掉第一镜，找不到就保留原镜头。";
 	const matchedEdit = "找到一条新的操作特写，就换掉第一镜，找不到就保留原镜头。";
-	const copyEdit = "把成片中的字幕「放回」改成「放入」";
+	const copyEdit = "把成片中的文案「放回」改成「放入」";
 	const undoEdit = "撤销第一次调整";
 	const overlappingUndo = "撤销第三次调整";
 	let thirdOperationId;
@@ -23,11 +23,15 @@ export async function checkPiWorkbenchAdjustment({ page, version, context, media
 	const numberedEdit = "将第一段的视频内容换成剪鱼的";
 	const rewrittenNumbered = "将当前视频的第一段视频内容替换为剪鱼的视频。";
 	let confirmationModelRequests = 0;
+	const subtitleEdit = "把第一段的字幕改成哈哈哈";
+	const undoSubtitle = "回退上一次改字幕";
+	const longSubtitle = "这条字幕由用户主动输入并且允许超过自动分卡时采用的建议长度";
+	const literalSubtitleEdit = `把成片中的字幕「哈哈哈」改成「${longSubtitle}」`;
 	const unavailableEdit = "把剪蟹那段换成剪鸡特写";
 	let lostAck = false;
 	let missingMatches = 0;
 	let firstOperationId;
-	const adjustmentRequests = new Set([editText, previewText, confirmText, conditionalEdit, matchedEdit, copyEdit, undoEdit, legacyEdit, budgetEdit, numberedEdit, unavailableEdit, overlappingUndo]);
+	const adjustmentRequests = new Set([editText, previewText, confirmText, conditionalEdit, matchedEdit, copyEdit, undoEdit, legacyEdit, budgetEdit, numberedEdit, unavailableEdit, overlappingUndo, subtitleEdit, literalSubtitleEdit, undoSubtitle]);
 	const fixtureAlternate = (index) => ({
 		...mediaSource,
 		assetId: `adjustment-asset-${index}`,
@@ -138,6 +142,9 @@ export async function checkPiWorkbenchAdjustment({ page, version, context, media
 		assert.ok(adjustmentRequests.has(payload.message), payload.message);
 		assert.notEqual(payload.message, confirmText);
 		assert.notEqual(payload.message, numberedEdit);
+		assert.notEqual(payload.message, subtitleEdit);
+		assert.notEqual(payload.message, literalSubtitleEdit);
+		assert.notEqual(payload.message, undoSubtitle);
 		assert.equal(payload.context.projectId, projectId);
 		assert.equal(payload.context.taskId, taskId);
 		assert.equal(payload.context.productionId, productionId);
@@ -349,6 +356,32 @@ export async function checkPiWorkbenchAdjustment({ page, version, context, media
 	assert.equal(confirmationModelRequests, 0);
 	assert.equal(outstanding.size, 0);
 	assert.ok(lostAck);
+	const beforeSubtitle = stale.versions.at(-1);
+	await send(subtitleEdit, /已保存视频 V11/);
+	const short = (await state()).versions.at(-1);
+	assert.deepEqual(short.arrangement.copy, beforeSubtitle.arrangement.copy);
+	assert.deepEqual(short.segmentElements[0].pictures, beforeSubtitle.segmentElements[0].pictures);
+	assert.deepEqual(short.snapshot.scene.tracks.audio, beforeSubtitle.snapshot.scene.tracks.audio);
+	const readSubtitle = (v) => v.snapshot.scene.tracks.overlay
+		.flatMap(({ elements }) => elements).filter((e) => e.ad?.role === "subtitle");
+	const beforeCards = readSubtitle(beforeSubtitle);
+	const shortCards = readSubtitle(short);
+	assert.equal(shortCards[0].params.content, "哈哈哈");
+	assert.equal(shortCards[0].startTime, beforeCards[0].startTime);
+	assert.equal(shortCards[0].duration, beforeCards[0].duration);
+	await send(literalSubtitleEdit, /已保存视频 V12/);
+	const long = (await state()).versions.at(-1);
+	assert.equal(readSubtitle(long)[0].params.content, longSubtitle);
+	assert.equal(long.edit.request.kind, "subtitle");
+	await send(undoSubtitle, /已保存视频 V13/);
+	const reverted = (await state()).versions.at(-1);
+	assert.equal(readSubtitle(reverted)[0].params.content, "哈哈哈");
+	assert.deepEqual(reverted.arrangement.copy, short.arrangement.copy);
+	assert.deepEqual(reverted.segmentElements[0].pictures, short.segmentElements[0].pictures);
+	assert.deepEqual(reverted.snapshot.scene.tracks.audio, short.snapshot.scene.tracks.audio);
+	assert.deepEqual(reverted.arrangement.segments[0].subtitles, short.arrangement.segments[0].subtitles);
+	assert.equal(reverted.edit.request.operationId, long.operationId);
+	assert.equal(materialCalls.length, 9);
 	assert.deepEqual(bridgeCalls.map(({ tool }) => tool), [
 		"timeline_get", "semantic_edit_propose", "timeline_get", "timeline_write_segment", "timeline_get", "timeline_revise_copy",
 		"timeline_get", "timeline_edit_list", "timeline_undo_edit", "timeline_get", "timeline_write_segment",
@@ -356,6 +389,6 @@ export async function checkPiWorkbenchAdjustment({ page, version, context, media
 		"timeline_get", "semantic_edit_propose", "timeline_get", "semantic_edit_propose",
 	]);
 	return { initialRevision: version.revision, confirmedRevision: confirmed.revision, source: confirmed.segmentElements[0].pictures[0].source,
-		savedVersions: stale.versions.length, materialCalls, bridgeCalls, staleConfirmationRejected: true, confirmedLegacyWithoutSearch: true, directWriteAfterModelBudget: true,
+		savedVersions: reverted.number, subtitleShortAndLongVerified: true, materialCalls, bridgeCalls, staleConfirmationRejected: true, confirmedLegacyWithoutSearch: true, directWriteAfterModelBudget: true,
 		conditionalFallbackVerified: true, conditionalReplacementVerified: true, singleEditUndoPreservedLaterCopy: true, overlappingUndoPreservedLatest: true, verifiedAckLoss: lostAck, gapQueries: ["initial", "recheck"] };
 }

@@ -11,6 +11,7 @@ import type {
 import { generateUUID } from "@/utils/id";
 import { TICKS_PER_SECOND } from "@/wasm";
 import {
+	semanticSubtitleText,
 	validateSemanticArrangement,
 	validateDistinctSemanticSources,
 	type SemanticArrangement,
@@ -159,7 +160,7 @@ export function readSemanticTimeline({
 				!element ||
 				seen.has(element.id) ||
 				element.params.content !==
-					arrangement.copy.text.slice(card.range.start, card.range.end)
+					semanticSubtitleText(arrangement.copy, card)
 			)
 				throw new Error(`未能核对文案段 ${segment.id} 的实际字幕原文。`);
 			const startSec = element.startTime / TICKS_PER_SECOND;
@@ -172,6 +173,7 @@ export function readSemanticTimeline({
 			seen.add(element.id);
 			return {
 				range: card.range,
+				...(card.text !== undefined && { text: card.text }),
 				timeline: { startSec, endSec },
 				elementId: element.id,
 			};
@@ -198,11 +200,11 @@ export function readSemanticTimeline({
 				},
 			),
 			subtitles: segmentElements[index].subtitles.map(
-				({ elementId, range, timeline }) => ({
-					elementId,
-					text: arrangement.copy.text.slice(range.start, range.end),
-					start: timeline.startSec,
-					duration: timeline.endSec - timeline.startSec,
+				(card) => ({
+					elementId: card.elementId,
+					text: semanticSubtitleText(arrangement.copy, card),
+					start: card.timeline.startSec,
+					duration: card.timeline.endSec - card.timeline.startSec,
 				}),
 			),
 		};
@@ -379,7 +381,7 @@ async function writeSemanticTimeline({
 			subtitles.push(
 				buildSemanticSubtitle({
 					card,
-					content: copy.text.slice(card.range.start, card.range.end),
+					content: semanticSubtitleText(copy, card),
 					rowId: segment.id,
 					canvas,
 				}),

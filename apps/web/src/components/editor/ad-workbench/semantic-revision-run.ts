@@ -43,6 +43,7 @@ import {
 import { delivered, piSelectSegment, semanticCall } from "./semantic-io";
 import { readSemanticEdits, selectSemanticEdit } from "./semantic-edit-history";
 import { SemanticUndoConflict, undoSemanticArrangement } from "../../../../../../rust/ad-script/semantic-undo";
+import { arrangeSubtitleEdit } from "../../../../../../rust/ad-script/semantic-subtitle-edit";
 import { canonical } from "../../../../../../rust/ad-script/tool-registry";
 import { directSemanticEdit } from "../../../../../../rust/ad-script/pi-edit";
 import { visualDispatchCondition } from "../../../../../../rust/ad-script/visual-dispatch-condition";
@@ -258,7 +259,7 @@ async function preparePictureEdit({
 }) {
 	const edit = run.edit!;
 	const command = edit.request;
-	if (command.kind === "restore" || command.kind === "undo" || command.kind === "copy" || !edit.target)
+	if (command.kind === "restore" || command.kind === "undo" || command.kind === "copy" || command.kind === "subtitle" || !edit.target)
 		throw new Error("缺少已定位的画面或待补项。");
 	const kind = command.kind === "fill" ? "fill" : "replace";
 	const [target] = locateSemanticPictureEdit({
@@ -513,6 +514,11 @@ export async function executeSemanticRevision({
 				revision: baseline.arrangement.revision + 1,
 			};
 			edit.summary = `已按 V${edit.request.sourceVersion} 的画面、字幕与原文恢复。`;
+		} else if (edit.request.kind === "subtitle" && edit.target) {
+			run.arrangement = arrangeSubtitleEdit({
+				baseline: baseline.arrangement, request: edit.request, segmentId: edit.target.segmentId, range: edit.range,
+			});
+			edit.summary = edit.request.preview ? `字幕拟改为「${edit.request.replacement}」。` : "已更新指定字幕。";
 		} else if (edit.request.kind === "copy")
 			await prepareCopyEdit({ run, baseline, signal, status });
 		else {
@@ -554,12 +560,13 @@ export async function executeSemanticRevision({
 		| "timeline_restore"
 		| "timeline_undo_edit"
 		| "timeline_revise_copy"
+		| "timeline_update_subtitle"
 		| "timeline_replace_shot" =
 		edit.request.kind === "undo" ? "timeline_undo_edit" : edit.request.kind === "restore"
 			? "timeline_restore"
 			: edit.request.kind === "copy"
 				? "timeline_revise_copy"
-				: "timeline_replace_shot";
+				: edit.request.kind === "subtitle" ? "timeline_update_subtitle" : "timeline_replace_shot";
 	const condition = run.originalMessage && visualDispatchCondition(run.originalMessage);
 	const input = {
 		projectId,
@@ -639,7 +646,7 @@ export async function executeSemanticRevision({
 					? { kind: "copy", segmentIds: edit.changedSegments ?? [] }
 					: edit.target
 						? {
-								kind: "picture",
+								kind: edit.request.kind === "subtitle" ? "subtitle" : "picture",
 								segmentId: edit.target.segmentId,
 								elementId: edit.target.elementId,
 								expandedEndSec: edit.expandedEndSec,

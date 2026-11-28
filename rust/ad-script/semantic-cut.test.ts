@@ -9,6 +9,10 @@ import {
 	type VerifiedPicture,
 } from "./semantic-cut";
 
+import { arrangeSubtitleEdit } from "./semantic-subtitle-edit";
+import { semanticEditRequest } from "./semantic-edit-request";
+import { undoSemanticArrangement } from "./semantic-undo";
+
 const copy = {
 	text: "先看产品全貌。\n再看看怎么剪鱼。",
 	skuId: "sku",
@@ -218,7 +222,7 @@ test("回执必须对应实际查片条件、发布索引和已采用画面", ()
 	);
 });
 
-test("新版文案段可放多张字幕卡，单张允许 18 字并拒绝 19 字", () => {
+test("工程编排接受不同字数的字幕，同时校验原文范围和时间窗", () => {
 	const planned = arrangement();
 	const opening = planned.segments[0];
 	const firstCard = "介绍产品使用场景以及观众会遇到的问题";
@@ -249,9 +253,11 @@ test("新版文案段可放多张字幕卡，单张允许 18 字并拒绝 19 字
 	setCards(firstCard);
 	expect(() => validateSemanticArrangement(planned)).not.toThrow();
 	setCards(firstCard + "点");
-	expect(() => validateSemanticArrangement(planned)).toThrow(
-		"字幕原文范围、字数或时间窗无效",
-	);
+	expect(() => validateSemanticArrangement(planned)).not.toThrow();
+	setCards("哈哈哈");
+	expect(() => validateSemanticArrangement(planned)).not.toThrow();
+	planned.segments[0].subtitles[1].timeline.startSec = 0.5;
+	expect(() => validateSemanticArrangement(planned)).toThrow("字幕内容、原文范围或时间窗无效");
 });
 
 test("AC33-04 save and readback preserve reference-only frames without extending playback", () => {
@@ -292,4 +298,19 @@ test("AC33-14 retain verified partial footage, block required gaps and check inc
 		pictureIds: s.selection.pictures.map(({ id }) => id), detail: "结果动作缺失" };
 	expect(verifyRoughCutSegment(s, s.selection, 1)).toMatchObject({ kind: "waiting-user", targetIds: [item.targetId] });
 	expect(s.selection.pictures.length).toBe(2);
+});
+
+
+test("显式字幕编辑独立保存短文本并可单独撤销", () => {
+	const baseline = arrangement();
+	const request = semanticEditRequest("把第二段的字幕改成哈哈哈");
+	if (request?.kind !== "subtitle") throw new Error("应识别到字幕修改");
+	const edited = arrangeSubtitleEdit({ baseline, request, segmentId: "fish" });
+	expect(edited.copy).toEqual(baseline.copy);
+	expect(edited.segments[1].subtitles[0].text).toBe("哈哈哈");
+	expect(edited.segments[1].pictures).toEqual(baseline.segments[1].pictures);
+	expect(() => validateSemanticArrangement(edited)).not.toThrow();
+	const undone = undoSemanticArrangement({before: baseline, after: edited, current: edited, copyRevision: baseline.copy.revision + 1});
+	expect(undone.segments[1].subtitles).toEqual(baseline.segments[1].subtitles);
+	expect(semanticEditRequest("回退上一次改字幕")).toMatchObject({ kind: "undo", filter: "subtitle" });
 });

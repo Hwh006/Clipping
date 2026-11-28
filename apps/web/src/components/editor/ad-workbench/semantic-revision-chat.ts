@@ -9,6 +9,7 @@ import {
 	locateSemanticPictureEdit,
 	type SemanticPictureEditTarget,
 } from "../../../../../../rust/ad-script/semantic-picture-edit";
+import { semanticSubtitleText } from "../../../../../../rust/ad-script/semantic-cut";
 import type { WaitingSlot } from "../../../../../../rust/ad-script/conversation";
 import { directSemanticEdit, samePiEditVersion, type PiSemanticEditPlan } from "../../../../../../rust/ad-script/pi-edit";
 import { readSemanticEdits, selectSemanticEdit } from "./semantic-edit-history";
@@ -181,7 +182,7 @@ export async function handleSemanticRevisionChat({
 				baselineRevision: baseline.revision,
 				requestedVisual: plan?.visual ?? (userRequest.kind === "replace" ? userRequest.visual : undefined),
 				...(visualCondition && { requestedVisual: visualCondition.visual }),
-				...((previewOnly || plan?.reviewOnly) && { reviewOnly: true }),
+				...((previewOnly || plan?.reviewOnly || (userRequest.kind === "subtitle" && userRequest.preview)) && { reviewOnly: true }),
 				...(plan && { piProposal: true as const }),
 			};
 	const wait = ({
@@ -215,6 +216,30 @@ export async function handleSemanticRevisionChat({
 			...(plan && { semanticTaskId: taskId }),
 		};
 	};
+	if (!proposal && userRequest.kind === "subtitle") {
+		const { target } = userRequest;
+		if ("segmentNumber" in target) {
+			const segment = baseline.arrangement.segments[target.segmentNumber - 1];
+			if (!segment?.subtitles.length) return { text: "当前视频找不到该段已入轨的字幕。" };
+			edition.target = { segmentId: segment.id };
+		} else {
+			const options = baseline.arrangement.segments.flatMap((segment) => segment.subtitles.flatMap((card) => {
+				const content = semanticSubtitleText(baseline.arrangement.copy, card);
+				return content.includes(target.original) ? [{
+					id: `${card.range.start}:${card.range.end}`, label: `${displaySecond(card.timeline.startSec)} 秒 · ${content}`,
+					segmentId: segment.id, range: card.range, content,
+				}] : [];
+			}));
+			const picked = choice?.side === "copy" ? options.find(({ id }) => selectedSlot?.id === id)
+				: options.length === 1 ? options[0] : undefined;
+			if (!options.length) return { text: "当前字幕里找不到这段文字，请引用画面上实际显示的字幕。" };
+			if (!picked) return wait({ side: "copy", options });
+			if (picked.content.indexOf(target.original) !== picked.content.lastIndexOf(target.original))
+				return { text: "这张字幕中有多处相同文字，请引用更完整的内容定位。" };
+			edition.target = { segmentId: picked.segmentId };
+			edition.range = picked.range;
+		}
+	}
 	if (!proposal && userRequest.kind === "copy") {
 		const original = userRequest.original;
 		const positions = baseline.arrangement.segments.flatMap((segment) => {

@@ -76,7 +76,7 @@ export function directSemanticEdit(message: string, request: EditRequest): boole
 		if (!location(target)) return false;
 		const { query, atSec, segmentNumber } = target;
 		if (query && !plain.includes(query)) return false;
-		const parsedTarget = parsed && "target" in parsed ? parsed.target : undefined;
+		const parsedTarget = parsed && parsed.kind !== "subtitle" && "target" in parsed ? parsed.target : undefined;
 		if (atSec !== undefined && !(parsedTarget?.atSec === atSec ||
 			[...plain.matchAll(/(\d+(?:\.\d+)?)\s*(?:秒|s)/giu)].some((m) => Number(m[1]) === atSec))) return false;
 		if (segmentNumber !== undefined && !(parsedTarget?.segmentNumber === segmentNumber ||

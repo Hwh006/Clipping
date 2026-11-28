@@ -15,6 +15,7 @@ import {
 } from "../../../../../rust/ad-script/duration-constraint";
 import {
 	SEMANTIC_CUT_FORMAT,
+	semanticSubtitleText,
 	validateSemanticArrangement,
 	validateDistinctSemanticSources,
 	type SemanticArrangement,
@@ -56,6 +57,7 @@ type RevisionScope =
 			elementId?: string;
 			expandedEndSec?: number;
 	  }
+	| { kind: "subtitle"; segmentId: string }
 	| { kind: "copy"; segmentIds: string[] };
 
 interface PublishRevision extends Omit<
@@ -198,7 +200,7 @@ function appliedScope({
 	if (!scope) return;
 	const previous = source.arrangement;
 	const affected = new Set(
-		scope.kind === "picture" ? [scope.segmentId] : scope.segmentIds,
+		scope.kind === "copy" ? scope.segmentIds : [scope.segmentId],
 	);
 	if (
 		!affected.size ||
@@ -232,6 +234,16 @@ function appliedScope({
 	}
 	if (arrangement.segments.length !== previous.segments.length)
 		throw new Error("调整计划会新增或删除原有文案段，请重新核对影响范围。");
+	if (scope.kind === "subtitle") {
+		const stripSubtitle = (version: SemanticArrangement) => ({
+			...version, revision: 0,
+			segments: version.segments.map((segment) =>
+				segment.id === scope.segmentId ? { ...segment, subtitles: [] } : segment),
+		});
+		if (canonical(stripSubtitle(previous)) !== canonical(stripSubtitle(arrangement)))
+			throw new Error("字幕调整会改动指定字幕以外的内容。");
+		return;
+	}
 	if (scope.kind !== "picture") return;
 	const prior = previous.segments.find(({ id }) => id === scope.segmentId)!;
 	const next = arrangement.segments.find(({ id }) => id === scope.segmentId)!;
@@ -492,10 +504,7 @@ async function editNativeTracks({
 			usedElements.add(element.id);
 		}
 		for (const card of segment.subtitles) {
-			const content = arrangement.copy.text.slice(
-				card.range.start,
-				card.range.end,
-			);
+			const content = semanticSubtitleText(arrangement.copy, card);
 			const matched = priorSubtitles.find(
 				({ element }) =>
 					element.ad?.rowId === segment.id &&
@@ -503,7 +512,9 @@ async function editNativeTracks({
 					element.startTime === mediaTime(card.timeline.startSec) &&
 					element.startTime + element.duration ===
 						mediaTime(card.timeline.endSec),
-			) ?? (input.correction && priorSubtitles.find(({ element }) => element.ad?.rowId === segment.id && !usedElements.has(element.id) &&
+			) ?? (scope?.kind === "subtitle" ? priorSubtitles.find(({ element }) =>
+				element.ad?.rowId === segment.id && !usedElements.has(element.id) && element.startTime === mediaTime(card.timeline.startSec)
+			) : undefined) ?? (input.correction && priorSubtitles.find(({ element }) => element.ad?.rowId === segment.id && !usedElements.has(element.id) &&
 				element.ad.copyRange?.start === card.range.start && element.ad.copyRange?.end === card.range.end));
 			const track = matched?.track ?? titleTrack;
 			const previous = matched?.element;

@@ -19,8 +19,9 @@ export type SemanticEditRequest =
 			sourceVersion: number;
 			preview: boolean;
 	  }
-	| { kind: "undo"; ordinal: number | "last"; filter?: "picture" | "copy"; operationId?: string; preview: boolean }
+	| { kind: "undo"; ordinal: number | "last"; filter?: "picture" | "copy" | "subtitle"; operationId?: string; preview: boolean }
 	| { kind: "restore"; sourceVersion: number; preview: boolean }
+	| { kind: "subtitle"; target: { segmentNumber: number } | { original: string }; replacement: string; preview: boolean }
 	| { kind: "copy"; original: string; replacement: string; preview: boolean }
 	| { kind: "sources"; target: SemanticLocation; sourceVersion?: number; selector?: "live" | "latest" };
 
@@ -89,7 +90,8 @@ export function semanticEditRequest(
 	const previous = /^(?:请)?(?:不要|撤销|撤回|回退)(?:刚才|上)(?:的)?(?:那|这|一)?次(?:的)?(换片|补片|改字幕|改稿|修改|调整)$/u.exec(source);
 	if (previous) return { kind: "undo", ordinal: "last", preview: false,
 		...(["换片", "补片"].includes(previous[1]) ? { filter: "picture" as const } :
-			["改字幕", "改稿"].includes(previous[1]) ? { filter: "copy" as const } : {}) };
+			previous[1] === "改字幕" ? { filter: "subtitle" as const } :
+			previous[1] === "改稿" ? { filter: "copy" as const } : {}) };
 	if (
 		!source ||
 		source.includes("\n") ||
@@ -160,8 +162,17 @@ export function semanticEditRequest(
 			sourceVersion,
 			preview,
 		};
+	const subtitleSegment = /^(?:把|将)?(第\s*[\d一二三四五六七八九十]+\s*段)\s*的?字幕\s*(?:改成|改为|替换成|替换为|换成|换为)\s*(.+)$/u.exec(text);
+	if (subtitleSegment) {
+		const { segmentNumber } = location(subtitleSegment[1]);
+		const replacement = subtitleSegment[2].replace(/^[「『“‘"'](.*)[」』”’"']$/u, "$1");
+		if (segmentNumber) return { kind: "subtitle", target: { segmentNumber }, replacement, preview };
+	}
+	const subtitleText = /^(?:把|将)?(?:(?:成片|视频|时间线)(?:中|里)?的?)?字幕(?:里|中的)?\s*[「『“‘"']([^」』”’"']+)[」』”’"']\s*(?:改成|改为|替换成|替换为|换成|换为)\s*[「『“‘"']([^」』”’"']*)[」』”’"']$/u.exec(text);
+	if (subtitleText)
+		return { kind: "subtitle", target: { original: subtitleText[1] }, replacement: subtitleText[2], preview };
 	const copy =
-		/^(?:把|将)?(?:(?:(?:成片|视频|时间线)(?:中|里)?的?)?(?:文案|字幕)(?:里|中的)?\s*)?[「『“‘"']([^」』”’"']+)[」』”’"']\s*(?:改成|改为|替换为|换成)\s*[「『“‘"']([^」』”’"']*)[」』”’"']$/u.exec(
+		/^(?:把|将)?(?:(?:(?:成片|视频|时间线)(?:中|里)?的?)?文案(?:里|中的)?\s*)?[「『“‘"']([^」』”’"']+)[」』”’"']\s*(?:改成|改为|替换为|换成)\s*[「『“‘"']([^」』”’"']*)[」』”’"']$/u.exec(
 			text,
 		);
 	if (copy)

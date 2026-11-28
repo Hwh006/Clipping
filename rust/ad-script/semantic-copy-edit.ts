@@ -480,9 +480,8 @@ function editSubtitles({
 }) {
 	if (previous.text === segment.text) {
 		const delta = segment.range.start - previous.range.start;
-		return previous.subtitles.map(({ range, timeline }) => ({
-			range: { start: range.start + delta, end: range.end + delta },
-			timeline,
+		return previous.subtitles.map((card) => ({
+			...card, range: { start: card.range.start + delta, end: card.range.end + delta },
 		}));
 	}
 	if (!caption || caption.segmentId !== segment.id || !caption.ranges.length)
