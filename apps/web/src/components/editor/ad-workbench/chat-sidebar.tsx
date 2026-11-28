@@ -462,6 +462,7 @@ function ProjectChat({
 	const [media, setMedia] = useState<ClipLink | null>(null);
 	const automaticRecoveries = useRef(new Set<string>());
 	const checkedDecisions = useRef(new Set<string>());
+	const checkedDispatches = useRef(new Set<string>());
 	const controllers = useRef(new Map<string, {
 		controller: AbortController; sourceId: string; chatId: string; productionId?: string; rowId?: string;
 	}>());
@@ -545,6 +546,20 @@ function ProjectChat({
 			void dispatchQuestionDecision(current, d.operationId).catch(e => { if (alive.current) setError(String(e)); });
 		}
 	}, [loaded, current]);
+
+	useEffect(() => {
+		if (!loaded || !current || (current.projectId && !projects.length)) return;
+		const parents = new Set(current.messages.flatMap(({ queryTask:q }) => q && (!q.receipt ||
+			(q.receipt.state === "running" && q.task.intent === "project_create")) ? [q.parentId] : []));
+		for (const parentId of parents) {
+			if (checkedDispatches.current.has(parentId) || [...controllers.current.values()].some(r => r.sourceId === parentId)) continue;
+			checkedDispatches.current.add(parentId);
+			const controller = new AbortController();
+			controllers.current.set(parentId, {controller, sourceId:parentId, chatId:current.id});
+			void dispatchQueryTasks(current, parentId, controller.signal, undefined, true)
+				.catch(e => { if (alive.current) setError(String(e)); }).finally(() => finishRun(parentId));
+		}
+	}, [loaded, current, projects]);
 
 	const latestTurnId = current?.messages.findLast((item) => item.role === "user")?.id;
 	const selectedId = current?.selectedProjectId ?? projectId;
@@ -717,8 +732,9 @@ function ProjectChat({
 		});
 	}
 
-	async function dispatchQueryTasks(chat: Chat, parentId: string, signal: AbortSignal, resumeId?: string) {
-		await navigator.locks.request("ad-query-dispatch:" + parentId, async () => {
+	async function dispatchQueryTasks(chat: Chat, parentId: string, signal: AbortSignal, resumeId?: string, reconnect = false) {
+		await navigator.locks.request("ad-query-dispatch:" + parentId, reconnect ? {ifAvailable:true} : {signal}, async lock => {
+			if (!lock || signal.aborted) return;
 			let saved = (await projectChats(chat.projectId)).find(({ id }) => id === chat.id) ?? chat;
 			const parent = saved.messages.find(({ id }) => id === parentId);
 			const recognized = parent?.intentRecognition;
@@ -744,7 +760,8 @@ function ProjectChat({
 					queryTask?.parentId === parentId && queryTask.task.query_task_id === taskId);
 				if (!row?.queryTask) return;
 				const { task, receipt } = row.queryTask;
-				if (receipt && row.id !== resumeId && (receipt.state !== "waiting" || row.queryTask.issued || row.queryTask.openProject)) return;
+				const reconcileCreate = reconnect && receipt?.state === "running" && task.intent === "project_create";
+				if (receipt && !reconcileCreate && row.id !== resumeId && (receipt.state !== "waiting" || row.queryTask.issued || row.queryTask.openProject)) return;
 				const receipts = Object.fromEntries(snapshot.messages.filter(({ queryTask }) => queryTask?.parentId === parentId)
 					.map(({ queryTask }) => [queryTask!.task.query_task_id, queryTask!.receipt]));
 				const guards = plan.relations.filter((relation): relation is Extract<IntentRelation, { type: "conditional" }> =>
@@ -1479,7 +1496,7 @@ function ProjectChat({
 									sourceMessageId: messageId, request: input, copy: parsed.copy,
 								}),
 								lastTurn: messageId,
-								messages: [...(c.productions?.[productionId]?.messages ?? []), messageId],
+								messages: [...new Set([...(c.productions?.[productionId]?.messages ?? []), messageId])],
 							},
 						},
 					} : {}),

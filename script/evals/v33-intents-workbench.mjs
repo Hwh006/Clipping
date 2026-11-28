@@ -201,7 +201,21 @@ async function projectIntents() {
 	const failed = await projectTasks(projectPlan("故障项目"));
 	assert.deepEqual(failed.map(t => t.state), ["failed","blocked","succeeded"]);
 	assert.equal(failed[2].projectId, projectId);
-	await send(projectPlan("春季广告"), /2\. 待处理[\s\S]+3\. 已完成/);
+	const refresh = process.argv.find(arg => arg === "--dispatch-refresh" || arg === "--create-refresh");
+	if (refresh) {
+		await page.evaluate(name => {
+			const acquire = navigator.locks.request.bind(navigator.locks);
+			navigator.locks.request = (key,...args) => {
+				if (!key.startsWith(name)) return acquire(key,...args);
+				window.interruptedDispatch = key;
+				return new Promise(() => {});
+			};
+		}, refresh === "--create-refresh" ? "opencut-project-allocation" : "ad-query-dispatch:");
+		await field.fill(projectPlan("春季广告")); await field.press("Enter");
+		await page.waitForFunction(() => Boolean(window.interruptedDispatch));
+		await page.reload({waitUntil:"domcontentloaded"});
+		await page.locator('[data-role="assistant"]').filter({hasText:/2\. 待处理[\s\S]+3\. 已完成/}).last().waitFor();
+	} else await send(projectPlan("春季广告"), /2\. 待处理[\s\S]+3\. 已完成/);
 	const succeeded = await projectTasks(projectPlan("春季广告"));
 	assert.equal(succeeded[0].state,"succeeded");
 	assert.ok(succeeded[0].result.projectId);
