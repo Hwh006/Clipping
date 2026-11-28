@@ -93,4 +93,3 @@ export async function delivered({
 			: "已保存视频 V" + card.number + "，可在时间线播放和编辑。",
 	};
 }
-

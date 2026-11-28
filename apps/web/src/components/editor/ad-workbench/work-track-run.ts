@@ -379,4 +379,3 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 	return { semanticWaiting: true, text: await wait("index-or-frames", "制作已暂停，已写入 " + track.writes.length +
 		" 段。续查位置：" + (current()?.text ?? stage()) + "。运行原因：" + reason) };
 }
-

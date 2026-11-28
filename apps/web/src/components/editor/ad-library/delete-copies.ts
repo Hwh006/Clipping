@@ -61,7 +61,7 @@ export async function deleteMediaCopies(scope: CopyScope & { approvedUsage?: str
 		throw new Error("项目已切换，请在原项目重试。");
 	if (approvedUsage !== undefined && mediaUsageSignature(usage) !== approvedUsage)
 		throw new Error("素材或时间轴引用已变化，请重新确认删除。");
-	
+
 	const affected = usage.filter(({ removed }) => removed.length);
 	if (affected.length && approvedUsage === undefined) {
 		const details = affected.map(({ project, removed }) =>

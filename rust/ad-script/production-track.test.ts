@@ -17,4 +17,3 @@ test("skip and replacement require the current scoped reply and respect timeline
 	expect(() => validateGapDecision({ ...track, gap: { ...gap, canSkip: false } }, decision)).toThrow();
 	expect(() => validateGapDecision(track, { ...decision, type: "revise" })).toThrow();
 });
-

@@ -99,4 +99,3 @@ export async function writeWorkTrack({
 		return { scene: saved, receipt: read(saved) };
 	});
 }
-

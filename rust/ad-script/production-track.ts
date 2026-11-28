@@ -64,4 +64,3 @@ export type ProductionStage = keyof typeof productionActions;
 export function eligibleProductionTools(stage: ProductionStage): string[] {
 	return [...new Set([...productionReadTools, productionActions[stage]])];
 }
-
