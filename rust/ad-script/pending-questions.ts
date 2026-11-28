@@ -162,6 +162,7 @@ export function routeQuestions(ledger: QuestionLedger, messageId: string, projec
 	if (!source) return {handled:false,actions:[],clarifications:[]};
 	const parts = splitExplicitAnswers(source.text,projects);
 	if (parts.length === 1) return routeQuestionPart(ledger,messageId,projects,source.text);
+	if (parts.some(part => /^(?:如果|要是|只要|只有|除非|等到|等|当|先|然后|再)/u.test(part))) return {handled:false,actions:[],clarifications:[]};
 	const routes = parts.map(part => routeQuestionPart(ledger,messageId,projects,part));
 	if (routes.some(r => !r.handled)) return {handled:false,actions:[],clarifications:[]};
 	const clarifications = routes.flatMap(r => r.clarifications);

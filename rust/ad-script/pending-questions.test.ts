@@ -102,6 +102,7 @@ test("different explicit replies share one message without splitting a quoted re
 	const mixed = send(start(),"mixed","A 第 8 段跳过，B 第 3 段改成用完挂好，收纳方便。");
 	expect(mixed.results.map(r=>[r.decision.messageId,r.decision.taskId,r.decision.type])).toEqual([["mixed","task-A","skip"],["mixed","task-B","revise"]]);
 	expect(mixed.results[1].decision.text).toBe("用完挂好，收纳方便。");
+	expect(send(start(),"conditional","如果 A 第 8 段跳过，B 第 3 段改成新稿").route.handled).toBe(false);
 	const quoted = send(start(),"quote","A 第 8 段改为「说明，B 第 3 段跳过」");
 	expect(quoted.results.map(r=>r.decision.taskId)).toEqual(["task-A"]);
 	expect(send(start(),"conflict","A 第 8 段跳过，A 第 8 段改成新的文案").results).toEqual([]);
