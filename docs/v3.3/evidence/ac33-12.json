@@ -234,24 +234,18 @@
     }
   },
   "latestCheck": {
-    "finished": "2026-11-27T22:53:03.664Z",
-    "exactManuscript": true,
+    "finished": "2026-11-28T06:25:44.304Z",
+    "exactOriginalRequest": true,
+    "exactRevisedManuscript": true,
     "writtenSegments": 4,
     "versions": 0,
     "exported": false,
     "waiting": {
-      "reason": "footage",
-      "detail": "已写入 4 段。第 5 段「而且它还配了一个磁吸刀套剪完直接收进去吸在冰箱侧面\n不用担心随手乱放，也不占抽层空间」的目标「展示剪切使用结束后，将厨房剪刀放回磁吸刀套并收纳到位。」仍待处理。文案段 seg-5 已查证 2.00 秒画面，可用范围为 6.67–13.33 秒。请调整选段或时长要求。\n可以跳过该段（省略画面和字幕，后段前移），或提供该段的新文案重新查片。",
+      "reason": "index-or-frames",
+      "detail": "已写入 4 段。第 5 段「用完挂回去，收纳方便。」查证暂停：Pi 查片未收到最终宿主回执（timeout）。。可从本目标继续。",
       "segments": [
         "seg-5"
       ]
-    },
-    "gap": {
-      "segmentId": "seg-5",
-      "targetId": "seg-5:target:1",
-      "criteriaRevision": 1,
-      "reason": "文案段 seg-5 已查证 2.00 秒画面，可用范围为 6.67–13.33 秒。请调整选段或时长要求。",
-      "canSkip": true
     }
   },
   "fifthSegmentReview": {
@@ -296,5 +290,14 @@
     },
     "minimumDurationSec": 6.67,
     "maximumDurationSec": 13.33
-  }
+  },
+  "approvedManuscriptChanges": [
+    {
+      "segmentId": "seg-5",
+      "before": "而且它还配了一个磁吸刀套剪完直接收进去吸在冰箱侧面\n不用担心随手乱放，也不占抽层空间\n",
+      "after": "用完挂回去，收纳方便。",
+      "userMessageId": "4f73d2fb-9269-4988-9efb-465f3e3fb243"
+    }
+  ],
+  "revisedManuscriptSha256": "dc30076c057560b7441dd5d463bd396ba57b4fda04452ad5edb946e8fa9e947f"
 }

@@ -18,6 +18,20 @@ await mkdir(folder, { recursive: true });
 const prd = await readFile(new URL("../../docs/v3.3/prd.md", import.meta.url), "utf8");
 const request = prd.split("#### AC33-12")[1].split("```text\n")[1].split("\n```")[0];
 const copy = request.slice(request.indexOf("文案:") + 3);
+const approvedEdits = JSON.parse(process.env.OPENCUT_V33_APPROVED_EDITS ?? "[]");
+assert.ok(Array.isArray(approvedEdits) && approvedEdits.every((e) => typeof e.segmentId === "string" &&
+	typeof e.text === "string" && e.text.trim()), "明确指定获准修改的段及完整替换文字");
+function verifyManuscript(run) {
+	let expected = copy;
+	assert.ok(run.exactOriginalRequest, "实际任务必须来自原整稿");
+	for (const [i, change] of (run.revisions ?? []).entries()) {
+		assert.deepEqual(approvedEdits[i], { segmentId: change.segmentId, text: change.after }, "已执行的改稿必须逐项有本次授权");
+		assert.ok(change.userMessageId && change.before && expected.split(change.before).length === 2, "以唯一原段及用户补答核对改稿范围");
+		expected = expected.replace(change.before, () => change.after);
+	}
+	assert.equal(run.preparedText, expected, "除已授权的整段替换外，原稿须逐字相同");
+	return expected;
+}
 const profile = process.env.OPENCUT_V33_BROWSER_PROFILE;
 const resumeProject = process.env.OPENCUT_V33_RESUME_PROJECT;
 assert.ok(!resumeProject || (profile && /^[a-f0-9-]{36}$/.test(resumeProject)), "恢复验收需要原项目和持久浏览器资料");
@@ -59,7 +73,8 @@ async function records() {
 			});
 			return { runs: rows.filter((r) => r.projectId === projectId && r.chatId && r.operationId).map((r) => ({
 				taskId: r.taskId, chatId: r.chatId, operationId: r.operationId, selectionTraces: r.selectionTraces,
-				exactManuscript: r.prepared?.copy?.text === manuscript, attempts: r.track?.runs,
+				exactManuscript: r.prepared?.copy?.text === manuscript, exactOriginalRequest: r.request?.copy?.text === manuscript,
+				preparedText: r.prepared?.copy?.text, revisions: r.track?.revisions, attempts: r.track?.runs,
 				writes: r.track?.writes, tools: r.track?.calls, skipped: r.track?.skips, gap: r.track?.gap, waiting: r.workbenchWait,
 			})), versions: rows.filter((r) => r.number && r.arrangement?.projectId === projectId).map((r) => ({
 				number: r.number, revision: r.revision, operationId: r.operationId, scene: r.snapshot.scene.name, sceneId: r.sceneId,
@@ -95,19 +110,30 @@ try {
 		const previous = await records();
 		const [run] = previous.runs;
 		assert.equal(previous.runs.length, 1, "应续接此项目的唯一原制作任务");
-		assert.ok(run.exactManuscript, "采用稿必须和原请求逐字相同");
+		verifyManuscript(run);
 		evidence.resumedOperation = run.operationId;
 		if (previous.versions.length) {
 			assert.equal(previous.versions.length, 1, "验收只续接此制作任务首次生成的版本");
 			evidence.reopenedVersion = previous.versions[0].revision;
 		} else {
 			const confirm = run.waiting?.reason === "authorization" && process.env.OPENCUT_V33_CONFIRM_GENERATION === "1";
-			assert.ok(!run.gap && (run.waiting?.reason === "index-or-frames" || confirm),
-				"续接需核对技术暂停或本次明确制作授权；存在缺片或时长选择时由用户决定");
-			evidence.confirmedGeneration = confirm;
-			const resumed = page.waitForRequest((req) => req.method() === "POST" && new URL(req.url()).pathname === "/api/ad-runtime/pi", { timeout: 30000 });
-			await page.getByRole("button", { name: confirm ? "确认生成" : "继续制作", exact: true }).click();
-			await resumed;
+			const edit = approvedEdits[run.revisions?.length ?? 0];
+			let button;
+			if (run.gap) {
+				assert.ok(edit && run.gap.segmentId === edit.segmentId && run.waiting?.reason === "footage",
+					"此段缺片须用户明确补答");
+				await page.getByLabel("该段替换文案").fill(edit.text);
+				button = "改稿后重查";
+				evidence.approvedEdit = edit;
+			} else {
+				assert.ok(run.waiting?.reason === "index-or-frames" || confirm, "时长等产品选择需用户明确补答");
+				evidence.confirmedGeneration = confirm;
+				button = confirm ? "确认生成" : "继续制作";
+			}
+			await Promise.all([
+				page.waitForRequest((req) => req.method() === "POST" && new URL(req.url()).pathname === "/api/ad-runtime/pi", { timeout: 30000 }),
+				page.getByRole("button", { name: button, exact: true }).click({ timeout: 30000 }),
+			]);
 		}
 	} else {
 		const field = page.getByLabel("给剪辑 Agent 发消息");
@@ -121,9 +147,13 @@ try {
 	}, null, { timeout: 1250000 });
 	evidence.reply = await page.locator('[data-role="assistant"]').last().innerText();
 	evidence.saved = await records();
+	const finalRun = evidence.saved.runs[0];
+	const finalCopy = verifyManuscript(finalRun);
+	evidence.verifiedCopySha256 = createHash("sha256").update(finalCopy).digest("hex");
 	const version = evidence.saved.versions[0];
 	assert.ok(version, "对话尚未生成已保存的版本");
-	assert.equal(version.copy, copy);
+	assert.equal(finalRun.revisions?.length ?? 0, approvedEdits.length);
+	assert.equal(version.copy, finalCopy);
 	const subtitles = new Map(version.subtitles.map((caption) => [caption.id, caption.text]));
 	for (const segment of version.elements) {
 		assert.ok(segment.pictures.length, "片段需要有实际视频元素");
@@ -131,7 +161,7 @@ try {
 			assert.ok(source.sourceName && source.assetId && source.sourceFingerprint && source.sourceOut > source.sourceIn);
 		}
 		for (const { elementId, range } of segment.subtitles)
-			assert.equal(subtitles.get(elementId), copy.slice(range.start, range.end));
+			assert.equal(subtitles.get(elementId), finalCopy.slice(range.start, range.end));
 	}
 	assert.ok(subtitles.size, "时间线应有可见字幕");
 	await page.reload({ waitUntil: "domcontentloaded" });
@@ -178,4 +208,3 @@ try {
 	console.log(evidence.export ?? evidence.blocked, evidence.reply ?? "");
 	await browser.close();
 }
-
