@@ -114,3 +114,24 @@ test("a dependent production takes the saved manuscript reference from a success
 	expect(gate("succeeded").state).toBe("blocked");
 	expect(gate("succeeded", "saved")).toEqual({ state: "ready", manuscriptRef: "saved" });
 });
+
+test("independent production starts while the other project is waiting, and a dependent waits for completion", async () => {
+	const {dispatchIndependentTasks} = await import("./multi-intent-dispatch");
+	let release!: () => void;
+	let started!: () => void;
+	const gate = new Promise<void>(resolve => {release = resolve});
+	const second = new Promise<void>(resolve => {started = resolve});
+	const log: string[] = [];
+	const tasks = ["a","b","c"].map(id => ({query_task_id:id, intent:"script_generate" as const,
+		user_request:id, rewritten_request:id, project:{id,name:id}}));
+	const run = dispatchIndependentTasks(tasks, [{type:"depends_on",from:"a",to:"c",condition:"保存成功"}], async id => {
+		log.push(id);
+		if (id === "a") await gate;
+		if (id === "b") started();
+	});
+	await second;
+	expect(log).toEqual(["a","b"]);
+	release();
+	await run;
+	expect(log).toEqual(["a","b","c"]);
+});

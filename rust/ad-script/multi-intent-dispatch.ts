@@ -6,6 +6,7 @@ import type { ProjectChoice } from "./project-requests";
 
 export interface IntentDispatchTask extends QueryIntentTask {
 	project?: ProjectChoice;
+	implicitProject?: boolean;
 	projectChoices?: ProjectChoice[];
 	batchProjects?: ProjectChoice[];
 	unavailableProjectId?: string;
@@ -94,6 +95,10 @@ export function planIntentDispatch({ plan, originalQuery, projectReferences, pro
 			const project = catalog.get(id);
 			return project ? { ...result, project } : { ...result, unavailableProjectId: id };
 		}
+		if (references.length > 1 && task.intent === "script_generate") {
+			const named = projectNames(task.rewritten_request, projects).filter(p => references.some(ref => ref.projectId === p.id));
+			if (named.length === 1) return { ...result, project: named[0] };
+		}
 		if (references.length > 1)
 			return { ...result, projectChoices: references.flatMap(({ projectId }) => {
 				const project = catalog.get(projectId);
@@ -105,6 +110,10 @@ export function planIntentDispatch({ plan, originalQuery, projectReferences, pro
 		if (!fromSource.length && explicitProjectLead.test(sourceInstruction) &&
 			!/^(?:(?:在|用|对|把|将|请|帮我)\s*)*(?:项目|工程)(?:里|内|中|第|的|改名|重命名)/u.test(sourceInstruction))
 			return { ...result, projectChoices: [] };
+		if (task.intent === "script_generate" && fromSource.length > 1) {
+			const named = projectNames(task.rewritten_request, fromSource);
+			if (named.length === 1) return { ...result, project: named[0] };
+		}
 		const candidates = fromSource.length ? fromSource : projectNames(task.rewritten_request, projects);
 		if ((task.intent === "project_delete" || task.intent === "project_rename") && !fromSource.length &&
 			!/(?:当前|本项目|本工程|这个|这项|刚建|刚才|刚创建)/u.test(sourceInstruction))
@@ -112,7 +121,7 @@ export function planIntentDispatch({ plan, originalQuery, projectReferences, pro
 		if (candidates.length === 1) return { ...result, project: candidates[0] };
 		if (candidates.length > 1) return { ...result, projectChoices: candidates };
 		const current = currentProjectId && catalog.get(currentProjectId);
-		if (current) return { ...result, project: current };
+		if (current) return { ...result, project: current, implicitProject: true };
 		return currentProjectId ? { ...result, unavailableProjectId: currentProjectId } : result;
 	});
 }
@@ -173,4 +182,25 @@ export function intentDispatchGate({ taskId, relations, receipts }: {
 			return { state: "waiting", reason: "请先确认备选操作。", condition: relation.condition };
 	}
 	return { state: "ready", ...(projectId && { projectId }), ...(manuscriptRef && { manuscriptRef }) };
+}
+
+/** Enforce business edges, preserving the default order except for independent production or lookup work. */
+export async function dispatchIndependentTasks(tasks: IntentDispatchTask[], relations: IntentRelation[],
+	dispatch: (taskId: string) => Promise<void>) {
+	const running = new Map<string, Promise<void>>();
+	for (const [index, task] of tasks.entries()) {
+		const dependencies = tasks.slice(0, index).filter(prior => {
+			const edge = relations.some(r => "from" in r && r.from === prior.query_task_id && r.to === task.query_task_id);
+			if (edge) return true;
+			const parallel = relations.some(r => r.type === "parallel" &&
+				r.tasks.includes(task.query_task_id) && r.tasks.includes(prior.query_task_id));
+			const independent = [task, prior].every(t => ["script_generate", "asset_query", "project_create"].includes(t.intent)) &&
+				(task.implicitProject || prior.implicitProject || task.project?.id !== prior.project?.id);
+			return !parallel && !independent;
+		});
+		running.set(task.query_task_id, Promise.all(dependencies.map(d => running.get(d.query_task_id))).then(() => dispatch(task.query_task_id)));
+	}
+	const results = await Promise.allSettled(running.values());
+	const failure = results.find(r => r.status === "rejected");
+	if (failure?.status === "rejected") throw failure.reason;
 }
