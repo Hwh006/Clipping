@@ -429,6 +429,11 @@ async function openLibrary() {
 				!Number.isFinite(replaceSource.sourceIn) || !Number.isFinite(replaceSource.sourceOut) ||
 				replaceSource.sourceIn < 0 || replaceSource.sourceOut <= replaceSource.sourceIn)))
 			throw error("采用稿范围、段修订或画面目标不完整。", 422);
+		if (segment.searchClues !== undefined && (!Array.isArray(segment.searchClues) || segment.searchClues.some(clue =>
+			!clue || !segment.targets.some(t => t.id === clue.targetId) || !Number.isSafeInteger(clue.previousRevision) ||
+			!Array.isArray(clue.terms) || !clue.terms.length || clue.terms.length > 8 ||
+			clue.terms.some(term => typeof term !== "string" || !term.trim() || term.length > 100))))
+			throw error("待办的查片线索与段目标不匹配。", 422);
 		const key = [projectId, taskId, segment.id];
 		const activeKey = JSON.stringify(key);
 		if (runningSemanticSelections.has(activeKey)) throw error("本段查片仍在执行中。", 409);
@@ -436,13 +441,31 @@ async function openLibrary() {
 		try {
 			const skill = orchestration?.skill ?? activateDialogueSkill("clip-selection", "v3.2");
 			const profile = await media.execute(library, "getMediaProfile", {}, { aiProfile });
-			const inputHash = createHash("sha256").update(JSON.stringify([scope, copyRevision, manuscript, segment, contextSegments, window, replaceSource, usedSources, repair,
+			const hashFor = subject => createHash("sha256").update(JSON.stringify([scope, copyRevision, manuscript, subject, contextSegments, window, replaceSource, usedSources, repair,
 				skill.version, skill.body, profile.modelId, profile.aiRevision,
 				...(orchestration ? [orchestration.decisionIdentity, "v3.3", mode] : [])])).digest("hex");
+			const inputHash = hashFor(segment);
 			const past = loadSemanticSelection.get(...key, inputHash);
+			let prior = past && JSON.parse(past.receipt);
+			const clue = segment.searchClues?.at(-1);
+			if (!prior && orchestration && clue && clue.previousRevision + 1 === segment.criteriaRevision) {
+				const previous = { ...segment, criteriaRevision: clue.previousRevision, searchClues: segment.searchClues.slice(0,-1) };
+				if (!previous.searchClues.length) delete previous.searchClues;
+				const stored = loadSemanticSelection.get(...key, hashFor(previous));
+				if (stored) {
+					const receipt = JSON.parse(stored.receipt);
+					// Only unaffected targets may keep prior search eligibility. Frames still pass the normal publication checks.
+					prior = { ...receipt, criteriaRevision: segment.criteriaRevision, placementBaseline: undefined,
+						searches: receipt.searches?.filter(q => q.targetId !== clue.targetId),
+						resume: receipt.resume?.filter(r => r.targetId !== clue.targetId),
+						coverage: receipt.coverage.filter(c => c.targetId !== clue.targetId),
+						pictures: receipt.pictures.map(p => ({...p, targetIds: p.targetIds.filter(id => id !== clue.targetId),
+							targetEvidence:p.targetEvidence?.filter(e => e.targetId !== clue.targetId)})).filter(p => p.targetIds.length) };
+				}
+			}
 			const run = (decide, activeSignal = signal) => selectSemanticSegment({
 				scope: { projectId, taskId, copyRevision, ...(orchestration && { protocol: "v3.3", skuId: scope.skuId, mode, storyboardVersion: orchestration.storyboardVersion }) }, segment, manuscript, contextSegments, window, replaceSource, usedSources, repair, signal: activeSignal, skill,
-				prior: past ? JSON.parse(past.receipt) : undefined,
+				prior,
 				checkpoint: (receipt) => saveSemanticSelection.run(...key, inputHash, JSON.stringify(receipt)),
 				search: ({ terms, tags, signal }) => command("clip_search", { ...scope, terms, tags, rankedOnly: Boolean(orchestration) }, projectId, signal),
 				readIndex: ({ signal }) => command("browseClips", scope, projectId, signal),
