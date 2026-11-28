@@ -290,6 +290,30 @@ function emptyChat(projectId: string): Chat {
 		messages: [],
 	};
 }
+async function reconcileWaitingCards(chat: Chat, projectId: string) {
+	const corrections = new Map<string, { prior: ChatMessage; next: Partial<ChatMessage> }>();
+	for (const message of chat.messages) {
+		if (message.role !== "assistant" || !message.semanticWaiting || message.semanticCard ||
+			message.projectId !== projectId || !message.sourceMessageId) continue;
+		const run = await readSemanticRun({ projectId, operationId: message.sourceMessageId }).catch(() => undefined);
+		const waiting = run?.workbenchWait;
+		if (!run?.track || run.chatId !== chat.id || !waiting || run.track.verifiedVersion ||
+			(run.productionId && run.productionId !== message.productionId)) continue;
+		const next = { text: waiting.detail, semanticGap: run.track.gap, semanticWaiting: true,
+			semanticApproval: waiting.reason === "authorization", semanticDurationChoice: waiting.reason === "duration" };
+		if (message.text !== next.text || JSON.stringify(message.semanticGap) !== JSON.stringify(next.semanticGap) ||
+			Boolean(message.semanticApproval) !== next.semanticApproval || Boolean(message.semanticDurationChoice) !== next.semanticDurationChoice)
+			corrections.set(message.id, { prior: message, next });
+	}
+	if (!corrections.size) return chat;
+	return changeChat({ chat, edit: (latest) => ({ ...latest, messages: latest.messages.map((message) => {
+		const correction = corrections.get(message.id);
+		if (!correction || !message.semanticWaiting || message.semanticCard ||
+			message.text !== correction.prior.text || JSON.stringify(message.semanticGap) !== JSON.stringify(correction.prior.semanticGap)) return message;
+		return { ...message, ...correction.next };
+	}) }) });
+}
+
 function getPreference(key: string) {
 	try {
 		return localStorage.getItem(key);
@@ -439,7 +463,7 @@ function ProjectChat({
 	const pref = "opencut-ad-chat:" + projectId;
 	const refresh = useCallback(async () => {
 		const n = ++call.current;
-		const next = await projectChats(projectId);
+		const next = await Promise.all((await projectChats(projectId)).map((chat) => reconcileWaitingCards(chat, projectId)));
 		if (alive.current && n === call.current) setChats(next);
 		return next;
 	}, [projectId]);

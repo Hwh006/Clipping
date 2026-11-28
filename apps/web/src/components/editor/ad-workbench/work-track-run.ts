@@ -59,9 +59,9 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 	const wait = async (reason: NonNullable<SemanticRun["workbenchWait"]>["reason"], detail: string) => {
 		const segment = current();
 		run.workbenchWait = { reason, detail, segments: segment ? [segment.id] : [] };
+		await persist();
 		outcome = { text: detail, semanticWaiting: true, semanticGap: track.gap,
 			semanticApproval: reason === "authorization", semanticDurationChoice: reason === "duration" };
-		await persist();
 		return detail;
 	};
 	if (gapDecision) {
@@ -398,6 +398,11 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			await persist();
 			return reply;
 		},
+	}).catch(async (error: unknown) => {
+		if (!outcome) throw error;
+		// The host may already have saved the waiting state before the Pi acknowledgement disconnects.
+		await verify();
+		return undefined;
 	});
 	if (result?.type === "done" && result.trace) {
 		track.runs ??= [];
