@@ -1648,10 +1648,10 @@ function ProjectChat({
 		const gap = message.semanticGap;
 		if (!gap) return;
 		if (!replacement && !gap.canSkip) { setError("这段有关联配音、字幕或时长要求，需先处理其影响。"); return; }
-		const { segmentId, targetId, criteriaRevision } = gap;
+		const { segmentId, targetId, criteriaRevision, queryId } = gap;
 		const answer = replacement === undefined ? { type: "skip" as const } : { type: "revise" as const, text: replacement };
 		await recover({ chat, message, explicit: true,
-			gapDecision: { segmentId, targetId, criteriaRevision, userMessageId: crypto.randomUUID(), ...answer },
+			gapDecision: { segmentId, targetId, criteriaRevision, queryId, userMessageId: crypto.randomUUID(), ...answer },
 			sourceText: rawText ?? (replacement ? "该段改为：" + replacement : "跳过该段画面和字幕，后续段前移。"),
 		});
 	}
@@ -1683,7 +1683,7 @@ function ProjectChat({
 					await save({ chat, edit: (saved) => {
 						const gap = saved.messages.find(({ id }) => id === message.id)?.semanticGap;
 						if (!gap || gap.segmentId !== gapDecision.segmentId || gap.targetId !== gapDecision.targetId ||
-							gap.criteriaRevision !== gapDecision.criteriaRevision || (gapDecision.type === "skip" && !gap.canSkip))
+							gap.criteriaRevision !== gapDecision.criteriaRevision || gap.queryId !== gapDecision.queryId || (gapDecision.type === "skip" && !gap.canSkip))
 							throw new Error("待补位置或筛选条件已变化，请核对最新任务。");
 						return { ...saved, messages: [...saved.messages, {
 							id: gapDecision.userMessageId, sourceMessageId: message.id, role: "user", state: "done",

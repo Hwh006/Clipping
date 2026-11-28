@@ -8,10 +8,12 @@ test("ready searches allow independent reads in either order", () => {
 });
 
 test("skip and replacement require the current scoped reply and respect timeline constraints", () => {
-	const gap = { segmentId: "second", targetId: "action", criteriaRevision: 7, canSkip: true, reason: "换词后仍无匹配" };
+	const gap = { segmentId: "second", targetId: "action", queryId: "second-search", criteriaRevision: 7, canSkip: true, reason: "换词后仍无匹配" };
 	const track: ProductionTrack = { writes: [], skips: [], gap };
 	const decision = { ...gap, userMessageId: "answer", type: "skip" as const };
 	expect(() => validateGapDecision(track, decision)).not.toThrow();
+	expect(() => validateGapDecision(track, { ...decision, queryId: "old-search" })).toThrow();
+	expect(() => validateGapDecision(track, { ...decision, queryId: undefined })).toThrow();
 	expect(() => validateGapDecision(track, { ...decision, criteriaRevision: 6 })).toThrow();
 	expect(() => validateGapDecision(track, { ...decision, targetId: "previous" })).toThrow();
 	expect(() => validateGapDecision({ ...track, gap: { ...gap, canSkip: false } }, decision)).toThrow();

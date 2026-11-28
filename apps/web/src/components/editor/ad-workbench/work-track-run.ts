@@ -5,6 +5,7 @@ import { readWorkTrack, writeWorkTrack } from "@/lib/ad-timeline/production-trac
 import { readSemanticTimeline } from "@/lib/ad-timeline/semantic";
 import { resolveSemanticNarration } from "@/lib/ad-timeline/semantic-narration";
 import { timelineRevision } from "@/lib/ad-timeline/receipt";
+import { productFactsKey } from "../../../../../../rust/ad-script/semantic-product.mjs";
 import { durationConflict } from "../../../../../../rust/ad-script/duration-constraint";
 import { eligibleProductionTools, nextTrackSegment, validateGapDecision, type ProductionStage, type ProductionTrack } from "../../../../../../rust/ad-script/production-track";
 import { countSubtitleCharacters, usedSemanticSources, validateSegmentSelection, verifyRoughCutSegment, type SegmentSelection } from "../../../../../../rust/ad-script/semantic-cut";
@@ -94,6 +95,34 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		const prepared = run.prepared!;
 		if (segment.id !== decision.segmentId || segment.criteriaRevision !== decision.criteriaRevision)
 			throw new Error("待处理段与这次用户补答的修订不同。");
+		const verifyGapIndex = async () => {
+			const selected = selection();
+			const query = selected?.searches?.findLast((item) => item.targetId === decision.targetId);
+			const index = await api.command<{ projectId: string; taskId: string; targetSkuId?: string; queryStatus: string;
+				outcome: string; publishRevision?: string; productFacts?: Record<string, unknown>; unprocessedAssetIds?: string[] }>({
+				projectId, name: "clip_search", input: { protocol: "v3.2", taskId, skuId, terms: [], tags: [] }, signal,
+			});
+			await verify();
+			if (index.projectId !== projectId || index.taskId !== taskId || index.targetSkuId !== skuId ||
+				index.queryStatus !== "succeeded" || index.outcome === "unavailable" || !index.publishRevision)
+				throw new Error("未能核对当前商品和素材发布，请恢复本任务后重试。");
+			if (query && decision.queryId === query.queryId && query.publishRevision === index.publishRevision &&
+				selected?.projectId === projectId && selected.taskId === taskId && selected.skuId === skuId &&
+				selected.copyRevision === prepared.copy.revision && selected.criteriaRevision === segment.criteriaRevision &&
+				selected.publishRevision === index.publishRevision && !index.unprocessedAssetIds?.length &&
+				selected.productFactsKey === await productFactsKey(index.productFacts)) return true;
+
+			track.decision = undefined;
+			track.gap = undefined;
+			run.workbenchWait = undefined;
+			run.selections = run.selections?.filter((item) => item.segmentId !== segment.id);
+			await persist();
+			status("上次缺片判断已过期，正在按当前商品资料和素材发布重新查片。");
+			return false;
+		};
+		const recheck = { action: "recheck", segmentId: segment.id, targetId: decision.targetId,
+			reason: "上次查询的范围、商品资料或素材发布已变化，请重新查证本段目标。", written: track.writes.length };
+		if (!(await verifyGapIndex())) return recheck;
 		if (decision.type === "skip") {
 			track.skips.push({ ...track.gap!, userMessageId: decision.userMessageId, reason: track.gap!.reason });
 		} else {
@@ -104,6 +133,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			} });
 			if (track.writes.some((w) => revised.affectedSegmentIds.includes(w.segmentId)))
 				throw new Error("改稿影响了已写入的画面，请先核对具体影响。");
+			if (!(await verifyGapIndex())) return recheck;
 			track.revisions ??= [];
 			track.revisions.push({ segmentId: segment.id, before: segment.text, after: decision.text!, userMessageId: decision.userMessageId });
 			run.copyRevision = revision;
@@ -157,7 +187,8 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			return wait("index-or-frames", `已写入 ${track.writes.length} 段。第 ${index + 1} 段「${segment.text.trim()}」查证暂停：${admission.detail || "发布身份已变化"}。可从本目标继续。`);
 		if (admission.kind === "waiting-user") {
 			const canSkip = !aligned && !run.durationConstraint && !/保留.{0,6}字幕|字幕.{0,5}(?:不能删|必须保留)/u.test(run.instruction);
-			track.gap = { segmentId: segment.id, targetId: admission.targetIds[0], criteriaRevision: segment.criteriaRevision, reason: admission.detail, canSkip };
+			track.gap = { segmentId: segment.id, targetId: admission.targetIds[0], criteriaRevision: segment.criteriaRevision,
+				queryId: reply.selection.searches?.findLast((item) => item.targetId === admission.targetIds[0])?.queryId, reason: admission.detail, canSkip };
 			const target = segment.targets.find((t) => t.id === track.gap!.targetId);
 			return wait("footage", `已写入 ${track.writes.length} 段。第 ${index + 1} 段「${segment.text.trim()}」的目标「${target?.description ?? segment.meaning}」仍待处理。${admission.detail}\n` +
 				(canSkip ? "可以跳过该段（省略画面和字幕，后段前移），或提供该段的新文案重新查片。" : "跳过会影响配音、保留字幕或硬时长。可以继续等补片，或明确调整这些要求后再处理。"));

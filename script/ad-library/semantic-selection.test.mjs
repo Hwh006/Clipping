@@ -725,3 +725,23 @@ test("AC33-15 N3 rewords exactly one scoped query after an empty result; a third
 	assert.deepEqual(out.selection.searches.map((q) => q.terms), [["收刀"], ["放回刀套"]]);
 	assert.ok(out.trace.some((e) => e.tool === "n3_rewrite_applied" && e.priorQueryId === "query-1" && e.queryId === "query-2"));
 });
+
+test("V3.3 only restores a missing target for the same product facts and publication", async () => {
+	const catalog = { ...publication([]), productFacts: { skuId: "sku", skuRevision: 1 } };
+	const missing = () => [searchWith("收刀"), searchWith("收纳"), searchWith("放回刀套"),
+		{ action: "resolve", outcome: "missing", pictures: [], detail: "换词后二查仍无刀套画面" }];
+	const first = await replay33({ catalog, steps: missing() });
+	assert.equal(first.selection.coverage[0].status, "missing");
+	const resumed = await replay33({ catalog, prior: first.selection, steps: [] });
+	assert.equal(resumed.contexts.length, 0);
+	for (const [updated, prior] of [
+		[{ ...catalog, productFacts: { ...catalog.productFacts, skuRevision: 2 } }, first.selection],
+		[{ ...catalog, publishRevision: "pub-2" }, first.selection],
+		[catalog, { ...first.selection, productFactsKey: undefined }],
+	]) {
+		const changed = await replay33({ catalog: updated, prior, steps: missing() });
+		assert.equal(changed.contexts[0].activeTarget.id, "edge");
+		assert.equal(changed.selection.coverage[0].status, "missing");
+		assert.deepEqual(changed.selection.searches.map((entry) => entry.terms), [["收刀"], ["放回刀套"]]);
+	}
+});

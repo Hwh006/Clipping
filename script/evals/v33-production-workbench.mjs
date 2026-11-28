@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { productFactsKey } from "../../rust/ad-script/semantic-product.mjs";
 
 const origin = process.env.OPENCUT_AD_ORIGIN ?? "http://127.0.0.1:3173";
 assert.equal(new URL(origin).hostname, "127.0.0.1");
@@ -27,7 +28,7 @@ function segments(copy, revision) {
 			] };
 	});
 }
-function fixedSelection(input, projectId, missing) {
+async function fixedSelection(input, projectId, missing, catalog) {
 	const { segment } = input;
 	const id = segment.id;
 	const assetId = "asset-" + id;
@@ -39,17 +40,17 @@ function fixedSelection(input, projectId, missing) {
 			({ id: i, assetId, publishedRunId: source.publishedRunId, frameAtSec: time, requestedAtSec: time,
 				frameRef: "fixture-" + id + "-" + i, playbackRole: i === 2 ? "reference" : "playback" })) };
 	const queries = (missing ? ["剪蟹", "蟹壳分开"] : ["厨房剪刀"]).map((term, i) => ({
-		queryId: id + "-q" + i, targetId: current, terms: [term], publishRevision: "catalog",
+		queryId: id + "-q" + i, targetId: current, terms: [term], publishRevision: catalog.publishRevision,
 		candidates: [{ assetId, publishedRunId: source.publishedRunId, ranges: [{ rangeId: source.clipId }] }],
 		...(i && { n3Revision: { skill: "storyboard", version: "19", priorQueryId: id + "-q0", priorTerms: ["剪蟹"], proposedTerms: [term],
 			projectId, taskId: input.taskId, copyRevision: input.copyRevision, criteriaRevision: segment.criteriaRevision,
-			targetId: current, segmentId: id, skuId: "sku", publishRevision: "catalog", tags: [] } }),
+			targetId: current, segmentId: id, skuId: "sku", publishRevision: catalog.publishRevision, tags: [] } }),
 	}));
 	return { skillVersion: "18", skillFingerprint: fingerprint, trace: queries.map((q) => ({ tool: "clip_search", ...q })),
 		pi: { reason: "complete" }, selection: {
-			protocol: "v3.3", mode: "generate", projectId, skuId: "sku", taskId: input.taskId,
+			protocol: "v3.3", mode: "generate", projectId, skuId: "sku", taskId: input.taskId, productFactsKey: await productFactsKey(catalog.productFacts),
 			segmentId: id, copyRevision: input.copyRevision, criteriaRevision: segment.criteriaRevision,
-			searches: queries, publishRevision: "catalog", pictures: [picture], coverage: [
+			searches: queries, publishRevision: catalog.publishRevision, pictures: [picture], coverage: [
 				missing ? { targetId: current, status: "partial", pictureIds: [picture.id], detail: "换词后二查仍缺少结果实帧。" }
 					: { targetId: current, status: "covered", pictureIds: [picture.id] },
 				{ targetId: segment.targets[1].id, status: "missing", detail: "辅助特写不影响当前原文，可省略。" },
@@ -90,6 +91,9 @@ async function scenario(browser, mode) {
 	const failure = Promise.withResolvers();
 	void failure.promise.catch(() => {});
 	let id, generated, mid, projectId;
+	const stale = mode === "republish" || mode === "product-change";
+	const catalog = { publishRevision: "catalog", productFacts: { skuId: "sku", skuRevision: 1 } };
+	let updated = false;
 	const implement = (url, handler) => page.route(url, async (route) => {
 		try { await handler(route); }
 		catch (error) { failure.reject(error); await route.abort().catch(() => {}); }
@@ -113,6 +117,13 @@ async function scenario(browser, mode) {
 		const name = new URL(route.request().url()).pathname.split("/").at(-1);
 		if (name === "catalog") return json(route, { products: [product], clips: [] });
 		if (name === "lookup_product") return json(route, { status: "resolved", taskId: route.request().postDataJSON().taskId, targetSkuId: "sku" });
+		if (name === "clip_search") {
+			const scope = route.request().postDataJSON();
+			assert.equal(scope.skuId, "sku");
+			assert.equal(scope.taskId, id.taskId);
+			return json(route, { ...catalog, projectId, taskId: scope.taskId, targetSkuId: scope.skuId,
+				queryStatus: "succeeded", outcome: "complete", unprocessedAssetIds: [] });
+		}
 		if (name === "inspect_semantic_picture") {
 			const { source } = route.request().postDataJSON();
 			return json(route, { clip: { id: source.clipId, productId: product.id, skuId: "sku", sourceAssetId: source.assetId,
@@ -143,12 +154,13 @@ async function scenario(browser, mode) {
 		return json(route, { skill: { version: "18" }, captions: input.segments.filter((s) => input.captionSegmentIds.includes(s.id))
 			.map((s) => ({ segmentId: s.id, ranges: [s.range] })) });
 	});
-	await implement("**/api/ad-runtime/pi/segment", (route) => {
+	await implement("**/api/ad-runtime/pi/segment", async (route) => {
 		const { input, projectId: scoped } = route.request().postDataJSON();
 		assert.equal(scoped, projectId); assert.equal(input.selectionMode, "generate"); assert.equal(input.taskId, id.taskId);
 		requests.push(input);
 		if (input.segment.id === findSegment(1)) assert.deepEqual(input.usedSources.map((s) => s.assetId), mode === "skip" ? [] : ["asset-segment-1"]);
-		return json(route, fixedSelection(input, scoped, mode !== "lost-ack" && input.segment.text === initial[0]));
+		const missing = stale ? !updated && input.segment.id === findSegment(1) : mode !== "lost-ack" && input.segment.text === initial[0];
+		return json(route, await fixedSelection(input, scoped, missing, catalog));
 	});
 	await implement("**/api/ad-runtime/pi", async (route) => {
 		if (route.request().method() === "GET") return json(route, { enabled: true, productionEnabled: true });
@@ -160,6 +172,7 @@ async function scenario(browser, mode) {
 			if (cmd.invalid) assert.equal(data.status, "retryable");
 			else if (cmd.waiting) assert.equal(data.status, "waiting", JSON.stringify(data.value));
 			else assert.equal(data.status, "completed", JSON.stringify({ cmd, data }));
+			if (stale && cmd.name === "task_segment_update") { assert.equal(data.value.action, "recheck"); assert.equal(data.nextStage, "search"); }
 			if (cmd.name === "timeline_get" && data.value?.status === "empty") assert.equal(data.value.revision, "empty");
 			if (cmd.name === write[0] && !mid && mode !== "skip") {
 				mid = await state(page, projectId);
@@ -180,7 +193,7 @@ async function scenario(browser, mode) {
 		assert.equal(data.kind, "production"); assert.equal(id.projectId, projectId);
 		const reads = mode === "lost-ack" ? readFirst : readProduct;
 		const begin = [["timeline_save", "adopt", "invalid"], ["manuscript_adopt", "adopt"], ["analyze_manuscript", "analyze"], ...reads];
-		const steps = !resume ? [...begin, mode === "lost-ack" ? search : [...search, "waiting"], ...(mode === "lost-ack" ? [write] : [])] :
+		const steps = !resume && stale ? [...begin, search, write, [...search, "waiting"]] : !resume ? [...begin, mode === "lost-ack" ? search : [...search, "waiting"], ...(mode === "lost-ack" ? [write] : [])] :
 			mode === "lost-ack" ? [...readProduct, search, write, ...finish] :
 			[["task_segment_update", "decision"], ...(mode === "revise" ? [search, write] : []), search, write, ...finish];
 		assert.equal(data.initialStage, steps[0][1]);
@@ -210,11 +223,18 @@ async function scenario(browser, mode) {
 				const skip = page.getByRole("button", { name: "跳过该段画面和字幕，后续段前移" });
 				await skip.waitFor();
 				const gap = await state(page, projectId);
-				assert.equal(gap.versions.length, 0); assert.equal(gap.run.track.writes.length, 0);
+				assert.equal(gap.versions.length, 0); assert.equal(gap.run.track.writes.length, Number(stale));
 				assert.equal(gap.run.selections[0].pictures.length, 1);
-				assert.equal(gap.run.track.gap.targetId, "segment-1-must");
+				const waitingSegment = findSegment(stale ? 1 : 0);
+				assert.equal(gap.run.track.gap.targetId, waitingSegment + "-must");
+				assert.equal(gap.run.track.gap.queryId, waitingSegment + "-q1");
+				if (stale) {
+					if (mode === "republish") catalog.publishRevision = "new-catalog";
+					else catalog.productFacts.skuRevision++;
+					updated = true;
+				}
 				await page.reload({ waitUntil: "domcontentloaded" });
-				if (mode === "skip") await skip.click();
+				if (mode === "skip" || mode === "republish") await skip.click();
 				else {
 					await page.getByLabel("该段替换文案").fill(replacement);
 					await page.getByRole("button", { name: "改稿后重查" }).click();
@@ -242,6 +262,7 @@ async function scenario(browser, mode) {
 		assert.equal(run.track.skips.length, Number(mode === "skip"));
 		assert.equal(run.track.revisions?.length ?? 0, Number(mode === "revise"));
 		if (mode === "lost-ack") assert.deepEqual(requests.map((i) => i.segment.id), active);
+		if (stale) assert.deepEqual(requests.map((i) => i.segment.id), [findSegment(0), findSegment(1), findSegment(1)]);
 		return { mode, projectId, taskId: id.taskId, version: v.number, sceneId: v.sceneId, revision: v.revision,
 			firstWriteVersionCount: mid?.versions.length, writes: run.track.writes, skipped: run.track.skips, calls };
 	} catch (error) {
@@ -249,5 +270,5 @@ async function scenario(browser, mode) {
 	} finally { await page.context().close(); }
 }
 const browser = await chromium.launch({ channel: "chrome", headless: true });
-try { for (const mode of ["lost-ack", "skip", "revise"]) console.log(JSON.stringify(await scenario(browser, mode))); }
+try { for (const mode of ["lost-ack", "skip", "revise", "republish", "product-change"]) console.log(JSON.stringify(await scenario(browser, mode))); }
 finally { await browser.close(); }

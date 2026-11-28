@@ -1,4 +1,5 @@
 import { frameMatchesSourceWindow, framePlaybackRole, sameOriginalSource, sourceWindowsOverlap } from "./semantic-window.mjs";
+import { productFactsKey } from "./semantic-product.mjs";
 
 const fields = {
 	action: { type: "string", enum: ["clip_search", "get_frames", "resolve"] },
@@ -265,6 +266,7 @@ export async function selectSemanticSegment({
 			});
 		return inspected;
 	};
+	let factsKey;
 	/** @returns {import("./semantic-cut").SegmentSelection} */
 	const makeReceipt = () => {
 		const byOffset = [...pictures].sort(
@@ -294,6 +296,7 @@ export async function selectSemanticSegment({
 			!["covered", "partial", "missing"].includes(coverage.get(targetId)?.status));
 		return {
 			...(v33 && { protocol: "v3.3", skuId: scope.skuId, mode: scope.mode, searches: [...searches],
+				...(factsKey && { productFactsKey: factsKey }),
 				...(resume.length && { frameRefs: [...frames.values()].map(withoutPixels) }) }),
 			projectId: scope.projectId,
 			taskId: scope.taskId,
@@ -309,7 +312,7 @@ export async function selectSemanticSegment({
 			...(resume.length ? { resume } : {}),
 		};
 	};
-	const validateIndex = (result) => {
+	const validateIndex = async (result) => {
 		if (
 			!usableText(result?.publishRevision) ||
 			result.queryStatus !== "succeeded"
@@ -322,10 +325,11 @@ export async function selectSemanticSegment({
 			)
 		)
 			throw problem("查片期间素材发布或访问范围已变化，请重新核对。", "QUERY_CHANGED");
+		if (v33 && !factsKey) factsKey = await productFactsKey(result.productFacts);
 		return result;
 	};
 	const searchIndex = async ({ targetId, terms, tags, n3Revision }) => {
-		const raw = validateIndex(await search({ terms, tags, signal }));
+		const raw = await validateIndex(await search({ terms, tags, signal }));
 		const excluded = [];
 		const candidates = (raw.candidates ?? []).filter((candidate) => {
 			if (!(v33 && scope.mode === "generate")) return true;
@@ -368,14 +372,14 @@ export async function selectSemanticSegment({
 	try {
 		if (prior) {
 			// Validate a saved checkpoint against the current catalog before reusing its evidence.
-			index = validateIndex(await readIndex({ signal }));
+			index = await validateIndex(await readIndex({ signal }));
 			const validPrior =
 				prior.projectId === scope.projectId &&
 				prior.taskId === scope.taskId &&
 				prior.copyRevision === scope.copyRevision &&
 				prior.criteriaRevision === segment.criteriaRevision &&
 				prior.segmentId === segment.id && (!v33 || prior.protocol === "v3.3" &&
-				prior.skuId === scope.skuId && prior.mode === scope.mode);
+				prior.skuId === scope.skuId && prior.mode === scope.mode && prior.productFactsKey === factsKey);
 			if (validPrior && prior.publishRevision === index.publishRevision) {
 				for (const point of prior.resume ?? []) resumePoints.set(point.targetId, point);
 				for (const query of prior.searches ?? []) {
@@ -459,7 +463,7 @@ export async function selectSemanticSegment({
 			const restored = targetSearches(target.id).at(-1);
 			let searched = Boolean(restored);
 			if (restored) {
-				const catalog = validateIndex(await readIndex({ signal }));
+				const catalog = await validateIndex(await readIndex({ signal }));
 				index = { ...catalog, candidates: restored.candidates.flatMap((saved) => {
 					const asset = catalog.candidates.find((item) => sameSource(saved, item));
 					if (!asset) return [];
@@ -941,7 +945,7 @@ export async function selectSemanticSegment({
 			}
 		}
 		activeTarget = undefined;
-		if (index && turns) validateIndex(await readIndex({ signal }));
+		if (index && turns) await validateIndex(await readIndex({ signal }));
 	} catch (failure) {
 		const code = signal.aborted
 			? "SELECTION_STOPPED"

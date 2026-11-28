@@ -72,6 +72,7 @@ interface N3QueryRevision {
 
 export interface SegmentSelection {
 	protocol?: "v3.3";
+	productFactsKey?: string;
 	skuId?: string;
 	mode?: "generate" | "adjust";
 	searches?: {
