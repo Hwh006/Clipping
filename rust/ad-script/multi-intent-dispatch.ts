@@ -39,7 +39,7 @@ function projectReferencesForTask(query: string, source: string, references: rea
 }
 
 const scopedAction = "(?:[\\s，,:：]|的|里|内|中|第|先|再|把|将|调整|改|换|替换|删|查|找|恢复|新建|重|剪|做|生成|制作|看|用|$)";
-const projectLead = /^(?:(?:请|麻烦|帮我|先|再|对|为|给|把|将|用|在|打开|切换到|查询|查看|查)\s*)*/u;
+const projectLead = /^(?:(?:请|麻烦|帮我|改完|完成后|然后|先|再|继续|恢复|修改|调整|改|对|为|给|把|将|用|在|打开|切换到|查询|查看|查)\s*)*/u;
 const explicitProjectLead = new RegExp(projectLead.source +
 	"(?:@(?:项目|工程)|(?:项目|工程)\\s*(?:[A-Za-z0-9_-]+|[「『“\"][^」』”\"]+[」』”\"]|[^\\s，,。；;：:]+?)(?=" + scopedAction + "))", "u");
 

@@ -135,3 +135,13 @@ test("independent production starts while the other project is waiting, and a de
 	await run;
 	expect(log).toEqual(["a","b","c"]);
 });
+
+test("a project after an action verb takes precedence over the editor scope", () => {
+	const clauses = ["先改项目乙的文案，把「乙稿开场」改成「乙稿失败」","改完继续项目甲"];
+	const tasks = clauses.map((text,i) => ({query_task_id:String(i),intent:i?"script_generate" as const:"copy_adjust" as const,
+		user_request:text,rewritten_request:text}));
+	const planned = planIntentDispatch({plan:{tasks,execution_order:["0","1"],relations:[{type:"depends_on",from:"0",to:"1",condition:"改完"}],
+		response_constraints:[],status:"recognized",clarification_question:null},originalQuery:clauses.join("，"),
+		projects:[{id:"a",name:"项目甲"},{id:"b",name:"项目乙"}],currentProjectId:"a",projectReferences:[]});
+	expect(planned.map(p => [p.project?.id,Boolean(p.implicitProject)])).toEqual([["b",false],["a",false]]);
+});
