@@ -1,4 +1,4 @@
-import { frameMatchesSourceWindow, framePlaybackRole, sameOriginalSource, sourceWindowsOverlap } from "./semantic-window.mjs";
+import { frameMatchesSourceWindow, framePlaybackRole, roughCutDurationIssue, sameOriginalSource, sourceWindowsOverlap } from "./semantic-window.mjs";
 import { productFactsKey } from "./semantic-product.mjs";
 
 const fields = {
@@ -49,7 +49,7 @@ remainingPlacementSec 是以段窗计算的未覆盖时长参考。查询时给�
 选择 get_frames 时提交候选 assetId 和 1–4 个有效原片时码。resolve 的每条画面也用 assetId 指定候选，索引版本由宿主记录和核验。若相关的起手、操作或结果分布在相邻索引段，粗读各相关段的内部时码，确认它们是否属于同一次动作。向动作前后扩大已读范围时，用 supplement=false 继续读取原片，包括命中索引段之外。已粗读窗口内需要更密的帧时用 supplement=true。实际图片按 context.images 顺序提供，以 frameAtSec 判断实际时码。粗读可能返回请求时码之后的索引帧。若要看边界前的动作却读到了边界后的帧，请向前调取帧时码，或在已粗读窗口内用 supplement=true 读取。目标要求包含准备动作时，须看到动作起效之前的实帧再确认完整。
 repair 有值时，按 reason 修正空档或字幕错位，cues 是各目标相对本段起点的实际字幕时窗。用 resolve 提交当前目标的 covered、partial、missing 或 blocked。操作画面交 covered 前，在 reason 写明每次「起效前实帧 → 起效实帧」「完成前实帧 → 结果实帧」的实际时码与可见变化。缺相邻对照时继续读帧。covered/partial 交一条或多条按播放顺序排列的 pictures。evidenceIds 填同一原片及发布版本、实际时码位于采用区间 [sourceIn, sourceOut) 的实帧 id，至少两个不同时刻，覆盖每个采用的索引段。请求时码在入点和出点之间（含两端），实际时码因取帧偏差越界且与请求时码相差不超过 0.2 秒时，仍可引用并保留实际时码。主动请求的范围外对照帧留作上下文。相关候选仍可能补齐证据时继续查；核对完才交 partial 或 missing，并说明已查范围和缺口。查询失败、素材未就绪或实际取帧失败导致无法查完时，先尝试可用的修正路径，仍受阻则交 blocked 并说明恢复条件。candidateDecisions 记录看过但排除的重要候选及其时码和理由。startOffsetSec 表示相对本段起点的位置，暂不确定填 null。闲置字段使用空串、空数组或 false。`;
 
-const v33Protocol = `V3.3 当前契约：每个目标先按 N3 条件查片。有候选时可重查或取帧，同目标检索证据与同源帧均已取得时可直接提交。素材不合适时使用 storyboard 的 N3 规则调整可见词项并重新 clip_search，保持绑定的标签、SKU 和目标不变。必需目标提交 partial 或 missing 之前必须有实际换词查询。辅助或灵活目标可说明省略理由。当前段有缺口时保留已核对部分。生成时排除前段已经采用的整个原片。无配音采用画面合计为段估时的 1 至 2 倍。evidenceIds 可附上同源区间外实帧作为 reference，对其实际时码和播出作用分别描述。区间外参考只支持前后对照；每个采用的索引段须引用至少一张实际播放区间内的实帧。`;
+const v33Protocol = `resume.placement 有值时，语义画面已经找到，按 detail 的精确时长差值及 ranges 的先前切点重新排布。以当前 images 验证可用证据，必要时继续取帧。请保留语义覆盖，采用足够精度的原片切点，切点由你核对画面后决定。V3.3 当前契约：每个目标先按 N3 条件查片。有候选时可重查或取帧，同目标检索证据与同源帧均已取得时可直接提交。素材不合适时使用 storyboard 的 N3 规则调整可见词项并重新 clip_search，保持绑定的标签、SKU 和目标不变。必需目标提交 partial 或 missing 之前必须有实际换词查询。辅助或灵活目标可说明省略理由。当前段有缺口时保留已核对部分。生成时排除前段已经采用的整个原片。无配音采用画面合计为段估时的 1 至 2 倍。evidenceIds 可附上同源区间外实帧作为 reference，对其实际时码和播出作用分别描述。区间外参考只支持前后对照；每个采用的索引段须引用至少一张实际播放区间内的实帧。`;
 
 const sameSource = (a, b) =>
 	a.assetId === b.assetId && a.publishedRunId === b.publishedRunId;
@@ -368,6 +368,36 @@ export async function selectSemanticSegment({
 			});
 		}
 	};
+	// Only completed semantic checks can enter timing repair. Keep unrelated targets and source evidence.
+	const durationIssue = (items) => v33 && estimated && scope.mode === "generate" &&
+		roughCutDurationIssue(totalPictureSeconds(items), segment.estimatedSeconds ?? placementDurationSec);
+	const reopenTiming = () => {
+		if (!pictures.length || !segment.targets.every((target) => {
+			const item = coverage.get(target.id);
+			return item && ["covered", "partial", "missing"].includes(item.status) &&
+				(target.level !== "must" || item.status === "covered");
+		})) return [];
+		const issue = durationIssue(pictures);
+		if (!issue) return [];
+		const anchor = pictures.findLast((p) => p.targetIds.length === 1) ?? pictures.at(-1);
+		const affected = segment.targets.filter((t) => anchor.targetIds.includes(t.id));
+		for (const { id } of affected) {
+			const ranges = pictures.filter((p) => p.targetIds.includes(id)).map((p) => ({
+				assetId: p.source.assetId, sourceIn: p.source.sourceIn, sourceOut: p.source.sourceOut,
+				evidenceIds: p.evidence.map((frame) => frame.id), description: p.description,
+			}));
+			const placement = { ...issue, ranges, priorStatus: coverage.get(id).status };
+			resumePoints.set(id, { ...resumePoints.get(id), targetId: id, placement });
+			coverage.delete(id);
+			trace.push({ targetId: id, tool: "placement_review", ...placement });
+		}
+		const keep = pictures.filter((p) => {
+			p.targetIds = p.targetIds.filter((id) => coverage.has(id));
+			return p.targetIds.length;
+		});
+		pictures.splice(0, pictures.length, ...keep);
+		return affected;
+	};
 	let activeTarget;
 	try {
 		if (prior) {
@@ -388,7 +418,9 @@ export async function selectSemanticSegment({
 							saved.ranges.every(({ rangeId }) => candidate.ranges.some((range) => range.rangeId === rangeId)))))
 						searches.push(query);
 				}
-				for (const ref of prior.frameRefs ?? []) {
+				const timingFrames = prior.pictures.length && durationIssue(prior.pictures)
+					? prior.pictures.flatMap((p) => p.evidence) : [];
+				for (const ref of [...(prior.frameRefs ?? []), ...timingFrames]) {
 					const asset = index.candidates.find((item) => sameSource(item, ref));
 					if (!asset || !restoreFrame || frames.has(ref.id) || frames.size >= frameBudget) continue;
 					const bytes = await restoreFrame(ref, signal);
@@ -445,10 +477,12 @@ export async function selectSemanticSegment({
 				targetIds: [...coverage.keys()],
 			});
 		}
-		for (const target of segment.targets) {
+		reopenTiming();
+		const queue = [...segment.targets];
+		for (const target of queue) {
 			if (coverage.has(target.id)) continue;
 			activeTarget = target;
-			if (turns >= turnBudget || remaining <= 0) {
+			if (turns >= turnBudget || (remaining <= 0 && !resumePoints.get(target.id)?.placement)) {
 				trace.push({
 					targetId: target.id,
 					status: "pending",
@@ -549,7 +583,7 @@ export async function selectSemanticSegment({
 						images: orderedFrames.map((frame) => modelSource(withoutPixels(frame))),
 						remainingFrames: remaining,
 						remainingTurns: turnBudget - turns,
-						feedback,
+						feedback: feedback || resume.placement?.detail,
 						toolError,
 						frameRead,
 					},
@@ -779,6 +813,9 @@ export async function selectSemanticSegment({
 						),
 					);
 					const unresolved = blocker();
+					if (resume.placement && ["partial", "missing"].includes(step.outcome) &&
+						(resume.placement.priorStatus === "covered" || step.outcome === "missing"))
+						throw problem(resume.placement.detail, "PLACEMENT_DURATION");
 					if ((step.outcome === "missing" || step.outcome === "partial") && unresolved)
 						throw problem(unresolved.detail, unresolved.code);
 					if (v33 && (target.level === "must" || !matched.length && !pictures.length) && ["partial", "missing"].includes(step.outcome) && !rechecked(target.id))
@@ -934,6 +971,7 @@ export async function selectSemanticSegment({
 			}
 			if (coverage.has(target.id)) {
 				trace.push({ targetId: target.id, ...coverage.get(target.id) });
+				queue.push(...reopenTiming());
 				checkpoint?.(makeReceipt());
 			} else if (turns >= turnBudget) {
 				trace.push({

@@ -745,3 +745,58 @@ test("V3.3 only restores a missing target for the same product facts and publica
 		assert.deepEqual(changed.selection.searches.map((entry) => entry.terms), [["收刀"], ["放回刀套"]]);
 	}
 });
+
+test("V3.3 recuts a covered 4.833s placement to the full 29/6s budget using existing frame evidence", async () => {
+	const asset = candidate("display");
+	asset.durationSec = 10;
+	asset.ranges[0].sourceOut = 10;
+	const catalog = publication([asset]);
+	const estimate = 29 / 6;
+	const window = { startSec: 31, endSec: 31 + estimate, basis: "estimated" };
+	const subject = { ...singleTarget, estimatedSeconds: estimate, targets: [{ ...target("display"), level: "support" }] };
+	const short = { ...pick(asset, [0, 1, 2], 0), sourceIn: 2.015, sourceOut: 6.848 };
+	const recut = { ...short, sourceOut: 6.85 };
+	const first = [searchWith("商品外观"), read(asset, [2.52, 4.501667, 6.516667]), cover(short)];
+	const fixed = await replay33({ catalog, segment: subject, window, steps: [...first, cover(recut)] });
+	const review = fixed.contexts[3];
+	assert.ok(review.resume.placement.underBySec > 0.00033 && review.resume.placement.underBySec < 0.00034);
+	assert.equal(review.resume.placement.minSec, estimate);
+	assert.equal(review.resume.placement.maxSec, 2 * estimate);
+	assert.deepEqual(review.resume.placement.ranges[0].evidenceIds, [0, 1, 2]);
+	assert.equal(fixed.selection.pictures[0].source.sourceOut, recut.sourceOut);
+	assert.equal(fixed.selection.coverage[0].status, "covered");
+
+	// Reproduce a completed checkpoint from the older engine, and a new one stopped before the recut.
+	const old = structuredClone(fixed.selection);
+	old.pictures[0].source.sourceOut = short.sourceOut;
+	const paused = await replay33({ catalog, segment: subject, window, steps: first, turnBudget: first.length });
+	assert.equal(paused.selection.coverage[0].status, "pending");
+	assert.equal(paused.selection.frameRefs.length, 3);
+	for (const prior of [old, paused.selection]) {
+		const recovered = await replay33({ catalog, segment: subject, window, prior, steps: [
+			{ action: "resolve", outcome: "missing", pictures: [], detail: "所选时长不足" }, cover(recut),
+		] });
+		assert.equal(recovered.contexts[0].images.length, 3);
+		assert.equal(recovered.contexts[1].toolError.code, "PLACEMENT_DURATION");
+		assert.equal(recovered.selection.coverage[0].status, "covered");
+		assert.equal(recovered.selection.pictures[0].source.sourceOut, recut.sourceOut);
+		assert.equal(recovered.trace.filter((entry) => entry.tool === "clip_search" || entry.tool === "get_frames").length, 0);
+	}
+});
+
+test("V3.3 reviews only the contributing picture after a later flexible target is omitted", async () => {
+	const asset = candidate("display");
+	const catalog = publication([asset]);
+	const picture = { ...pick(asset, [0, 1]), sourceIn: 0, sourceOut: 2.95 };
+	const edition = await replay33({ catalog,
+		window: { startSec: 0, endSec: 3, basis: "estimated" },
+		segment: { ...singleTarget, targets: [...singleTarget.targets, { ...target("optional"), level: "flexible" }] },
+		steps: [searchWith("外观"), read(asset), cover(picture), searchWith("特写"),
+			{ action: "resolve", outcome: "missing", pictures: [], detail: "不需要额外特写" },
+			cover({ ...picture, sourceOut: 3.05 })],
+	});
+	assert.deepEqual(edition.selection.coverage.map((item) => item.status), ["covered", "missing"]);
+	assert.deepEqual(edition.contexts.map((context) => context.activeTarget.id), ["edge", "edge", "edge", "optional", "optional", "edge"]);
+	assert.equal(edition.selection.pictures.length, 1);
+	assert.equal(edition.selection.pictures[0].source.sourceOut, 3.05);
+});

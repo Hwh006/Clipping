@@ -41,13 +41,15 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		sequence: attempt.sequence, ownerId: attempt.ownerId };
 	const current = () => nextTrackSegment(run.prepared?.segments ?? [], track);
 	const selection = () => run.selections?.find((s) => s.segmentId === current()?.id);
+	const admissionFor = (segment: Prepared["segments"][number], picked: SegmentSelection) =>
+		verifyRoughCutSegment(segment, picked, run.narrationFingerprint ? null : undefined);
 	const stage = (): ProductionStage => {
 		if (track.verifiedVersion) return "verify";
 		if (track.decision) return "decision";
 		if (!run.manuscript) return "adopt";
 		if (!run.prepared) return "analyze";
 		if (!current()) return "save";
-		if (track.pending || (selection() && verifyRoughCutSegment(current()!, selection()!).kind === "ready")) return "write";
+		if (track.pending || (selection() && admissionFor(current()!, selection()!).kind === "ready")) return "write";
 		return "search";
 	};
 	const facts = () => ({ taskId, projectId, sceneId, manuscriptRef: run.manuscriptRef ?? operationId,
@@ -65,7 +67,15 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			semanticApproval: reason === "authorization", semanticDurationChoice: reason === "duration" };
 		return detail;
 	};
-	if (gapDecision) {
+	const previous = selection();
+	const pendingSegment = current();
+	if (track.gap && pendingSegment && previous && admissionFor(pendingSegment, previous).kind !== "waiting-user") {
+		// Older sessions could display a footage question for an already covered target.
+		track.gap = undefined;
+		track.decision = undefined;
+		run.workbenchWait = undefined;
+		await persist();
+	} else if (gapDecision) {
 		validateGapDecision(track, gapDecision);
 		track.decision = gapDecision;
 		await persist();
@@ -201,9 +211,14 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		run.n4SkillFingerprint = reply.skillFingerprint;
 		run.selectionTraces = { ...run.selectionTraces, [segment.id]: { trace: reply.trace, pi: reply.pi, mediaModel: reply.mediaModel, skillVersion: reply.skillVersion } };
 		run.selections = [...(run.selections ?? []).filter((s) => s.segmentId !== segment.id), reply.selection];
-		const admission = verifyRoughCutSegment(segment, reply.selection);
+		const admission = admissionFor(segment, reply.selection);
 		if (reply.invalidated || admission.kind === "paused")
 			return wait("index-or-frames", `已写入 ${track.writes.length} 段。第 ${index + 1} 段「${segment.text.trim()}」查证暂停：${admission.detail || "发布身份已变化"}。可从本目标继续。`);
+		if (admission.kind === "repair-duration") {
+			status(admission.detail);
+			await persist();
+			return { action: "recheck", segmentId: segment.id, reason: admission.detail };
+		}
 		if (admission.kind === "waiting-user") {
 			const impact = gapImpact(run.instruction, run.durationConstraint, aligned?.originalAlignment[index].timeline);
 			const canSkip = !impact;
@@ -226,7 +241,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		const priorRows = track.arrangement?.segments ?? [];
 		if (!track.pending) {
 			const picked = selection()!;
-			const admission = verifyRoughCutSegment(segment, picked);
+			const admission = admissionFor(segment, picked);
 			if (admission.kind !== "ready") throw new Error(admission.detail);
 			const rows = [...priorRows.map((s) => prepared.segments.find((r) => r.id === s.id)!), segment];
 			const input = { projectId, taskId, copy: prepared.copy, revision: prepared.copy.revision, segments: rows, sourceSegments: prepared.segments,

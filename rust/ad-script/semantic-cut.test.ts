@@ -284,8 +284,10 @@ test("AC33-14 retain verified partial footage, block required gaps and check inc
 	const item = s.selection.coverage[0];
 	s.targets.push({ id: "other", level: "flexible", tags: [], description: "辅助" });
 	s.selection.coverage.push({ targetId: "other", status: "missing", detail: "已查证，可省略。" });
+	// Actual narration is checked against the aligned audio window during arrangement.
+	expect(verifyRoughCutSegment(s, s.selection, null).kind).toBe("ready");
 	for (const estimate of [1, 2]) expect(verifyRoughCutSegment(s, s.selection, estimate).kind).toBe("ready");
-	for (const estimate of [0.99, 2.01]) expect(verifyRoughCutSegment(s, s.selection, estimate).kind).toBe("waiting-user");
+	for (const estimate of [0.99, 2.01]) expect(verifyRoughCutSegment(s, s.selection, estimate).kind).toBe("repair-duration");
 	s.selection.coverage[0] = { targetId: item.targetId, status: "partial",
 		pictureIds: s.selection.pictures.map(({ id }) => id), detail: "结果动作缺失" };
 	expect(verifyRoughCutSegment(s, s.selection, 1)).toMatchObject({ kind: "waiting-user", targetIds: [item.targetId] });

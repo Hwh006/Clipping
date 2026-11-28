@@ -1,6 +1,6 @@
 import type { AdoptedCopy, CopyVisualNeed } from "./copy";
 import type { ChosenRange, SelectionFrame } from "./types";
-import { frameMatchesSourceWindow, framePlaybackRole, sameOriginalSource, sourceWindowsOverlap } from "./semantic-window.mjs";
+import { frameMatchesSourceWindow, framePlaybackRole, roughCutDurationIssue, sameOriginalSource, sourceWindowsOverlap } from "./semantic-window.mjs";
 
 export const SEMANTIC_CUT_FORMAT = "semantic-cut-v1";
 
@@ -94,7 +94,10 @@ export interface SegmentSelection {
 	pictureOffsets?: { pictureId: string; startSec: number }[];
 	coverage: TargetCoverage[];
 	/** Positions from unfinished checks. Evidence must be read again before adoption. */
-	resume?: { targetId: string; n3Review?: N3QueryRevision; queryId?: string; assetId?: string; times?: number[]; framesRead?: boolean; nextCheck?: string }[];
+	resume?: { targetId: string; n3Review?: N3QueryRevision; queryId?: string; assetId?: string; times?: number[]; framesRead?: boolean; nextCheck?: string;
+		placement?: NonNullable<ReturnType<typeof roughCutDurationIssue>> & { priorStatus: "covered" | "partial";
+			ranges: { assetId: string; sourceIn: number; sourceOut: number; evidenceIds: number[]; description: string }[] };
+	}[];
 }
 
 export type UsedSemanticSource = Pick<
@@ -343,8 +346,8 @@ export function validateSegmentSelection(
 /** Admission for a new rough cut, after validateSegmentSelection checks the receipt identity. */
 export function verifyRoughCutSegment(
 	segment: SemanticSegment, selection: SegmentSelection,
-	estimatedSeconds = segment.estimatedSeconds ?? countSubtitleCharacters(segment.text) / 6,
-): { kind: "ready" | "paused" | "waiting-user"; targetIds: string[]; detail: string } {
+	estimatedSeconds: number | null = segment.estimatedSeconds ?? countSubtitleCharacters(segment.text) / 6,
+): { kind: "ready" | "paused" | "waiting-user" | "repair-duration"; targetIds: string[]; detail: string } {
 	const unfinished = selection.coverage.filter((item) => item.status === "pending" || item.status === "blocked");
 	if (unfinished.length) return { kind: "paused", targetIds: unfinished.map((item) => item.targetId),
 		detail: unfinished.map((item) => item.status === "blocked" ? item.detail : "尚未完成查证").join("；") };
@@ -354,9 +357,8 @@ export function verifyRoughCutSegment(
 		targetIds: gaps.length ? gaps.map((item) => item.targetId) : segment.targets.map((target) => target.id),
 		detail: gaps.map((item) => "detail" in item ? item.detail : item.targetId).join("；") || "该段没有可采用的画面。" };
 	const duration = selection.pictures.reduce((sum, p) => sum + p.source.sourceOut - p.source.sourceIn, 0);
-	if (duration + 1e-8 < estimatedSeconds || duration - 1e-8 > 2 * estimatedSeconds)
-		return { kind: "waiting-user", targetIds: segment.targets.map(({ id }) => id),
-			detail: `文案段 ${segment.id} 已查证 ${duration.toFixed(2)} 秒画面，可用范围为 ${estimatedSeconds.toFixed(2)}–${(estimatedSeconds * 2).toFixed(2)} 秒。请调整选段或时长要求。` };
+	const issue = estimatedSeconds !== null && roughCutDurationIssue(duration, estimatedSeconds);
+	if (issue) return { kind: "repair-duration", targetIds: [...new Set(selection.pictures.flatMap(p => p.targetIds))], detail: issue.detail };
 	return { kind: "ready", targetIds: [], detail: "" };
 }
 
