@@ -1,4 +1,5 @@
 import type { Chat } from "./chat-sidebar";
+import { syncChatQuestions } from "./pending-questions";
 import { readManuscript } from "./manuscript-store";
 
 export function upgradeChat(chat: Chat): Chat {
@@ -82,7 +83,7 @@ export async function projectChats(projectId: string): Promise<Chat[]> {
 					chat = upgradeChat(chat);
 					store.put(chat);
 				}
-				byId.set(chat.id, chat);
+				byId.set(chat.id, syncChatQuestions(chat));
 			}
 			chats = [...byId.values()].sort((a, b) => b.updated - a.updated);
 		};
@@ -101,7 +102,7 @@ export async function readChatContext({ chatId, projectId, productionId, taskId 
 		request.onerror = () => reject(request.error);
 	});
 	if (!result) return;
-	const chat = result.bindings ? result : upgradeChat(result);
+	const chat = syncChatQuestions(result.bindings ? result : upgradeChat(result));
 	if (!chat.projectIds.includes(projectId)) return;
 	const record = Object.values(chat.productions ?? {}).find((p) =>
 		(p.targetProjectId ?? p.projectId) === projectId && (!productionId || p.id === productionId) &&
@@ -119,7 +120,18 @@ export async function readChatContext({ chatId, projectId, productionId, taskId 
 	const [adopted, draft] = await Promise.all([readManuscript({ projectId, chatId }, "adopted"), readManuscript({ projectId, chatId })]);
 	const manuscriptRefs = [draft, adopted].filter((m) => m && (!productionId && !taskId ||
 		scoped.some((row) => row.manuscriptRef === m.messageId || row.id === m.messageId)));
+	const questions = chat.questionLedger.questions.filter(q => q.projectId === projectId &&
+		(!taskId || q.taskId === taskId) && (!productionId || q.productionId === productionId));
+	const latest = chat.questionLedger.decisions.findLast(d => questions.some(q => q.id === d.questionId));
+	const origin = latest && chat.questionLedger.messages.find(m => m.id === latest.messageId);
+	const question = latest && questions.find(q => q.id === latest.questionId);
 	return {
+		questions: questions.filter(q => q.status !== "invalid" && q.status !== "answered").map(q => ({
+			taskId: q.taskId, questionId: q.id, kind: q.kind, status: q.status, prompt: q.prompt, gap: q.gap })),
+		latestAnswer: latest && origin && question ? { taskId: latest.taskId, projectId: latest.projectId,
+			messageId: origin.id, rawText: origin.text, action: latest.type, originalQuestion: question.prompt,
+			segmentId: question.gap?.segmentId, targetId: question.gap?.targetId, criteriaRevision: question.gap?.criteriaRevision,
+			status: latest.status, operationId: latest.operationId, receipt: latest.receipt } : undefined,
 		messages: scoped.filter((m) => m.role === "user" || m.queryTask || m.projectBatch).slice(-12).map((m) => ({
 			messageId: m.id, sourceMessageId: m.sourceMessageId, runId: m.runId, intent: m.intent,
 			text: (m.queryTask?.task.user_request ?? m.projectBatch?.message ?? m.rawText ?? m.text).slice(0, 1600),

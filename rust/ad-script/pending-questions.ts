@@ -1,0 +1,205 @@
+import { explicitlyRelaxesGap } from "./gap-impact";
+import type { ProductionTrack } from "./production-track";
+
+type Gap = NonNullable<ProductionTrack["gap"]>;
+export interface QuestionObservation {
+	id: string;
+	messageId: string;
+	projectId: string;
+	taskId: string;
+	productionId?: string;
+	/** Original production operation, used to read its checkpoint after reconnect. */
+	sourceId: string;
+	kind: "gap" | "approval" | "duration" | "slot";
+	prompt: string;
+	segmentNumber?: number;
+	gap?: Gap;
+}
+export interface WorkQuestion extends QuestionObservation {
+	status: "queued" | "asked" | "deferred" | "answered" | "invalid";
+	invalidReason?: string;
+}
+export interface SentQuestionMessage {
+	id: string;
+	text: string;
+	shownQuestionId?: string;
+	cardQuestionId?: string;
+}
+export interface QuestionAction {
+	questionId: string;
+	type: "skip" | "revise" | "retry" | "defer" | "reopen" | "undo-skip" | "approve" | "relax-duration";
+	text?: string;
+	acceptImpact?: boolean;
+	nextQuestionId?: string;
+}
+export interface QuestionDecision extends QuestionAction {
+	operationId: string;
+	messageId: string;
+	projectId: string;
+	taskId: string;
+	status: "accepted" | "issued" | "unknown" | "applied" | "not-applied" | "superseded";
+	previousOperationId?: string;
+	receipt?: string;
+}
+export interface QuestionLedger {
+	questions: WorkQuestion[];
+	messages: (SentQuestionMessage & { visibleQuestions: string[] })[];
+	decisions: QuestionDecision[];
+}
+export function openQuestion(q: WorkQuestion) {
+	return q.status === "asked" || q.status === "queued" || q.status === "deferred";
+}
+function advance(questions: WorkQuestion[], nextId?: string) {
+	if (questions.some(q => q.status === "asked")) return questions;
+	const next = questions.find(q => q.id === nextId && openQuestion(q)) ?? questions.find(q => q.status === "queued");
+	return questions.map(q => q === next ? { ...q, status: "asked" as const } : q);
+}
+/** Observations are the complete set of currently applicable questions in this chat. */
+export function syncQuestions(prior: QuestionLedger | undefined, observations: QuestionObservation[]): QuestionLedger {
+	const ledger = prior ?? { questions: [], messages: [], decisions: [] };
+	const active = new Map(observations.map(q => [q.id, q]));
+	const questions = ledger.questions.map(q => {
+		const observation = active.get(q.id);
+		active.delete(q.id);
+		if (observation) return { ...q, ...observation };
+		if (!openQuestion(q)) return q;
+		return { ...q, status: "invalid" as const, invalidReason: "最新任务记录已结束该待办或改变了问题修订。" };
+	});
+	for (const observation of active.values()) questions.push({ ...observation, status: "queued" });
+	return { ...ledger, questions: advance(questions) };
+}
+export function captureQuestion(ledger: QuestionLedger, input: SentQuestionMessage): QuestionLedger {
+	const saved = ledger.messages.find(m => m.id === input.id);
+	if (saved) {
+		if (saved.text !== input.text) throw new Error("消息 ID 已被其他原话使用。");
+		return ledger;
+	}
+	return { ...ledger, messages: [...ledger.messages, { ...input, visibleQuestions: ledger.questions.map(q => q.id) }] };
+}
+function validAction(question: WorkQuestion, action: QuestionAction) {
+	if (action.type === "defer" || action.type === "reopen") return;
+	if ((action.type === "approve" && question.kind === "approval") ||
+		(action.type === "relax-duration" && question.kind === "duration")) return;
+	const gap = question.gap;
+	if (!gap) throw new Error("该答复不在此问题的可选操作中。");
+	if (action.type === "revise" && action.text?.trim() && action.text.length <= 20000) return;
+	if (action.type === "skip") {
+		if (gap.impact ? action.acceptImpact : gap.canSkip) return;
+		throw new Error("跳过这段前需要确认当前配音、字幕及时长的具体影响。");
+	}
+	if (action.type === "retry" || action.type === "undo-skip") return;
+	throw new Error("请按此问题的可选操作提供完整答复。");
+}
+export function acceptQuestion(ledger: QuestionLedger, messageId: string, action: QuestionAction) {
+	const message = ledger.messages.find(m => m.id === messageId);
+	const question = ledger.questions.find(q => q.id === action.questionId);
+	if (!message || !question || !message.visibleQuestions.includes(question.id)) throw new Error("无法核对消息发送时的问题或所属任务。");
+	const prior = ledger.decisions.find(d => d.messageId === messageId && d.questionId === question.id);
+	if (prior) return { ledger, decision: prior, dispatch: false };
+	if (message.cardQuestionId && message.cardQuestionId !== question.id) throw new Error("答复对象与点击的问题卡不符。");
+	const last = ledger.decisions.findLast(d => d.questionId === question.id && d.type !== "defer" && d.type !== "reopen");
+	if (question.status === "answered" && last && last.type === action.type && last.text === action.text)
+		return { ledger, decision: last, dispatch: false };
+	const correction = action.type === "undo-skip" && last?.type === "skip";
+	if (action.type === "undo-skip" ? !correction : !openQuestion(question)) throw new Error("这个问题或选择已经失效，请核对原操作与当前任务。");
+	validAction(question, action);
+	const local = action.type === "defer" || action.type === "reopen";
+	const replacePending = correction && (last.status === "accepted" || last.status === "not-applied");
+	const decision: QuestionDecision = { ...action, messageId, projectId: question.projectId, taskId: question.taskId,
+		operationId: JSON.stringify([messageId, question.id]), status: local || replacePending ? "applied" : "accepted",
+		...(correction && { previousOperationId: last.operationId }) };
+	const next: WorkQuestion["status"] = action.type === "defer" ? "deferred" : action.type === "reopen" ? "asked" : replacePending ? "queued" : "answered";
+	const questions = ledger.questions.map(q => q.id === question.id ? { ...q, status: next } :
+		action.type === "reopen" && q.status === "asked" ? { ...q, status: "deferred" as const } : q);
+	const decisions = ledger.decisions.map(d => d === last && replacePending ? { ...d, status: "superseded" as const } : d);
+	return { ledger: { ...ledger, questions: advance(questions, action.nextQuestionId), decisions: [...decisions, decision] },
+		decision, dispatch: decision.status === "accepted" };
+}
+/** Mark issued under the same transaction that grants the right to call the executor. */
+export function claimQuestionDecision(ledger: QuestionLedger, operationId: string) {
+	const decision = ledger.decisions.find(d => d.operationId === operationId);
+	if (!decision || decision.status !== "accepted") return { ledger, claimed: false };
+	return { ledger: { ...ledger, decisions: ledger.decisions.map(d => d === decision ? { ...d, status: "issued" as const } : d) }, claimed: true };
+}
+export function recordQuestionResult(ledger: QuestionLedger, operationId: string,
+	status: "applied" | "unknown" | "not-applied", receipt: string) {
+	const decision = ledger.decisions.find(d => d.operationId === operationId);
+	if (!decision || !receipt.trim() || !["issued", "unknown"].includes(decision.status)) return ledger;
+	// Only an observed non-write can release this question for a fresh answer.
+	const latest = ledger.decisions.findLast(d => d.questionId === decision.questionId && d.type !== "defer" && d.type !== "reopen");
+	const reopen = latest === decision && (status === "not-applied" || (decision.type === "undo-skip" && status === "applied"));
+	return { ...ledger, questions: advance(ledger.questions.map(q => q.id === decision.questionId && q.status === "answered" && reopen ? { ...q, status: "queued" as const } : q)),
+		decisions: ledger.decisions.map(d => d === decision ? { ...d, status, receipt } : d) };
+}
+
+interface ProjectName { id: string; name: string }
+interface Route { handled: boolean; actions: QuestionAction[]; clarifications: string[] }
+/** A restricted grammar for immediate decisions. General requests go to the Query/intent pipeline. */
+export function routeQuestions(ledger: QuestionLedger, messageId: string, projects: ProjectName[]): Route {
+	const result: Route = { handled: false, actions: [], clarifications: [] };
+	const source = ledger.messages.find(m => m.id === messageId);
+	if (!source) return result;
+	const recorded = ledger.decisions.filter(d => d.messageId === messageId);
+	const available = ledger.questions.filter(q => source.visibleQuestions.includes(q.id));
+	const focus = source.cardQuestionId ?? source.shownQuestionId;
+	const text = source.text.trim().replace(/[。！!]$/u, "");
+	const skip = text.match(/^(.*?)(?:都|均)?(?:请|确认|同意)?跳过(?:当前|这个|这一|该|本|这)?(?:段(?:画面和字幕)?)?$/u);
+	const undo = text.match(/^(.*?)(?:先)?(?:别|不要|取消)跳过?了?$/u);
+	const revise = text.match(/^(.*?)(?:的)?(?:文案)?(?:替换|改)(?:成|为)[：:]?\s*([\s\S]+)$/u);
+	const defer = text.match(/^(.*?)(?:先放着|先放一放|暂缓|先搁置)(?:[，, ]*(?:先)?问\s*(.+))?$/u);
+	const reopen = text.match(/^(?:重新处理|继续处理|回到|先问)\s*(.+)$/u);
+	const retry = text.match(/^(.*?)(?:已补素材[，, ]*)?重新查片$/u);
+	const approve = text.match(/^(.*?)(?:确认生成|确认制作)$/u);
+	const duration = text.match(/^(.*?)(?:取消时长限制并继续)$/u);
+	const special = available.find(q => q.id === focus && q.gap?.impact && explicitlyRelaxesGap(text, q.gap.impact));
+	const command = special ? "skip" : undo ? "undo-skip" : skip ? "skip" : defer ? "defer" : reopen ? "reopen" :
+		revise ? "revise" : retry ? "retry" : approve ? "approve" : duration ? "relax-duration" : undefined;
+	if (!command) return result;
+	// Replaying a recorded sub-decision resolves to its original task even after that question has left the queue.
+	const eligible = available.filter(q => openQuestion(q) || q.id === source.cardQuestionId || q.id === source.shownQuestionId ||
+		recorded.some(d => d.questionId === q.id) || command === "undo-skip" && ledger.decisions.some(d => d.questionId === q.id && d.type === "skip"));
+	function resolve(raw: string, candidates: WorkQuestion[]) {
+		let selector = raw.trim().replace(/^(?:请|帮我|把|将|给)\s*/u, "").replace(/的$/u, "").trim();
+		const numbered = selector.match(/第\s*(\d+)\s*段$/u);
+		if (numbered) selector = selector.slice(0, numbered.index).replace(/的$/u, "").trim();
+		if (/^(?:刚才(?:这|那)?|当前|这个|那个|这|那|该|本)(?:的)?(?:一)?段$/u.test(selector)) selector = "";
+		if (!selector && !numbered && command !== "undo-skip") {
+			if (focus) return candidates.filter(q => q.id === focus);
+			return candidates;
+		}
+		const matches = projects.filter(p => [p.id, p.name, "项目" + p.name, "项目 " + p.name, "@" + p.name, "「" + p.name + "」"].includes(selector));
+		return candidates.filter(q => (!selector || matches.some(p => p.id === q.projectId) || selector === q.taskId) &&
+			(!numbered || Number(numbered[1]) === q.segmentNumber));
+	}
+	const raw = special ? "" : (undo ?? skip ?? defer ?? reopen ?? revise ?? retry ?? approve ?? duration)![1].trim();
+	const selectors = raw.split(/\s*(?:和|与|、|以及)\s*/u);
+	const allowed = eligible.filter(q => command === "defer" || command === "reopen" ||
+		(command === "approve" ? q.kind === "approval" : command === "relax-duration" ? q.kind === "duration" : q.kind === "gap") &&
+		(command !== "undo-skip" || ledger.decisions.some(d => d.questionId === q.id && d.type === "skip")));
+	if (allowed.length === 0) return result;
+	for (const selector of selectors) {
+		const matches = resolve(selector, allowed);
+		if (matches.length !== 1) {
+			// A general editing request with unrelated words still belongs to intent recognition.
+			if (!matches.length && selectors.length === 1 && selector && !/项目|第\s*\d+\s*段/u.test(selector) && command === "revise") return result;
+			result.clarifications.push(`请明确${selector ? `「${selector}」对应的` : "要处理的"}项目和待答事项。`);
+			continue;
+		}
+		const question = matches[0];
+		if (result.actions.some(a => a.questionId === question.id)) continue;
+		if (command === "skip" && question.gap?.impact && !special) {
+			result.clarifications.push(question.prompt);
+			continue;
+		}
+		let nextQuestionId: string | undefined;
+		if (defer?.[2]) {
+			const next = resolve(defer[2], eligible.filter(q => q.id !== question.id && openQuestion(q)));
+			if (next.length !== 1) { result.clarifications.push(`请明确接下来要问的项目「${defer[2]}」及待办。`); continue; }
+			nextQuestionId = next[0].id;
+		}
+		result.actions.push({ questionId: question.id, type: command, ...(command === "revise" && { text: revise![2].trim() }),
+			...(special && { acceptImpact: true }), ...(nextQuestionId && { nextQuestionId }) });
+	}
+	result.handled = result.actions.length > 0 || result.clarifications.length > 0;
+	return result;
+}

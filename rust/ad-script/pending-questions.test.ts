@@ -1,0 +1,91 @@
+import { describe, expect, test } from "bun:test";
+import { acceptQuestion, captureQuestion, claimQuestionDecision, recordQuestionResult, routeQuestions, syncQuestions,
+	type QuestionObservation, type QuestionLedger } from "./pending-questions";
+const make = (id: string, segmentNumber: number): QuestionObservation => ({ id, projectId: id, taskId: "task-" + id, sourceId: "source-" + id,
+	messageId: "prompt-" + id, segmentNumber, kind: "gap", prompt: `第 ${segmentNumber} 段要跳过还是改稿？`,
+	gap: { segmentId: "s-" + segmentNumber, criteriaRevision: 1, reason: "缺少素材", canSkip: true } });
+const a = make("A", 8), b = make("B", 3), c = make("C", 5);
+const projects = [a,b,c].map(q => ({ id: q.projectId, name: q.projectId }));
+const start = () => syncQuestions(undefined, [a,b]);
+function send(ledger: QuestionLedger, id: string, text: string, cardQuestionId?: string) {
+	const captured = captureQuestion(ledger, {id, text, shownQuestionId: ledger.questions.find(q => q.status === "asked")?.id, cardQuestionId});
+	const route = routeQuestions(captured, id, projects);
+	let updated = captured;
+	const results = route.actions.map(action => {
+		const result = acceptQuestion(updated, id, action);
+		updated = result.ledger;
+		return result;
+	});
+	return { ledger: updated, results, route };
+}
+const shown = (ledger: QuestionLedger) => ledger.questions.find(q => q.status === "asked")?.id;
+
+describe("persisted workbench question ownership", () => {
+	test("a replay after refresh keeps its sent question while an identical fresh message answers B", () => {
+		const first = send(start(), "u1", "跳过");
+		expect(first.results[0].decision.taskId).toBe("task-A");
+		expect(shown(first.ledger)).toBe("B");
+		const again = send(syncQuestions(structuredClone(first.ledger), [b,a]), "u1", "跳过");
+		expect(again.results[0].dispatch).toBe(false);
+		expect(again.results[0].decision.operationId).toBe(first.results[0].decision.operationId);
+		expect(shown(again.ledger)).toBe("B");
+		const clickedOld = send(again.ledger, "click-old", "跳过", "A");
+		expect(clickedOld.results[0].decision.operationId).toBe(first.results[0].decision.operationId);
+		expect(send(clickedOld.ledger, "u2", "跳过").results[0].decision.taskId).toBe("task-B");
+	});
+	test("explicit same-intent decisions share their source message and keep both task scopes", () => {
+		const r = send(start(), "multi", "A 第 8 段和 B 第 3 段都跳过");
+		expect(r.results.map(x => [x.decision.messageId, x.decision.taskId, x.dispatch])).toEqual([["multi","task-A",true],["multi","task-B",true]]);
+		expect(shown(r.ledger)).toBeUndefined();
+	});
+	test("one constrained task stays pending; unknown scope or negation cannot authorize a skip", () => {
+		const constrained = { ...b, gap: { ...b.gap!, canSkip: false, impact: { retainSubtitles: true as const } } };
+		const r = send(syncQuestions(undefined, [a, constrained]), "multi", "A 第 8 段和 B 第 3 段都跳过");
+		expect(r.results.map(x => x.decision.taskId)).toEqual(["task-A"]);
+		expect(r.route.clarifications.length).toBe(1);
+		expect(shown(r.ledger)).toBe("B");
+		expect(send(start(), "bad", "A 第 99 段跳过").results).toHaveLength(0);
+		expect(send(start(), "no", "不跳过").results).toHaveLength(0);
+	});
+	test("postponing A explicitly asks B ahead of C, survives a reload and closes a stale revision", () => {
+		const r = send(syncQuestions(undefined, [a,c,b]), "defer", "A 先放着，先问 B");
+		expect(shown(r.ledger)).toBe("B");
+		expect(r.ledger.questions[0].status).toBe("deferred");
+		const renewed = syncQuestions(structuredClone(r.ledger), [c,b, { ...a, id: "A-revision-2" }]);
+		expect(renewed.questions[0].status).toBe("invalid");
+		expect(renewed.questions[0].invalidReason).toBeTruthy();
+		expect(shown(renewed)).toBe("B");
+	});
+	test("a reply cannot acquire a future target, and changing the text on resend fails", () => {
+		const ledger = captureQuestion(syncQuestions(undefined, [a]), { id: "old", text: "B 第 3 段跳过", shownQuestionId: a.id });
+		const updated = syncQuestions(ledger, [a,b]);
+		expect(routeQuestions(updated, "old", projects).actions).toEqual([]);
+		expect(() => captureQuestion(updated, { id: "old", text: "不同原话" })).toThrow();
+	});
+	test("a queued skip can be replaced before issue; after issue its operation must be reconciled", () => {
+		const first = send(start(), "skip", "跳过");
+		const op = first.results[0].decision.operationId;
+		const undone = send(first.ledger, "undo", "刚才那段别跳了");
+		expect(undone.results[0].dispatch).toBe(false);
+		expect(claimQuestionDecision(undone.ledger, op).claimed).toBe(false);
+		const inFlight = claimQuestionDecision(first.ledger, op);
+		expect(inFlight.claimed).toBe(true);
+		expect(claimQuestionDecision(inFlight.ledger, op).claimed).toBe(false);
+		for (const status of ["unknown", "applied"] as const) {
+			const recorded = recordQuestionResult(inFlight.ledger, op, status, "track-readback");
+			const change = send(recorded, "undo", "A 第 8 段别跳了");
+			expect(change.results[0].dispatch).toBe(true);
+			expect(change.results[0].decision.previousOperationId).toBe(op);
+		}
+	});
+});
+
+test("the workbench derives ordinals and scoped pending cards from older saved conversations", async () => {
+	const { syncChatQuestions, captureQuestionMessage, routeQuestionReply } = await import("../../apps/web/src/components/editor/ad-workbench/pending-questions");
+	const chat = syncChatQuestions({ id: "chat", title: "制作", updated: 0, projectId: "A", selectedProjectId: "B", projectIds: ["A","B"], bindings: {},
+		messages: [a,b].map(q => ({ id: q.messageId, role: "assistant", text: q.prompt, intent: "script_generate", state: "done", projectId: q.projectId,
+			runId: q.sourceId, sourceMessageId: q.sourceId, semanticWaiting: true, semanticGap: q.gap, semanticTaskId: q.taskId })) });
+	expect(chat.questionLedger.questions.map(q => [q.status,q.segmentNumber])).toEqual([["asked",8],["queued",3]]);
+	const captured = captureQuestionMessage(chat, { id:"answer", text:"跳过这段", shownQuestionId:chat.questionLedger.questions[0].id });
+	expect(routeQuestionReply(captured,"answer",projects).actions[0].questionId).toBe(chat.questionLedger.questions[0].id);
+});
