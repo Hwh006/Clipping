@@ -391,6 +391,15 @@ async function scenario(browser, mode) {
 		console.error(mode, calls, (await page.locator("body").innerText()).slice(-2700)); throw error;
 	} finally { await page.context().close(); }
 }
-const browser = await chromium.launch({ channel: "chrome", headless: true });
-try { for (const mode of (process.argv.slice(2).length ? process.argv.slice(2) : ["lost-ack", "skip", "revise", "republish", "product-change", "constrained-skip", "constrained-last", "new-footage"])) console.log(JSON.stringify(await scenario(browser, mode))); }
-finally { await browser.close(); }
+export { chromium, file, fingerprint, fixedSelection, origin, product, state };
+
+if (import.meta.main) {
+	const browser = await chromium.launch({ channel: "chrome", headless: true });
+	try {
+		const modes = process.argv.slice(2);
+		for (const mode of modes.length ? modes : ["lost-ack", "skip", "revise", "republish", "product-change", "constrained-skip", "constrained-last", "new-footage"])
+			console.log(JSON.stringify(await scenario(browser, mode)));
+	} finally {
+		await browser.close();
+	}
+}
