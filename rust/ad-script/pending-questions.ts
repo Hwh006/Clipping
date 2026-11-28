@@ -135,17 +135,57 @@ export function recordQuestionResult(ledger: QuestionLedger, operationId: string
 interface ProjectName { id: string; name: string }
 interface Route { handled: boolean; actions: QuestionAction[]; clarifications: string[] }
 /** A restricted grammar for immediate decisions. General requests go to the Query/intent pipeline. */
+function namesProject(name: string, project: ProjectName) {
+	return [project.id, project.name, "项目" + project.name, "项目 " + project.name, "@" + project.name, "「" + project.name + "」"].includes(name);
+}
+function splitExplicitAnswers(text: string, projects: ProjectName[]) {
+	const parts: string[] = [];
+	let start = 0;
+	const quotes: Record<string, string> = {"“":"”", "「":"」", "『":"』", '"':'"'};
+	let close = "";
+	for (let i=0; i<text.length; i++) {
+		const char = text[i];
+		if (close) { if (char === close) close = ""; continue; }
+		if (quotes[char]) { close = quotes[char]; continue; }
+		if (!"，,；;\n".includes(char)) continue;
+		const following = text.slice(i+1).trimStart();
+		const qualifier = following.match(/^(.*?)第\s*\d+\s*段(?:的)?(?:文案)?\s*(?:请|确认)?(?:跳过|别跳|不要跳|改成|改为|替换为|重新查片)/u)?.[1].trim();
+		if (!qualifier || !projects.some(p => namesProject(qualifier,p))) continue;
+		parts.push(text.slice(start,i).trim());
+		start=i+1;
+	}
+	parts.push(text.slice(start).trim());
+	return parts;
+}
 export function routeQuestions(ledger: QuestionLedger, messageId: string, projects: ProjectName[]): Route {
+	const source = ledger.messages.find(m => m.id === messageId);
+	if (!source) return {handled:false,actions:[],clarifications:[]};
+	const parts = splitExplicitAnswers(source.text,projects);
+	if (parts.length === 1) return routeQuestionPart(ledger,messageId,projects,source.text);
+	const routes = parts.map(part => routeQuestionPart(ledger,messageId,projects,part));
+	if (routes.some(r => !r.handled)) return {handled:false,actions:[],clarifications:[]};
+	const clarifications = routes.flatMap(r => r.clarifications);
+	const actions = routes.flatMap(r => r.actions);
+	const resolved:QuestionAction[]=[];
+	for (const id of new Set(actions.map(action=>action.questionId))) {
+		const related=actions.filter(action=>action.questionId===id);
+		if (related.some(action=>action.type!==related[0].type || action.text!==related[0].text)) {
+			clarifications.push("同一项待办收到了不同决定，请明确这个段最终要怎样处理。");
+		} else resolved.push(related[0]);
+	}
+	return {handled:true,actions:resolved,clarifications};
+}
+function routeQuestionPart(ledger: QuestionLedger, messageId: string, projects: ProjectName[], original:string): Route {
 	const result: Route = { handled: false, actions: [], clarifications: [] };
 	const source = ledger.messages.find(m => m.id === messageId);
 	if (!source) return result;
 	const recorded = ledger.decisions.filter(d => d.messageId === messageId);
 	const available = ledger.questions.filter(q => source.visibleQuestions.includes(q.id));
 	const focus = source.cardQuestionId ?? source.shownQuestionId;
-	const text = source.text.trim().replace(/[。！!]$/u, "");
+	const text = original.trim().replace(/[。！!]$/u, "");
 	const skip = text.match(/^(.*?)(?:都|均)?(?:请|确认|同意)?跳过(?:当前|这个|这一|该|本|这)?(?:段(?:画面和字幕)?)?$/u);
 	const undo = text.match(/^(.*?)(?:先)?(?:别|不要|取消)跳过?了?$/u);
-	const revise = text.match(/^(.*?)(?:的)?(?:文案)?(?:替换|改)(?:成|为)[：:]?\s*([\s\S]+)$/u);
+	const revise = original.trim().match(/^(.*?)(?:的)?(?:文案)?(?:替换|改)(?:成|为)[：:]?\s*([\s\S]+)$/u);
 	const defer = text.match(/^(.*?)(?:先放着|先放一放|暂缓|先搁置)(?:[，, ]*(?:先)?问\s*(.+))?$/u);
 	const reopen = text.match(/^(?:重新处理|继续处理|回到|先问)\s*(.+)$/u);
 	const retry = text.match(/^(.*?)(?:已补素材[，, ]*)?重新查片$/u);
@@ -171,7 +211,7 @@ export function routeQuestions(ledger: QuestionLedger, messageId: string, projec
 			if (focus) return candidates.filter(q => q.id === focus);
 			return candidates;
 		}
-		const matches = projects.filter(p => [p.id, p.name, "项目" + p.name, "项目 " + p.name, "@" + p.name, "「" + p.name + "」"].includes(selector));
+		const matches = projects.filter(p => namesProject(selector,p));
 		return candidates.filter(q => (!selector || matches.some(p => p.id === q.projectId) || selector === q.taskId) &&
 			(!numbered || Number(numbered[1]) === q.segmentNumber));
 	}
