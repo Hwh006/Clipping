@@ -1754,8 +1754,13 @@ function ProjectChat({
 			const rawText = ledger.messages.find(m => m.id === messageId)?.text;
 			if (!question || !owner || rawText === undefined) return;
 			const scope = {projectId:question.projectId, operationId:question.sourceId};
-			const settle = async (state: "applied"|"unknown"|"not-applied", detail: string) => {
-				await save({chat:accepted, edit:saved => settleChatDecision(saved, operationId, state, detail)});
+			const settle = async (state: "applied"|"unknown"|"not-applied", detail: string, restoration?: {priorSkip?:unknown}) => {
+				await save({chat:accepted, edit:saved => {
+					const settled = settleChatDecision(saved, operationId, state, detail);
+					if (!restoration || !decision.previousOperationId) return settled;
+					return settleChatDecision(settled, decision.previousOperationId, restoration.priorSkip ? "applied" : "not-applied",
+						restoration.priorSkip ? JSON.stringify(restoration.priorSkip) : "改口时已核对原工作轨，原跳过未写入。");
+				}});
 			};
 			if (decision.status === "accepted") {
 				let claimed = false;
@@ -1768,13 +1773,19 @@ function ProjectChat({
 			} else {
 				const run = await readSemanticRun(scope);
 				if (!run || run.taskId !== question.taskId || run.chatId !== accepted.id) return;
-				const previous = decision.type === "undo-skip" ? run.track?.skipRestorations?.find(r => r.userMessageId === messageId) :
+				const restored = run.track?.skipRestorations?.find(r => r.userMessageId === messageId);
+				const retracted = decision.type === "skip" && run.track?.skipRestorations?.find(r => r.originalMessageId === messageId);
+				if (retracted) {
+					await settle(retracted.priorSkip ? "applied" : "not-applied", retracted.priorSkip ? JSON.stringify(retracted.priorSkip) : "原跳过已撤回，工作轨确认未写入。");
+					return;
+				}
+				const previous = decision.type === "undo-skip" ? restored :
 					decision.type === "approve" && run.generationApproval?.eventId === messageId ? run.generationApproval :
 					decision.type === "relax-duration" && run.durationReleaseMessageId === messageId ? {userMessageId: messageId} :
 					decision.type === "retry" ? run.conversationTurns?.find(turn => turn.messageId === messageId) : undefined;
 				const observed = readGapDecisionResult(run, question, messageId);
 				if (previous || observed?.status === "applied") {
-					await settle("applied", previous ? JSON.stringify(previous) : observed!.receipt);
+					await settle("applied", previous ? JSON.stringify(previous) : observed!.receipt, restored);
 					if (owner.semanticWaiting && run.track?.verifiedVersion)
 						await recover({chat:accepted, message:owner, explicit:true});
 					return;
@@ -1787,6 +1798,8 @@ function ProjectChat({
 					return;
 				}
 			}
+			if (decision.type === "skip" && ledger.decisions.some(d => d.type === "undo-skip" && d.previousOperationId === operationId &&
+				["accepted","issued","unknown","applied"].includes(d.status))) return;
 			const checkpoint = (await conversationCheckpoints(accepted, projects)).find(c => c.operationId === question.sourceId);
 			const continuation: ContinuationTurn | undefined = checkpoint && {checkpoint, messageId, rawText, intent:"script_generate", action:"answer"};
 			const gap = question.gap;
@@ -1803,7 +1816,7 @@ function ProjectChat({
 			const run = await readSemanticRun(scope);
 			if (undoSkip) {
 				const restored = run?.track?.skipRestorations?.find(r => r.userMessageId === messageId);
-				await settle(restored ? "applied" : "unknown", restored ? JSON.stringify(restored) : result?.text ?? "正在核对原跳过操作。");
+				await settle(restored ? "applied" : "unknown", restored ? JSON.stringify(restored) : result?.text ?? "正在核对原跳过操作。", restored);
 				return;
 			}
 			const observed = gapDecision && readGapDecisionResult(run, question, messageId);
