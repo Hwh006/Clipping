@@ -82,6 +82,8 @@ export interface SegmentSelection {
 		candidates: { assetId: string; publishedRunId: string; ranges: { rangeId: string; ranking?: unknown }[] }[];
 	}[];
 	frameRefs?: (SelectionFrame & { supplement?: boolean })[];
+	/** Last completely checked cut retained while a timing correction is still in progress. */
+	placementBaseline?: Pick<SegmentSelection, "pictures" | "coverage" | "pictureOffsets">;
 	projectId: string;
 	taskId: string;
 	copyRevision: number;
@@ -96,7 +98,8 @@ export interface SegmentSelection {
 	/** Positions from unfinished checks. Evidence must be read again before adoption. */
 	resume?: { targetId: string; n3Review?: N3QueryRevision; queryId?: string; assetId?: string; times?: number[]; framesRead?: boolean; nextCheck?: string;
 		placement?: NonNullable<ReturnType<typeof roughCutDurationIssue>> & { priorStatus: "covered" | "partial";
-			ranges: { assetId: string; sourceIn: number; sourceOut: number; evidenceIds: number[]; description: string }[] };
+			ranges: { assetId: string; sourceIn: number; sourceOut: number; evidenceIds: number[]; description: string;
+				publishedRunId?: string; reason?: string; startOffsetSec?: number | null; queryId?: string }[] };
 	}[];
 }
 
@@ -356,7 +359,7 @@ export function verifyRoughCutSegment(
 	if (gaps.length || !selection.pictures.length) return { kind: "waiting-user",
 		targetIds: gaps.length ? gaps.map((item) => item.targetId) : segment.targets.map((target) => target.id),
 		detail: gaps.map((item) => "detail" in item ? item.detail : item.targetId).join("；") || "该段没有可采用的画面。" };
-	const duration = selection.pictures.reduce((sum, p) => sum + p.source.sourceOut - p.source.sourceIn, 0);
+	const duration = selection.pictures.reduce((sum, p) => sum + (p.source.sourceOut - p.source.sourceIn), 0);
 	const issue = estimatedSeconds !== null && roughCutDurationIssue(duration, estimatedSeconds);
 	if (issue) return { kind: "repair-duration", targetIds: [...new Set(selection.pictures.flatMap(p => p.targetIds))], detail: issue.detail };
 	return { kind: "ready", targetIds: [], detail: "" };

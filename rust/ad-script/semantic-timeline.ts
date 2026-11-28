@@ -1,3 +1,4 @@
+import { exceedsEstimatedSeconds, roughCutDurationIssue } from "./semantic-window.mjs";
 import {
 	durationConflict,
 	type DurationConstraint,
@@ -121,11 +122,17 @@ export function validateContinuousSemanticFootage(arrangement: SemanticArrangeme
 			if (timeline.startSec > cursor + 1e-8) fail(cursor, timeline.startSec);
 			cursor = timeline.endSec;
 		}
-		const requiredEnd = Math.max(
-			segment.timeline.endSec,
-			segment.timeline.startSec + estimateSemanticSegmentSeconds(segment),
-		);
-		if (cursor < requiredEnd - 1e-8) fail(cursor, requiredEnd);
+		const estimate = estimateSemanticSegmentSeconds(segment);
+		if (segment.selection.protocol === "v3.3" && segment.selection.mode === "generate") {
+			if (cursor < segment.timeline.endSec - 1e-8) fail(cursor, segment.timeline.endSec);
+			const adoptedSec = segment.selection.pictures.reduce((sum, { source }) => sum + (source.sourceOut - source.sourceIn), 0);
+			const issue = roughCutDurationIssue(adoptedSec, estimate);
+			if (issue) throw new SemanticTimelineError(issue.underBySec ? "FOOTAGE_GAP" : "WINDOW_CONFLICT",
+				issue.detail, segment.targets.map(({ id }) => id));
+		} else {
+			const requiredEnd = Math.max(segment.timeline.endSec, segment.timeline.startSec + estimate);
+			if (cursor < requiredEnd - 1e-8) fail(cursor, requiredEnd);
+		}
 		previousEnd = segment.timeline.endSec;
 	}
 }
@@ -302,6 +309,16 @@ export function assembleSemanticTimeline(
 				timeline: { startSec: actualStart, endSec: pictureEnd },
 			};
 		});
+		const estimatedRoughCut = !aligned && selection.protocol === "v3.3" && selection.mode === "generate";
+		if (estimatedRoughCut && pictureEnd < timeline.endSec && !exceedsEstimatedSeconds(timeline.endSec, pictureEnd)) {
+			// End on actual footage. Subsequent segments start at this same endpoint.
+			timeline.endSec = pictureEnd;
+		}
+		const lastCaption = subtitles.at(-1);
+		if (estimatedRoughCut && lastCaption && lastCaption.timeline.endSec > timeline.endSec &&
+			!exceedsEstimatedSeconds(lastCaption.timeline.endSec, timeline.endSec)) {
+			lastCaption.timeline.endSec = timeline.endSec;
+		}
 		if (subtitles.some((card) => card.timeline.endSec > timeline.endSec))
 			throw new SemanticTimelineError(
 				"WINDOW_CONFLICT",

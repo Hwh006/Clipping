@@ -746,7 +746,7 @@ test("V3.3 only restores a missing target for the same product facts and publica
 	}
 });
 
-test("V3.3 recuts a covered 4.833s placement to the full 29/6s budget using existing frame evidence", async () => {
+test("V3.3 accepts the original millisecond-rounded cut and recuts only larger deficits using existing evidence", async () => {
 	const asset = candidate("display");
 	asset.durationSec = 10;
 	asset.ranges[0].sourceOut = 10;
@@ -754,12 +754,19 @@ test("V3.3 recuts a covered 4.833s placement to the full 29/6s budget using exis
 	const estimate = 29 / 6;
 	const window = { startSec: 31, endSec: 31 + estimate, basis: "estimated" };
 	const subject = { ...singleTarget, estimatedSeconds: estimate, targets: [{ ...target("display"), level: "support" }] };
-	const short = { ...pick(asset, [0, 1, 2], 0), sourceIn: 2.015, sourceOut: 6.848 };
+	const original = { ...pick(asset, [0, 1, 2], 0), sourceIn: 2.015, sourceOut: 6.848 };
+	const observed = [searchWith("商品外观"), read(asset, [2.52, 4.501667, 6.516667])];
+	const accepted = await replay33({ catalog, segment: subject, window, steps: [...observed, cover(original)] });
+	assert.equal(accepted.selection.coverage[0].status, "covered");
+	assert.equal(accepted.selection.pictures[0].source.sourceOut, 6.848);
+	const stored = await replay33({ catalog, segment: subject, window, prior: accepted.selection, steps: [] });
+	assert.equal(stored.contexts.length, 0);
+	const short = { ...original, sourceOut: 6.847 };
 	const recut = { ...short, sourceOut: 6.85 };
-	const first = [searchWith("商品外观"), read(asset, [2.52, 4.501667, 6.516667]), cover(short)];
+	const first = [...observed, cover(short)];
 	const fixed = await replay33({ catalog, segment: subject, window, steps: [...first, cover(recut)] });
 	const review = fixed.contexts[3];
-	assert.ok(review.resume.placement.underBySec > 0.00033 && review.resume.placement.underBySec < 0.00034);
+	assert.ok(review.resume.placement.underBySec > 0.00133 && review.resume.placement.underBySec < 0.00134);
 	assert.equal(review.resume.placement.minSec, estimate);
 	assert.equal(review.resume.placement.maxSec, 2 * estimate);
 	assert.deepEqual(review.resume.placement.ranges[0].evidenceIds, [0, 1, 2]);
@@ -772,6 +779,18 @@ test("V3.3 recuts a covered 4.833s placement to the full 29/6s budget using exis
 	const paused = await replay33({ catalog, segment: subject, window, steps: first, turnBudget: first.length });
 	assert.equal(paused.selection.coverage[0].status, "pending");
 	assert.equal(paused.selection.frameRefs.length, 3);
+	assert.equal(paused.selection.placementBaseline.pictures[0].source.sourceOut, short.sourceOut);
+	assert.equal(paused.selection.resume[0].placement.ranges[0].queryId, "query-1");
+	const oldTimingReview = { ...paused.selection, placementBaseline: {
+		pictures: accepted.selection.pictures, pictureOffsets: accepted.selection.pictureOffsets, coverage: accepted.selection.coverage,
+	} };
+	const restored = await replay33({ catalog, segment: subject, window, prior: oldTimingReview, steps: [] });
+	assert.equal(restored.contexts.length, 0);
+	assert.equal(restored.selection.pictures[0].source.sourceOut, original.sourceOut);
+	assert.ok(restored.trace.some((entry) => entry.tool === "placement_restored"));
+	const lostFrame = await replay33({ catalog, segment: subject, window, prior: oldTimingReview, steps: [], restoreFrame: async () => undefined });
+	assert.ok(!lostFrame.trace.some((entry) => entry.tool === "placement_restored"));
+	assert.notEqual(lostFrame.selection.coverage[0].status, "covered");
 	for (const prior of [old, paused.selection]) {
 		const recovered = await replay33({ catalog, segment: subject, window, prior, steps: [
 			{ action: "resolve", outcome: "missing", pictures: [], detail: "所选时长不足" }, cover(recut),
@@ -799,4 +818,20 @@ test("V3.3 reviews only the contributing picture after a later flexible target i
 	assert.deepEqual(edition.contexts.map((context) => context.activeTarget.id), ["edge", "edge", "edge", "optional", "optional", "edge"]);
 	assert.equal(edition.selection.pictures.length, 1);
 	assert.equal(edition.selection.pictures[0].source.sourceOut, 3.05);
+});
+
+test("V3.3 upper estimate accepts exactly 1ms with no extra model round and reviews a larger excess", async () => {
+	const asset = candidate("presentation");
+	asset.durationSec = 6;
+	asset.ranges[0].sourceOut = 6;
+	const catalog = publication([asset]);
+	const window = { startSec: 0, endSec: 2, basis: "estimated" };
+	for (const [extra, accepted] of [[0.001, true], [0.00101, false]]) {
+		const proposed = { ...pick(asset, [0, 1], 0), sourceIn: 0, sourceOut: 4 + extra };
+		const result = await replay33({ catalog, window,
+			steps: [searchWith("外观"), read(asset, [0.5, 2.5]), cover(proposed), ...(!accepted ? [cover({ ...proposed, sourceOut: 4 })] : [])] });
+		assert.equal(result.contexts.length, accepted ? 3 : 4);
+		assert.equal(result.selection.pictures[0].source.sourceOut, accepted ? proposed.sourceOut : 4);
+		assert.equal(result.selection.pictureOffsets[0].startSec, 0);
+	}
 });

@@ -40,12 +40,20 @@ export function sourceWindowsOverlap(left, right) {
 		Math.min(left.sourceOut, right.sourceOut) - Math.max(left.sourceIn, right.sourceIn) > 1e-8;
 }
 
+/** Editorial estimates accept one millisecond of rounding. Source and audio boundaries are independent.
+ * @param {number} actualSec @param {number} limitSec
+ */
+export function exceedsEstimatedSeconds(actualSec, limitSec) {
+	const floatingPointError = Number.EPSILON * Math.max(1, Math.abs(actualSec), Math.abs(limitSec)) * 8;
+	return actualSec - limitSec > 0.001 + floatingPointError;
+}
+
 /** @param {number} durationSec @param {number} minSec */
 export function roughCutDurationIssue(durationSec, minSec) {
 	const maxSec = 2 * minSec;
 	const underBySec = minSec - durationSec;
 	const overBySec = durationSec - maxSec;
-	if (underBySec <= 1e-8 && overBySec <= 1e-8) return;
+	if (!exceedsEstimatedSeconds(minSec, durationSec) && !exceedsEstimatedSeconds(durationSec, maxSec)) return;
 	const detail = `采用画面合计 ${durationSec} 秒，允许 ${minSec}–${maxSec} 秒。` +
 		(underBySec > 0 ? `还需至少 ${underBySec} 秒。` : `超出 ${overBySec} 秒。`) +
 		"请按原片范围和实帧自行调整入出点或补充画面，重新提交区间。";

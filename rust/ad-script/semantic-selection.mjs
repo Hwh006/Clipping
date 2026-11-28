@@ -1,4 +1,4 @@
-import { frameMatchesSourceWindow, framePlaybackRole, roughCutDurationIssue, sameOriginalSource, sourceWindowsOverlap } from "./semantic-window.mjs";
+import { exceedsEstimatedSeconds, frameMatchesSourceWindow, framePlaybackRole, roughCutDurationIssue, sameOriginalSource, sourceWindowsOverlap } from "./semantic-window.mjs";
 import { productFactsKey } from "./semantic-product.mjs";
 
 const fields = {
@@ -49,7 +49,7 @@ remainingPlacementSec 是以段窗计算的未覆盖时长参考。查询时给�
 选择 get_frames 时提交候选 assetId 和 1–4 个有效原片时码。resolve 的每条画面也用 assetId 指定候选，索引版本由宿主记录和核验。若相关的起手、操作或结果分布在相邻索引段，粗读各相关段的内部时码，确认它们是否属于同一次动作。向动作前后扩大已读范围时，用 supplement=false 继续读取原片，包括命中索引段之外。已粗读窗口内需要更密的帧时用 supplement=true。实际图片按 context.images 顺序提供，以 frameAtSec 判断实际时码。粗读可能返回请求时码之后的索引帧。若要看边界前的动作却读到了边界后的帧，请向前调取帧时码，或在已粗读窗口内用 supplement=true 读取。目标要求包含准备动作时，须看到动作起效之前的实帧再确认完整。
 repair 有值时，按 reason 修正空档或字幕错位，cues 是各目标相对本段起点的实际字幕时窗。用 resolve 提交当前目标的 covered、partial、missing 或 blocked。操作画面交 covered 前，在 reason 写明每次「起效前实帧 → 起效实帧」「完成前实帧 → 结果实帧」的实际时码与可见变化。缺相邻对照时继续读帧。covered/partial 交一条或多条按播放顺序排列的 pictures。evidenceIds 填同一原片及发布版本、实际时码位于采用区间 [sourceIn, sourceOut) 的实帧 id，至少两个不同时刻，覆盖每个采用的索引段。请求时码在入点和出点之间（含两端），实际时码因取帧偏差越界且与请求时码相差不超过 0.2 秒时，仍可引用并保留实际时码。主动请求的范围外对照帧留作上下文。相关候选仍可能补齐证据时继续查；核对完才交 partial 或 missing，并说明已查范围和缺口。查询失败、素材未就绪或实际取帧失败导致无法查完时，先尝试可用的修正路径，仍受阻则交 blocked 并说明恢复条件。candidateDecisions 记录看过但排除的重要候选及其时码和理由。startOffsetSec 表示相对本段起点的位置，暂不确定填 null。闲置字段使用空串、空数组或 false。`;
 
-const v33Protocol = `resume.placement 有值时，语义画面已经找到，按 detail 的精确时长差值及 ranges 的先前切点重新排布。以当前 images 验证可用证据，必要时继续取帧。请保留语义覆盖，采用足够精度的原片切点，切点由你核对画面后决定。V3.3 当前契约：每个目标先按 N3 条件查片。有候选时可重查或取帧，同目标检索证据与同源帧均已取得时可直接提交。素材不合适时使用 storyboard 的 N3 规则调整可见词项并重新 clip_search，保持绑定的标签、SKU 和目标不变。必需目标提交 partial 或 missing 之前必须有实际换词查询。辅助或灵活目标可说明省略理由。当前段有缺口时保留已核对部分。生成时排除前段已经采用的整个原片。无配音采用画面合计为段估时的 1 至 2 倍。evidenceIds 可附上同源区间外实帧作为 reference，对其实际时码和播出作用分别描述。区间外参考只支持前后对照；每个采用的索引段须引用至少一张实际播放区间内的实帧。`;
+const v33Protocol = `resume.placement 有值时，语义画面已经找到，按 detail 的精确时长差值及 ranges 的先前切点重新排布。以当前 images 验证可用证据，必要时继续取帧。请保留语义覆盖，采用足够精度的原片切点，切点由你核对画面后决定。V3.3 当前契约：每个目标先按 N3 条件查片。有候选时可重查或取帧，同目标检索证据与同源帧均已取得时可直接提交。素材不合适时使用 storyboard 的 N3 规则调整可见词项并重新 clip_search，保持绑定的标签、SKU 和目标不变。必需目标提交 partial 或 missing 之前必须有实际换词查询。辅助或灵活目标可说明省略理由。当前段有缺口时保留已核对部分。生成时排除前段已经采用的整个原片。无配音采用画面合计为段估时的 1 至 2 倍，上下界允许至多 0.001 秒的取整差值。evidenceIds 可附上同源区间外实帧作为 reference，对其实际时码和播出作用分别描述。区间外参考只支持前后对照；每个采用的索引段须引用至少一张实际播放区间内的实帧。`;
 
 const sameSource = (a, b) =>
 	a.assetId === b.assetId && a.publishedRunId === b.publishedRunId;
@@ -243,7 +243,11 @@ export async function selectSemanticSegment({
 	const rechecked = (targetId) => targetSearches(targetId).some((item) => item.n3Revision);
 	const placementDurationSec = window ? window.endSec - window.startSec : null;
 	const estimated = window?.basis === "estimated";
-	const maxPlacementDurationSec = estimated ? (v33 ? 2 * placementDurationSec : null) : placementDurationSec;
+	const roughCut = v33 && estimated && scope.mode === "generate";
+	const minPlacementDurationSec = estimated ? (roughCut ? segment.estimatedSeconds ?? placementDurationSec : placementDurationSec) : null;
+	const maxPlacementDurationSec = estimated ? (v33 ? 2 * minPlacementDurationSec : null) : placementDurationSec;
+	const exceedsPlacement = (seconds) => maxPlacementDurationSec != null && (roughCut
+		? exceedsEstimatedSeconds(seconds, maxPlacementDurationSec) : seconds > maxPlacementDurationSec + 1e-8);
 	const currentCandidate = (assetId, evidenceIds) => {
 		const candidate = index?.candidates?.find((item) => item.assetId === assetId);
 		if (!candidate) {
@@ -267,6 +271,7 @@ export async function selectSemanticSegment({
 		return inspected;
 	};
 	let factsKey;
+	let placementBaseline;
 	/** @returns {import("./semantic-cut").SegmentSelection} */
 	const makeReceipt = () => {
 		const byOffset = [...pictures].sort(
@@ -282,7 +287,7 @@ export async function selectSemanticSegment({
 			end =
 				entry.startOffsetSec + (entry.source.sourceOut - entry.source.sourceIn);
 			return (
-				valid && (maxPlacementDurationSec == null || end - 1e-8 <= maxPlacementDurationSec)
+				valid && !exceedsPlacement(end)
 			);
 		});
 		const ordered = hasOffsets ? byOffset : pictures;
@@ -297,7 +302,7 @@ export async function selectSemanticSegment({
 		return {
 			...(v33 && { protocol: "v3.3", skuId: scope.skuId, mode: scope.mode, searches: [...searches],
 				...(factsKey && { productFactsKey: factsKey }),
-				...(resume.length && { frameRefs: [...frames.values()].map(withoutPixels) }) }),
+				...(resume.length && { frameRefs: [...frames.values()].map(withoutPixels), ...(placementBaseline && { placementBaseline }) }) }),
 			projectId: scope.projectId,
 			taskId: scope.taskId,
 			copyRevision: scope.copyRevision,
@@ -369,8 +374,7 @@ export async function selectSemanticSegment({
 		}
 	};
 	// Only completed semantic checks can enter timing repair. Keep unrelated targets and source evidence.
-	const durationIssue = (items) => v33 && estimated && scope.mode === "generate" &&
-		roughCutDurationIssue(totalPictureSeconds(items), segment.estimatedSeconds ?? placementDurationSec);
+	const durationIssue = (items) => roughCut && roughCutDurationIssue(totalPictureSeconds(items), minPlacementDurationSec);
 	const reopenTiming = () => {
 		if (!pictures.length || !segment.targets.every((target) => {
 			const item = coverage.get(target.id);
@@ -379,11 +383,17 @@ export async function selectSemanticSegment({
 		})) return [];
 		const issue = durationIssue(pictures);
 		if (!issue) return [];
+		if (!placementBaseline) {
+			const verified = makeReceipt();
+			placementBaseline = { pictures: verified.pictures, pictureOffsets: verified.pictureOffsets, coverage: verified.coverage };
+		}
 		const anchor = pictures.findLast((p) => p.targetIds.length === 1) ?? pictures.at(-1);
 		const affected = segment.targets.filter((t) => anchor.targetIds.includes(t.id));
 		for (const { id } of affected) {
 			const ranges = pictures.filter((p) => p.targetIds.includes(id)).map((p) => ({
 				assetId: p.source.assetId, sourceIn: p.source.sourceIn, sourceOut: p.source.sourceOut,
+				publishedRunId: p.source.publishedRunId, reason: p.reason, startOffsetSec: p.startOffsetSec,
+				queryId: targetSearches(id).findLast((q) => q.candidates.some((c) => sameSource(c, p.source)))?.queryId,
 				evidenceIds: p.evidence.map((frame) => frame.id), description: p.description,
 			}));
 			const placement = { ...issue, ranges, priorStatus: coverage.get(id).status };
@@ -398,6 +408,27 @@ export async function selectSemanticSegment({
 		pictures.splice(0, pictures.length, ...keep);
 		return affected;
 	};
+	// Check the original query binding, current source range and cached frame bytes before restoring a cut.
+	async function baselineFits(saved) {
+		if (!roughCut || !placementBaseline?.pictures.length || durationIssue(placementBaseline.pictures) || !restoreFrame) return false;
+		try {
+			for (const picture of placementBaseline.pictures) {
+				if (!picture.targetIds.every((id) => saved.searches?.some((q) => q.targetId === id &&
+					q.publishRevision === index.publishRevision && q.candidates.some((c) => sameSource(c, picture.source))))) return false;
+				const refs = new Map();
+				for (const ref of picture.evidence) {
+					if (!(await restoreFrame(ref, signal))?.length) return false;
+					refs.set(ref.id, ref);
+				}
+				reviewPicture({ source: { ...picture.source, description: picture.description, reason: picture.reason,
+					evidenceIds: picture.evidence.map((ref) => ref.id) }, frames: refs, v33, inspect: inspectUnused });
+			}
+			return true;
+		} catch {
+			signal.throwIfAborted();
+			return false;
+		}
+	}
 	let activeTarget;
 	try {
 		if (prior) {
@@ -411,6 +442,12 @@ export async function selectSemanticSegment({
 				prior.segmentId === segment.id && (!v33 || prior.protocol === "v3.3" &&
 				prior.skuId === scope.skuId && prior.mode === scope.mode && prior.productFactsKey === factsKey);
 			if (validPrior && prior.publishRevision === index.publishRevision) {
+				placementBaseline = prior.placementBaseline;
+				if (await baselineFits(prior)) {
+					prior = { ...prior, ...placementBaseline, frameRefs: [], resume: [] };
+					placementBaseline = undefined;
+					trace.push({ tool: "placement_restored", publishRevision: index.publishRevision });
+				}
 				for (const point of prior.resume ?? []) resumePoints.set(point.targetId, point);
 				for (const query of prior.searches ?? []) {
 					if (query.publishRevision === index.publishRevision && segment.targets.some(({ id }) => id === query.targetId) &&
@@ -547,7 +584,7 @@ export async function selectSemanticSegment({
 						activeTarget: target,
 						contextSegments,
 						placementDurationSec,
-						minPlacementDurationSec: estimated ? placementDurationSec : null,
+						minPlacementDurationSec,
 						usedSources,
 						repair,
 						maxPlacementDurationSec,
@@ -849,8 +886,7 @@ export async function selectSemanticSegment({
 						let detail = step.detail;
 						const requiredSec = totalPictureSeconds(pictures, selected);
 						if (
-							maxPlacementDurationSec != null &&
-							requiredSec > maxPlacementDurationSec + 1e-8 &&
+							exceedsPlacement(requiredSec) &&
 							turns < turnBudget
 						) {
 							turns++;
@@ -887,7 +923,7 @@ export async function selectSemanticSegment({
 								) {
 									const recut = result.pictures.map(review);
 									const duration = totalPictureSeconds(pictures, recut);
-									if (duration <= maxPlacementDurationSec + 1e-8) {
+									if (!exceedsPlacement(duration)) {
 										selected = recut;
 										detail = result.detail;
 										record.accepted = true;

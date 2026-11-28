@@ -55,10 +55,9 @@ function picture(id: string, targetId: string, sourceIn = 4, length = 1): Verifi
 	};
 }
 
-function fixture(): SemanticTimelineInput & {
+function fixture(groups: string[][] = [recommendation, ["没有弹簧结构画面。\n"], food]): SemanticTimelineInput & {
 	captions: SemanticCaptionPlan[];
 } {
-	const groups = [recommendation, ["没有弹簧结构画面。\n"], food];
 	const projectId = "project";
 	const taskId = "task";
 	const copy: SemanticCopy = {
@@ -341,4 +340,47 @@ test("时间线生成工具按语义编排资源和原始用户授权分派，�
 			legacy,
 		),
 	).toBe(true);
+});
+
+
+test("V3.3 keeps the original source endpoints and closes the final caption on real footage within one millisecond", () => {
+	const text = "再加上它本身的配色就特別漂亮放在厨房里也像一件精致的小摆件";
+	const estimate = countSubtitleCharacters(text) / 6;
+	expect(estimate).toBe(29 / 6);
+	const make = (sourceOut: number) => {
+		const input = fixture([[text.slice(0, 14), text.slice(14)], ["没有弹簧结构画面。"], food]);
+		const selected = input.selections[0];
+		const chosen = picture("display", "target-0", 2.015, sourceOut - 2.015);
+		chosen.source.sourceOut = sourceOut;
+		chosen.sourceDurationSec = 15;
+		chosen.evidence[0].playbackRole = "playback";
+		chosen.evidence.push({ ...chosen.evidence[0], id: 2, requestedAtSec: 4.5, frameAtSec: 4.501667 });
+		Object.assign(selected, { mode: "generate", protocol: "v3.3", skuId: input.copy.skuId,
+			pictures: [chosen], pictureOffsets: [{ pictureId: chosen.id, startSec: 0 }],
+			coverage: [{ targetId: "target-0", status: "covered", pictureIds: [chosen.id] }] });
+		input.segments[0].targets[0].quote = text.slice(14);
+		return input;
+	};
+	for (const sourceOut of [6.848, 2.015 + estimate - 0.001, 2.015 + 2 * estimate + 0.001]) {
+		const [first, next] = assembleSemanticTimeline(make(sourceOut)).segments;
+		expect(first.selection.pictures[0].source.sourceOut).toBe(sourceOut);
+		expect(first.timeline.endSec).toBe(sourceOut - 2.015);
+		expect(first.subtitles.at(-1)!.timeline.endSec).toBe(Math.min(estimate, first.timeline.endSec));
+		expect(first.pictures[0].timeline.endSec).toBe(next.timeline.startSec);
+	}
+	for (const duration of [estimate - 0.00101, 2 * estimate + 0.00101])
+		expect(() => assembleSemanticTimeline(make(2.015 + duration))).toThrow();
+	const gap = make(6.848);
+	gap.selections[0].pictureOffsets![0].startSec = 0.0003;
+	expect(() => assembleSemanticTimeline(gap)).toThrow("缺少连续画面");
+	const strictTotal = make(6.848);
+	const total = assembleSemanticTimeline(strictTotal).segments.at(-1)!.timeline.endSec;
+	expect(() => assembleSemanticTimeline({ ...strictTotal, durationConstraint: { kind: "maximum", seconds: total - 0.0003 } })).toThrow("至多");
+	const outside = make(6.848);
+	outside.selections[0].pictures[0].sourceDurationSec = 6.8479;
+	expect(() => assembleSemanticTimeline(outside)).toThrow("实帧证据");
+	const strict = make(6.848);
+	const aligned = assembleSemanticTimeline(strict).segments.map((s) => ({ segmentId: s.id, timeline: s.timeline, subtitles: s.subtitles }));
+	aligned[0] = { ...aligned[0], timeline: { ...aligned[0].timeline, endSec: aligned[0].timeline.endSec - 0.0003 } };
+	expect(() => assembleSemanticTimeline({ ...strict, audioAlignment: aligned, hasNarration: true })).toThrow("配音时间窗");
 });

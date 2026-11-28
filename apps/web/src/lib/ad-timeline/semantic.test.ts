@@ -17,6 +17,7 @@ import type {
 	SegmentSelection,
 	VerifiedPicture,
 } from "../../../../../rust/ad-script/semantic-cut";
+import { countSubtitleCharacters } from "../../../../../rust/ad-script/semantic-cut";
 import { generateSemanticTimeline, readSemanticTimeline } from "./semantic";
 import {
 	publishSemanticRevision,
@@ -255,6 +256,30 @@ function savedVersion({
 }
 
 describe("native semantic timeline", () => {
+	test("estimated millisecond rounding leaves adjacent native video and subtitle endpoints on the identical tick", async () => {
+		const { write, saved } = fixture();
+		const base = write.arrangement;
+		const first = base.segments[0];
+		const duration = Math.floor(countSubtitleCharacters(first.text) / 6 * 1000) / 1000;
+		const selected = first.selection;
+		Object.assign(selected, { protocol: "v3.3", mode: "generate", skuId: base.copy.skuId });
+		const [a, b] = selected.pictures;
+		b.source.sourceOut = b.source.sourceIn + duration - (a.source.sourceOut - a.source.sourceIn);
+		for (const p of selected.pictures) {
+			p.sourceDurationSec = 12;
+			p.evidence[0].playbackRole = "playback";
+			p.evidence.push({ ...p.evidence[0], id: 1, frameAtSec: p.source.sourceIn + 0.2, requestedAtSec: p.source.sourceIn + 0.2 });
+		}
+		const arrangement = assembleSemanticTimeline({ ...base, selections: base.segments.map(s => s.selection),
+			captions: base.segments.map(s => ({ segmentId: s.id, ranges: s.subtitles.map(c => c.range) })) });
+		await generateSemanticTimeline({ ...write, arrangement });
+		const restored = readSemanticTimeline({ scene: saved()[1], operationId: write.operationId, arrangement });
+		const [actual, next] = restored.segmentElements;
+		const end = actual.pictures.at(-1)!.timeline.endSec;
+		expect(end).toBe(next.pictures[0].timeline.startSec);
+		expect(end).toBe(actual.subtitles.at(-1)!.timeline.endSec);
+		expect(actual.pictures.at(-1)!.source.sourceOut).toBeCloseTo(b.source.sourceOut, 5);
+	});
 	test("writes independent editable original subtitles and multiple pictures, and reads the same saved source ranges once", async () => {
 		const { write, save, saved, content } = fixture();
 		const [receipt, joined] = await Promise.all([
