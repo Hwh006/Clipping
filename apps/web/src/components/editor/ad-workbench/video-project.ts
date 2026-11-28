@@ -18,6 +18,7 @@ interface ProjectRequest {
 interface VideoRequest extends ProjectRequest {
 	explicitProjectId?: string;
 	allowCurrent: boolean;
+	usePreparedTracks?: boolean;
 }
 
 interface Reservation {
@@ -57,7 +58,7 @@ async function persist(key: string[], entry: Reservation) {
 	});
 }
 
-async function occupied(projectId: string, request: ProjectRequest) {
+async function occupied(projectId: string, request: ProjectRequest, usePreparedTracks = false) {
 	if (await lookup<string | undefined>(["project-video", projectId])) return true;
 	const stored = (await storageService.loadProject({ id: projectId }))?.project;
 	if (!stored) throw new Error("目标项目已不可访问。");
@@ -65,7 +66,7 @@ async function occupied(projectId: string, request: ProjectRequest) {
 		? request.editor.scenes.getScenes() : stored.scenes;
 	const containsVideo = scenes.some(({ tracks }) => tracks.main.elements.length ||
 		tracks.main.adSemanticGeneration || tracks.main.adGeneration ||
-		[...tracks.overlay, ...tracks.audio].some((track) => track.elements.length));
+		(!usePreparedTracks && [...tracks.overlay, ...tracks.audio].some((track) => track.elements.length)));
 	if (containsVideo) return true;
 	const chats = await projectChats(projectId);
 	return chats.some((chat) => Object.values(chat.productions ?? {}).some((p) =>
@@ -81,7 +82,7 @@ async function resolveProject(request: ProjectRequest, video?: VideoRequest) {
 		if (previous) return previous;
 		const projects = await storageService.loadAllProjectsMetadata();
 		let existing = video?.explicitProjectId || (video?.allowCurrent ? currentProjectId : undefined);
-		if (existing && await occupied(existing, request)) {
+		if (existing && await occupied(existing, request, video?.usePreparedTracks)) {
 			if (video?.explicitProjectId) throw new Error("指定项目已有视频。请确认是调整现有视频，还是在新项目另做一条。");
 			existing = undefined;
 		}

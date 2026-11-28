@@ -1365,6 +1365,7 @@ function ProjectChat({
 				const explicit = scoped?.implicitProject ? undefined : scoped?.project?.id ?? scope[0]?.id;
 				const allocation = await allocateVideoProject({ editor, chatId: chat.id, sourceMessageId: dispatch?.parentId ?? messageId,
 					itemId: scoped?.query_task_id ?? runId, currentProjectId: targetId,
+					usePreparedTracks: siblings.length < 2 && /(?:沿用|保留|使用|复用)(?:项目中|当前|已有|现有|原有|全部|原|的)*?(?:配音|字幕|音轨|旁白)/u.test(parsed.instruction),
 					explicitProjectId: explicit, allowCurrent: siblings.length < 2 || siblings[0].id === pendingId, signal });
 				targetId = allocation.projectId;
 				targetName = allocation.projectName;
