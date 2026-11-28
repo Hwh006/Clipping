@@ -10,10 +10,12 @@ export async function runPiWorkbench({
 	signal,
 	execute,
 	onAccepted,
+	onQueued,
 	...input
 }: PiWorkbenchRequest & {
 	signal: AbortSignal;
 	onAccepted?: () => void;
+	onQueued?: (reason: string) => void;
 	execute: (command: PiWorkbenchCommand) => Promise<PiWorkbenchReply>;
 }) {
 	const endpoint = "/api/ad-runtime/pi";
@@ -22,12 +24,24 @@ export async function runPiWorkbench({
 	const state = await configuration.json();
 	const enabled = input.kind === "production" ? state.productionEnabled ?? state.enabled : state.enabled;
 	if (!enabled && !input.resuming) return;
-	const response = await fetch(endpoint, {
-		method: "POST",
-		headers: await aiRequestHeaders(signal),
-		body: JSON.stringify(input),
-		signal,
-	});
+	const request = { method: "POST", headers: await aiRequestHeaders(signal), body: JSON.stringify(input), signal };
+	let response = await fetch(endpoint, request);
+	while (response.status === 429 && input.kind === "production") {
+		const limit = await response.json().catch(() => null);
+		if (limit?.code !== "workbench_capacity") throw new Error(limit?.error ?? "Pi 工作台请求受限。");
+		onQueued?.(limit.error);
+		const retryAfter = Number(response.headers.get("Retry-After")) || 2;
+		await new Promise<void>((resolve, reject) => {
+			signal.throwIfAborted();
+			const timer = setTimeout(() => {
+				signal.removeEventListener("abort", abort);
+				resolve();
+			}, Math.max(1, Math.min(30, retryAfter)) * 1000);
+			const abort = () => { clearTimeout(timer); reject(signal.reason); };
+			signal.addEventListener("abort", abort, { once:true });
+		});
+		response = await fetch(endpoint, request);
+	}
 	if (!response.ok) {
 		const result = await response.json();
 		if (response.status === 409 && result.available === false)

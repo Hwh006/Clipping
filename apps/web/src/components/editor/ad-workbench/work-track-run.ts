@@ -479,7 +479,8 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 	const initialStage = stage();
 	const callsBeforeRun = track.calls?.length ?? 0;
 	const result = await runPiWorkbench({
-		kind: "production", context, initialStage, resuming, message: JSON.stringify({
+		kind: "production", context, initialStage, resuming, onQueued:status,
+		onAccepted: () => status("制作任务已开始执行。"), message: JSON.stringify({
 			userRequest: run.originalMessage ?? run.instruction, conversationTurn: continuation, facts: facts(),
 		}), signal, execute: async (command): Promise<PiWorkbenchReply> => {
 			await verify();

@@ -102,7 +102,8 @@ export async function POST(request: Request) {
 			old.context.runId === context.runId && (context.sequence ?? 0) > (old.context.sequence ?? 0)))
 			return Response.json({ error: "同一制作任务已有运行。" }, { status: 423 });
 		if (!old && active.size >= 8)
-			return Response.json({ error: "当前已有过多 Pi 工作台运行。" }, { status: 429 });
+			return Response.json({ code: "workbench_capacity", error: "工作台的 8 个执行位置均在使用，正在排队等待空位。" },
+				{ status: 429, headers: { "Retry-After": "2" } });
 		old?.abort.abort(new Error("同一操作已由更新的工作台执行轮次接管。"));
 		const token = crypto.randomUUID();
 		const abort = new AbortController();

@@ -43,6 +43,7 @@ export async function runPiProduction<T>({
 	process,
 	validate,
 	readContext,
+	onQueued,
 }: {
 	context: PiWorkbenchRequest["context"];
 	initialStage: Stage;
@@ -51,6 +52,7 @@ export async function runPiProduction<T>({
 	signal: AbortSignal;
 	validate?: () => Promise<void>;
 	readContext?: () => Promise<unknown>;
+	onQueued?: (reason: string) => void;
 	process: (gate: ProductionGate, signal: AbortSignal) => Promise<T>;
 }) {
 	const previous = await readSemanticRun({ projectId: context.projectId, operationId: context.runId });
@@ -97,6 +99,7 @@ export async function runPiProduction<T>({
 			initialStage,
 			message,
 			signal: workSignal,
+			onQueued,
 			onAccepted() {
 				work = process(gate, workSignal)
 					.then((result) => { finished = { result }; }, (error) => { finished = { error }; })

@@ -111,6 +111,7 @@ async function executeAdmittedSemanticRun(options: RunOptions) {
 		return executeWorkTrack(options);
 	if (run.productionId && run.executor !== "semantic") {
 		const outcome = await runPiProduction({
+			onQueued: options.status,
 			context: {
 				projectId: run.projectId, conversationId: run.chatId, productionId: run.productionId,
 				taskId: run.taskId, runId: run.operationId,

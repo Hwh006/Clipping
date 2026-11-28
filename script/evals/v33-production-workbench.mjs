@@ -143,7 +143,9 @@ async function scenario(browser, mode) {
 	const adoptMessage = "原制作任务改为采用刚保存的新整稿，继续制作。";
 	let draftRef;
 	const interruptedAnswer = ["accepted-refresh","issued-refresh"].includes(mode);
-	const skipped = mode === "skip" || restoring || constrained || interruptedAnswer;
+	const queue = mode === "capacity";
+	let queuedContext;
+	const skipped = mode === "skip" || queue || restoring || constrained || interruptedAnswer;
 	const instruction = "做一条磁吸厨房剪刀的广告，" + (constrained ? "沿用已有配音，保留全部字幕，硬性时长固定为 10 秒，" : "") + "文案：" + initial.join("");
 	const stale = mode === "republish" || mode === "product-change";
 	const firstAlreadyWritten = stale || skipLast || supplemented || adopting;
@@ -256,6 +258,11 @@ async function scenario(browser, mode) {
 			}
 			return route.fulfill({ status: 204 });
 		}
+		if (queue && !queuedContext) {
+			queuedContext = data.context;
+			return route.fulfill({status:429, headers:{"Retry-After":"1"}, json:{code:"workbench_capacity",error:"工作台的 8 个执行位置均在使用，正在排队等待空位。"}});
+		}
+		if (queue && !id) assert.deepEqual(data.context,queuedContext);
 		const resume = Boolean(id);
 		if (resume) {
 			assert.equal(data.context.runId, id.runId);
@@ -297,6 +304,10 @@ async function scenario(browser, mode) {
 				await page.getByRole("button", { name: /^(恢复项目任务|继续制作)$/ }).first().click();
 			} else {
 				const skip = page.getByRole("button", { name: constrained ? /跳过该段画面和字幕.*原场景.*秒.*取消本次固定10 秒/ : "跳过该段画面和字幕，后续段前移" });
+				if (queue) {
+					await page.getByText("工作台的 8 个执行位置均在使用，正在排队等待空位。").first().waitFor();
+					assert.equal(calls.length,0);
+				}
 				await skip.waitFor();
 				const gap = await state(page, projectId);
 				assert.equal(gap.versions.length, 0); assert.equal(gap.run.track.writes.length, Number(firstAlreadyWritten));
