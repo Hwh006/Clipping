@@ -125,6 +125,11 @@
         "operationId": "20c77a5d-7b7c-4748-beb2-0ad080e83306/segment/seg-7/1",
         "segmentId": "seg-7",
         "revision": "d256ce91"
+      },
+      {
+        "operationId": "20c77a5d-7b7c-4748-beb2-0ad080e83306/segment/seg-8/1",
+        "segmentId": "seg-8",
+        "revision": "eab77754"
       }
     ],
     "sourceReceipts": [
@@ -331,6 +336,32 @@
             "end": 186
           }
         ]
+      },
+      {
+        "segmentId": "seg-8",
+        "sources": [
+          {
+            "assetId": "2157c158-e2ee-4b88-91a8-461f8ed35288",
+            "sourceName": "IMG_3417.MP4",
+            "sourceIn": 5.503333333333333,
+            "sourceOut": 11.17,
+            "publishedRunId": "06e36e07-f051-49a1-bfa0-3424e6d0f4f3"
+          }
+        ],
+        "subtitleRanges": [
+          {
+            "start": 186,
+            "end": 198
+          },
+          {
+            "start": 198,
+            "end": 209
+          },
+          {
+            "start": 209,
+            "end": 220
+          }
+        ]
       }
     ],
     "thirdSegmentResume": {
@@ -341,12 +372,13 @@
     }
   },
   "latestCheck": {
-    "asOf": "2026-11-28T06:50:24.994Z",
-    "writtenSegments": 7,
-    "versions": 0,
-    "exported": false,
-    "stage": "search",
-    "nextSegment": "seg-8"
+    "finished": "2026-11-28T06:54:24.374Z",
+    "exactOriginalRequest": true,
+    "verifiedCopySha256": "dc30076c057560b7441dd5d463bd396ba57b4fda04452ad5edb946e8fa9e947f",
+    "writtenSegments": 8,
+    "versions": 1,
+    "exported": true,
+    "passed": true
   },
   "fifthSegmentReview": {
     "finished": "complete",
@@ -425,6 +457,87 @@
     },
     "writtenSegmentsBeforeSwitch": 7,
     "lastRevisionBeforeSwitch": "d256ce91",
-    "savedVersionsBeforeSwitch": 0
+    "savedVersionsBeforeSwitch": 0,
+    "lastSegmentMediaReceipt": {
+      "id": "gpt-5.6-sol",
+      "provider": "opencut-codex-cli",
+      "revision": "2f30ab8a-5564-4306-b27c-e1b6cab667cc"
+    },
+    "lastProductionModel": "gpt-5.6-sol"
+  },
+  "version": {
+    "number": 1,
+    "revision": "eab77754",
+    "operationId": "20c77a5d-7b7c-4748-beb2-0ad080e83306",
+    "sceneId": "e4b7faa9-1de9-4f30-9fc6-599bbbd03f93",
+    "scene": "文案直剪",
+    "durationSec": 38.846689,
+    "segments": 8,
+    "pictureElements": 10,
+    "subtitles": 26,
+    "skips": [],
+    "reopenedInEditor": true,
+    "playbackTimeAdvanced": true,
+    "subtitleRangesMatchedApprovedManuscript": true,
+    "lastTools": [
+      {
+        "callId": "f1c0f4d8-e05c-489b-93da-931dea4594f6",
+        "name": "timeline_write_segment",
+        "status": "completed",
+        "stage": "write",
+        "nextStage": "save"
+      },
+      {
+        "callId": "fe641996-4cdb-4af5-8529-4738f11c3413",
+        "name": "timeline_save",
+        "status": "completed",
+        "stage": "save",
+        "nextStage": "verify"
+      },
+      {
+        "callId": "f30d441b-e094-4bca-b648-582254b0cdbd",
+        "name": "timeline_get",
+        "status": "completed",
+        "stage": "verify",
+        "nextStage": "delivered"
+      }
+    ]
+  },
+  "export": {
+    "file": "~/Movies/OpenCut验收/V3.3-AC33-12-eab77754/瑞士力康磁吸厨房剪刀-V1.mp4",
+    "bytes": 30057085,
+    "sha256": "399f2b89d65eba6412e1018e1d3ef95d542ead32b8f5ea2b5e3cc2155c6e6612",
+    "boundRevision": "eab77754",
+    "containerDurationSec": 38.916644,
+    "video": {
+      "codec": "h264",
+      "width": 1920,
+      "height": 1080,
+      "frameRate": "60/1",
+      "frames": 2330,
+      "durationSec": 38.833333
+    },
+    "audio": {
+      "codec": "aac",
+      "durationSec": 38.916644
+    },
+    "fullDecodeSucceeded": true,
+    "visuallyReviewedFrames": [
+      {
+        "at": 1,
+        "subtitle": "我觉得所\n有厨房剪刀都应该",
+        "file": "第1段-1.000秒.png"
+      },
+      {
+        "at": 21.116675,
+        "subtitle": "用完挂回去，收纳方便。",
+        "file": "第5段-21.117秒.png"
+      },
+      {
+        "at": 34.180025,
+        "subtitle": "我觉得真正好用的厨房剪刀",
+        "file": "第8段-34.180秒.png"
+      }
+    ]
   }
 }
