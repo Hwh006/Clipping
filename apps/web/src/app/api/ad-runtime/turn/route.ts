@@ -16,7 +16,7 @@ import {
 	dialoguePhase,
 } from "../../../../../../../rust/ad-script/planner-tools";
 import { skillRegistry } from "@/lib/ad-runtime/skills-server";
-import { localAiSettings } from "@/lib/ad-runtime/ai-settings-server";
+import { codexModel, localAiSettings } from "@/lib/ad-runtime/ai-settings-server";
 
 export const runtime = "nodejs";
 function limits() {
@@ -117,7 +117,7 @@ export async function POST(request: Request) {
 			images: body.images,
 			route,
 		});
-		const model = route.chatModel || "codex-cli-default";
+		const model = route.chatModel || codexModel;
 		const headers = {
 			"X-OpenCut-AI-Provider": route.provider,
 			"X-OpenCut-AI-Model": model,

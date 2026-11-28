@@ -1,3 +1,4 @@
+import { codexModel } from "../../../../../../rust/ad-script/codex-model.mjs";
 import type {
 	AssetMatch,
 	CandidateRange,
@@ -99,7 +100,7 @@ export type Asset = {
 	latestRunId: string | null;
 	publishedRunId: string | null;
 };
-export const lunaModels = ["gpt-6-luna", "gpt-5.6-luna"] as const;
+
 export const deepseekModels = [
 	"deepseek-flash",
 	"deepseek-chat",
@@ -113,7 +114,7 @@ export const modelChoices = [
 	{
 		providerRef: "openai",
 		label: "OpenAI",
-		models: lunaModels,
+		models: [codexModel],
 		hint: "能读画面，可解析素材与选段。",
 	},
 	{

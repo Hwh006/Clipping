@@ -2,6 +2,8 @@ import type { Module } from "node:module";
 import { resolve } from "node:path";
 import type { AiProvider, AiSettings } from "./ai-settings-client";
 
+export { codexModel } from "../../../../../rust/ad-script/codex-model.mjs";
+
 export type AiRoute = {
 	provider: AiProvider;
 	revision: string;

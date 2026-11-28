@@ -79,7 +79,7 @@ test("DeepSeek errors do not leak remote payloads or cause hidden provider retri
 test("Codex has an Agent model route; unconfigured DeepSeek is unavailable", async () => {
 	const route = { revision: "fixture", mediaModel: "fixture", legacyMedia: false };
 	expect(await resolvePiModel({ ...route, provider: "codex" })).toMatchObject({
-		status: "ready", model: { id: "cli-default" },
+		status: "ready", model: { id: "gpt-5.6-sol" },
 	});
 	expect(await resolvePiModel({ ...route, provider: "deepseek" })).toMatchObject({
 		status: "unavailable", provider: "deepseek", reason: expect.any(String),

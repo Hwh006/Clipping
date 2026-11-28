@@ -5,6 +5,8 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 
+import { codexModel } from "../../rust/ad-script/codex-model.mjs";
+
 export const deepseekBase = "https://api.deepseek.com";
 export const deepseekModel = "deepseek-flash";
 const settingPath = () =>
@@ -61,30 +63,24 @@ async function currentCredential(saved) {
 	return { key: configured, source: configured ? "environment" : null };
 }
 
+export function resolveRunProfile(profile) {
+	const transport = profile.transport ?? process.env.OPENFILM_AD_LUNA_TRANSPORT;
+	if (profile.providerRef !== "openai" || transport !== "codex" || profile.modelId === codexModel)
+		return profile;
+	return { ...profile, modelId: codexModel, transport: "codex" };
+}
+
 function routeFor(saved) {
 	const usingChat = /^(?:chat|openai)$/i.test(
 		process.env.OPENCUT_AD_SCRIPT_PROVIDER?.trim() || "",
 	);
 	const migrated = usingChat && Boolean(legacyDeepSeekKey());
 	const provider = saved.provider ?? (migrated ? "deepseek" : "codex");
-	const priorModel = process.env.OPENCUT_AD_SCRIPT_MODEL?.trim();
-	const legacyCodexModel =
-		!usingChat && priorModel && !/^deepseek(?:[-/]|$)/i.test(priorModel)
-			? priorModel
-			: undefined;
-	const codexModel =
-		process.env.OPENCUT_AD_CODEX_MODEL?.trim() || legacyCodexModel;
-	const preferredMediaModel = process.env.OPENCUT_AD_CODEX_MEDIA_MODEL?.trim();
 	return {
 		provider,
 		revision: saved.revision ?? "initial",
 		chatModel: provider === "deepseek" ? deepseekModel : codexModel,
-		mediaModel:
-			provider === "deepseek"
-				? deepseekModel
-				: ["gpt-6-luna", "gpt-5.6-sol"].includes(preferredMediaModel)
-					? preferredMediaModel
-					: "gpt-5.6-luna",
+		mediaModel: provider === "deepseek" ? deepseekModel : codexModel,
 		// Existing isolated media fixtures use a loopback Responses API instead of a logged-in CLI.
 		legacyMedia:
 			!saved.provider &&
@@ -100,7 +96,7 @@ async function status(saved) {
 	return {
 		provider,
 		revision,
-		chatModel: chatModel ?? "Codex CLI 默认",
+		chatModel,
 		mediaModel,
 		deepseekSource: source,
 	};
@@ -177,6 +173,10 @@ async function acceptedRoute(request) {
 	return route;
 }
 
+function executionRoute(route) {
+	return route.provider === "codex" ? { ...route, chatModel: codexModel, mediaModel: codexModel } : route;
+}
+
 export async function aiRouteForRequest(request) {
 	const token = request.headers.get("x-opencut-ai-operation");
 	if (!token) return acceptedRoute(request);
@@ -185,14 +185,14 @@ export async function aiRouteForRequest(request) {
 	const existing = snapshots.get(token) ?? await readRecord("tickets", token);
 	if (!existing || existing.expires <= Date.now())
 		throw failure("AI_OPERATION_EXPIRED", "本次 AI 操作已过期，请恢复原操作。", 409);
-	return existing.route;
+	return executionRoute(existing.route);
 }
 
 export async function beginAiOperation(request, operationId = randomUUID()) {
 	if (!/^[a-f0-9-]{36}$/.test(operationId))
 		throw failure("INVALID_OPERATION_ID", "无法识别本次 AI 操作。");
 	const previous = await readRecord("operations", operationId);
-	const route = previous ?? await putRecord("operations", operationId, await acceptedRoute(request));
+	const route = executionRoute(previous ?? await putRecord("operations", operationId, await acceptedRoute(request)));
 	const now = Date.now();
 	for (const [key, entry] of snapshots)
 		if (entry.expires <= now) snapshots.delete(key);

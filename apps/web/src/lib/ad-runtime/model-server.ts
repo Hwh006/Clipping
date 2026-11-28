@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { localAiSettings, type AiRoute } from "./ai-settings-server";
+import { codexModel, localAiSettings, type AiRoute } from "./ai-settings-server";
 const chatReply = z.object({
 	choices: z.array(z.object({ message: z.object({ content: z.string().optional() }) })),
 });
@@ -86,7 +86,7 @@ export async function runModel({
 	const cliPrompt = systemPrompt ? systemPrompt + "\n\n" + prompt : prompt;
 	if (route) {
 		if (route.provider === "codex")
-			return runCodex({ prompt: cliPrompt, signal, outputSchema, images, model: route.chatModel ?? null });
+			return runCodex({ prompt: cliPrompt, signal, outputSchema, images });
 		const settings = localAiSettings();
 		const { key } = await settings.deepseekCredential(route.credentialRef);
 		if (!key) throw new Error("请在全局设置中添加 DeepSeek 密钥。");
@@ -230,13 +230,11 @@ async function runCodex({
 	signal,
 	outputSchema,
 	images = [],
-	model = process.env.OPENCUT_AD_SCRIPT_MODEL,
 }: {
 	prompt: string;
 	signal: AbortSignal;
 	outputSchema: object;
 	images?: ModelImage[];
-	model?: string | null;
 }) {
 	const dir = await mkdtemp(join(tmpdir(), "opencut-storyboard-"));
 	try {
@@ -265,7 +263,7 @@ async function runCodex({
 			"memories",
 		])
 			args.push("--disable", feature);
-		if (model) args.push("--model", model);
+		args.push("--model", codexModel);
 		for (const [i, image] of decodeImages(images).entries()) {
 			const path = join(dir, "frame-" + i + "." + image.ext);
 			await writeFile(path, image.bytes);

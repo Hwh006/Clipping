@@ -10,7 +10,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
-import type { AiRoute } from "../ai-settings-server";
+import { codexModel, type AiRoute } from "../ai-settings-server";
 import { runModel, toolEvidenceImage, type ModelImage } from "../model-server";
 
 const provider = "opencut-codex-cli";
@@ -56,7 +56,7 @@ export async function createCodexPiModel({ route, invoke = runModel, requireActi
 	invoke?: typeof runModel;
 	requireActiveTool?: boolean;
 }) {
-	const modelId = route.chatModel ?? "cli-default";
+	const modelId = codexModel;
 	const modelRuntime = await ModelRuntime.create({
 		credentials: new InMemoryCredentialStore(),
 		modelsPath: null,

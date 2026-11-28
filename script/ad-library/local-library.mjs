@@ -19,7 +19,7 @@ import { verifiedSelection } from "./verified-selection.mjs";
 import { shotSelections } from "./shot-selections.mjs";
 import { preprocessingSkill, legacySelectionPrompt, clipSelectionSkill, activateDialogueSkill } from "../../skills/registry.mjs";
 import { semanticSource, selectSemanticSegment } from "../../rust/ad-script/semantic-selection.mjs";
-import { aiRouteForRequest, deepseekCredential } from "../ad-runtime/ai-settings.mjs";
+import { aiRouteForRequest, deepseekCredential, resolveRunProfile } from "../ad-runtime/ai-settings.mjs";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
 const toolkit = resolve(
@@ -194,7 +194,7 @@ async function openLibrary() {
 	);
 	const catalog = openCatalog(home);
 	const media = createMediaService(catalog, {
-		preprocessingSkill, legacySelectionSkill: legacySelectionPrompt, outputKind: "clip_index",
+		preprocessingSkill, resolveRunProfile, legacySelectionSkill: legacySelectionPrompt, outputKind: "clip_index",
 		resolveDeepSeekKey: async (reference) => (await deepseekCredential(reference)).key,
 	});
 	const library = { id, path: join(home, "media") };
