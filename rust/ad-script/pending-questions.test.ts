@@ -47,6 +47,14 @@ describe("persisted workbench question ownership", () => {
 		expect(send(start(), "bad", "A 第 99 段跳过").results).toHaveLength(0);
 		expect(send(start(), "no", "不跳过").results).toHaveLength(0);
 	});
+	test("waiting for footage preserves a constrained question; a partial waiver cannot issue a skip", () => {
+		const q = { ...a, gap: { ...a.gap!, canSkip: false, impact: { duration: {kind: "exact" as const, seconds:10}, retainSubtitles:true as const } } };
+		const ledger = syncQuestions(undefined,[q]);
+		expect(send(ledger,"wait","先等补片").route.handled).toBe(false);
+		expect(send(ledger,"short","跳过这段").route.clarifications[0]).toContain("需先处理其影响");
+		expect(send(ledger,"partial","取消硬时长并跳过该段").route.clarifications[0]).toContain("逐项核对配音、字幕和时长");
+		expect(send(ledger,"full","省略本段字幕，取消时长要求，并跳过这段").results[0].dispatch).toBe(true);
+	});
 	test("postponing A explicitly asks B ahead of C, survives a reload and closes a stale revision", () => {
 		const r = send(syncQuestions(undefined, [a,c,b]), "defer", "A 先放着，先问 B");
 		expect(shown(r.ledger)).toBe("B");

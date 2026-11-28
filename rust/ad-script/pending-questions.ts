@@ -152,6 +152,10 @@ export function routeQuestions(ledger: QuestionLedger, messageId: string, projec
 	const approve = text.match(/^(.*?)(?:确认生成|确认制作)$/u);
 	const duration = text.match(/^(.*?)(?:取消时长限制并继续)$/u);
 	const special = available.find(q => q.id === focus && q.gap?.impact && explicitlyRelaxesGap(text, q.gap.impact));
+	const displayedImpact = available.find(q => q.id === focus)?.gap?.impact;
+	if (!special && displayedImpact && /(?:[，,、;；]|并且?|然后|同时)(?:请|确认|同意)?跳过(?:当前|这个|该|本|这)段/u.test(text)) {
+		return { handled: true, actions: [], clarifications: ["请在待处理的文案段下逐项核对配音、字幕和时长，确认展示的跳过范围，或继续等补片、改稿。"] };
+	}
 	const command = special ? "skip" : undo ? "undo-skip" : skip ? "skip" : defer ? "defer" : reopen ? "reopen" :
 		revise ? "revise" : retry ? "retry" : approve ? "approve" : duration ? "relax-duration" : undefined;
 	if (!command) return result;
@@ -188,7 +192,7 @@ export function routeQuestions(ledger: QuestionLedger, messageId: string, projec
 		const question = matches[0];
 		if (result.actions.some(a => a.questionId === question.id)) continue;
 		if (command === "skip" && question.gap?.impact && !special) {
-			result.clarifications.push(question.prompt);
+			result.clarifications.push(selectors.length > 1 ? question.prompt : "这段有关联配音、字幕或时长要求，需先处理其影响。");
 			continue;
 		}
 		let nextQuestionId: string | undefined;
