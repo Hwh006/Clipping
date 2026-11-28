@@ -2,7 +2,7 @@
 
 import { Button } from "../ui/button";
 import { useEffect, useRef, useState } from "react";
-import { useProjectTabs } from "@/editor/project-tabs";
+import { navigateProjectView, useProjectTabs } from "@/editor/project-tabs";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -45,13 +45,20 @@ export function EditorHeader() {
 		if (navigating) return;
 		setNavigating(true);
 		try {
-			await pendingRename.current;
-			await editor.project.prepareExit();
-			const id = existingId ?? await editor.project.createNewProject({
-				name: "新建项目",
-				activate: false,
+			await navigateProjectView({
+				preserveRunner: chatRunning,
+				push: router.push,
+				destination: async (separateView) => {
+					await pendingRename.current;
+					if (!separateView) await editor.project.prepareExit();
+					const id = existingId ?? await editor.project.createNewProject({ name: "新建项目", activate: false });
+					useProjectTabs.getState().open(id);
+					const chatId = useProjectTabs.getState().conversationId;
+					const params = separateView && chatId ? "?" + new URLSearchParams({ conversation: chatId }) : "";
+					return "/editor/" + encodeURIComponent(id) + params;
+				},
 			});
-			router.push(`/editor/${id}`);
+			if (chatRunning) setNavigating(false);
 		} catch (error) {
 			setNavigating(false);
 			toast.error(existingId ? "打开项目失败" : "新建项目失败", {
@@ -90,7 +97,7 @@ export function EditorHeader() {
 								type="button"
 								aria-label={`打开项目，${item.name}`}
 								title={item.name}
-								disabled={navigating || chatRunning}
+								disabled={navigating}
 								className="h-8 max-w-40 shrink-0 truncate rounded-sm px-2 text-xs text-muted-foreground hover:bg-accent"
 								onClick={() => void openProject(id)}
 							>
@@ -105,7 +112,7 @@ export function EditorHeader() {
 					className="size-7 shrink-0"
 					aria-label="新建项目"
 					title="新建项目"
-					disabled={navigating || chatRunning}
+					disabled={navigating}
 					onMouseDown={(event) => {
 						// Commit a name edit on click, after the pointer has finished hitting the plus.
 						if (document.activeElement?.hasAttribute("data-project-name"))
@@ -139,12 +146,21 @@ function EditorMenu() {
 		setIsExiting(true);
 
 		try {
-			await editor.project.prepareExit();
+			await navigateProjectView({
+				preserveRunner: useProjectTabs.getState().chatRunning,
+				push: router.push,
+				destination: async (separateView) => {
+					if (!separateView) {
+						await editor.project.prepareExit();
+						editor.project.closeProject();
+					}
+					return "/projects";
+				},
+			});
 		} catch (error) {
-			console.error("Failed to prepare project exit:", error);
+			toast.error(error instanceof Error ? error.message : "打开项目列表失败。");
 		} finally {
-			editor.project.closeProject();
-			router.push("/projects");
+			setIsExiting(false);
 		}
 	};
 

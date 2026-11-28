@@ -64,7 +64,7 @@ import {
 } from "../../../../../../rust/ad-script/intent-recognition";
 import { editorTurnOperation } from "@/lib/ad-runtime/host";
 import { useEditor } from "@/editor/use-editor";
-import { useProjectTabs } from "@/editor/project-tabs";
+import { navigateProjectView, useProjectTabs } from "@/editor/project-tabs";
 import { storageService } from "@/services/storage/service";
 import { fetchCatalog } from "./projection";
 import { loadTasks } from "./task-store";
@@ -312,14 +312,14 @@ function emptyChat(projectId: string): Chat {
 		messages: [],
 	};
 }
-async function reconcileWaitingCards(chat: Chat, projectId: string) {
+async function reconcileWaitingCards(chat: Chat) {
 	const corrections = new Map<string, { prior: ChatMessage; next: Partial<ChatMessage> }>();
 	for (const message of chat.messages) {
 		if (message.role !== "assistant" || !message.semanticWaiting || message.semanticCard ||
-			message.projectId !== projectId || !message.sourceMessageId) continue;
-		const run = await readSemanticRun({ projectId, operationId: message.sourceMessageId }).catch(() => undefined);
+			!chat.projectIds.includes(message.projectId) || !message.sourceMessageId) continue;
+		const run = await readSemanticRun({ projectId: message.projectId, operationId: message.sourceMessageId }).catch(() => undefined);
 		const waiting = run?.workbenchWait;
-		if (!run?.track || run.chatId !== chat.id || !waiting || run.track.verifiedVersion ||
+		if (!run?.track || run.projectId !== message.projectId || run.chatId !== chat.id || !waiting || run.track.verifiedVersion ||
 			(run.productionId && run.productionId !== message.productionId)) continue;
 		const next = { text: waiting.detail, semanticGap: run.track.gap, semanticWaiting: true,
 			semanticApproval: waiting.reason === "authorization", semanticDurationChoice: waiting.reason === "duration" };
@@ -486,7 +486,7 @@ function ProjectChat({
 	const pref = "opencut-ad-chat:" + projectId;
 	const refresh = useCallback(async () => {
 		const n = ++call.current;
-		const next = await Promise.all((await projectChats(projectId)).map((chat) => reconcileWaitingCards(chat, projectId)));
+		const next = await Promise.all((await projectChats(projectId)).map(reconcileWaitingCards));
 		if (alive.current && n === call.current) setChats(next);
 		return next;
 	}, [projectId]);
@@ -495,19 +495,27 @@ function ProjectChat({
 		let canceled = false;
 		const notify =
 			typeof BroadcastChannel !== "undefined"
-				? new BroadcastChannel(pref)
+				? new BroadcastChannel("opencut-ad-conversation-updates")
 				: null;
 		channel.current = notify;
 		if (notify)
-			notify.onmessage = () => {
+			notify.onmessage = ({ data }) => {
+				if (!Array.isArray(data) || !data.includes(projectId)) return;
 				void refresh().catch((e) => setError(String(e)));
 			};
 		void refresh()
 			.then((next) => {
 				if (canceled) return;
+				const requested = new URLSearchParams(location.search).get("conversation");
 				const last = getPreference(pref + ":active"),
 					chat =
-						next.find((c) => c.id === last) ?? next[0] ?? emptyChat(projectId);
+						next.find(c => c.id === requested) ?? next.find(c => c.id === last) ?? next[0] ?? emptyChat(projectId);
+				if (requested) {
+					setPreference({ key: pref + ":active", value: chat.id });
+					const url = new URL(location.href);
+					url.searchParams.delete("conversation");
+					history.replaceState(history.state, "", url);
+				}
 				setBlank(chat);
 				setActiveId(chat.id);
 				setLoaded(true);
@@ -526,6 +534,10 @@ function ProjectChat({
 	}, [pref, projectId, refresh]);
 	const current = chats.find((c) => c.id === activeId) ?? blank;
 	useEffect(() => {
+		useProjectTabs.setState({ conversationId: current?.id });
+		return () => { useProjectTabs.setState({ conversationId: undefined }); };
+	}, [current?.id]);
+	useEffect(() => {
 		if (!loaded || !current?.questionLedger) return;
 		for (const d of current.questionLedger.decisions) {
 			if (!["accepted","issued","unknown"].includes(d.status) || checkedDecisions.current.has(d.operationId)) continue;
@@ -536,12 +548,25 @@ function ProjectChat({
 
 	const latestTurnId = current?.messages.findLast((item) => item.role === "user")?.id;
 	const selectedId = current?.selectedProjectId ?? projectId;
-	async function openTaskProject({ chatId, targetId }: { chatId: string; targetId: string }) {
+	async function openTaskProject({ chatId, targetId, automatic = false, card }: {
+		chatId: string; targetId: string; automatic?: boolean; card?: SemanticCard;
+	}) {
 		try {
-			await editor.project.prepareExit();
-			useProjectTabs.getState().open(targetId);
-			setPreference({ key: "opencut-ad-chat:" + targetId + ":active", value: chatId });
-			router.push("/editor/" + encodeURIComponent(targetId));
+			await navigateProjectView({
+				preserveRunner: !automatic && controllers.current.size > 0,
+				push: router.push,
+				destination: async (separateView) => {
+					if (!separateView) await editor.project.prepareExit();
+					useProjectTabs.getState().open(targetId);
+					setPreference({ key: "opencut-ad-chat:" + targetId + ":active", value: chatId });
+					const params = new URLSearchParams({ conversation: chatId });
+					if (card) {
+						params.set("videoTask", card.taskId);
+						params.set("videoVersion", String(card.number));
+					}
+					return "/editor/" + encodeURIComponent(targetId) + "?" + params;
+				},
+			});
 		} catch (cause) {
 			if (alive.current) setError(cause instanceof Error ? cause.message : "无法打开任务所属项目。");
 		}
@@ -586,7 +611,7 @@ function ProjectChat({
 		edit: (c: Chat) => Chat;
 	}) => {
 		const updated = await changeChat({ chat, edit });
-		channel.current?.postMessage(chat.id);
+		channel.current?.postMessage(updated.projectIds);
 		if (alive.current) await refresh();
 		return updated;
 	};
@@ -809,7 +834,7 @@ function ProjectChat({
 					? { ...item, state: "done", text: summary } : item),
 			}) });
 			if (createdProject && createdProject !== projectId && !signal.aborted && controllers.current.size <= 1)
-				await openTaskProject({ chatId: saved.id, targetId: createdProject });
+				await openTaskProject({ chatId: saved.id, targetId: createdProject, automatic: true });
 		});
 	}
 
@@ -1408,6 +1433,7 @@ function ProjectChat({
 				targetId = allocation.projectId;
 				targetName = allocation.projectName;
 				videoId = allocation.videoId;
+				useProjectTabs.getState().open(targetId);
 				if (!available.some(p => p.id === targetId)) await refreshProjects();
 			}
 			const linkedProduction = chooseProduction({
@@ -1437,6 +1463,10 @@ function ProjectChat({
 				chat,
 				edit: (c) => ({
 					...c,
+					...(videoId && targetId ? {
+						projectIds: [...new Set([...c.projectIds, targetId])],
+						bindings: { ...c.bindings, [targetId]: c.bindings[targetId] ?? { projectId: targetId } },
+					} : {}),
 					...(productionId ? {
 						currentProductionId: productionId,
 						productions: {
@@ -1666,7 +1696,7 @@ function ProjectChat({
 			if (resumedTask?.queryTask && !dispatched)
 				await dispatchQueryTasks(updated, resumedTask.queryTask.parentId, signal);
 			if (!dispatched && (createdId || result.semanticQueued) && targetId !== projectId && controllers.current.size <= 1)
-				await openTaskProject({ chatId: chat.id, targetId });
+				await openTaskProject({ chatId: chat.id, targetId, automatic: true });
 		} catch (e) {
 			const stopped = signal.aborted;
 			const detail = stopped
@@ -2362,8 +2392,8 @@ function ProjectChat({
 										))}
 										{m.semanticCard && (
 											<button type="button" className="ad-chat-card" onClick={() => {
-												if (m.projectId === projectId) onOpenSemantic(m.semanticCard!);
-												else location.assign("/editor/" + encodeURIComponent(m.projectId) + "?videoTask=" + encodeURIComponent(m.semanticCard!.taskId) + "&videoVersion=" + m.semanticCard!.number);
+												if (m.projectId === projectId && !controllers.current.size) onOpenSemantic(m.semanticCard!);
+												else void openTaskProject({ chatId: current.id, targetId: m.projectId, card: m.semanticCard });
 											}}><Film /><span>查看视频 V{m.semanticCard.number}</span><ChevronRight /></button>
 										)}
 										{m.clips?.map((clip, i) => (

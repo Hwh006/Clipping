@@ -7,6 +7,11 @@ import { chromium, file, fingerprint, fixedSelection, origin, product, state } f
 const browser = await chromium.launch({ channel:"chrome", headless:true });
 const page = await browser.newPage();
 page.setDefaultTimeout(25_000);
+const switchViews = process.argv.includes("--views");
+const firstSearch = Promise.withResolvers(), continueSearch = Promise.withResolvers();
+const queryStarted = Promise.withResolvers(), continueQuery = Promise.withResolvers();
+const viewQuery = "查看项目乙的情况";
+let viewer, holdViewerRequest = false;
 const field = page.getByLabel("给剪辑 Agent 发消息");
 const lines = ["厨房剪刀开合。","展示绿色手柄。","对准鱼身鱼鳍。","刀口剪断鱼鳍。","处理厨房食材。","水下清洗剪刀。","取出剪刀刀套。","演示处理食材。"];
 const instruction = "做一条磁吸厨房剪刀的广告，文案：" + lines.join("");
@@ -19,19 +24,30 @@ const failed = Promise.withResolvers();
 void failed.promise.catch(() => {});
 const seen = { queries:[], turns:[], searches:[], receipts:[] };
 let a, b, checkpoint;
-const route = (path, fn) => page.route(path, async r => {
-	try { await fn(r); } catch (e) { failed.reject(e); await r.abort().catch(() => {}); }
+const route = (path, fn) => page.context().route(path, async r => {
+	try {
+		if (holdViewerRequest && r.request().method() === "POST" && r.request().frame().page() === viewer) {
+			holdViewerRequest = false;
+			queryStarted.resolve();
+			await continueQuery.promise;
+		}
+		await fn(r);
+	} catch (e) { failed.reject(e); await r.abort().catch(() => {}); }
 });
 const json = (r,value) => r.fulfill({json:value});
-await page.addInitScript(() => {
+await page.context().addInitScript(() => {
 	localStorage.setItem("hasSeenOnboarding","true");
 	localStorage.setItem("opencut-storage-persist-dismissed","true");
 });
-await page.routeWebSocket(/\/_next\/[^?]*hmr/, () => {});
+await page.context().routeWebSocket(/\/_next\/[^?]*hmr/, () => {});
 await route("**/api/ai-settings", r => json(r,r.request().method() === "POST" ? {token:"fixture"} :
 	{provider:"codex",revision:"fixture",chatModel:"fixture",mediaModel:"fixture",deepseekSource:null}));
-await route("**/api/ad-runtime/query-rewrite", r => {
+await route("**/api/ad-runtime/query-rewrite", async r => {
 	const data = r.request().postDataJSON(), q = data.query;
+
+	if (q.includes(viewQuery)) {
+		return json(r,{original_query:q,rewritten_query:q,need_clarification:true,clarification_question:"想查看项目乙的哪项信息？"});
+	}
 	if (q === clue || q.endsWith(resume)) {
 		checkpoint = data.business_context.pending_tasks.find(t => t.projectId === a);
 		assert.equal(checkpoint.segmentId,"segment-8"); assert.equal(checkpoint.written,7);
@@ -93,6 +109,10 @@ await route("**/api/ad-runtime/pi/segment",async r=>{
 	const {projectId,input}=r.request().postDataJSON();
 	assert.equal(projectId,a);
 	seen.searches.push(input);
+	if (switchViews && seen.searches.length === 1) {
+		firstSearch.resolve();
+		await continueSearch.promise;
+	}
 	if (input.segment.id !== "segment-8") return json(r, await fixedSelection(input,a,false,catalog));
 	const {segment}=input, goal=segment.targets[0];
 	assert.equal(goal.description,"呈现演示处理食材。");
@@ -175,13 +195,32 @@ async function create(name) {
 	await page.getByText("已创建项目「"+name+"」。").waitFor();
 	return new URL(page.url()).pathname.split("/").at(-1);
 }
+async function reached(marker, label) {
+	let timer;
+	try {
+		await Promise.race([marker.promise, new Promise((_, reject) => {
+			timer = setTimeout(() => reject(new Error("等待超时：" + label)), 30_000);
+		})]);
+	} finally { clearTimeout(timer); }
+}
 async function verify() {
 	await page.goto(origin+"/projects/chat",{waitUntil:"domcontentloaded"});
 	b=await create("项目乙");
 	await send("给磁吸厨房剪刀白柄写一段口播稿");
 	await page.locator('[data-role="assistant"]').filter({hasText:"乙稿开场"}).last().waitFor();
 	a=await create("项目甲"); await send(instruction);
+	if (switchViews) {
+		await reached(firstSearch, "第一段开始查片");
+		const opens = page.context().waitForEvent("page");
+		await page.getByRole("button",{name:"打开项目，项目乙"}).click();
+		viewer = await opens;
+		await viewer.waitForURL(url => url.pathname === "/editor/" + b);
+		await viewer.getByLabel("对话消息").getByText(instruction,{exact:true}).waitFor();
+		assert.equal(new URL(page.url()).pathname,"/editor/" + a);
+		continueSearch.resolve();
+	}
 	await page.locator('[data-role="assistant"]').filter({hasText:/制作已暂停，已写入 7 段/}).last().waitFor({timeout:90000});
+	if (viewer) await viewer.locator('[data-role="assistant"]').filter({hasText:/制作已暂停，已写入 7 段/}).last().waitFor();
 	const prior=await state(page,a);
 	assert.equal(prior.run.track.writes.length,7);
 	await send(clue);
@@ -220,12 +259,35 @@ async function verify() {
 	const valid=compound(edit("乙稿开场","乙稿新版"));await send(valid);
 	await page.locator('[data-role="assistant"]').filter({hasText:/1\. 已完成[\s\S]+2\. 已完成/}).last().waitFor();
 	const final=await state(page,a);
+	if (viewer) {
+		const otherField = viewer.getByLabel("给剪辑 Agent 发消息");
+		const card = viewer.locator('[data-project-id="'+a+'"]').getByRole("button",{name:"查看视频 V1"}).last();
+		await card.waitFor();
+		holdViewerRequest = true;
+		await otherField.fill(viewQuery); await otherField.press("Enter");
+		await reached(queryStarted, "查看乙项目开始执行");
+		const opens = viewer.context().waitForEvent("page");
+		await card.click();
+		const preview = await opens;
+		await preview.getByRole("dialog",{name:/视频 V1/}).waitFor();
+		assert.equal(new URL(preview.url()).pathname,"/editor/" + a);
+		assert.equal(new URL(preview.url()).searchParams.get("videoTask"),final.run.taskId);
+		assert.equal(new URL(viewer.url()).pathname,"/editor/" + b);
+		continueQuery.resolve();
+		for (const tab of [page,viewer,preview]) {
+			await tab.waitForFunction(query => {
+				const last = Array.from(document.querySelectorAll('[data-role="user"]')).findLast(row => row.textContent.trim() === query);
+				return last?.nextElementSibling?.getAttribute("data-state") === "done";
+			},viewQuery);
+		}
+		await preview.close(); await viewer.close();
+	}
 	assert.equal(final.versions.length,1);assert.equal(final.run.track.writes.length,8);
 	assert.deepEqual(final.run.track.writes.slice(0,7),prior.run.track.writes);
 	assert.deepEqual(final.scene.tracks.main.elements.slice(0,7),prior.scene.tracks.main.elements);
 	assert.equal(final.run.conversationTurns.at(-1).rawText,valid);
 	console.log(JSON.stringify({A:a,B:b,operation:final.run.operationId,task:final.run.taskId,
-		writtenBefore:7,writtenAfter:8,clueMessage:after.run.conversationTurns.at(-1).messageId,
+		separateProjectAndVersionViews:switchViews,writtenBefore:7,writtenAfter:8,clueMessage:after.run.conversationTurns.at(-1).messageId,
 		revision:after.run.prepared.segments[7].criteriaRevision,dependencyStates:[["failed","blocked"],["waiting","waiting"],["succeeded","succeeded"]],
 		videoRevision:final.versions[0].revision}));
 }
