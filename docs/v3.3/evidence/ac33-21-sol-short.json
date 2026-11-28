@@ -1,0 +1,152 @@
+{
+  "date": "2026-11-28",
+  "criteria": [
+    "AC33-05",
+    "AC33-06",
+    "AC33-21"
+  ],
+  "implementation": "acb5c66",
+  "workflow": "Native workbench chat, real local Sol CLI, isolated copy of the published footage library, native editor export and full MP4 decode.",
+  "beforeFix": {
+    "commit": "6387bcc",
+    "chatId": "d19df828-5475-47aa-9f97-7d2aaab68486",
+    "exportedVersions": 2,
+    "extraConfirmations": 2,
+    "remainingWaitAfterSave": "authorization on both",
+    "recordedOriginal": "scoped rewrite on both"
+  },
+  "chatId": "341cbbde-ed56-4f46-92c0-10b3c9d62d55",
+  "draftRequest": "给瑞士力康磁吸厨房剪刀写一版简短口播稿。请逐字采用这句文案：看看这把厨房剪刀。",
+  "productionRequest": "用刚才保存的文案 V1，给瑞士力康磁吸厨房剪刀制作两条独立视频。两条各用一个项目，采用同一份原稿，直接用素材库里现有实拍剪辑并分别保存。",
+  "sourceMessageId": "cbdb1816-1cc3-42bd-9aa1-424b2ab67384",
+  "draft": {
+    "text": "看看这把厨房剪刀。",
+    "taskId": "copy-51b08178-bdcb-449c-bddb-6d06c3f24dd7",
+    "projectId": "cdb69b35-e374-4f8d-9076-fe6cfaaec4d0",
+    "messageId": "51b08178-bdcb-449c-bddb-6d06c3f24dd7",
+    "revision": 1
+  },
+  "summary": "1. 已完成 · 新建项目 · 在宿主分配的一个独立项目中，使用已保存的文案 V1「看看这把厨房剪刀。」作为原稿，为瑞士力康磁吸厨房剪刀制作第一条独立视频；直接使用素材库中现有实拍素材剪辑并单独保存。\n2. 已完成 · 新建项目1 · 在宿主分配的另一个独立项目中，使用已保存的文案 V1「看看这把厨房剪刀。」作为原稿，为瑞士力康磁吸厨房剪刀制作第二条独立视频；直接使用素材库中现有实拍素材剪辑并单独保存。",
+  "userTurnCount": 2,
+  "projects": [
+    {
+      "projectName": "新建项目",
+      "projectId": "cdb69b35-e374-4f8d-9076-fe6cfaaec4d0",
+      "taskId": "semantic-3a52fd1d-a30c-48a0-95c3-cdb0dc5c8187:88c9ac54-f0d3-4756-bb35-566d81a38916",
+      "operationId": "3a52fd1d-a30c-48a0-95c3-cdb0dc5c8187",
+      "videoId": "b6bb02d3-cdb5-4dc0-840a-f4e3e5734cf0",
+      "sceneId": "3b38d26b-a449-4d3e-9b49-bca99781406f",
+      "sourceMessageId": "cbdb1816-1cc3-42bd-9aa1-424b2ab67384",
+      "adoptedMessageId": "51b08178-bdcb-449c-bddb-6d06c3f24dd7",
+      "adoptedRevision": 1,
+      "scopedRequest": "在宿主分配的一个独立项目中，使用已保存的文案 V1「看看这把厨房剪刀。」作为原稿，为瑞士力康磁吸厨房剪刀制作第一条独立视频；直接使用素材库中现有实拍素材剪辑并单独保存。",
+      "productionModel": "gpt-5.6-sol",
+      "footageModel": "gpt-5.6-sol",
+      "footageActions": [
+        "clip_search",
+        "get_frames",
+        "resolve"
+      ],
+      "coverage": "covered",
+      "tools": [
+        "manuscript_get",
+        "manuscript_adopt",
+        "analyze_manuscript",
+        "select_semantic_segment",
+        "timeline_get",
+        "timeline_write_segment",
+        "timeline_save",
+        "timeline_get"
+      ],
+      "writtenSegments": 1,
+      "version": 1,
+      "versionRevision": "b2cd938f",
+      "taskReceipt": "succeeded",
+      "pendingReason": null,
+      "clips": [
+        {
+          "original": "IMG_9920.MOV",
+          "sourceInSec": 4.501666666666667,
+          "sourceOutSec": 7.003333333333333,
+          "elementId": "69d7ec62-5520-489b-aa02-0aebd9ba44ac"
+        }
+      ],
+      "subtitles": [
+        "看看这把厨房剪刀。"
+      ],
+      "export": {
+        "localFile": "~/Movies/OpenCut验收/V3.3-Sol双视频-341cbbde-ed56-4f46-92c0-10b3c9d62d55/cdb69b35-e374-4f8d-9076-fe6cfaaec4d0-V1.mp4",
+        "durationSec": 2.577415,
+        "bytes": 1932924,
+        "sha256": "3b68304fef19c424a08b74d713d7bf21a880b9054377b75c3ddb258d3ba3f049",
+        "video": {
+          "codec_name": "h264",
+          "width": 1920,
+          "height": 1080,
+          "nb_frames": "150"
+        },
+        "fullDecode": "passed",
+        "frameInspectedAtSec": 0.6
+      }
+    },
+    {
+      "projectName": "新建项目1",
+      "projectId": "322b9473-f594-41d4-b9e0-11617a7f0801",
+      "taskId": "semantic-d90fbd4c-c4e3-4ed1-8b45-fe31439c3fda:88c9ac54-f0d3-4756-bb35-566d81a38916",
+      "operationId": "d90fbd4c-c4e3-4ed1-8b45-fe31439c3fda",
+      "videoId": "7db97064-c914-4677-9e97-99d1d98dfd4b",
+      "sceneId": "d82ecb1f-65c2-49d0-984f-19d8b256225d",
+      "sourceMessageId": "cbdb1816-1cc3-42bd-9aa1-424b2ab67384",
+      "adoptedMessageId": "51b08178-bdcb-449c-bddb-6d06c3f24dd7",
+      "adoptedRevision": 1,
+      "scopedRequest": "在宿主分配的另一个独立项目中，使用已保存的文案 V1「看看这把厨房剪刀。」作为原稿，为瑞士力康磁吸厨房剪刀制作第二条独立视频；直接使用素材库中现有实拍素材剪辑并单独保存。",
+      "productionModel": "gpt-5.6-sol",
+      "footageModel": "gpt-5.6-sol",
+      "footageActions": [
+        "clip_search",
+        "get_frames",
+        "resolve"
+      ],
+      "coverage": "covered",
+      "tools": [
+        "manuscript_adopt",
+        "analyze_manuscript",
+        "select_semantic_segment",
+        "timeline_get",
+        "timeline_write_segment",
+        "timeline_save",
+        "timeline_get"
+      ],
+      "writtenSegments": 1,
+      "version": 1,
+      "versionRevision": "f1c8c2f2",
+      "taskReceipt": "succeeded",
+      "pendingReason": null,
+      "clips": [
+        {
+          "original": "IMG_1886.MP4",
+          "sourceInSec": 0.2,
+          "sourceOutSec": 1.6,
+          "elementId": "1a9d1014-e155-4d2d-8746-f29c19c3077f"
+        }
+      ],
+      "subtitles": [
+        "看看这把厨房剪刀。"
+      ],
+      "export": {
+        "localFile": "~/Movies/OpenCut验收/V3.3-Sol双视频-341cbbde-ed56-4f46-92c0-10b3c9d62d55/322b9473-f594-41d4-b9e0-11617a7f0801-V1.mp4",
+        "durationSec": 1.486077,
+        "bytes": 890562,
+        "sha256": "ece549a8f8b6c439e8859adc9ec941d7859bd570f57432f75e2d9f67657e8e01",
+        "video": {
+          "codec_name": "h264",
+          "width": 1920,
+          "height": 1080,
+          "nb_frames": "42"
+        },
+        "fullDecode": "passed",
+        "frameInspectedAtSec": 0.6
+      }
+    }
+  ]
+}
