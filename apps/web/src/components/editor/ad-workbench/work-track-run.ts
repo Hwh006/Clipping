@@ -366,6 +366,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 	}
 	bindAiOperation({ signal, operationId });
 	const initialStage = stage();
+	const callsBeforeRun = track.calls?.length ?? 0;
 	const result = await runPiWorkbench({
 		kind: "production", context, initialStage, resuming, message: JSON.stringify({
 			userRequest: run.originalMessage ?? run.instruction, facts: facts(),
@@ -399,9 +400,10 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			return reply;
 		},
 	}).catch(async (error: unknown) => {
-		if (!outcome) throw error;
-		// The host may already have saved the waiting state before the Pi acknowledgement disconnects.
+		// Only recover an actual host receipt for this run and this owner.
+		if (!outcome && (track.calls?.length ?? 0) <= callsBeforeRun) throw error;
 		await verify();
+		if (!outcome) await wait("index-or-frames", "工作台已记录本轮工具结果，模型连接已中断。可继续制作并从当前工作轨续接。");
 		return undefined;
 	});
 	if (result?.type === "done" && result.trace) {

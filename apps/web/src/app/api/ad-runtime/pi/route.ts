@@ -24,14 +24,19 @@ type Pending = {
 	stage: string;
 	resolve: (reply: PiWorkbenchReply) => void;
 };
-const active = new Map<string, { context: PiWorkbenchCommand["context"]; abort: AbortController }>();
+type Sessions = {
+	active: Map<string, { context: PiWorkbenchCommand["context"]; abort: AbortController }>;
+	pending: Map<string, Pending>;
+};
+// POST and later PUT requests may load different revisions of a route in the same local server.
+const server = globalThis as typeof globalThis & { openCutPiWorkbenchSessions?: Sessions };
+const { active, pending } = server.openCutPiWorkbenchSessions ??= { active: new Map(), pending: new Map() };
 const allowedTransitions: Record<string, readonly string[]> = {
 	adopt: ["analyze"], analyze: ["search"], search: ["write", "decision"],
 	write: ["search", "save"], decision: ["search", "save"], save: ["verify"], verify: ["delivered"],
 	manuscript: ["analysis"], analysis: ["selection"], selection: ["assembly"],
 	assembly: ["selection", "generate"], generate: ["delivered"], adjustment: ["proposal"],
 };
-const pending = new Map<string, Pending>();
 
 function denied() {
 	return Response.json({ error: "仅支持本地工作台调用。" }, { status: 403 });

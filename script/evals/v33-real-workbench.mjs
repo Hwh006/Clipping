@@ -126,7 +126,9 @@ try {
 				button = "改稿后重查";
 				evidence.approvedEdit = edit;
 			} else {
-				assert.ok(run.waiting?.reason === "index-or-frames" || confirm, "时长等产品选择需用户明确补答");
+				const lastReceipt = run.tools?.at(-1);
+				const interruptedWrite = !run.waiting && lastReceipt?.status === "completed" && lastReceipt?.nextStage === "write";
+				assert.ok(run.waiting?.reason === "index-or-frames" || interruptedWrite || confirm, "时长等产品选择需用户明确补答");
 				evidence.confirmedGeneration = confirm;
 				button = confirm ? "确认生成" : "继续制作";
 			}
