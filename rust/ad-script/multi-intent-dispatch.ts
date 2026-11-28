@@ -1,5 +1,6 @@
 import { namedProjects } from "./conversation";
 import type { IntentPlan, IntentRelation, QueryIntentTask } from "./intent-recognition";
+import type { TaskCheckpoint } from "./query-rewrite";
 import { productionRequest } from "./production-request";
 import { projectReferencesInText, type ProjectReference } from "./project-references";
 import type { ProjectChoice } from "./project-requests";
@@ -39,7 +40,7 @@ function projectReferencesForTask(query: string, source: string, references: rea
 }
 
 const scopedAction = "(?:[\\s，,:：]|的|里|内|中|第|先|再|把|将|调整|改|换|替换|删|查|找|恢复|新建|重|剪|做|生成|制作|看|用|$)";
-const projectLead = /^(?:(?:请|麻烦|帮我|改完|完成后|然后|先|再|继续|恢复|修改|调整|改|对|为|给|把|将|用|在|打开|切换到|查询|查看|查)\s*)*/u;
+const projectLead = /^(?:(?:仅限|只限|只|仅|请|麻烦|帮我|改完|完成后|然后|先|再|继续|恢复|修改|调整|改|对|为|给|把|将|用|在|打开|切换到|查询|查看|查)\s*)*/u;
 const explicitProjectLead = new RegExp(projectLead.source +
 	"(?:@(?:项目|工程)|(?:项目|工程)\\s*(?:[A-Za-z0-9_-]+|[「『“\"][^」』”\"]+[」』”\"]|[^\\s，,。；;：:]+?)(?=" + scopedAction + "))", "u");
 
@@ -66,12 +67,13 @@ function usesProjectsFromReceipt(relation: IntentRelation) {
 	return relation.type === "depends_on" && /\bprojectId\b/u.test(relation.use_result ?? "");
 }
 
-export function planIntentDispatch({ plan, originalQuery, projectReferences, projects, currentProjectId }: {
+export function planIntentDispatch({ plan, originalQuery, projectReferences, projects, currentProjectId, checkpoints = [] }: {
 	plan: IntentPlan;
 	originalQuery: string;
 	projectReferences: readonly ProjectReference[];
 	projects: ProjectChoice[];
 	currentProjectId?: string;
+	checkpoints?: readonly TaskCheckpoint[];
 }): IntentDispatchTask[] {
 	const tasks = new Map(plan.tasks.map((task) => [task.query_task_id, task]));
 	const catalog = new Map(projects.map((project) => [project.id, project]));
@@ -105,14 +107,23 @@ export function planIntentDispatch({ plan, originalQuery, projectReferences, pro
 				return project ? [project] : [];
 			}) };
 		if (plan.relations.some((relation) => relation.type === "depends_on" && relation.to === taskId && usesProjectsFromReceipt(relation))) return result;
-		const fromSource = projectNames(task.user_request, projects);
-		const sourceInstruction = productionRequest(task.user_request).instruction.trim();
+		// A shared clue can produce several scoped continuations for the same verbatim phrase.
+		// Keep an explicit project qualifier from the full utterance when all tasks quote that phrase.
+		const source = task.continuation && plan.tasks.every(t => t.user_request === task.user_request) ? originalQuery : task.user_request;
+		const fromSource = projectNames(source, projects);
+		const sourceInstruction = productionRequest(source).instruction.trim();
 		if (!fromSource.length && explicitProjectLead.test(sourceInstruction) &&
 			!/^(?:(?:在|用|对|把|将|请|帮我)\s*)*(?:项目|工程)(?:里|内|中|第|的|改名|重命名)/u.test(sourceInstruction))
 			return { ...result, projectChoices: [] };
 		if (task.intent === "script_generate" && fromSource.length > 1) {
 			const named = projectNames(task.rewritten_request, fromSource);
 			if (named.length === 1) return { ...result, project: named[0] };
+		}
+		if (!fromSource.length && task.continuation) {
+			const ref = task.continuation;
+			const checkpoint = checkpoints.find(c => c.taskId === ref.taskId && c.operationId === ref.operationId);
+			const project = checkpoint && catalog.get(checkpoint.projectId);
+			if (project) return { ...result, project };
 		}
 		const candidates = fromSource.length ? fromSource : projectNames(task.rewritten_request, projects);
 		if ((task.intent === "project_delete" || task.intent === "project_rename") && !fromSource.length &&

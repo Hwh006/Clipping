@@ -730,8 +730,14 @@ function ProjectChat({
 					await update(row, { state: gate.state }, gate.reason + (gate.condition ? " " + gate.condition : ""));
 					return;
 				}
-				const checkpoint = task.continuation ? bindTaskContinuation(task, await conversationCheckpoints(snapshot, projects),
-					task.project && !task.implicitProject ? [task.project.id] : []) : undefined;
+				let checkpoint: ReturnType<typeof bindTaskContinuation>;
+				try {
+					if (task.continuation) checkpoint = bindTaskContinuation(task, await conversationCheckpoints(snapshot, projects),
+						task.project && !task.implicitProject ? [task.project.id] : []);
+				} catch (cause) {
+					await update(row, { state: "failed" }, cause instanceof Error ? cause.message : "未能核对这项制作任务。");
+					return;
+				}
 				const target = checkpoint?.projectId ?? gate.projectId ?? task.project?.id ?? snapshot.selectedProjectId;
 				if (task.unavailableProjectId || (gate.projectId && task.project && gate.projectId !== task.project.id)) {
 					await update(row, { state: "blocked" }, "任务绑定的项目已不可用或与前置回执不一致。");
@@ -1137,7 +1143,7 @@ function ProjectChat({
 			const plan = intentPlan(intentRecognition);
 			const scopedTasks = plan?.status === "recognized" && !dispatched && !choice && !chosenIntent && !resumedProjectIntent && !directReply
 				? planIntentDispatch({ plan, originalQuery, projectReferences: trustedProjects,
-					projects: available, currentProjectId: selectedId }) : undefined;
+					projects: available, currentProjectId: selectedId, checkpoints: queryContext.pending_tasks }) : undefined;
 			if (plan && scopedTasks && (scopedTasks.length > 1 || plan.relations.length || scopedTasks[0]?.continuation)) {
 				const items = scopedTasks.map((task): ChatMessage => {
 					const sourceId = crypto.randomUUID();

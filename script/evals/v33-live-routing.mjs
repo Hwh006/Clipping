@@ -22,6 +22,18 @@ const cases = [
 		assert.equal(c.taskId,"task-A"); assert.equal(c.action,"add_search_clue");
 		assert.deepEqual(new Set(c.terms),new Set(["剪鸡","剪鱼"]));
 	}},
+	...["找一些剪鸡、剪鱼的画面", "只在项目A找一些剪鸡、剪鱼的画面"].map((query, i) => ({
+		query, sharedClue:true, tasks:[checkpoint("A",8),checkpoint("B",3)], check(r) {
+			assert.deepEqual(r.tasks.map(t => t.continuation?.taskId).sort(), i ? ["task-A"] : ["task-A","task-B"]);
+			for (const task of r.tasks) {
+				const ref = task.continuation;
+				assert.equal(ref.action,"add_search_clue");
+				assert.equal(ref.operationId, "make-" + ref.taskId.slice(-1));
+				assert.equal(ref.targetId, "cut-" + ref.taskId.slice(-1));
+				assert.deepEqual(new Set(ref.terms),new Set(["剪鸡","剪鱼"]));
+			}
+		},
+	})),
 	{query:"继续", tasks:[checkpoint("A",8),checkpoint("B",3)], clarify:true},
 	{query:"只查询素材库里剪鸡的画面，不要继续制作", tasks:[checkpoint("A",8)], check(r) {
 		assert.equal(r.tasks[0].intent,"asset_query"); assert.ok(!r.tasks[0].continuation);
@@ -31,7 +43,7 @@ const cases = [
 	}},
 ];
 const results = [];
-for (const item of cases) {
+for (const item of cases.filter(c => !process.argv.includes("--shared-clue") || c.sharedClue)) {
 	const business_context = {pending_tasks:item.tasks, manuscripts:[{taskId:"copy-1",messageId:"draft-1",revision:1}]};
 	const rewrite = await post("query-rewrite",{query:item.query,conversation_history:[],business_context});
 	const intent = rewrite.need_clarification ? null : await post("intent",{original_query:item.query,rewritten_query:rewrite.rewritten_query,business_context});

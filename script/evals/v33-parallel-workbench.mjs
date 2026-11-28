@@ -205,7 +205,7 @@ async function exportSaved(project, version) {
 	return { path, seconds, bytes: Number(probe.format.size), revision: version.revision,
 		sha256: createHash("sha256").update(await readFile(path)).digest("hex"), fullDecodeSucceeded: true };
 }
-async function verify() {
+async function startVideos() {
 	await page.goto(origin + "/projects", { waitUntil: "domcontentloaded" });
 	await page.getByRole("button", { name: "创建第一个项目" }).click();
 	await page.waitForURL("**/editor/**");
@@ -213,6 +213,10 @@ async function verify() {
 	await send("给磁吸厨房剪刀白柄写一段口播稿");
 	await page.locator('[data-role="assistant"]').filter({ hasText: "文案 V1" }).last().waitFor();
 	await send(batch);
+	return [projectA, projectB];
+}
+async function verify() {
+	await startVideos();
 	const skip = page.getByRole("button", { name: "跳过该段画面和字幕，后续段前移" });
 	await skip.waitFor({ timeout: 90_000 });
 	const aState = await state(page, projectA);
@@ -279,7 +283,12 @@ async function verify() {
 	await writeFile(join(evidenceDir, "ac33-21.json"), JSON.stringify(evidence, null, 2) + "\n");
 	console.log(JSON.stringify({ evidenceDir, projects: evidence.projects.map(p => ({ projectId: p.projectId, taskId: p.taskId, ...p.video })) }));
 }
-try { await Promise.race([verify(), failure.promise]); }
+try {
+	const scenario = process.argv.includes("--shared-clue")
+		? (await import("./v33-shared-clue.mjs")).verifySharedClue({ page, route, json, send, chatFor, startVideos, evidenceDir, catalog })
+		: verify();
+	await Promise.race([scenario, failure.promise]);
+}
 catch (error) {
 	console.error("已收到的最后回执", calls.slice(-5), (await page.locator("body").innerText().catch(() => "")).slice(-2800));
 	throw error;
