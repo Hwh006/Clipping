@@ -49,7 +49,7 @@ await page.route("**/api/ad-runtime/intent", (r) => {
 			{query_task_id:"cut",intent:"script_generate",user_request:compoundCut,rewritten_request:compoundCut}],
 		execution_order:["draft","cut"],relations:[{type:"depends_on",from:"draft",to:"cut",condition:"稿件已保存",use_result:"manuscriptRef"}],
 		response_constraints:[],clarification_question:null}});
-	const intent = q.includes("剪成视频") ? "script_generate" : q.includes("改成") ? "copy_adjust" :
+	const intent = q === "新建一个项目" ? "project_create" : q.includes("剪成视频") ? "script_generate" : q.includes("改成") ? "copy_adjust" :
 		q.includes("写一段口播稿") ? "copy_generate" : q.includes("查一下") ? "asset_query" :
 		q.includes("改名") ? "project_rename" : q.includes("删除当前项目") ? "project_delete" : q.includes("删除素材") ? "asset_delete" : "fallback";
 	return r.fulfill({json:{status:"recognized",tasks:[{query_task_id:"q1",intent,user_request:q,rewritten_request:q}],
@@ -107,7 +107,45 @@ async function dbRecords() {
 		return [];
 	});
 }
-try {
+async function projectless() {
+	await page.goto(origin + "/projects");
+	await page.getByRole("link", {name:"AI 对话",exact:true}).click();
+	await field.waitFor();
+	await send(compoundDraft, /文案 V1/);
+	await send("把文案里的「剪肉轻松」改成「方便收纳」", /文案 V2/);
+	const draft = (await dbRecords()).find(r => r.chatId && r.revision === 2 && r.parentRevision === 1);
+	assert.ok(draft?.taskId);
+	assert.equal(draft.projectId, "");
+	assert.equal(draft.copy.text, "先看开合。\n方便收纳。");
+	assert.equal((await dbRecords()).find(r => r.chatId === draft.chatId && r.revision === 1).taskId, draft.taskId);
+	await page.reload({waitUntil:"domcontentloaded"});
+	await page.getByText(/文案 V2/).last().waitFor();
+	await send("新建一个项目", /已创建项目「新建项目1」/);
+	await page.waitForURL("**/editor/**");
+	const a = new URL(page.url()).pathname.split("/").at(-1);
+	const use = "用刚才那版文案剪成视频";
+	await field.fill(use); await field.press("Enter");
+	async function adopted(id) {
+		await page.locator('[data-role="assistant"]').filter({hasText:/制作 Agent 暂不可用/}).nth(id === a ? 0 : 1).waitFor();
+		const run = (await dbRecords()).find(row => row.projectId === id && row.operationId && row.manuscriptSource?.messageId === draft.messageId);
+		assert.ok(run, "production must persist its adopted source draft");
+		return run;
+	}
+	const first = await adopted(a);
+	await send("新建一个项目", /已创建项目「新建项目2」/);
+	await page.waitForURL(url => url.pathname.startsWith("/editor/") && !url.pathname.endsWith(a));
+	const b = new URL(page.url()).pathname.split("/").at(-1);
+	await field.fill(use); await field.press("Enter");
+	const second = await adopted(b);
+	assert.notEqual(first.taskId, second.taskId);
+	assert.deepEqual(first.manuscriptSource, second.manuscriptSource);
+	assert.equal(first.manuscriptSource.taskId, draft.taskId);
+	assert.equal(first.manuscriptSource.revision, 2);
+	console.log(JSON.stringify({chatId:draft.chatId, copyTask:draft.taskId, revision:2, A:a, B:b,
+		productionTasks:[first.taskId,second.taskId]}));
+}
+
+async function projectIntents() {
 	await page.goto(origin + "/projects",{waitUntil:"domcontentloaded"});
 	await page.getByRole("button",{name:"创建第一个项目"}).click();
 	await page.waitForURL("**/editor/**");
@@ -171,5 +209,9 @@ try {
 	assert.equal(succeeded[2].projectId,projectId);
 	rows.push({createdProject:succeeded[0].result.projectId,independentQuery:succeeded[2].projectId,failed:failed.map(t=>t.state)});
 	console.log(JSON.stringify({projectId,revision:revision.revision,manuscriptRef:revision.messageId,completed:rows}));
+}
+try {
+	if (process.argv.includes("--projectless")) await projectless();
+	else await projectIntents();
 } catch(error) { console.error((await page.locator("body").innerText()).slice(-4600));throw error; }
 finally { await browser.close(); }

@@ -45,6 +45,7 @@ export interface SemanticRevisionCheckpoint {
 }
 
 export interface SemanticRun {
+	manuscriptSource?: { taskId: string; projectId?: string; messageId: string; revision: number };
 	conversationTurns?: import("../../../../../../rust/ad-script/task-continuation").ContinuationTurn[];
 	manuscriptRef?: string;
 	track?: import("../../../../../../rust/ad-script/production-track").ProductionTrack;

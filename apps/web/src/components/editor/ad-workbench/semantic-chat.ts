@@ -15,7 +15,7 @@ import type { ChatTurn } from "./chat-sidebar";
 import { executeSemanticRun, isSemanticCreationEnabled, semanticCall } from "./semantic-run";
 import { semanticCreationClosed } from "../../../../../../rust/ad-script/semantic-availability";
 import { manuscriptDuration, manuscriptEditRange, manuscriptRevision, namesManuscript } from "../../../../../../rust/ad-script/manuscript-range";
-import { adoptManuscript, readManuscript, saveManuscript, type ManuscriptRecord } from "./manuscript-store";
+import { adoptManuscript, conversationManuscript, manuscriptSource, readManuscript, saveManuscript, type ManuscriptRecord } from "./manuscript-store";
 import { countSubtitleCharacters, type SemanticCopy } from "../../../../../../rust/ad-script/semantic-cut";
 import {
 	readSemanticManuscript,
@@ -86,14 +86,21 @@ export async function handleSemanticChat({
 	const requestedRevision = manuscriptRevision(pending?.query ?? parsed.instruction);
 	const latestDraft = await readManuscript(projectKey);
 	const linkedRef = pending?.manuscriptRef;
-	const chosenDraft = linkedRef ? await readManuscript(projectKey, `operation/${linkedRef}`) :
-		parsed.copy !== undefined ? undefined : requestedRevision !== undefined ? await readManuscript(projectKey, requestedRevision) :
-		(copyIntent === "copy_adjust" || adoptionOnly || namesManuscript(parsed.instruction)) ? latestDraft :
-			generate ? await readManuscript(projectKey, "adopted") : undefined;
+	let chosenDraft: ManuscriptRecord | undefined;
+	if (linkedRef) {
+		chosenDraft = await readManuscript(projectKey, `operation/${linkedRef}`) ?? await conversationManuscript(chatId, `operation/${linkedRef}`);
+	} else if (parsed.copy === undefined) {
+		if (requestedRevision !== undefined)
+			chosenDraft = await readManuscript(projectKey, requestedRevision) ?? await conversationManuscript(chatId, requestedRevision);
+		else if (namesManuscript(parsed.instruction))
+			chosenDraft = await conversationManuscript(chatId) ?? latestDraft;
+		else if (copyIntent === "copy_adjust" || adoptionOnly) chosenDraft = latestDraft;
+		else if (generate) chosenDraft = await readManuscript(projectKey, "adopted");
+	}
 	if (linkedRef && (!chosenDraft || requestedRevision !== undefined && requestedRevision !== chosenDraft.revision))
 		return { text: "无法在本项目和会话中核对前置稿件，请重新指定稿件。", businessState: "blocked" as const };
 	if (linkedRef && generate && chosenDraft) {
-		const adopted = await readManuscript(projectKey, "adopted");
+		const adopted = await readManuscript(chosenDraft, "adopted");
 		if (selectedSlot?.field === "manuscriptAdopt" && selectedSlot.id === "cancel")
 			return { text: "已保留稿件，本次制作已取消。", businessState: "skipped" as const };
 		if (adopted?.messageId !== linkedRef &&
@@ -299,6 +306,7 @@ export async function handleSemanticChat({
 			projectId: targetProjectId, chatId, messageId, revision, copy, request: instruction,
 			productId: scope.product?.id, skuId: scope.sku?.id,
 			parentRevision: optimizing && chosenDraft?.copy.text === original ? chosenDraft?.revision : undefined,
+			taskId: optimizing && chosenDraft && chosenDraft.copy.text === original ? manuscriptSource(chosenDraft).taskId : undefined,
 			sources: { productName: scope.product?.name, skuName: scope.sku?.name,
 				sellingPoints: scope.product?.sellingPoints, skuDescription: scope.sku?.description,
 				clips: catalog.clips.filter((clip) => usedClips.has(clip.id) && clip.skuId === scope.sku?.id)
@@ -327,7 +335,7 @@ export async function handleSemanticChat({
 		skuId: scope.sku.id,
 		instruction,
 		originalMessage: message,
-		...(chosenDraft && request.mode === "adopt" && request.copy.text === chosenDraft.copy.text && { manuscriptRef: chosenDraft.messageId }),
+		...(chosenDraft && request.mode === "adopt" && request.copy.text === chosenDraft.copy.text && { manuscriptRef: chosenDraft.messageId, manuscriptSource: manuscriptSource(chosenDraft) }),
 		request,
 		durationConstraint: readDurationConstraint(instruction),
 	});

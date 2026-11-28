@@ -183,6 +183,7 @@ function ProjectsHeader() {
 				</div>
 
 				<div className="flex items-center gap-3 md:gap-4">
+					<Button asChild variant="outline"><Link href="/projects/chat">AI 对话</Link></Button>
 					<SearchBar className="hidden md:block" />
 					<NewProjectButton />
 				</div>

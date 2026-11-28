@@ -94,12 +94,12 @@ const prepare = z.object({
 	excludedAssetIds: z.array(id).max(1000).optional(),
 });
 const topicManuscript = z.object({
-	action: z.literal("topic_manuscript"), projectId: id,
+	action: z.literal("topic_manuscript"), projectId: id.or(z.literal("")),
 	request: z.object({ mode: z.enum(["compose", "optimize"]), original: text, retain: z.array(text).max(100),
 		goal: text, request: text.optional(), targetSeconds: z.number().positive().optional(), range: range.optional(),
 		priorVisualNeeds: copyData.shape.visualNeeds }),
 });
-const manuscript = prepare.extend({ action: z.literal("manuscript") });
+const manuscript = prepare.extend({ action: z.literal("manuscript"), projectId: id.or(z.literal("")) });
 const analyze = prepare.omit({ request: true }).extend({
 	action: z.literal("analyze"),
 	copy: copyData.extend({ skuId: id, revision }),
