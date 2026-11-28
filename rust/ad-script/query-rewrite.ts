@@ -22,6 +22,7 @@ export interface TaskCheckpoint {
 
 export type QueryBusinessContext = {
 	pending_tasks?: TaskCheckpoint[];
+	manuscripts?: {taskId:string; messageId:string; revision:number; projectId?:string}[];
 	source_message_id?: string;
 	shown_question_id?: string;
 	project_references?: ProjectReference[];

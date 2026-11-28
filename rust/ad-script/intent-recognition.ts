@@ -22,7 +22,7 @@ export type QueryIntentTask = RecognizedIntent & {
 	query_task_id: string;
 	rewritten_request: string;
 	execution_constraints?: string[];
-	continuation?: { taskId: string; operationId: string; action: "resume" | "add_search_clue"; targetId?: string; terms?: string[] };
+	continuation?: { taskId: string; operationId: string; action: "resume" | "add_search_clue" | "adopt_draft"; manuscriptRef?: string; targetId?: string; terms?: string[] };
 };
 export type IntentRelation =
 	| { type: "ordered"; from: string; to: string }
@@ -73,7 +73,7 @@ export const intentOutputSchema = schemaObject({
 			rewritten_request: string,
 			execution_constraints: strings,
 			continuation: { anyOf: [{ type: "null" }, schemaObject({ taskId: string, operationId: string,
-				action: { type: "string", enum: ["resume", "add_search_clue"] }, targetId: optionalString, terms: strings })] },
+				action: { type: "string", enum: ["resume", "add_search_clue", "adopt_draft"] }, targetId: optionalString, manuscriptRef: optionalString, terms: strings })] },
 		}),
 	},
 	execution_order: strings,
@@ -180,10 +180,11 @@ export function parseIntentPlan(value: unknown, originalQuery: string): IntentPl
 		let continuation: QueryIntentTask["continuation"];
 		if (task.continuation != null) {
 			const ref = record(task.continuation);
-			if (!ref || task.intent !== "script_generate" || !hasOnlyKeys(ref, ["taskId", "operationId", "action", "targetId", "terms"]) ||
-				(ref.action !== "resume" && ref.action !== "add_search_clue")) invalid();
+			if (!ref || task.intent !== "script_generate" || !hasOnlyKeys(ref, ["taskId", "operationId", "action", "targetId", "terms", "manuscriptRef"]) ||
+				(ref.action !== "resume" && ref.action !== "add_search_clue" && ref.action !== "adopt_draft")) invalid();
 			continuation = { taskId: text(ref.taskId, 256), operationId: text(ref.operationId, 256), action: ref.action,
 				...(ref.targetId != null && { targetId: text(ref.targetId, 256) }),
+				...(ref.manuscriptRef != null && { manuscriptRef: text(ref.manuscriptRef,256) }),
 				...(ref.terms != null && { terms: textList(ref.terms, 100) }) };
 		}
 		return {
@@ -350,7 +351,7 @@ export const intentSystemPrompt = `# 角色与任务
 - 已核实的项目引用及待答上下文：{business_context}
 
 每条独立视频、各项目的查片或明确答复各占一个 tasks 项，可以同属一个 intent，也可共享原话片段。无依赖的跨项目制作或查片用 parallel。明确「改完 B 再继续 A」用 depends_on。多个项目各做一条时每项 rewritten_request 只写该项的目标项目。未指定项目时由宿主分配。
-若是继续已有制作或为其补查片线索，则归 script_generate，continuation 从 pending_tasks 逐字引用 taskId、operationId、可确认的 targetId，action 为 resume 或 add_search_clue。terms 填用户本轮原话中的简短可见线索，如 ["剪鸡","剪鱼"]，普通继续填 []。兼容多个已确定待办的线索可分别绑定。单说继续而对象不明时询问；明确只查询、另做新视频时 continuation 为 null，按其本轮意图承接。
+若是继续已有制作或为其补查片线索，则归 script_generate，continuation 从 pending_tasks 逐字引用 taskId、operationId、可确认的 targetId，action 为 resume 或 add_search_clue。terms 填用户本轮原话中的简短可见线索，如 ["剪鸡","剪鱼"]，普通继续填 []。兼容多个已确定待办的线索可分别绑定。明确要求在原任务换用一份新稿时选择 adopt_draft，manuscriptRef 引用 manuscripts 中可确定的原稿件 messageId。尚需先生成或保存稿件时拆成文案与采用两项，后者 depends_on 稿件写入读回的 manuscriptRef。其余动作 manuscriptRef 填 null。单说继续而对象不明时询问；明确只查询、另做新视频时 continuation 为 null，按其本轮意图承接。
 
 # 意图分类
 

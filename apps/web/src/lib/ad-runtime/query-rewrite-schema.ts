@@ -12,6 +12,7 @@ const task = project.extend({
 export const queryBusinessContextSchema = z.object({
 	source_message_id: z.string().optional(),
 	shown_question_id: z.string().optional(),
+	manuscripts: z.array(z.object({taskId:z.string(),messageId:z.string(),revision:z.number().int(),projectId:z.string().optional()})).optional(),
 	pending_tasks: z.array(project.extend({
 		taskId: z.string(), operationId: z.string(), messageId: z.string(), stage: z.string(), reason: z.string(),
 		copyRevision: z.number().int(), written: z.number().int(), segmentId: z.string().optional(),

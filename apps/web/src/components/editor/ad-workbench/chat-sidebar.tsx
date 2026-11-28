@@ -33,6 +33,8 @@ import { handleResourceIntent } from "./resource-intent";
 import type { QuestionAction, QuestionDecision, QuestionLedger } from "../../../../../../rust/ad-script/pending-questions";
 import { syncChatQuestions, currentChatQuestion, chatQuestionForMessage, captureQuestionMessage,
 	routeQuestionReply, acceptQuestionReply, claimChatDecision, settleChatDecision, readGapDecisionResult } from "./pending-questions";
+import { manuscriptSource, readManuscript, conversationManuscript } from "./manuscript-store";
+import type { AdoptTaskDraft } from "../../../../../../rust/ad-script/task-manuscript";
 import { conversationCheckpoints } from "./conversation-checkpoints";
 import { allocateVideoProject, createChatProject } from "./video-project";
 import { bindTaskContinuation, type ContinuationTurn } from "../../../../../../rust/ad-script/task-continuation";
@@ -247,6 +249,7 @@ export interface ChatSidebarProps {
 		gapDecision?: GapDecision;
 		continuation?: ContinuationTurn;
 		undoSkip?: UndoSkip;
+		adoptDraft?: AdoptTaskDraft;
 		chatId: string;
 		signal: AbortSignal;
 	}) => Promise<Reply | undefined>;
@@ -742,7 +745,17 @@ function ProjectChat({
 						await update(row, { state: "waiting" }, checkpoint.reason);
 						return;
 					}
-					const result = await recover({chat: snapshot, message: owner, explicit: true, dispatchParent: parentId,
+					let adoptDraft: AdoptTaskDraft | undefined;
+					if (task.continuation.action === "adopt_draft") {
+						const ref = gate.manuscriptRef ?? task.continuation.manuscriptRef;
+						const draft = ref && await conversationManuscript(snapshot.id, `operation/${ref}`);
+						if (!draft || (gate.manuscriptRef && task.continuation.manuscriptRef && gate.manuscriptRef !== task.continuation.manuscriptRef)) {
+							await update(row, {state:"waiting"}, "请指定本对话中已保存的稿件版本。");
+							return;
+						}
+						adoptDraft = {projectId:checkpoint.projectId, taskId:checkpoint.taskId,userMessageId:parentId,source:manuscriptSource(draft)};
+					}
+					const result = await recover({chat: snapshot, message: owner, explicit: true, dispatchParent: parentId, adoptDraft,
 						continuation: {checkpoint, action: task.continuation.action, terms: task.continuation.terms,
 							messageId: parentId, rawText: parent!.text, intent: task.intent} });
 					await update(row, result ? replyReceipt(result, task.intent) : {state:"waiting"}, result?.text ?? "原任务尚待核对。");
@@ -998,6 +1011,12 @@ function ProjectChat({
 					})),
 				];
 				const checkpoints = await conversationCheckpoints(chat, available);
+				const manuscriptRefs = [...new Set(chat.messages.flatMap(m => m.manuscriptRef ? [m.manuscriptRef] : []))];
+				const manuscripts = await Promise.all(manuscriptRefs.map(async ref => {
+					const row = chat.messages.find(m => m.manuscriptRef === ref)!;
+					const draft = await readManuscript({projectId:row.projectId,chatId:chat.id}, `operation/${ref}`);
+					return draft ? [manuscriptSource(draft)] : [];
+				}));
 				const rewriteInput: QueryRewriteInput = retryRewrite?.queryTurn?.input ?? {
 					query,
 					conversation_history: clarification?.input.conversation_history ?? recentQueryTurns(chat.messages),
@@ -1005,7 +1024,7 @@ function ProjectChat({
 						...clarification.input.business_context,
 						pending_question: { question: ambiguity!, field: clarifiedIntent ? "intent" : "query_rewrite" },
 					} : {
-						source_message_id: messageId, shown_question_id: shownQuestion?.id, pending_tasks: checkpoints,
+						source_message_id: messageId, manuscripts: manuscripts.flat(), shown_question_id: shownQuestion?.id, pending_tasks: checkpoints,
 						current_project: activeProject && {
 							projectId: activeProject.id, projectName: activeProject.name,
 							taskId: currentProduction?.taskId ?? chat.bindings[selectedId]?.draftId,
@@ -1766,10 +1785,10 @@ function ProjectChat({
 
 	async function recover({
 		chat,
-		message, explicit, approvalEventId, relaxDuration, gapDecision, sourceText, continuation, undoSkip, dispatchParent,
+		message, explicit, approvalEventId, relaxDuration, gapDecision, sourceText, continuation, undoSkip, adoptDraft, dispatchParent,
 	}: {
 		chat: Chat;
-		message: ChatMessage; explicit: boolean; approvalEventId?: string; relaxDuration?: boolean; gapDecision?: GapDecision; sourceText?: string; continuation?: ContinuationTurn; undoSkip?: UndoSkip; dispatchParent?: string;
+		message: ChatMessage; explicit: boolean; approvalEventId?: string; relaxDuration?: boolean; gapDecision?: GapDecision; sourceText?: string; continuation?: ContinuationTurn; undoSkip?: UndoSkip; adoptDraft?: AdoptTaskDraft; dispatchParent?: string;
 	}) {
 		const controlId = undoSkip ? undoSkip.userMessageId : message.id;
 		if (controllers.current.has(controlId) || !message.sourceMessageId) return;
@@ -1812,7 +1831,7 @@ function ProjectChat({
 				sourceProjectId: message.projectId,
 				reportStatus: (detail) => reportStatus(controlId, detail),
 				approvalEventId,
-				relaxDuration, gapDecision, continuation, undoSkip,
+				relaxDuration, gapDecision, continuation, undoSkip, adoptDraft,
 				chatId: chat.id,
 				signal: runner.signal,
 				});

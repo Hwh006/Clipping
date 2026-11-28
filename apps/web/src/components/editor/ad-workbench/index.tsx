@@ -3106,14 +3106,14 @@ export function AdWorkbench({
 			external: signal,
 		});
 	}
-	async function resumeConversation({ sourceId, sourceProjectId, chatId, signal, reportStatus, approvalEventId, relaxDuration, gapDecision, continuation, undoSkip }: Parameters<React.ComponentProps<typeof ChatSidebar>["onResume"]>[0]) {
+	async function resumeConversation({ sourceId, sourceProjectId, chatId, signal, reportStatus, approvalEventId, relaxDuration, gapDecision, continuation, undoSkip, adoptDraft }: Parameters<React.ComponentProps<typeof ChatSidebar>["onResume"]>[0]) {
 		const semantic = await readSemanticRun({ projectId: sourceProjectId, operationId: sourceId });
 		if (semantic) {
 			if (semantic.chatId !== chatId || (semantic.edit && sourceProjectId !== projectId)) throw Error("请在这个对话的目标项目中恢复文案直剪。");
 			return work({ label: "正在恢复文案直剪…", aiOperationId: sourceId, external: signal, parallel: !semantic.edit && Boolean(semantic.productionId),
 				fn: async (activeSignal) => {
 					const options = { run: semantic, editor, signal: activeSignal, status: reportStatus };
-					return semantic.edit ? await executeSemanticRevision(options) : await executeSemanticRun({ ...options, approvalEventId, relaxDuration, gapDecision, continuation, undoSkip, resuming: true });
+					return semantic.edit ? await executeSemanticRevision(options) : await executeSemanticRun({ ...options, approvalEventId, relaxDuration, gapDecision, continuation, undoSkip, adoptDraft, resuming: true });
 				} });
 		}
 		const checkpoint = await readDraftCheckpoint(sourceId);

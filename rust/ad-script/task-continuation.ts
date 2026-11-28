@@ -7,13 +7,15 @@ export type ContinuationTurn = {
 	rawText: string;
 	intent: string;
 	checkpoint: TaskCheckpoint;
-	action: "resume" | "add_search_clue" | "answer";
+	action: "resume" | "add_search_clue" | "adopt_draft" | "answer";
 	terms?: string[];
 };
 
 export function bindTaskContinuation(task: QueryIntentTask, checkpoints: TaskCheckpoint[], explicitProjectIds: string[]) {
 	const ref = task.continuation;
 	if (!ref) return;
+	if (/(?:只|仅)(?:想|要|需|用)?(?:查询?|看|找)(?:一下|些)?(?:素材|原片|画面)|(?:另做|另剪|新做|新剪)(?:一条|一个|一支)/u.test(task.user_request))
+		throw new Error("本轮明确指定了独立查询或新制作，请重新核对任务归属。");
 	const checkpoint = checkpoints.find(c => c.taskId === ref.taskId && c.operationId === ref.operationId);
 	if (!checkpoint || (explicitProjectIds.length && !explicitProjectIds.includes(checkpoint.projectId)) ||
 		(ref.targetId && checkpoint.targetId !== ref.targetId))
