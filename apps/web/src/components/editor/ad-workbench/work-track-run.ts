@@ -290,8 +290,18 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		}
 		status("正在写入画面和字幕并核对保存结果…");
 		const pending = track.pending;
-		const { receipt } = await writeWorkTrack({ binding, arrangement: pending.arrangement, operationId: pending.operationId,
-			previous: track.writes.at(-1), verify: checkWrite, signal, audioTracks: aligned?.audioTracks });
+		let written: Awaited<ReturnType<typeof writeWorkTrack>>;
+		try {
+			written = await writeWorkTrack({ binding, arrangement: pending.arrangement, operationId: pending.operationId,
+				previous: track.writes.at(-1), verify: checkWrite, signal, audioTracks: aligned?.audioTracks });
+		} catch (error) {
+			// The locked writer already checked the original operation and baseline before rejecting this pending cut.
+			if (!(error instanceof SemanticTimelineError) || error.code !== "DUPLICATE_PLAYBACK") throw error;
+			track.pending = undefined;
+			await persist();
+			return { action: "recheck", segmentId: segment.id, reason: error.message };
+		}
+		const { receipt } = written;
 		track.writes.push({ operationId: pending.operationId, segmentId: segment.id, revision: receipt.revision });
 		track.arrangement = pending.arrangement;
 		track.pending = undefined;

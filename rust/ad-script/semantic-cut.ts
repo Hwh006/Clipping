@@ -1,6 +1,6 @@
 import type { AdoptedCopy, CopyVisualNeed } from "./copy";
 import type { ChosenRange, SelectionFrame } from "./types";
-import { frameMatchesSourceWindow, framePlaybackRole, roughCutDurationIssue, sameOriginalSource, sourceWindowsOverlap } from "./semantic-window.mjs";
+import { frameMatchesSourceWindow, framePlaybackRole, roughCutDurationIssue, samePlaybackInterval, sameOriginalSource, sourceWindowsOverlap } from "./semantic-window.mjs";
 
 export const SEMANTIC_CUT_FORMAT = "semantic-cut-v1";
 
@@ -54,6 +54,8 @@ export interface VerifiedPicture {
 	reason: string;
 	targetIds: string[];
 	evidence: SelectionFrame[];
+	/** Each target keeps its own observation even when the timeline plays this cut once. */
+	targetEvidence?: { targetId: string; description: string; reason: string; evidence: SelectionFrame[] }[];
 }
 
 export type TargetCoverage = { targetId: string } & (
@@ -82,6 +84,7 @@ export interface SegmentSelection {
 		candidates: { assetId: string; publishedRunId: string; ranges: { rangeId: string; ranking?: unknown }[] }[];
 	}[];
 	frameRefs?: (SelectionFrame & { supplement?: boolean })[];
+	placementIssue?: NonNullable<ReturnType<typeof roughCutDurationIssue>>;
 	/** Last completely checked cut retained while a timing correction is still in progress. */
 	placementBaseline?: Pick<SegmentSelection, "pictures" | "coverage" | "pictureOffsets">;
 	projectId: string;
@@ -346,6 +349,13 @@ export function validateSegmentSelection(
 	if (seen.size !== targets.size) throw new Error("查片回执缺少目标状态。");
 }
 
+/** Compare only uncommitted segment writes. Saved versions keep their actual historical playback. */
+export function repeatedSegmentPicture(selection: SegmentSelection) {
+	if (selection.protocol !== "v3.3") return;
+	return selection.pictures.find((picture, index, all) =>
+		all.slice(0, index).some((prior) => samePlaybackInterval(prior.source, picture.source)));
+}
+
 /** Admission for a new rough cut, after validateSegmentSelection checks the receipt identity. */
 export function verifyRoughCutSegment(
 	segment: SemanticSegment, selection: SegmentSelection,
@@ -354,13 +364,17 @@ export function verifyRoughCutSegment(
 	const unfinished = selection.coverage.filter((item) => item.status === "pending" || item.status === "blocked");
 	if (unfinished.length) return { kind: "paused", targetIds: unfinished.map((item) => item.targetId),
 		detail: unfinished.map((item) => item.status === "blocked" ? item.detail : "尚未完成查证").join("；") };
+	const duplicate = repeatedSegmentPicture(selection);
+	if (duplicate) return { kind: "repair-duration", targetIds: duplicate.targetIds,
+		detail: `本段原片 ${duplicate.source.assetId} 的 [${duplicate.source.sourceIn}, ${duplicate.source.sourceOut}) 重复出现，请从目标检查点合并后核对时长。` };
 	const gaps = selection.coverage.filter((item) => item.status !== "covered" &&
 		segment.targets.some((target) => target.id === item.targetId && target.level === "must"));
-	if (gaps.length || !selection.pictures.length) return { kind: "waiting-user",
-		targetIds: gaps.length ? gaps.map((item) => item.targetId) : segment.targets.map((target) => target.id),
-		detail: gaps.map((item) => "detail" in item ? item.detail : item.targetId).join("；") || "该段没有可采用的画面。" };
 	const duration = selection.pictures.reduce((sum, p) => sum + (p.source.sourceOut - p.source.sourceIn), 0);
 	const issue = estimatedSeconds !== null && roughCutDurationIssue(duration, estimatedSeconds);
+	if (gaps.length || !selection.pictures.length) return { kind: "waiting-user",
+		targetIds: gaps.length ? gaps.map((item) => item.targetId) : segment.targets.map((target) => target.id),
+		detail: [gaps.map((item) => "detail" in item ? item.detail : item.targetId).join("；") || "该段没有可采用的画面。",
+			issue && issue.detail].filter(Boolean).join(" ") };
 	if (issue) return { kind: "repair-duration", targetIds: [...new Set(selection.pictures.flatMap(p => p.targetIds))], detail: issue.detail };
 	return { kind: "ready", targetIds: [], detail: "" };
 }

@@ -52,6 +52,7 @@ export class SemanticTimelineError extends Error {
 			| "NO_USABLE_FOOTAGE"
 			| "CAPTION_RANGE"
 			| "NARRATION_ALIGNMENT_REQUIRED"
+			| "DUPLICATE_PLAYBACK"
 			| "WINDOW_CONFLICT"
 			| "CUE_MISMATCH"
 			| "FOOTAGE_GAP"

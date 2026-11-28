@@ -28,6 +28,16 @@ export function framePlaybackRole(frame, source, durationSec) {
 	return frame.frameAtSec >= source.sourceIn && frame.frameAtSec < source.sourceOut ? "playback" : "reference";
 }
 
+// The native timeline stores .round(seconds * 120000), see crates/time/src/media_time.rs.
+export const playbackTick = (seconds) => Math.round(seconds * 120_000);
+
+export function samePlaybackInterval(left, right) {
+	return left.assetId === right.assetId && left.publishedRunId === right.publishedRunId &&
+		left.sourceFingerprint === right.sourceFingerprint &&
+		playbackTick(left.sourceIn) === playbackTick(right.sourceIn) &&
+		playbackTick(left.sourceOut) === playbackTick(right.sourceOut);
+}
+
 /** @param {SourceWindow} left @param {SourceWindow} right */
 export function sameOriginalSource(left, right) {
 	return left.assetId === right.assetId ||

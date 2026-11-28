@@ -835,3 +835,68 @@ test("V3.3 upper estimate accepts exactly 1ms with no extra model round and revi
 		assert.equal(result.selection.pictureOffsets[0].startSec, 0);
 	}
 });
+
+test("AC33-20 resumed targets share one playback interval and retain their own evidence and exact shortfall", async () => {
+	const asset = candidate("IMG_1886");
+	const catalog = publication([asset]);
+	const subject = { ...segment, targets: [target("sheath"), target("hang")] };
+	const estimate = 25 / 6;
+	const window = { startSec: 0, endSec: estimate, basis: "estimated" };
+	const cut = { ...pick(asset, [0, 1], 0), sourceIn: 0.5, sourceOut: 0.5 + 31 / 12 };
+	const partial = (picture, detail) => ({ action: "resolve", pictures: [picture], detail, outcome: "partial" });
+	const checkpoint = await replay33({ catalog, segment: subject, window, steps: [
+		searchWith("刀套"), read(asset, [0.6, 1.1]), searchWith("合刀"), searchWith("套住刀刃"),
+		partial(cut, "看不到刀刃入套的过程"),
+	], turnBudget: 5 });
+	assert.equal(checkpoint.selection.pictureOffsets[0].startSec, 0);
+	const resumed = await replay33({ catalog, segment: subject, window, prior: checkpoint.selection, steps: [
+		searchWith("挂回"), read(asset, [2.0, 2.9]), searchWith("松手"), searchWith("保持悬挂"),
+		partial({ ...cut, sourceOut: cut.sourceOut + 1e-10, startOffsetSec: null, evidenceIds: [2, 3], reason: "松手后仍悬挂" }, "无法辨认冰箱侧面"),
+	] });
+	assert.equal(resumed.contexts[0].activeTarget.id, "hang");
+	assert.equal(resumed.contexts[0].retainedPictures[0].startOffsetSec, 0);
+	assert.deepEqual(resumed.contexts[0].allowedActions, ["clip_search"]);
+	const { pictures, coverage, pictureOffsets, placementIssue } = resumed.selection;
+	assert.equal(pictures.length, 1);
+	assert.deepEqual(coverage.map((c) => [c.targetId, c.pictureIds, c.detail]), [
+		["sheath", [pictures[0].id], "看不到刀刃入套的过程"],
+		["hang", [pictures[0].id], "无法辨认冰箱侧面"],
+	]);
+	assert.deepEqual(pictures[0].targetEvidence.map((e) => [e.targetId, e.evidence.map((f) => f.frameAtSec)]),
+		[["sheath", [0.6, 1.1]], ["hang", [2, 2.9]]]);
+	assert.equal(pictures[0].targetEvidence[1].reason, "松手后仍悬挂");
+	assert.deepEqual(pictureOffsets, [{ pictureId: pictures[0].id, startSec: 0 }]);
+	assert.ok(Math.abs(placementIssue.durationSec - 31 / 12) < 1e-8);
+	assert.ok(Math.abs(placementIssue.underBySec - 19 / 12) < 1e-8);
+
+	// Old uncommitted checkpoints stored two picture IDs with automatic ordering.
+	const old = structuredClone(resumed.selection);
+	const second = { ...old.pictures[0], id: "old-second", targetIds: ["hang"] };
+	old.pictures[0].targetIds = ["sheath"];
+	old.pictures.push(second);
+	old.coverage[1].pictureIds = [second.id];
+	delete old.pictureOffsets;
+	const repaired = await replay33({ catalog, segment: subject, window, prior: old, steps: [] });
+	assert.equal(repaired.contexts.length, 0);
+	assert.equal(repaired.selection.pictures.length, 1);
+	assert.deepEqual(repaired.selection.coverage, coverage);
+});
+
+test("AC33-20 an explicit placement conflict returns both positions; another cut on the same original survives", async () => {
+	const asset = candidate("IMG_1886"), catalog = publication([asset]);
+	const subject = { ...segment, targets: [target("sheath"), target("hang")] };
+	const first = { ...pick(asset, [0, 1], 0), sourceIn: 0, sourceOut: 2 };
+	const second = { ...first, sourceIn: 2, sourceOut: 4, evidenceIds: [2, 3], startOffsetSec: 2 };
+	const resumed = await replay33({ catalog, segment: subject, steps: [
+		searchWith("刀套"), read(asset, [0.5, 1, 2.5, 3]), cover(first),
+		searchWith("悬挂"), cover(second, { ...first, startOffsetSec: 2 }), cover({ ...first, startOffsetSec: null }, second),
+	] });
+	assert.deepEqual(resumed.contexts[5].toolError, {
+		code: "PLACEMENT_CONFLICT", detail: resumed.contexts[5].feedback, assetId: asset.assetId,
+		sourceIn: 0, sourceOut: 2, acceptedOffsetSec: 0, proposedOffsetSec: 2,
+	});
+	assert.equal(resumed.contexts[5].retainedPictures.length, 1);
+	assert.deepEqual(resumed.selection.pictures.map(({ source, targetIds }) => [source.sourceIn, source.sourceOut, targetIds]),
+		[[0, 2, ["sheath", "hang"]], [2, 4, ["hang"]]]);
+	assert.deepEqual(resumed.selection.pictureOffsets.map((p) => p.startSec), [0, 2]);
+});

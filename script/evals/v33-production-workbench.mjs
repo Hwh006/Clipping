@@ -209,7 +209,18 @@ async function scenario(browser, mode) {
 		requests.push(input);
 		if (input.segment.id === findSegment(1)) assert.deepEqual(input.usedSources.map((s) => s.assetId), skipped && !skipLast ? [] : ["asset-segment-1"]);
 		const missing = firstAlreadyWritten ? !updated && input.segment.id === findSegment(1) : mode !== "lost-ack" && input.segment.text === initial[0];
-		return json(route, await fixedSelection(input, scoped, missing, catalog));
+		const result = await fixedSelection(input, scoped, missing, catalog);
+		if (mode === "lost-ack" && input.segment.id === findSegment(0)) {
+			const { pictures: [picture], coverage } = result.selection;
+			const second = input.segment.targets[1].id;
+			picture.targetIds.push(second);
+			picture.targetEvidence = picture.targetIds.map((targetId) => ({
+				targetId, description: picture.description, reason: "本目标的实帧确认", evidence: picture.evidence,
+			}));
+			coverage[1] = { targetId: second, status: "covered", pictureIds: [picture.id] };
+			result.selection.searches.push({ ...result.selection.searches[0], queryId: "shared-second-query", targetId: second });
+		}
+		return json(route, result);
 	});
 	await implement("**/api/ad-runtime/pi", async (route) => {
 		if (route.request().method() === "GET") return json(route, { enabled: true, productionEnabled: true });
@@ -266,7 +277,8 @@ async function scenario(browser, mode) {
 			await field.fill(instruction);
 			await page.getByRole("button", { name: "发送消息", exact: true }).click();
 			if (mode === "lost-ack") {
-				await page.getByText("夹具丢失首次写轨回执", { exact: false }).first().waitFor();
+				await page.getByRole("button", { name: "继续制作", exact: true }).waitFor();
+				assert.equal(mid.run.track.writes.length, 1);
 				await page.reload({ waitUntil: "domcontentloaded" });
 				await page.getByRole("button", { name: /^(恢复项目任务|继续制作)$/ }).first().click();
 			} else {
@@ -345,7 +357,14 @@ async function scenario(browser, mode) {
 			assert.deepEqual(v.snapshot.scene.tracks.audio,scene.tracks.audio);
 			assert.equal(v.arrangement.segments[0].timeline.basis,"audio-aligned");
 		}
-		if (mode === "lost-ack") assert.deepEqual(requests.map((i) => i.segment.id), active);
+		if (mode === "lost-ack") {
+			assert.deepEqual(requests.map((i) => i.segment.id), active);
+			const first = v.arrangement.segments[0].selection;
+			assert.deepEqual(first.coverage.map((item) => item.pictureIds), [[first.pictures[0].id], [first.pictures[0].id]]);
+			assert.equal(first.pictures[0].targetEvidence.length, 2);
+			assert.equal(v.segmentElements[0].pictures.length, 1);
+			assert.equal(v.segmentElements[0].pictures[0].elementId, mid.scene.tracks.main.elements[0].id);
+		}
 		if (supplemented) assert.ok(!calls.some(c => c.name === "task_segment_update"));
 		if (stale || supplemented) assert.deepEqual(requests.map((i) => i.segment.id), [findSegment(0), findSegment(1), findSegment(1)]);
 		return { mode, projectId, taskId: id.taskId, version: v.number, sceneId: v.sceneId, revision: v.revision,

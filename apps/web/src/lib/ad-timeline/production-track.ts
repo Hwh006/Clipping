@@ -4,8 +4,8 @@ import { buildDefaultScene } from "@/timeline/scenes";
 import type { SceneTracks, TextTrack } from "@/timeline/types";
 import { generateUUID } from "@/utils/id";
 import type { SemanticArrangement } from "../../../../../rust/ad-script/semantic-cut";
-import { validateSemanticArrangement } from "../../../../../rust/ad-script/semantic-cut";
-import { validateContinuousSemanticFootage, validateSemanticCuePlacement } from "../../../../../rust/ad-script/semantic-timeline";
+import { repeatedSegmentPicture, validateSemanticArrangement } from "../../../../../rust/ad-script/semantic-cut";
+import { SemanticTimelineError, validateContinuousSemanticFootage, validateSemanticCuePlacement } from "../../../../../rust/ad-script/semantic-timeline";
 import type { SegmentWrite } from "../../../../../rust/ad-script/production-track";
 import { timelineRevision } from "./receipt";
 import { buildSemanticPicture, buildSemanticSubtitle, importSemanticPicture } from "./semantic-elements";
@@ -71,6 +71,8 @@ export async function writeWorkTrack({
 		const settings = editor.project.getActive().settings;
 		if (!final) {
 			const segment = arrangement.segments.at(-1)!;
+			const duplicate = repeatedSegmentPicture(segment.selection);
+			if (duplicate) throw new SemanticTimelineError("DUPLICATE_PLAYBACK", `本段重复采用原片 ${duplicate.source.assetId} 的 [${duplicate.source.sourceIn}, ${duplicate.source.sourceOut})，请重新核对检查点后写入。`);
 			const pictures = [];
 			for (const [index, placement] of segment.pictures.entries()) {
 				const picture = segment.selection.pictures[index];

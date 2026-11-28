@@ -155,6 +155,7 @@ export async function drivePiSegment({ run, ready, signal, resources }: { run: D
 						finished = true;
 						return { status: "completed", nextStage: "resolved", value: {
 							coverage: event.result.selection.coverage,
+							...(event.result.selection.placementIssue && { placementIssue: event.result.selection.placementIssue }),
 							publishRevision: event.result.selection.publishRevision,
 							invalidated: event.result.invalidated,
 						} };
