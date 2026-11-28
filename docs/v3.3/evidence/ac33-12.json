@@ -110,6 +110,21 @@
         "operationId": "20c77a5d-7b7c-4748-beb2-0ad080e83306/segment/seg-4/1",
         "segmentId": "seg-4",
         "revision": "cad40f54"
+      },
+      {
+        "operationId": "20c77a5d-7b7c-4748-beb2-0ad080e83306/segment/seg-5/2",
+        "segmentId": "seg-5",
+        "revision": "a7fd815e"
+      },
+      {
+        "operationId": "20c77a5d-7b7c-4748-beb2-0ad080e83306/segment/seg-6/1",
+        "segmentId": "seg-6",
+        "revision": "3b4080cf"
+      },
+      {
+        "operationId": "20c77a5d-7b7c-4748-beb2-0ad080e83306/segment/seg-7/1",
+        "segmentId": "seg-7",
+        "revision": "d256ce91"
       }
     ],
     "sourceReceipts": [
@@ -224,6 +239,98 @@
             "end": 117
           }
         ]
+      },
+      {
+        "segmentId": "seg-5",
+        "sources": [
+          {
+            "assetId": "782118de-2230-44c1-92da-6a1c8c6cfcc4",
+            "sourceName": "IMG_5753.MP4",
+            "sourceIn": 3.513333333333333,
+            "sourceOut": 5.52,
+            "publishedRunId": "b9ba37f9-bf86-4a8b-869d-6c053745303b"
+          }
+        ],
+        "subtitleRanges": [
+          {
+            "start": 117,
+            "end": 128
+          }
+        ]
+      },
+      {
+        "segmentId": "seg-6",
+        "sources": [
+          {
+            "assetId": "c35f1e77-995d-4b7f-aae9-aa31fe5bf36d",
+            "sourceName": "IMG_3394 (2).MP4",
+            "sourceIn": 0.5,
+            "sourceOut": 2.0016666666666665,
+            "publishedRunId": "87ed0f56-fd92-44da-bfef-511317f6040a"
+          },
+          {
+            "assetId": "c35f1e77-995d-4b7f-aae9-aa31fe5bf36d",
+            "sourceName": "IMG_3394 (2).MP4",
+            "sourceIn": 2.0016666666666665,
+            "sourceOut": 6.821666666666666,
+            "publishedRunId": "87ed0f56-fd92-44da-bfef-511317f6040a"
+          }
+        ],
+        "subtitleRanges": [
+          {
+            "start": 128,
+            "end": 135
+          },
+          {
+            "start": 135,
+            "end": 142
+          },
+          {
+            "start": 142,
+            "end": 149
+          },
+          {
+            "start": 149,
+            "end": 158
+          }
+        ]
+      },
+      {
+        "segmentId": "seg-7",
+        "sources": [
+          {
+            "assetId": "b3459ea1-e4a2-44e3-9f2b-365ac93c48fc",
+            "sourceName": "IMG_5693.MP4",
+            "sourceIn": 0,
+            "sourceOut": 2,
+            "publishedRunId": "a2ae6327-ca3d-45b4-8335-41fe3dd5e453"
+          },
+          {
+            "assetId": "b3459ea1-e4a2-44e3-9f2b-365ac93c48fc",
+            "sourceName": "IMG_5693.MP4",
+            "sourceIn": 3.5,
+            "sourceOut": 5.985016666666667,
+            "publishedRunId": "a2ae6327-ca3d-45b4-8335-41fe3dd5e453"
+          }
+        ],
+        "subtitleRanges": [
+          {
+            "start": 158,
+            "end": 164
+          },
+          {
+            "start": 164,
+            "end": 171
+          },
+          {
+            "start": 171,
+            "end": 178
+          },
+          {
+            "start": 178,
+            "end": 186
+          }
+        ]
       }
     ],
     "thirdSegmentResume": {
@@ -234,19 +341,12 @@
     }
   },
   "latestCheck": {
-    "finished": "2026-11-28T06:25:44.304Z",
-    "exactOriginalRequest": true,
-    "exactRevisedManuscript": true,
-    "writtenSegments": 4,
+    "asOf": "2026-11-28T06:50:24.994Z",
+    "writtenSegments": 7,
     "versions": 0,
     "exported": false,
-    "waiting": {
-      "reason": "index-or-frames",
-      "detail": "已写入 4 段。第 5 段「用完挂回去，收纳方便。」查证暂停：Pi 查片未收到最终宿主回执（timeout）。。可从本目标继续。",
-      "segments": [
-        "seg-5"
-      ]
-    }
+    "stage": "search",
+    "nextSegment": "seg-8"
   },
   "fifthSegmentReview": {
     "finished": "complete",
@@ -299,5 +399,32 @@
       "userMessageId": "4f73d2fb-9269-4988-9efb-465f3e3fb243"
     }
   ],
-  "revisedManuscriptSha256": "dc30076c057560b7441dd5d463bd396ba57b4fda04452ad5edb946e8fa9e947f"
+  "revisedManuscriptSha256": "dc30076c057560b7441dd5d463bd396ba57b4fda04452ad5edb946e8fa9e947f",
+  "sixthSegmentTiming": {
+    "originalSource": "IMG_0056.MP4",
+    "sourceIn": 2.015,
+    "sourceOut": 6.848,
+    "minimumSec": 4.833333333333333,
+    "admittedAfterToleranceInRegression": true,
+    "recheckedInSameProject": true,
+    "finalSource": "IMG_3394 (2).MP4",
+    "finalDurationSec": 6.321666666666666
+  },
+  "modelTransition": {
+    "at": "2026-11-28T06:50:24.994Z",
+    "operationId": "20c77a5d-7b7c-4748-beb2-0ad080e83306",
+    "before": {
+      "provider": "codex",
+      "chatModel": "Codex CLI 默认",
+      "mediaModel": "gpt-5.6-luna"
+    },
+    "after": {
+      "provider": "codex",
+      "chatModel": "gpt-5.6-sol",
+      "mediaModel": "gpt-5.6-sol"
+    },
+    "writtenSegmentsBeforeSwitch": 7,
+    "lastRevisionBeforeSwitch": "d256ce91",
+    "savedVersionsBeforeSwitch": 0
+  }
 }

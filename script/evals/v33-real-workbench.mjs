@@ -86,6 +86,13 @@ async function records() {
 	}, { projectId: evidence.projectId, manuscript: copy });
 }
 try {
+	const settings = await page.request.get(origin + "/api/ai-settings").then((r) => r.json());
+	evidence.model = { provider: settings.provider, chatModel: settings.chatModel, mediaModel: settings.mediaModel };
+	const requestedModel = process.env.OPENCUT_V33_EXPECT_MODEL;
+	if (requestedModel) {
+		assert.equal(evidence.model.chatModel, requestedModel);
+		assert.equal(evidence.model.mediaModel, requestedModel);
+	}
 	await page.addInitScript(() => {
 		localStorage.setItem("hasSeenOnboarding", "true");
 		localStorage.setItem("opencut-storage-persist-dismissed", "true");
@@ -98,8 +105,6 @@ try {
 	await page.waitForURL("**/editor/**");
 	evidence.projectId = new URL(page.url()).pathname.split("/").at(-1);
 	const get = (path) => page.request.get(origin + path).then((r) => r.json());
-	const settings = await get("/api/ai-settings");
-	evidence.model = { provider: settings.provider, chatModel: settings.chatModel, mediaModel: settings.mediaModel };
 	const catalog = await get("/api/ad-library/catalog?projectId=" + evidence.projectId);
 	const product = catalog.products?.find((p) => p.name.includes("磁吸厨房剪刀"));
 	assert.ok(product, "验收项目未找到瑞士力康磁吸厨房剪刀档案");
@@ -115,20 +120,27 @@ try {
 		if (previous.versions.length) {
 			assert.equal(previous.versions.length, 1, "验收只续接此制作任务首次生成的版本");
 			evidence.reopenedVersion = previous.versions[0].revision;
-		} else {
+		} else if (!evidence.calls.some((entry) => entry.path === "/api/ad-runtime/pi")) {
 			const confirm = run.waiting?.reason === "authorization" && process.env.OPENCUT_V33_CONFIRM_GENERATION === "1";
 			const edit = approvedEdits[run.revisions?.length ?? 0];
 			let button;
 			if (run.gap) {
-				assert.ok(edit && run.gap.segmentId === edit.segmentId && run.waiting?.reason === "footage",
-					"此段缺片须用户明确补答");
-				await page.getByLabel("该段替换文案").fill(edit.text);
-				button = "改稿后重查";
-				evidence.approvedEdit = edit;
+				assert.equal(run.waiting?.reason, "footage");
+				if (edit && run.gap.segmentId === edit.segmentId) {
+					await page.getByLabel("该段替换文案").fill(edit.text);
+					button = "改稿后重查";
+					evidence.approvedEdit = edit;
+				} else {
+					assert.equal(run.gap.segmentId, process.env.OPENCUT_V33_RECHECK_SEGMENT, "该段需要用户补答或已指定的原素材重查");
+					await page.getByLabel("给剪辑 Agent 发消息").fill("继续查片");
+					button = "发送消息";
+					evidence.recheckedSegment = run.gap.segmentId;
+				}
 			} else {
 				const lastReceipt = run.tools?.at(-1);
-				const interruptedWrite = !run.waiting && lastReceipt?.status === "completed" && lastReceipt?.nextStage === "write";
-				assert.ok(run.waiting?.reason === "index-or-frames" || interruptedWrite || confirm, "时长等产品选择需用户明确补答");
+				const interrupted = !run.waiting && lastReceipt?.status === "completed" &&
+					["search", "write", "save", "verify"].includes(lastReceipt.nextStage);
+				assert.ok(run.waiting?.reason === "index-or-frames" || interrupted || confirm, "时长等产品选择需用户明确补答");
 				evidence.confirmedGeneration = confirm;
 				button = confirm ? "确认生成" : "继续制作";
 			}
