@@ -1,3 +1,4 @@
+import { adoptTaskManuscript } from "./task-manuscript";
 import { restoreSkippedCheckpoint, writeRestoredTrack } from "./skip-restoration";
 import { supplementTarget } from "../../../../../../rust/ad-script/task-continuation";
 import { bindAiOperation } from "@/lib/ad-runtime/ai-settings-client";
@@ -10,8 +11,8 @@ import { timelineRevision } from "@/lib/ad-timeline/receipt";
 import { productFactsKey } from "../../../../../../rust/ad-script/semantic-product.mjs";
 import { gapImpact, sameGapImpact, skipGapLabel } from "../../../../../../rust/ad-script/gap-impact";
 import { durationConflict } from "../../../../../../rust/ad-script/duration-constraint";
-import { workPublicationId, eligibleProductionTools, nextTrackSegment, validateGapDecision, type ProductionStage, type ProductionTrack } from "../../../../../../rust/ad-script/production-track";
-import { countSubtitleCharacters, usedSemanticSources, validateSegmentSelection, verifyRoughCutSegment, type SegmentSelection } from "../../../../../../rust/ad-script/semantic-cut";
+import { activeWorkChange, workPublicationId, eligibleProductionTools, nextTrackSegment, validateGapDecision, type ProductionStage, type ProductionTrack } from "../../../../../../rust/ad-script/production-track";
+import { countSubtitleCharacters, validateDistinctSemanticSources, usedSemanticSources, validateSegmentSelection, verifyRoughCutSegment, type SegmentSelection } from "../../../../../../rust/ad-script/semantic-cut";
 import { assembleSemanticTimeline, estimateSemanticSegmentSeconds, semanticTargetCueWindows, SemanticTimelineError, type SemanticCaptionPlan } from "../../../../../../rust/ad-script/semantic-timeline";
 import { requestsExistingNarration, requestsSemanticCutInstruction } from "../../../../../../rust/ad-script/semantic-request";
 import { api } from "../ad-library/client";
@@ -29,9 +30,15 @@ type Prepared = NonNullable<SemanticRun["prepared"]>;
 type TrackReply = { text: string; semanticWaiting?: boolean; semanticCard?: SemanticCard;
 	semanticGap?: NonNullable<ProductionTrack["gap"]>; semanticApproval?: boolean; semanticDurationChoice?: boolean };
 
-export async function executeWorkTrack({ run, editor, signal: parentSignal, status, attempt, gapDecision, continuation, undoSkip }: RunOptions): Promise<TrackReply> {
+export async function executeWorkTrack({ run, editor, signal: parentSignal, status, attempt, gapDecision, continuation, undoSkip, adoptDraft }: RunOptions): Promise<TrackReply> {
 	if (!attempt || !run.productionId) throw new Error("制作缺少可核实的任务和执行身份。");
 	const signal = AbortSignal.any([parentSignal, AbortSignal.timeout(piProductionTimeoutMs)]);
+	if (adoptDraft) {
+		const cp = continuation?.checkpoint;
+		if (cp && (cp.operationId !== run.operationId || cp.copyRevision !== run.copyRevision) && run.track?.latestChangeId !== adoptDraft.userMessageId)
+			throw new Error("制作任务已采用其他修订，请核对要替换的稿件版本。");
+		await adoptTaskManuscript(run, adoptDraft, editor, attempt, signal);
+	}
 	if (undoSkip) await restoreSkippedCheckpoint(run, undoSkip, editor, attempt);
 	const { projectId, sceneId, taskId, operationId, skuId, productId, productionId } = run;
 	const finalOperationId = workPublicationId(run);
@@ -40,7 +47,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 	const persist = () => saveSemanticRun(run, attempt);
 	const resuming = Boolean(run.track);
 	const track = run.track ??= { writes: [], skips: [] };
-	const correction = track.skipRestorations?.at(-1);
+	const correction = activeWorkChange(track);
 	const workRevision = () => (correction?.forkPending ? correction.baseline?.revision : track.writes.at(-1)?.revision) ?? "empty";
 	const context = { projectId, conversationId: run.chatId, productionId, taskId, runId: operationId,
 		sequence: attempt.sequence, ownerId: attempt.ownerId };
@@ -54,7 +61,13 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		if (!run.manuscript) return "adopt";
 		if (!run.prepared) return "analyze";
 		if (!current()) return "save";
-		if (track.pending || (selection() && admissionFor(current()!, selection()!).kind === "ready")) return "write";
+		if (track.pending) return "write";
+		const picked = selection();
+		if (picked && admissionFor(current()!, picked).kind === "ready") {
+			try { validateDistinctSemanticSources([...(track.arrangement?.segments.map(s => s.selection) ?? []), picked]); }
+			catch { return "search"; }
+			return "write";
+		}
 		return "search";
 	};
 	const facts = () => ({ taskId, projectId, sceneId, manuscriptRef: run.manuscriptRef ?? operationId,
@@ -62,7 +75,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		selection: selection() && { coverage: selection()!.coverage, sources: selection()!.pictures.map((p) => p.source),
 			queries: selection()!.searches?.map(({ queryId, targetId }) => ({ queryId, targetId })) },
 		workRevision: workRevision(), written: track.writes, skipped: track.skips,
-		pendingOperation: track.pending?.operationId, confirmedDecision: track.decision, version: track.verifiedVersion });
+		adoptedManuscript: run.manuscriptSource, pendingOperation: track.pending?.operationId, confirmedDecision: track.decision, version: track.verifiedVersion });
 	let outcome: TrackReply | undefined;
 	const wait = async (reason: NonNullable<SemanticRun["workbenchWait"]>["reason"], detail: string) => {
 		const segment = current();
@@ -72,7 +85,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			semanticApproval: reason === "authorization", semanticDurationChoice: reason === "duration" };
 		return detail;
 	};
-	if (continuation && !undoSkip && !run.conversationTurns?.some(turn => turn.messageId === continuation.messageId)) {
+	if (continuation && !adoptDraft && !undoSkip && !run.conversationTurns?.some(turn => turn.messageId === continuation.messageId)) {
 		const cp = continuation.checkpoint;
 		if (cp.taskId !== taskId || cp.projectId !== projectId || cp.operationId !== operationId || cp.copyRevision !== run.copyRevision ||
 			cp.segmentId !== current()?.id || cp.criteriaRevision !== current()?.criteriaRevision)

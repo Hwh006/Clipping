@@ -30,21 +30,38 @@ export interface SegmentWrite {
 	revision: string;
 }
 
-export interface SkipRestoration extends UndoSkip {
-	priorSkip?: ProductionTrack["skips"][number];
+interface WorkChange {
+	userMessageId: string;
 	baselineVersion: number;
-	/** The prior native scene stays playable until the replacement has verified footage. */
 	baseline?: { sceneId: string; revision: string; operationId: string };
 	forkPending?: boolean;
+	baselineArrangement?: SemanticArrangement;
 }
-
+export interface SkipRestoration extends UndoSkip, WorkChange { priorSkip?: ProductionTrack["skips"][number] }
+export interface ManuscriptAdoption extends WorkChange {
+	source: import("./task-manuscript").DraftReference;
+	previousSource?: import("./task-manuscript").DraftReference;
+	previousRevision: number;
+	copyRevision: number;
+	affected: string[];
+	retainedWrites: SegmentWrite[];
+	supersededWrites: SegmentWrite[];
+	supersededSkips: ProductionTrack["skips"];
+}
+export function activeWorkChange(track?: ProductionTrack): WorkChange | undefined {
+	return track?.manuscriptAdoptions?.find(row => row.userMessageId === track.latestChangeId) ?? track?.skipRestorations?.at(-1);
+}
 export function workPublicationId(run: { operationId: string; track?: ProductionTrack }) {
-	const correction = run.track?.skipRestorations?.at(-1);
-	return correction ? `${run.operationId}/restore/${correction.userMessageId}` : run.operationId;
+	const correction = activeWorkChange(run.track);
+	if (!correction) return run.operationId;
+	const kind = run.track?.manuscriptAdoptions?.some(row => row.userMessageId === correction.userMessageId) ? "manuscript" : "restore";
+	return `${run.operationId}/${kind}/${correction.userMessageId}`;
 }
 
 export interface ProductionTrack {
 	skipRestorations?: SkipRestoration[];
+	manuscriptAdoptions?: ManuscriptAdoption[];
+	latestChangeId?: string;
 	writes: SegmentWrite[];
 	skips: (GapReference & { userMessageId: string; reason: string; impact?: GapImpact })[];
 	arrangement?: SemanticArrangement;

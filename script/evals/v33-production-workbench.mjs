@@ -138,10 +138,14 @@ async function scenario(browser, mode) {
 	const skipLast = mode === "constrained-last";
 	const constrained = mode === "constrained-skip" || skipLast;
 	const restoring = mode === "restore-skip";
+	const adopting = mode === "adopt-draft";
+	const newCopy = initial[0] + "用完挂回墙上。";
+	const adoptMessage = "原制作任务改为采用刚保存的新整稿，继续制作。";
+	let draftRef;
 	const skipped = mode === "skip" || restoring || constrained;
 	const instruction = "做一条磁吸厨房剪刀的广告，" + (constrained ? "沿用已有配音，保留全部字幕，硬性时长固定为 10 秒，" : "") + "文案：" + initial.join("");
 	const stale = mode === "republish" || mode === "product-change";
-	const firstAlreadyWritten = stale || skipLast || supplemented;
+	const firstAlreadyWritten = stale || skipLast || supplemented || adopting;
 	const catalog = { publishRevision: "catalog", productFacts: { skuId: "sku", skuRevision: 1 } };
 	let updated = false;
 	const implement = (url, handler) => page.route(url, async (route) => {
@@ -156,13 +160,20 @@ async function scenario(browser, mode) {
 	await implement("**/api/ai-settings", (route) => json(route, route.request().method() === "POST" ? { token: "fixture" } :
 		{ provider: "deepseek", revision: "fixture", chatModel: "fixture", mediaModel: "fixture", deepseekSource: "saved" }));
 	await implement("**/api/ad-runtime/query-rewrite", (route) => {
-		const q = route.request().postDataJSON().query;
+		const input = route.request().postDataJSON();
+		const q = input.query;
+		if (q === adoptMessage) draftRef = input.business_context.manuscripts?.at(-1)?.messageId;
 		return json(route, { original_query: q, rewritten_query: q, need_clarification: false, clarification_question: null });
 	});
-	await implement("**/api/ad-runtime/intent", (route) => json(route, {
-		status: "recognized", tasks: [{ query_task_id: "q1", intent: "script_generate", user_request: instruction, rewritten_request: instruction }],
-		execution_order: ["q1"], relations: [], response_constraints: [], clarification_question: null,
-	}));
+	await implement("**/api/ad-runtime/intent", (route) => {
+		const q = route.request().postDataJSON().original_query;
+		const task = { query_task_id: "q1", intent: adopting && q.startsWith("文案：") ? "fallback" : "script_generate",user_request:q,rewritten_request:q };
+		if (adopting && q === adoptMessage) {
+			assert.ok(draftRef);
+			task.continuation = {taskId:id.taskId,operationId:id.runId,action:"adopt_draft",manuscriptRef:draftRef};
+		}
+		return json(route,{status:"recognized",tasks:[task],execution_order:["q1"],relations:[],response_constraints:[],clarification_question:null});
+	});
 	await implement("**/api/ad-library/**", (route) => {
 		const name = new URL(route.request().url()).pathname.split("/").at(-1);
 		if (name === "catalog") return json(route, { products: [product], clips: [] });
@@ -255,7 +266,7 @@ async function scenario(browser, mode) {
 		const reads = mode === "lost-ack" ? readFirst : readProduct;
 		const begin = [["timeline_save", "adopt", "invalid"], ["manuscript_adopt", "adopt"], ["analyze_manuscript", "analyze"], ...reads];
 		const steps = !resume && firstAlreadyWritten ? [...begin, search, write, [...search, "waiting"]] : !resume ? [...begin, mode === "lost-ack" ? search : [...search, "waiting"], ...(mode === "lost-ack" ? [write] : [])] :
-			(supplemented || restoring && updated) ? [search, write, ...finish] : mode === "lost-ack" ? [...readProduct, search, write, ...finish] : skipLast ? [["task_segment_update", "decision"], ...finish] :
+			(supplemented || adopting || restoring && updated) ? [search, write, ...finish] : mode === "lost-ack" ? [...readProduct, search, write, ...finish] : skipLast ? [["task_segment_update", "decision"], ...finish] :
 			[["task_segment_update", "decision"], ...(mode === "revise" ? [search, write] : []), search, write, ...finish];
 		assert.equal(data.initialStage, steps[0][1]);
 		const token = randomUUID();
@@ -275,6 +286,7 @@ async function scenario(browser, mode) {
 			await page.waitForURL("**/editor/**"); projectId = new URL(page.url()).pathname.split("/").at(-1);
 			if (constrained) await seedNarration(page, projectId);
 			const field = page.getByLabel("给剪辑 Agent 发消息");
+			if (adopting) { await field.fill("文案：" + newCopy); await field.press("Enter"); await page.getByText(/文案 V1 已保存/).waitFor(); }
 			await field.fill(instruction);
 			await page.getByRole("button", { name: "发送消息", exact: true }).click();
 			if (mode === "lost-ack") {
@@ -316,7 +328,8 @@ async function scenario(browser, mode) {
 					assert.equal(stillWaiting.run.track.skips.length,0);
 				}
 				await page.reload({ waitUntil: "domcontentloaded" });
-				if (supplemented) await page.getByRole("button",{name:"已补素材，重新查片"}).click();
+				if (adopting) { updated = true; await field.fill(adoptMessage); await field.press("Enter"); }
+				else if (supplemented) await page.getByRole("button",{name:"已补素材，重新查片"}).click();
 				else if (mode === "constrained-skip") {
 					await field.fill("省略本段配音和字幕，取消时长要求，并跳过这段"); await field.press("Enter");
 				} else if (skipped || mode === "republish") await skip.click();
@@ -332,7 +345,7 @@ async function scenario(browser, mode) {
 		})()]);
 		const { run, versions: [v], scene } = generated;
 		assert.equal(generated.versions.length, 1); assert.equal(v.number, 1);
-		assert.equal(v.arrangement.copy.text, (mode === "revise" ? replacement : initial[0]) + initial[1]);
+		assert.equal(v.arrangement.copy.text, adopting ? newCopy : (mode === "revise" ? replacement : initial[0]) + initial[1]);
 		const active = skipped ? [findSegment(skipLast ? 0 : 1)] : [findSegment(0), findSegment(1)];
 		assert.deepEqual(run.track.writes.map((w) => w.segmentId), active);
 		assert.equal(new Set(run.track.writes.map((w) => w.operationId)).size, active.length);
@@ -343,7 +356,7 @@ async function scenario(browser, mode) {
 		const subtitles = scene.tracks.overlay.find((t) => t.name === "广告字幕").elements;
 		assert.equal(subtitles.length, active.length);
 		assert.equal(v.arrangement.segments[0].timeline.startSec, 0);
-		assert.deepEqual(v.arrangement.segments.map((s) => s.text), skipped ? [initial[skipLast ? 0 : 1]] : [mode === "revise" ? replacement : initial[0], initial[1]]);
+		assert.deepEqual(v.arrangement.segments.map((s) => s.text), adopting ? [initial[0],newCopy.slice(initial[0].length)] : skipped ? [initial[skipLast ? 0 : 1]] : [mode === "revise" ? replacement : initial[0], initial[1]]);
 		assert.equal(run.track.skips.length, Number(skipped));
 		assert.equal(run.track.revisions?.length ?? 0, Number(mode === "revise"));
 		if (constrained) {
@@ -365,6 +378,13 @@ async function scenario(browser, mode) {
 			assert.equal(first.pictures[0].targetEvidence.length, 2);
 			assert.equal(v.segmentElements[0].pictures.length, 1);
 			assert.equal(v.segmentElements[0].pictures[0].elementId, mid.scene.tracks.main.elements[0].id);
+		}
+		if (adopting) {
+			const change = run.track.manuscriptAdoptions[0];
+			assert.equal(change.source.messageId,draftRef); assert.equal(change.source.revision,1); assert.ok(change.source.taskId);
+			assert.deepEqual(change.retainedWrites,[mid.run.track.writes[0]]); assert.deepEqual(change.affected,[findSegment(1)]);
+			assert.equal(v.segmentElements[0].pictures[0].elementId,mid.scene.tracks.main.elements[0].id);
+			assert.deepEqual(requests.map(r => r.segment.text),[...initial,newCopy.slice(initial[0].length)]);
 		}
 		if (restoring) {
 			updated = true;

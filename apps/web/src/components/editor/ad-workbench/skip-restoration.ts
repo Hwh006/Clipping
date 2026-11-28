@@ -5,6 +5,7 @@ import { readSemanticTimeline } from "@/lib/ad-timeline/semantic";
 import type { SceneTracks } from "@/timeline/types";
 import type { SemanticArrangement } from "../../../../../../rust/ad-script/semantic-cut";
 import {
+	activeWorkChange,
 	workPublicationId,
 	type UndoSkip,
 } from "../../../../../../rust/ad-script/production-track";
@@ -16,6 +17,143 @@ import {
 	type SemanticRun,
 } from "./semantic-ledger";
 import type { PiExecutionAttempt } from "./pi-recovery";
+
+export async function readChangeBaseline(
+	run: SemanticRun,
+	editor: EditorCore,
+	attempt: PiExecutionAttempt,
+) {
+	const track = run.track!;
+	const publicationId = workPublicationId(run);
+	const live = await readWorkTrack({
+		editor,
+		projectId: run.projectId,
+		sceneId: run.sceneId,
+	});
+	const previousChange = activeWorkChange(track);
+	// A later draft may replace a provisional correction before its first native write.
+	if (!live && previousChange?.forkPending && previousChange.baseline) {
+		const base = previousChange.baseline;
+		const sourceArrangement =
+			previousChange.baselineArrangement ?? track.arrangement;
+		const scene = await readWorkTrack({
+			editor,
+			projectId: run.projectId,
+			sceneId: base.sceneId,
+		});
+		const latest = await readLatestSemanticVersion(run);
+		if (
+			!scene ||
+			!sourceArrangement ||
+			(latest?.number ?? 0) !== previousChange.baselineVersion ||
+			readSemanticTimeline({
+				scene,
+				arrangement: sourceArrangement,
+				operationId: base.operationId,
+			}).revision !== base.revision
+		)
+			throw new Error("原工作轨基线已变化，请核对当前版本和待办。");
+		track.pending = undefined;
+		return {
+			saved: undefined,
+			latest,
+			baseline: base,
+			baseSceneId: base.sceneId,
+			inheritedFork: true,
+			sourceArrangement,
+		};
+	}
+	const marker = live?.tracks.main.adSemanticGeneration;
+	if (track.pending) {
+		const pending = track.pending;
+		if (live && marker?.operationId === pending.operationId) {
+			const receipt = readSemanticTimeline({
+				scene: live,
+				arrangement: pending.arrangement,
+				operationId: pending.operationId,
+			});
+			track.writes.push({
+				operationId: pending.operationId,
+				segmentId: pending.segmentId,
+				revision: receipt.revision,
+			});
+			track.arrangement = pending.arrangement;
+			if (previousChange) previousChange.forkPending = false;
+		} else if (marker?.operationId !== track.writes.at(-1)?.operationId)
+			throw new Error("原写入的结果尚未查明，请先按原操作核对工作轨。");
+		track.pending = undefined;
+	}
+	// A final native write may have completed before its version receipt reached the conversation.
+	if (
+		track.finalizing &&
+		live &&
+		marker?.operationId === publicationId &&
+		run.arrangement &&
+		!(await readSemanticPublication({ ...run, operationId: publicationId }))
+	) {
+		const receipt = readSemanticTimeline({
+			scene: live,
+			arrangement: run.arrangement,
+			operationId: publicationId,
+		});
+		await publishSemanticVersion({
+			run: { ...run, operationId: publicationId, arrangement: run.arrangement },
+			snapshot: { scene: live, settings: marker.settings },
+			revision: receipt.revision,
+			segmentElements: receipt.segmentElements,
+			attempt,
+		});
+	}
+	const saved = await readSemanticPublication({
+		...run,
+		operationId: publicationId,
+	});
+	const latest = await readLatestSemanticVersion(run);
+	if (
+		latest &&
+		!saved &&
+		latest.sceneId !== activeWorkChange(track)?.baseline?.sceneId
+	)
+		throw new Error("本任务已有其他制作结果，请先核对当前交付版本。");
+	if (saved && latest) track.arrangement = latest.arrangement;
+	const baseSceneId = saved && latest ? latest.sceneId : run.sceneId;
+	const sourceScene =
+		baseSceneId === run.sceneId
+			? live
+			: await readWorkTrack({
+					editor,
+					projectId: run.projectId,
+					sceneId: baseSceneId,
+				});
+	const sourceOperation =
+		saved && latest ? latest.operationId : track.writes.at(-1)?.operationId;
+	const sourceRevision =
+		saved && latest ? latest.revision : track.writes.at(-1)?.revision;
+	let baseline;
+	if (sourceScene && sourceOperation && sourceRevision && track.arrangement) {
+		const receipt = readSemanticTimeline({
+			scene: sourceScene,
+			arrangement: track.arrangement,
+			operationId: sourceOperation,
+		});
+		if (receipt.revision !== sourceRevision)
+			throw new Error("当前时间轴已有手动修改，请核对要恢复的段与现有元素。");
+		baseline = {
+			sceneId: baseSceneId,
+			revision: receipt.revision,
+			operationId: sourceOperation,
+		};
+	} else if (sourceScene || sourceOperation || sourceRevision)
+		throw new Error("当前工作轨与原操作回执不一致，请先恢复原操作核对结果。");
+	return {
+		saved,
+		latest,
+		baseline,
+		baseSceneId,
+		inheritedFork: false,
+		sourceArrangement: track.arrangement,
+	};
+}
 
 export async function restoreSkippedCheckpoint(
 	run: SemanticRun,
@@ -63,63 +201,14 @@ export async function restoreSkippedCheckpoint(
 		throw new Error(
 			"原跳过未在此段的工作轨中读回，请打开该任务的最近一次选择。",
 		);
-	const publicationId = workPublicationId(run);
-	const live = await readWorkTrack({
-		editor,
-		projectId: run.projectId,
-		sceneId: run.sceneId,
-	});
-	const marker = live?.tracks.main.adSemanticGeneration;
-	if (track.pending) {
-		const pending = track.pending;
-		if (live && marker?.operationId === pending.operationId) {
-			const receipt = readSemanticTimeline({
-				scene: live,
-				arrangement: pending.arrangement,
-				operationId: pending.operationId,
-			});
-			track.writes.push({
-				operationId: pending.operationId,
-				segmentId: pending.segmentId,
-				revision: receipt.revision,
-			});
-			track.arrangement = pending.arrangement;
-		} else if (marker?.operationId !== track.writes.at(-1)?.operationId)
-			throw new Error("原写入的结果尚未查明，请先按原操作核对工作轨。");
-		track.pending = undefined;
-	}
-	// A final native write may have completed before its version receipt reached the conversation.
-	if (
-		track.finalizing &&
-		live &&
-		marker?.operationId === publicationId &&
-		run.arrangement &&
-		!(await readSemanticPublication({ ...run, operationId: publicationId }))
-	) {
-		const receipt = readSemanticTimeline({
-			scene: live,
-			arrangement: run.arrangement,
-			operationId: publicationId,
-		});
-		await publishSemanticVersion({
-			run: { ...run, operationId: publicationId, arrangement: run.arrangement },
-			snapshot: { scene: live, settings: marker.settings },
-			revision: receipt.revision,
-			segmentElements: receipt.segmentElements,
-			attempt,
-		});
-	}
-	const saved = await readSemanticPublication({
-		...run,
-		operationId: publicationId,
-	});
-	const latest = await readLatestSemanticVersion(run);
-	if (
-		latest &&
-		!saved &&
-		latest.sceneId !== track.skipRestorations?.at(-1)?.baseline?.sceneId
-	)
-		throw new Error("本任务已有其他制作结果，请先核对当前交付版本。");
+	const {
+		saved,
+		latest,
+		baseline,
+		baseSceneId,
+		inheritedFork,
+		sourceArrangement,
+	} = await readChangeBaseline(run, editor, attempt);
 	if (
 		latest &&
 		saved &&
@@ -130,44 +219,16 @@ export async function restoreSkippedCheckpoint(
 		throw new Error(
 			"当前版本已改稿或恢复了该段，请在最新版本中指定要保留的文案和画面。",
 		);
-	if (saved && latest) track.arrangement = latest.arrangement;
-	const baseSceneId = saved && latest ? latest.sceneId : run.sceneId;
-	const sourceScene =
-		baseSceneId === run.sceneId
-			? live
-			: await readWorkTrack({
-					editor,
-					projectId: run.projectId,
-					sceneId: baseSceneId,
-				});
-	const sourceOperation =
-		saved && latest ? latest.operationId : track.writes.at(-1)?.operationId;
-	const sourceRevision =
-		saved && latest ? latest.revision : track.writes.at(-1)?.revision;
-	let baseline;
-	if (sourceScene && sourceOperation && sourceRevision && track.arrangement) {
-		const receipt = readSemanticTimeline({
-			scene: sourceScene,
-			arrangement: track.arrangement,
-			operationId: sourceOperation,
-		});
-		if (receipt.revision !== sourceRevision)
-			throw new Error("当前时间轴已有手动修改，请核对要恢复的段与现有元素。");
-		baseline = {
-			sceneId: baseSceneId,
-			revision: receipt.revision,
-			operationId: sourceOperation,
-		};
-	} else if (sourceScene || sourceOperation || sourceRevision)
-		throw new Error("当前工作轨与原操作回执不一致，请先恢复原操作核对结果。");
 	// A retracted choice reopens only its scoped segment. Earlier/later footage receipts remain evidence.
 	const fork = Boolean(
 		baseline &&
 		(saved ||
+			inheritedFork ||
 			prepared.segments
 				.slice(prepared.segments.indexOf(segment) + 1)
 				.some((s) => track.writes.some((w) => w.segmentId === s.id))),
 	);
+	track.latestChangeId = request.userMessageId;
 	track.skipRestorations = [
 		...(track.skipRestorations ?? []),
 		{
@@ -176,6 +237,7 @@ export async function restoreSkippedCheckpoint(
 			baselineVersion: latest?.number ?? 0,
 			baseline,
 			forkPending: fork,
+			baselineArrangement: inheritedFork ? sourceArrangement : undefined,
 		},
 	];
 	if (fork) {
@@ -214,9 +276,9 @@ export async function writeRestoredTrack(
 	signal: AbortSignal,
 	audioTracks?: SceneTracks["audio"],
 ) {
-	const correction = run.track!.skipRestorations!.at(-1)!;
+	const correction = activeWorkChange(run.track)!;
 	const base = correction.baseline!;
-	const before = run.track!.arrangement!;
+	const before = correction.baselineArrangement ?? run.track!.arrangement!;
 	return navigator.locks.request(
 		"opencut-work-track:" + run.projectId,
 		{ signal },

@@ -46,6 +46,7 @@ import { workPublicationId, type UndoSkip } from "../../../../../../rust/ad-scri
 
 export type RunOptions = {
 	undoSkip?: UndoSkip;
+	adoptDraft?: import("../../../../../../rust/ad-script/task-manuscript").AdoptTaskDraft;
 	run: SemanticRun;
 	editor: EditorCore;
 	signal: AbortSignal;
@@ -59,11 +60,17 @@ export type RunOptions = {
 };
 export async function executeSemanticRun(options: RunOptions) {
 	const { run } = options;
+	const change = options.undoSkip ?? options.adoptDraft;
+	const earlier = change && (options.undoSkip ? run.track?.skipRestorations : run.track?.manuscriptAdoptions)?.find(row => row.userMessageId === change.userMessageId);
+	if (earlier && run.track?.latestChangeId && earlier.userMessageId !== run.track.latestChangeId) {
+		const result = await readSemanticPublication({...run, operationId: `${run.operationId}/${options.undoSkip ? "restore" : "manuscript"}/${earlier.userMessageId}`});
+		return result ? delivered({projectId:run.projectId,card:result}) : {text:"已核对此次变更记录，制作任务随后已采用更新的决定。", semanticTaskId:run.taskId};
+	}
 	const saved = await readSemanticPublication({ ...run, operationId: workPublicationId(run) });
-	if (saved && (!options.undoSkip || run.track?.skipRestorations?.at(-1)?.userMessageId === options.undoSkip.userMessageId)) return delivered({ projectId: run.projectId, card: saved });
+	if (saved && (!options.undoSkip || run.track?.latestChangeId === options.undoSkip.userMessageId) && (!options.adoptDraft || run.track?.latestChangeId === options.adoptDraft.userMessageId)) return delivered({ projectId: run.projectId, card: saved });
 	const attempt = run.productionId ? await claimPiAttempt({
 		projectId: run.projectId, productionId: run.productionId, runId: run.operationId,
-		ownerId: crypto.randomUUID(), mode: options.undoSkip ? "correct" : options.resuming ? "resume" : "start",
+		ownerId: crypto.randomUUID(), mode: options.undoSkip || options.adoptDraft ? "correct" : options.resuming ? "resume" : "start",
 	}) : undefined;
 	try {
 		const outcome = await EditorCore.withProject(options.editor, run.projectId, (editor) =>
@@ -83,7 +90,7 @@ export async function executeSemanticRun(options: RunOptions) {
 async function executeAdmittedSemanticRun(options: RunOptions) {
 	const { run, signal, approvalEventId, relaxDuration, attempt } = options;
 	const card = await readSemanticPublication({ ...run, operationId: workPublicationId(run) });
-	if (card && !options.undoSkip) return delivered({ projectId: run.projectId, card });
+	if (card && !options.undoSkip && !options.adoptDraft) return delivered({ projectId: run.projectId, card });
 	if (relaxDuration) {
 		if (run.workbenchWait?.reason !== "duration")
 			throw new Error("当前任务没有等待确认的时长取舍。");
@@ -99,7 +106,7 @@ async function executeAdmittedSemanticRun(options: RunOptions) {
 		};
 		await saveSemanticRun(run, attempt);
 	}
-	if (run.productionId && (run.track || (!run.executor && !run.arrangement && !run.prepared)))
+	if (run.productionId && (options.adoptDraft || run.track || (!run.executor && !run.arrangement && !run.prepared)))
 		return executeWorkTrack(options);
 	if (run.productionId && run.executor !== "semantic") {
 		const outcome = await runPiProduction({
