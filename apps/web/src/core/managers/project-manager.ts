@@ -39,6 +39,7 @@ export interface MigrationState {
 
 export class ProjectManager {
 	private active: TProject | null = null;
+	private backgroundBaseline?: string;
 	private savedProjects: TProjectMetadata[] = [];
 	private isLoading = true;
 	private isInitialized = false;
@@ -194,6 +195,12 @@ export class ProjectManager {
 		}
 	}
 
+	bindBackgroundProject(project: TProject): void {
+		this.active = project;
+		this.backgroundBaseline = project.metadata.updatedAt.toISOString();
+		this.isLoading = false;
+	}
+
 	async saveCurrentProject({ throwOnError = false }: { throwOnError?: boolean } = {}): Promise<void> {
 		if (!this.active) return;
 
@@ -210,7 +217,8 @@ export class ProjectManager {
 				},
 			};
 
-			await storageService.saveProject({ project: updatedProject });
+			await storageService.saveProject({ project: updatedProject, expectedUpdatedAt: this.backgroundBaseline });
+			if (this.backgroundBaseline) this.backgroundBaseline = updatedProject.metadata.updatedAt.toISOString();
 			if (this.active === snapshot) this.active = updatedProject;
 			this.updateMetadata(updatedProject);
 		} catch (error) {
@@ -504,7 +512,7 @@ export class ProjectManager {
 	}): Promise<void> {
 		if (!this.active) return;
 
-		const command = new UpdateProjectSettingsCommand(settings);
+		const command = new UpdateProjectSettingsCommand(settings, this.editor);
 		if (pushHistory) {
 			this.editor.command.execute({ command });
 			return;
@@ -526,7 +534,7 @@ export class ProjectManager {
 		});
 		if (nextFps === null) return null;
 
-		new UpdateProjectSettingsCommand({ fps: nextFps }).execute();
+		new UpdateProjectSettingsCommand({ fps: nextFps }, this.editor).execute();
 		return nextFps;
 	}
 

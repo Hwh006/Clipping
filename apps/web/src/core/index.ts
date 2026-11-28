@@ -1,3 +1,4 @@
+import { storageService } from "@/services/storage/service";
 import { PlaybackManager } from "./managers/playback-manager";
 import { TimelineManager } from "./managers/timeline-manager";
 import { ScenesManager } from "./managers/scenes-manager";
@@ -29,7 +30,7 @@ export class EditorCore {
 	public readonly clipboard: ClipboardManager;
 	public readonly diagnostics: DiagnosticsManager;
 
-	private constructor() {
+	private constructor(background = false) {
 		registerDefaultEffects();
 		registerDefaultMasks();
 		this.command = new CommandManager(this);
@@ -65,7 +66,29 @@ export class EditorCore {
 				this.timeline.updateTracks(prunedTracks);
 			}
 		});
-		this.save.start();
+		if (background) this.save.pause();
+		else this.save.start();
+	}
+
+	/** Run native timeline operations against the requested project's own scenes and media. */
+	static async withProject<T>(
+		visible: EditorCore, projectId: string, use: (editor: EditorCore) => Promise<T>,
+	): Promise<T> {
+		if (visible.project.getActiveOrNull()?.metadata.id === projectId) return use(visible);
+		const stored = await storageService.loadProject({ id: projectId });
+		if (!stored) throw new Error("制作项目已不可访问。");
+		const editor = new EditorCore(true);
+		try {
+			const { project } = stored;
+			editor.project.bindBackgroundProject(project);
+			editor.scenes.initializeScenes({ scenes: project.scenes, currentSceneId: project.currentSceneId });
+			editor.media.setAssets({ assets: await storageService.loadAllMediaAssets({ projectId }) });
+			return await use(editor);
+		} finally {
+			editor.save.stop();
+			editor.audio.dispose();
+			editor.media.releaseAssets();
+		}
 	}
 
 	static getInstance(): EditorCore {

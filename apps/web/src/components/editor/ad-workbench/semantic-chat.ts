@@ -26,7 +26,6 @@ import {
 
 export async function handleSemanticChat({
 	turn,
-	projectId,
 	catalog,
 	current,
 	engine,
@@ -332,11 +331,5 @@ export async function handleSemanticChat({
 		request,
 		durationConstraint: readDurationConstraint(instruction),
 	});
-	if (projectId !== targetProjectId)
-		return {
-			semanticQueued: true,
-			semanticTaskId: run.taskId,
-			text: "已确认制作任务，将在目标项目继续生成。",
-		};
 	return { ...(await executeSemanticRun({ run, editor, signal, status })), semanticTaskId: run.taskId };
 }

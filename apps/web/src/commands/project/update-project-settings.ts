@@ -6,12 +6,12 @@ export class UpdateProjectSettingsCommand extends Command {
 	private savedSettings: TProjectSettings | null = null;
 	private savedUpdatedAt: Date | null = null;
 
-	constructor(private updates: Partial<TProjectSettings>) {
+	constructor(private updates: Partial<TProjectSettings>, private editor = EditorCore.getInstance()) {
 		super();
 	}
 
 	execute(): CommandResult | undefined {
-		const editor = EditorCore.getInstance();
+		const editor = this.editor;
 		const activeProject = editor.project.getActive();
 		if (!activeProject) return;
 
@@ -30,7 +30,7 @@ export class UpdateProjectSettingsCommand extends Command {
 
 	undo(): void {
 		if (!this.savedSettings || !this.savedUpdatedAt) return;
-		const editor = EditorCore.getInstance();
+		const editor = this.editor;
 		const activeProject = editor.project.getActive();
 		if (!activeProject) return;
 

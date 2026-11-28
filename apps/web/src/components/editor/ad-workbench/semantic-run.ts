@@ -1,4 +1,4 @@
-import type { EditorCore } from "@/core";
+import { EditorCore } from "@/core";
 import { appendRunEvent } from "@/lib/ad-runtime/events";
 import { issueEditorConfirmation, runEditorTool } from "@/lib/ad-runtime/host";
 import {
@@ -50,6 +50,7 @@ export type RunOptions = {
 	approvalEventId?: string;
 	relaxDuration?: boolean;
 	gapDecision?: import("../../../../../../rust/ad-script/production-track").GapDecision;
+	continuation?: import("../../../../../../rust/ad-script/task-continuation").ContinuationTurn;
 	resuming?: boolean;
 	attempt?: PiExecutionAttempt;
 };
@@ -62,7 +63,8 @@ export async function executeSemanticRun(options: RunOptions) {
 		ownerId: crypto.randomUUID(), mode: options.resuming ? "resume" : "start",
 	}) : undefined;
 	try {
-		const outcome = await executeAdmittedSemanticRun({ ...options, attempt });
+		const outcome = await EditorCore.withProject(options.editor, run.projectId, (editor) =>
+			executeAdmittedSemanticRun({ ...options, editor, attempt }));
 		if (attempt) {
 			await assertPiAttemptActive({ attempt });
 			if ("semanticWaiting" in outcome && outcome.semanticWaiting) await pausePiAttempt(attempt);
