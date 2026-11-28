@@ -3,7 +3,8 @@ import { readMediaFile } from "./read-media-file";
 
 const chunkSize = 8 * 1024 * 1024;
 const url = "/api/ad-library/media?ref=original.mp4&projectId=test-project";
-const fetchSpy = () => spyOn(globalThis, "fetch");
+const browser: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> } = globalThis;
+const fetchSpy = () => spyOn(browser, "fetch");
 afterEach(() => { fetchSpy().mockRestore(); });
 
 test("timeline import discovers the full size and reads large originals in verified project-scoped ranges", async () => {
