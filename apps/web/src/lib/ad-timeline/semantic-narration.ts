@@ -1,7 +1,10 @@
 import type { EditorCore } from "@/core";
 import { isElementMuted } from "@/timeline/audio-state";
 import type { AudioTrack, TextElement, TScene } from "@/timeline/types";
-import { TICKS_PER_SECOND } from "@/wasm";
+import { TICKS_PER_SECOND, mediaTimeFromSeconds, mediaTime } from "@/wasm";
+import { splitAnimationsAtTime } from "@/animation/keyframes";
+import { getSourceSpanAtClipTime } from "@/retime/split";
+import type { TimelineWindow } from "../../../../../rust/ad-script/semantic-cut";
 import {
 	countSubtitleCharacters,
 	validateSemanticSegments,
@@ -258,5 +261,105 @@ export function resolveSemanticNarration({
 		audioAlignment,
 		endSec: (element.startTime + element.duration) / TICKS_PER_SECOND,
 		fingerprint,
+	};
+}
+
+
+/** Apply only the explicitly omitted narration windows to the working copy. */
+export function omitNarrationWindows(
+	aligned: Extract<
+		ReturnType<typeof resolveSemanticNarration>,
+		{ status: "aligned" }
+	>,
+	omissions: { segmentId: string; window: TimelineWindow }[],
+) {
+	if (!omissions.length) return aligned;
+	const cuts = omissions
+		.map(({ segmentId, window }) => {
+			const original = aligned.audioAlignment.find(
+				(row) => row.segmentId === segmentId,
+			)?.timeline;
+			if (
+				!original ||
+				original.startSec !== window.startSec ||
+				original.endSec !== window.endSec
+			)
+				throw new Error("该段配音的对齐时码已变化，请核对新的配音范围。");
+			return {
+				start: mediaTimeFromSeconds({ seconds: window.startSec }),
+				end: mediaTimeFromSeconds({ seconds: window.endSec }),
+			};
+		})
+		.sort((a, b) => a.start - b.start);
+	const source = aligned.audioTracks[0].elements[0];
+	const sourceEnd = source.startTime + source.duration;
+	let cursor = source.startTime;
+	let removed = 0;
+	const elements: (typeof aligned.audioTracks)[0]["elements"] = [];
+	const append = (end: number) => {
+		if (end <= cursor) return;
+		const begin = cursor - source.startTime,
+			finish = end - source.startTime;
+		const span = (ticks: number) =>
+			Math.round(
+				getSourceSpanAtClipTime({ clipTime: ticks, retime: source.retime }),
+			);
+		const afterStart = begin
+			? splitAnimationsAtTime({
+					animations: source.animations,
+					splitTime: mediaTime({ ticks: begin }),
+				}).rightAnimations
+			: source.animations;
+		const duration = mediaTime({ ticks: end - cursor });
+		elements.push({
+			...source,
+			id: begin ? source.id + "/from/" + begin : source.id,
+			startTime: mediaTime({ ticks: cursor - removed }),
+			duration,
+			trimStart: mediaTime({ ticks: source.trimStart + span(begin) }),
+			trimEnd: mediaTime({
+				ticks: source.trimEnd + span(source.duration) - span(finish),
+			}),
+			animations:
+				end === sourceEnd
+					? afterStart
+					: splitAnimationsAtTime({
+							animations: afterStart,
+							splitTime: duration,
+						}).leftAnimations,
+		});
+	};
+	for (const cut of cuts) {
+		if (cut.start < cursor || cut.end <= cut.start || cut.end > sourceEnd)
+			throw new Error("配音省略范围超出可核验的源音轨。");
+		append(cut.start);
+		removed += cut.end - cut.start;
+		cursor = cut.end;
+	}
+	append(sourceEnd);
+	const shift = (seconds: number) => {
+		const tick = mediaTimeFromSeconds({ seconds });
+		const delta = cuts.reduce(
+			(sum, cut) => sum + Math.max(0, Math.min(tick, cut.end) - cut.start),
+			0,
+		);
+		return (tick - delta) / TICKS_PER_SECOND;
+	};
+	const shiftWindow = (w: TimelineWindow) => ({
+		startSec: shift(w.startSec),
+		endSec: shift(w.endSec),
+	});
+	return {
+		...aligned,
+		endSec: shift(aligned.endSec),
+		audioTracks: [{ ...aligned.audioTracks[0], elements }],
+		audioAlignment: aligned.audioAlignment.map((row) => ({
+			...row,
+			timeline: shiftWindow(row.timeline),
+			subtitles: row.subtitles.map((card) => ({
+				...card,
+				timeline: shiftWindow(card.timeline),
+			})),
+		})),
 	};
 }

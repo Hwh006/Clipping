@@ -57,9 +57,11 @@ export async function writeWorkTrack({
 				marker.revision !== previous.revision || timelineRevision(scene.tracks) !== previous.revision : Boolean(scene))
 				throw new Error("工作轨已被其他操作修改，请重新核对，现有轨道已保留。");
 		};
-		const read = (scene: NonNullable<typeof before>) => readSemanticTimeline({
-			scene, arrangement, operationId, assets: editor.media.getAssets(),
-		});
+		const read = (scene: NonNullable<typeof before>) => {
+			if (audioTracks && timelineRevision({ ...scene.tracks, audio: audioTracks }) !== timelineRevision(scene.tracks))
+				throw new Error("工作轨的配音范围与已确认的版本不同。");
+			return readSemanticTimeline({ scene, arrangement, operationId, assets: editor.media.getAssets() });
+		};
 		if (before?.tracks.main.adSemanticGeneration?.operationId === operationId)
 			return { scene: before, receipt: read(before) };
 		checkBaseline(before);
@@ -88,8 +90,8 @@ export async function writeWorkTrack({
 				elements: [...(track?.elements ?? []), ...subtitles] };
 			scene.tracks.overlay = track ? scene.tracks.overlay.map((t) => t.id === track.id ? updated : t)
 				: [...scene.tracks.overlay, updated];
-			if (audioTracks) scene.tracks.audio = audioTracks;
 		}
+		if (audioTracks) scene.tracks.audio = audioTracks;
 		await verify();
 		checkBaseline(await readWorkTrack(binding));
 		signal.throwIfAborted();

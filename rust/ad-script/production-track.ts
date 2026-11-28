@@ -1,3 +1,4 @@
+import { sameGapImpact, type GapImpact } from "./gap-impact";
 import type { SemanticArrangement, SemanticSegment } from "./semantic-cut";
 
 export interface GapReference {
@@ -9,6 +10,7 @@ export interface GapReference {
 
 export interface GapDecision extends GapReference {
 	type: "skip" | "revise";
+	acceptedImpact?: GapImpact;
 	text?: string;
 	userMessageId: string;
 }
@@ -21,10 +23,10 @@ export interface SegmentWrite {
 
 export interface ProductionTrack {
 	writes: SegmentWrite[];
-	skips: (GapReference & { userMessageId: string; reason: string })[];
+	skips: (GapReference & { userMessageId: string; reason: string; impact?: GapImpact })[];
 	arrangement?: SemanticArrangement;
 	pending?: { operationId: string; segmentId: string; arrangement: SemanticArrangement };
-	gap?: GapReference & { canSkip: boolean; reason: string };
+	gap?: GapReference & { canSkip: boolean; reason: string; impact?: GapImpact };
 	decision?: GapDecision;
 	revisions?: { segmentId: string; before: string; after: string; userMessageId: string }[];
 	verifiedVersion?: number;
@@ -45,7 +47,7 @@ export function validateGapDecision(track: ProductionTrack, decision: GapDecisio
 	if (!gap || !decision.userMessageId.trim() || decision.segmentId !== gap.segmentId ||
 		decision.targetId !== gap.targetId || decision.queryId !== gap.queryId || decision.criteriaRevision !== gap.criteriaRevision)
 		throw new Error("这条补答对应的查片位置或修订已变化，请核对当前问题。");
-	if (decision.type === "skip" && !gap.canSkip)
+	if (decision.type === "skip" && (!gap.canSkip && !gap.impact || !sameGapImpact(gap.impact, decision.acceptedImpact)))
 		throw new Error("跳过会影响配音、字幕或硬时长，请先确认这些限制的处理方式。");
 	if (decision.type === "revise" && (!decision.text?.trim() || decision.text.length > 20000))
 		throw new Error("请给出当前段的完整替换文案。");

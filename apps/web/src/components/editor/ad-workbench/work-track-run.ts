@@ -3,9 +3,10 @@ import { runPiWorkbench } from "@/lib/ad-runtime/pi-workbench-client";
 import { piProductionTimeoutMs, type PiWorkbenchCommand, type PiWorkbenchReply } from "@/lib/ad-runtime/pi-workbench-contract";
 import { readWorkTrack, writeWorkTrack } from "@/lib/ad-timeline/production-track";
 import { readSemanticTimeline } from "@/lib/ad-timeline/semantic";
-import { resolveSemanticNarration } from "@/lib/ad-timeline/semantic-narration";
+import { resolveSemanticNarration, omitNarrationWindows } from "@/lib/ad-timeline/semantic-narration";
 import { timelineRevision } from "@/lib/ad-timeline/receipt";
 import { productFactsKey } from "../../../../../../rust/ad-script/semantic-product.mjs";
+import { gapImpact, sameGapImpact, skipGapLabel } from "../../../../../../rust/ad-script/gap-impact";
 import { durationConflict } from "../../../../../../rust/ad-script/duration-constraint";
 import { eligibleProductionTools, nextTrackSegment, validateGapDecision, type ProductionStage, type ProductionTrack } from "../../../../../../rust/ad-script/production-track";
 import { countSubtitleCharacters, usedSemanticSources, validateSegmentSelection, verifyRoughCutSegment, type SegmentSelection } from "../../../../../../rust/ad-script/semantic-cut";
@@ -76,7 +77,13 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 	}
 	const narration = () => {
 		if (!requestsExistingNarration(run.instruction) || !run.prepared) return;
-		return resolveSemanticNarration({ editor, ...run.prepared, source: run.narrationSource });
+		const original = resolveSemanticNarration({ editor, ...run.prepared, source: run.narrationSource });
+		if (original.status !== "aligned") return original;
+		if ((track.writes.length || track.skips.some(s => s.impact?.narration)) && run.narrationFingerprint && original.fingerprint !== run.narrationFingerprint)
+			return { status: "waiting" as const, source: original.source, reason: "已写入或已确认省略的段落所用配音或字幕已变化，请恢复原对齐版本后继续。" };
+		const result = omitNarrationWindows(original, track.skips.flatMap(s => s.impact?.narration ?
+			[{segmentId:s.segmentId, window:s.impact.narration}] : []));
+		return { ...result, originalAlignment: original.audioAlignment };
 	};
 	const authorized = () => requestsSemanticCutInstruction(run.instruction) ||
 		(run.generationApproval?.sceneId === sceneId && run.generationApproval.copyRevision === run.copyRevision);
@@ -124,6 +131,18 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			reason: "上次查询的范围、商品资料或素材发布已变化，请重新查证本段目标。", written: track.writes.length };
 		if (!(await verifyGapIndex())) return recheck;
 		if (decision.type === "skip") {
+			const now = narration();
+			const window = now?.status === "aligned" ? now.originalAlignment.find(row => row.segmentId === segment.id)?.timeline : undefined;
+			const effect = gapImpact(run.instruction, run.durationConstraint, window);
+			if (now?.status === "waiting" || (now && now.fingerprint !== run.narrationFingerprint) ||
+				!sameGapImpact(effect, decision.acceptedImpact)) {
+				track.decision = undefined;
+				track.gap = undefined;
+				run.selections = run.selections?.filter(item => item.segmentId !== segment.id);
+				return wait("narration", now?.status === "waiting" ? now.reason :
+					"本段配音、字幕或时长的约束已变化。请继续查片，并确认最新的跳过范围。");
+			}
+			if (effect?.duration) run.durationConstraint = undefined;
 			track.skips.push({ ...track.gap!, userMessageId: decision.userMessageId, reason: track.gap!.reason });
 		} else {
 			const revision = 1 + Math.max(run.copyRevision, ...prepared.segments.map((s) => s.criteriaRevision));
@@ -186,12 +205,13 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		if (reply.invalidated || admission.kind === "paused")
 			return wait("index-or-frames", `已写入 ${track.writes.length} 段。第 ${index + 1} 段「${segment.text.trim()}」查证暂停：${admission.detail || "发布身份已变化"}。可从本目标继续。`);
 		if (admission.kind === "waiting-user") {
-			const canSkip = !aligned && !run.durationConstraint && !/保留.{0,6}字幕|字幕.{0,5}(?:不能删|必须保留)/u.test(run.instruction);
+			const impact = gapImpact(run.instruction, run.durationConstraint, aligned?.originalAlignment[index].timeline);
+			const canSkip = !impact;
 			track.gap = { segmentId: segment.id, targetId: admission.targetIds[0], criteriaRevision: segment.criteriaRevision,
-				queryId: reply.selection.searches?.findLast((item) => item.targetId === admission.targetIds[0])?.queryId, reason: admission.detail, canSkip };
+				queryId: reply.selection.searches?.findLast((item) => item.targetId === admission.targetIds[0])?.queryId, reason: admission.detail, canSkip, impact };
 			const target = segment.targets.find((t) => t.id === track.gap!.targetId);
 			return wait("footage", `已写入 ${track.writes.length} 段。第 ${index + 1} 段「${segment.text.trim()}」的目标「${target?.description ?? segment.meaning}」仍待处理。${admission.detail}\n` +
-				(canSkip ? "可以跳过该段（省略画面和字幕，后段前移），或提供该段的新文案重新查片。" : "跳过会影响配音、保留字幕或硬时长。可以继续等补片，或明确调整这些要求后再处理。"));
+				(canSkip ? "可以跳过该段（省略画面和字幕，后段前移），或提供该段的新文案重新查片。" : "若跳过，需要确认以下影响：" + skipGapLabel(impact) + "。也可以等补片后重查，或提供本段新文案。"));
 		}
 		run.workbenchWait = undefined;
 		await persist();
@@ -276,7 +296,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		track.finalizing = true;
 		await persist();
 		const { scene, receipt } = await writeWorkTrack({ binding, arrangement, operationId, previous: track.writes.at(-1),
-			verify: checkWrite, signal, final: true });
+			verify: checkWrite, signal, final: true, audioTracks: aligned?.audioTracks });
 		const card = await publishSemanticVersion({ run: { ...run, arrangement }, attempt, revision: receipt.revision,
 			snapshot: { scene, settings: receipt.generation.settings }, segmentElements: receipt.segmentElements });
 		track.finalizing = false;

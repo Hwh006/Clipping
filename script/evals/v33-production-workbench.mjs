@@ -13,7 +13,7 @@ const product = { id: "p", name: "磁吸厨房剪刀", skus: [{ id: "sku", name:
 const fingerprint = "f".repeat(64);
 const initial = ["厨房剪刀很顺手。", "剪完放回刀套里。"];
 const replacement = "厨房剪刀能挂放。";
-const instruction = "做一条磁吸厨房剪刀的广告，文案：" + initial.join("");
+
 const findSegment = (i) => "segment-" + (i + 1);
 function segments(copy, revision) {
 	const texts = [copy.slice(0, initial[0].length), copy.slice(initial[0].length)];
@@ -76,13 +76,56 @@ async function state(page, projectId) {
 		const run = records.find((r) => r.projectId === id && r.track && r.chatId);
 		const versions = records.filter((r) => r.arrangement?.projectId === id && r.number && r.format === "semantic-cut-v1");
 		const scene = project.scenes.find((s) => s.id === run?.sceneId);
-		return { run, versions, scene };
+		return { run, versions, scene, sourceScene: project.scenes.find(s=>s.tracks.audio.some(t=>t.id==="speech") && s.id!==scene?.id) };
 	}, projectId);
 }
 const readFirst = [["timeline_get", "search"], ["product_lookup", "search"]];
 const readProduct = [["product_lookup", "search"], ["timeline_get", "search"]];
 const search = ["select_semantic_segment", "search"], write = ["timeline_write_segment", "write"];
 const finish = [["timeline_save", "save"], ["timeline_get", "verify"]];
+async function seedNarration(page, projectId) {
+	await page.evaluate(async ({projectId, lines}) => {
+		const mediaId = "narration-fixture", length = 2.5, rate = 8000, ticks = 120000;
+		const bytes = new Uint8Array(44 + length * rate * 2);
+		const view = new DataView(bytes.buffer);
+		const ascii = (offset, text) => bytes.set(new TextEncoder().encode(text), offset);
+		ascii(0,"RIFF"); view.setUint32(4, bytes.length - 8, true); ascii(8,"WAVEfmt ");
+		view.setUint32(16,16,true); view.setUint16(20,1,true); view.setUint16(22,1,true);
+		view.setUint32(24,rate,true); view.setUint32(28,rate * 2,true);
+		view.setUint16(32,2,true); view.setUint16(34,16,true); ascii(36,"data"); view.setUint32(40,bytes.length-44,true);
+		for (let sample = 0; sample < rate * length; sample++) view.setInt16(44 + sample*2, 2000 * Math.sin(sample/8), true);
+		const directory = await (await navigator.storage.getDirectory()).getDirectoryHandle("media-files-"+projectId,{create:true});
+		const writer = await (await directory.getFileHandle(mediaId,{create:true})).createWritable();
+		await writer.write(bytes); await writer.close();
+		const update = async (dbName, storeName, callback) => {
+			const db = await new Promise((resolve,reject) => {
+				const r=indexedDB.open(dbName);r.onupgradeneeded=()=>r.result.createObjectStore(storeName,{keyPath:"id"});
+				r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);
+			});
+			try { await new Promise((resolve,reject) => {
+				const tx=db.transaction(storeName,"readwrite");tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
+				callback(tx.objectStore(storeName));
+			}); } finally { db.close(); }
+		};
+		await update("video-editor-media-"+projectId,"media-metadata", s=>s.put({id:mediaId,name:"口播.wav",hasAudio:true,
+			type:"audio", duration:length, size:bytes.length, lastModified:1}));
+		await update("video-editor-projects","projects",store=>{
+			const read=store.get(projectId);
+			read.onsuccess=()=>{
+				const project=read.result;
+				const scene=project.scenes.find(s=>s.id===project.currentSceneId);
+				scene.tracks.audio.push({id:"speech",name:"口播",type:"audio",muted:false,elements:[{
+					type:"audio",sourceType:"upload",id:"speech-element",mediaId,name:"口播.wav",startTime:0,duration:length*ticks,
+					trimStart:0,trimEnd:0,sourceDuration:length*ticks,params:{muted:false}}]});
+				scene.tracks.overlay.push({id:"speech-captions",name:"参考字幕",type:"text",hidden:true,elements:lines.map((text,i)=>({
+					type:"text",id:"speech-cue-"+i,name:"参考字幕",subtitleTimingSource:"imported",startTime:i*1.25*ticks,
+					duration:1.25*ticks,trimStart:0,trimEnd:0,params:{content:text}}))});
+				store.put(project);
+			};
+		});
+	},{projectId,lines:initial});
+	await page.reload({waitUntil:"domcontentloaded"});
+}
 async function scenario(browser, mode) {
 	const page = await browser.newPage();
 	await page.routeWebSocket(/\/_next\/[^?]*hmr/, () => {});
@@ -91,7 +134,13 @@ async function scenario(browser, mode) {
 	const failure = Promise.withResolvers();
 	void failure.promise.catch(() => {});
 	let id, generated, mid, projectId;
+	const supplemented = mode === "new-footage";
+	const skipLast = mode === "constrained-last";
+	const constrained = mode === "constrained-skip" || skipLast;
+	const skipped = mode === "skip" || constrained;
+	const instruction = "做一条磁吸厨房剪刀的广告，" + (constrained ? "沿用已有配音，保留全部字幕，硬性时长固定为 10 秒，" : "") + "文案：" + initial.join("");
 	const stale = mode === "republish" || mode === "product-change";
+	const firstAlreadyWritten = stale || skipLast || supplemented;
 	const catalog = { publishRevision: "catalog", productFacts: { skuId: "sku", skuRevision: 1 } };
 	let updated = false;
 	const implement = (url, handler) => page.route(url, async (route) => {
@@ -158,8 +207,8 @@ async function scenario(browser, mode) {
 		const { input, projectId: scoped } = route.request().postDataJSON();
 		assert.equal(scoped, projectId); assert.equal(input.selectionMode, "generate"); assert.equal(input.taskId, id.taskId);
 		requests.push(input);
-		if (input.segment.id === findSegment(1)) assert.deepEqual(input.usedSources.map((s) => s.assetId), mode === "skip" ? [] : ["asset-segment-1"]);
-		const missing = stale ? !updated && input.segment.id === findSegment(1) : mode !== "lost-ack" && input.segment.text === initial[0];
+		if (input.segment.id === findSegment(1)) assert.deepEqual(input.usedSources.map((s) => s.assetId), skipped && !skipLast ? [] : ["asset-segment-1"]);
+		const missing = firstAlreadyWritten ? !updated && input.segment.id === findSegment(1) : mode !== "lost-ack" && input.segment.text === initial[0];
 		return json(route, await fixedSelection(input, scoped, missing, catalog));
 	});
 	await implement("**/api/ad-runtime/pi", async (route) => {
@@ -174,7 +223,7 @@ async function scenario(browser, mode) {
 			else assert.equal(data.status, "completed", JSON.stringify({ cmd, data }));
 			if (stale && cmd.name === "task_segment_update") { assert.equal(data.value.action, "recheck"); assert.equal(data.nextStage, "search"); }
 			if (cmd.name === "timeline_get" && data.value?.status === "empty") assert.equal(data.value.revision, "empty");
-			if (cmd.name === write[0] && !mid && mode !== "skip") {
+			if (cmd.name === write[0] && !mid && (!skipped || skipLast)) {
 				mid = await state(page, projectId);
 				assert.equal(mid.run.track.writes.length, 1); assert.equal(mid.versions.length, 0);
 				assert.equal(mid.scene.tracks.main.elements.length, 1);
@@ -193,8 +242,8 @@ async function scenario(browser, mode) {
 		assert.equal(data.kind, "production"); assert.equal(id.projectId, projectId);
 		const reads = mode === "lost-ack" ? readFirst : readProduct;
 		const begin = [["timeline_save", "adopt", "invalid"], ["manuscript_adopt", "adopt"], ["analyze_manuscript", "analyze"], ...reads];
-		const steps = !resume && stale ? [...begin, search, write, [...search, "waiting"]] : !resume ? [...begin, mode === "lost-ack" ? search : [...search, "waiting"], ...(mode === "lost-ack" ? [write] : [])] :
-			mode === "lost-ack" ? [...readProduct, search, write, ...finish] :
+		const steps = !resume && firstAlreadyWritten ? [...begin, search, write, [...search, "waiting"]] : !resume ? [...begin, mode === "lost-ack" ? search : [...search, "waiting"], ...(mode === "lost-ack" ? [write] : [])] :
+			supplemented ? [search, write, ...finish] : mode === "lost-ack" ? [...readProduct, search, write, ...finish] : skipLast ? [["task_segment_update", "decision"], ...finish] :
 			[["task_segment_update", "decision"], ...(mode === "revise" ? [search, write] : []), search, write, ...finish];
 		assert.equal(data.initialStage, steps[0][1]);
 		const token = randomUUID();
@@ -212,6 +261,7 @@ async function scenario(browser, mode) {
 			await page.goto(origin + "/projects", { waitUntil: "domcontentloaded" });
 			await page.getByRole("button", { name: "创建第一个项目" }).click();
 			await page.waitForURL("**/editor/**"); projectId = new URL(page.url()).pathname.split("/").at(-1);
+			if (constrained) await seedNarration(page, projectId);
 			const field = page.getByLabel("给剪辑 Agent 发消息");
 			await field.fill(instruction);
 			await page.getByRole("button", { name: "发送消息", exact: true }).click();
@@ -220,21 +270,43 @@ async function scenario(browser, mode) {
 				await page.reload({ waitUntil: "domcontentloaded" });
 				await page.getByRole("button", { name: /^(恢复项目任务|继续制作)$/ }).first().click();
 			} else {
-				const skip = page.getByRole("button", { name: "跳过该段画面和字幕，后续段前移" });
+				const skip = page.getByRole("button", { name: constrained ? /跳过该段画面和字幕.*原场景.*秒.*取消本次固定10 秒/ : "跳过该段画面和字幕，后续段前移" });
 				await skip.waitFor();
 				const gap = await state(page, projectId);
-				assert.equal(gap.versions.length, 0); assert.equal(gap.run.track.writes.length, Number(stale));
+				assert.equal(gap.versions.length, 0); assert.equal(gap.run.track.writes.length, Number(firstAlreadyWritten));
 				assert.equal(gap.run.selections[0].pictures.length, 1);
-				const waitingSegment = findSegment(stale ? 1 : 0);
+				const waitingSegment = findSegment(firstAlreadyWritten ? 1 : 0);
 				assert.equal(gap.run.track.gap.targetId, waitingSegment + "-must");
 				assert.equal(gap.run.track.gap.queryId, waitingSegment + "-q1");
+				if (supplemented) {
+					await field.fill("先等补片"); await field.press("Enter");
+					await page.locator('[data-role="user"]').filter({hasText:"先等补片"}).waitFor();
+					catalog.publishRevision = "with-new-footage";
+					updated = true;
+				}
 				if (stale) {
 					if (mode === "republish") catalog.publishRevision = "new-catalog";
 					else catalog.productFacts.skuRevision++;
 					updated = true;
 				}
+				if (constrained) {
+					assert.equal(gap.run.track.gap.canSkip,false);
+					assert.deepEqual(gap.run.track.gap.impact,{narration:skipLast ? {startSec:1.25,endSec:2.5} : {startSec:0,endSec:1.25},retainSubtitles:true,duration:{seconds:10,kind:"exact"}});
+					await field.fill("先等补片"); await field.press("Enter");
+					await page.locator('[data-role="user"]').filter({hasText:"先等补片"}).waitFor();
+					await field.fill("跳过这段"); await field.press("Enter");
+					await page.getByText("这段有关联配音、字幕或时长要求，需先处理其影响。").waitFor();
+					await field.fill("取消硬时长并跳过该段"); await field.press("Enter");
+					await page.getByText("请在待处理的文案段下逐项核对配音、字幕和时长", {exact:false}).waitFor();
+					const stillWaiting = await state(page,projectId);
+					assert.equal(stillWaiting.versions.length,0);
+					assert.equal(stillWaiting.run.track.skips.length,0);
+				}
 				await page.reload({ waitUntil: "domcontentloaded" });
-				if (mode === "skip" || mode === "republish") await skip.click();
+				if (supplemented) await page.getByRole("button",{name:"已补素材，重新查片"}).click();
+				else if (mode === "constrained-skip") {
+					await field.fill("省略本段配音和字幕，取消时长要求，并跳过这段"); await field.press("Enter");
+				} else if (skipped || mode === "republish") await skip.click();
 				else {
 					await page.getByLabel("该段替换文案").fill(replacement);
 					await page.getByRole("button", { name: "改稿后重查" }).click();
@@ -248,7 +320,7 @@ async function scenario(browser, mode) {
 		const { run, versions: [v], scene } = generated;
 		assert.equal(generated.versions.length, 1); assert.equal(v.number, 1);
 		assert.equal(v.arrangement.copy.text, (mode === "revise" ? replacement : initial[0]) + initial[1]);
-		const active = mode === "skip" ? [findSegment(1)] : [findSegment(0), findSegment(1)];
+		const active = skipped ? [findSegment(skipLast ? 0 : 1)] : [findSegment(0), findSegment(1)];
 		assert.deepEqual(run.track.writes.map((w) => w.segmentId), active);
 		assert.equal(new Set(run.track.writes.map((w) => w.operationId)).size, active.length);
 		assert.deepEqual(v.segmentElements.map((s) => s.segmentId), active);
@@ -258,11 +330,24 @@ async function scenario(browser, mode) {
 		const subtitles = scene.tracks.overlay.find((t) => t.name === "广告字幕").elements;
 		assert.equal(subtitles.length, active.length);
 		assert.equal(v.arrangement.segments[0].timeline.startSec, 0);
-		assert.deepEqual(v.arrangement.segments.map((s) => s.text), mode === "skip" ? [initial[1]] : [mode === "revise" ? replacement : initial[0], initial[1]]);
-		assert.equal(run.track.skips.length, Number(mode === "skip"));
+		assert.deepEqual(v.arrangement.segments.map((s) => s.text), skipped ? [initial[skipLast ? 0 : 1]] : [mode === "revise" ? replacement : initial[0], initial[1]]);
+		assert.equal(run.track.skips.length, Number(skipped));
 		assert.equal(run.track.revisions?.length ?? 0, Number(mode === "revise"));
+		if (constrained) {
+			assert.equal(run.durationConstraint,undefined);
+			assert.ok(run.track.skips[0].userMessageId);
+			const original = generated.sourceScene.tracks.audio[0].elements[0];
+			const kept = scene.tracks.audio[0].elements[0];
+			assert.equal(original.duration,300000); assert.equal(original.trimStart,0);
+			assert.equal(kept.startTime,0); assert.equal(kept.duration,150000); assert.equal(kept.trimStart,skipLast ? 0 : 150000);
+			assert.equal(kept.trimEnd,skipLast ? 150000 : 0);
+			assert.equal(kept.mediaId,original.mediaId);
+			assert.deepEqual(v.snapshot.scene.tracks.audio,scene.tracks.audio);
+			assert.equal(v.arrangement.segments[0].timeline.basis,"audio-aligned");
+		}
 		if (mode === "lost-ack") assert.deepEqual(requests.map((i) => i.segment.id), active);
-		if (stale) assert.deepEqual(requests.map((i) => i.segment.id), [findSegment(0), findSegment(1), findSegment(1)]);
+		if (supplemented) assert.ok(!calls.some(c => c.name === "task_segment_update"));
+		if (stale || supplemented) assert.deepEqual(requests.map((i) => i.segment.id), [findSegment(0), findSegment(1), findSegment(1)]);
 		return { mode, projectId, taskId: id.taskId, version: v.number, sceneId: v.sceneId, revision: v.revision,
 			firstWriteVersionCount: mid?.versions.length, writes: run.track.writes, skipped: run.track.skips, calls };
 	} catch (error) {
@@ -270,5 +355,5 @@ async function scenario(browser, mode) {
 	} finally { await page.context().close(); }
 }
 const browser = await chromium.launch({ channel: "chrome", headless: true });
-try { for (const mode of ["lost-ack", "skip", "revise", "republish", "product-change"]) console.log(JSON.stringify(await scenario(browser, mode))); }
+try { for (const mode of (process.argv.slice(2).length ? process.argv.slice(2) : ["lost-ack", "skip", "revise", "republish", "product-change", "constrained-skip", "constrained-last", "new-footage"])) console.log(JSON.stringify(await scenario(browser, mode))); }
 finally { await browser.close(); }

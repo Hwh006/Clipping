@@ -73,6 +73,8 @@ import {
 	type WaitingSlot,
 } from "@/lib/ad-script/conversation";
 import { RuntimeEvents } from "./runtime-events";
+import type { GapDecision, ProductionTrack } from "../../../../../../rust/ad-script/production-track";
+import { explicitlyRelaxesGap, sameGapImpact, skipGapLabel } from "../../../../../../rust/ad-script/gap-impact";
 import { readDraftCheckpoint, pauseTurn, pausedAt, continueTurn } from "@/lib/ad-runtime/storage";
 import { loadProjectQueue } from "./project-queue";
 import { readSemanticRun, type SemanticCard } from "./semantic-ledger";
@@ -86,9 +88,7 @@ interface ClipLink {
 	url: string;
 }
 type ShotReference = { taskId: string; revision: number; shotId: string };
-export type SemanticGap = { segmentId: string; targetId?: string; criteriaRevision: number; canSkip: boolean };
-export type GapDecision = Omit<SemanticGap, "canSkip"> & { userMessageId: string } &
-	({ type: "skip"; text?: undefined } | { type: "revise"; text: string });
+export type SemanticGap = NonNullable<ProductionTrack["gap"]>;
 interface Reply extends ProjectReply {
 	semanticGap?: SemanticGap;
 	manuscriptRef?: string;
@@ -885,14 +885,43 @@ function ProjectChat({
 		if (!dispatched && !retryRewrite && !selection && !slotSelection) {
 			const skip = /^(?:确认|请)?跳过(?:当前|这个|该|本|这)段(?:画面和字幕)?[。！!]?$/u.test(input.trim());
 			const revised = input.match(/^(?:把|将)?(?:该段|这段|当前段)(?:的)?(?:文案)?(?:替换|改)(?:成|为)[：:]?([\s\S]+)$/u)?.[1];
-			const resume = /^(?:请)?继续(?:制作|查片|任务)?[。！!]?$/u.test(input.trim());
-			if (skip || revised?.trim() || resume) {
+			const waitForFootage = /^(?:先|继续)?等(?:待)?(?:补片|补充素材|补素材)[。！!]?$/u.test(input.trim());
+			const resume = /^(?:请)?(?:继续(?:制作|查片|任务)?|(?:已补素材[，, ]*)?重新查片)[。！!]?$/u.test(input.trim());
+			const relaxed = activeChat.messages.filter(item => item.role === "assistant" && item.projectId === selectedId &&
+				item.semanticGap?.impact && explicitlyRelaxesGap(input, item.semanticGap.impact));
+			if (relaxed.length > 1) { setError("多项任务正在等待取舍，请在对应文案段下确认。"); return; }
+			if (relaxed.length === 1) {
+				if (relaxed[0].projectId !== projectId) {
+					await openTaskProject({ chatId: activeChat.id, targetId: relaxed[0].projectId });
+					return;
+				}
+				await answerGap(activeChat, relaxed[0], undefined, input, true);
+				setText("");
+				return;
+			}
+			const partialSkip = !skip && /(?:^|[，,、;；]|并且?|然后|同时)(?:请|确认|同意)?跳过(?:当前|这个|该|本|这)段/u.test(input.trim());
+			if (partialSkip && activeChat.messages.some(item => item.role === "assistant" && item.projectId === selectedId && item.semanticGap?.impact)) {
+				setError("请在待处理的文案段下逐项核对配音、字幕和时长，确认展示的跳过范围，或继续等补片、改稿。");
+				return;
+			}
+			if (skip || revised?.trim() || resume || waitForFootage) {
 				const waits = activeChat.messages.filter((item) => item.role === "assistant" && item.projectId === selectedId &&
-					(skip || revised ? item.semanticGap : item.semanticWaiting && !item.semanticApproval && !item.semanticDurationChoice && !item.semanticGap));
+					(skip || revised || waitForFootage ? item.semanticGap : item.semanticWaiting && !item.semanticApproval && !item.semanticDurationChoice));
 				if (waits.length > 1) { setError("有多项任务待处理，请在对应任务下选择操作。"); return; }
 				if (waits.length === 1) {
 					if (waits[0].projectId !== projectId) { await openTaskProject({ chatId: activeChat.id, targetId: waits[0].projectId }); return; }
-					if (skip || revised) await answerGap(activeChat, waits[0], revised, input);
+					if (waitForFootage) {
+						const target = waits[0];
+						await save({ chat: activeChat, edit: saved => {
+							const actual = saved.messages.find(item => item.id === target.id)?.semanticGap;
+							const gap = target.semanticGap!;
+							if (!actual || actual.segmentId !== gap.segmentId || actual.targetId !== gap.targetId ||
+								actual.criteriaRevision !== gap.criteriaRevision || actual.queryId !== gap.queryId) return saved;
+							return { ...saved, messages: [...saved.messages, { id: crypto.randomUUID(), sourceMessageId: target.id,
+								role: "user", state: "done", text: input, intent: target.intent, projectId: target.projectId,
+								productionId: target.productionId, runId: target.runId }] };
+						} });
+					} else if (skip || revised) await answerGap(activeChat, waits[0], revised, input);
 					else await recover({ chat: activeChat, message: waits[0], explicit: true });
 					setText("");
 					return;
@@ -1668,15 +1697,15 @@ function ProjectChat({
 			finishRun(pendingId);
 		}
 	}
-	async function answerGap(chat: Chat, message: ChatMessage, replacement?: string, rawText?: string) {
+	async function answerGap(chat: Chat, message: ChatMessage, replacement?: string, rawText?: string, acceptImpact = false) {
 		const gap = message.semanticGap;
 		if (!gap) return;
-		if (!replacement && !gap.canSkip) { setError("这段有关联配音、字幕或时长要求，需先处理其影响。"); return; }
+		if (!replacement && !gap.canSkip && !(acceptImpact && gap.impact)) { setError("这段有关联配音、字幕或时长要求，需先处理其影响。"); return; }
 		const { segmentId, targetId, criteriaRevision, queryId } = gap;
 		const answer = replacement === undefined ? { type: "skip" as const } : { type: "revise" as const, text: replacement };
 		await recover({ chat, message, explicit: true,
-			gapDecision: { segmentId, targetId, criteriaRevision, queryId, userMessageId: crypto.randomUUID(), ...answer },
-			sourceText: rawText ?? (replacement ? "该段改为：" + replacement : "跳过该段画面和字幕，后续段前移。"),
+			gapDecision: { segmentId, targetId, criteriaRevision, queryId, ...(acceptImpact && { acceptedImpact: gap.impact }), userMessageId: crypto.randomUUID(), ...answer },
+			sourceText: rawText ?? (replacement ? "该段改为：" + replacement : skipGapLabel(acceptImpact ? gap.impact : undefined)),
 		});
 	}
 	async function recover({
@@ -1707,7 +1736,8 @@ function ProjectChat({
 					await save({ chat, edit: (saved) => {
 						const gap = saved.messages.find(({ id }) => id === message.id)?.semanticGap;
 						if (!gap || gap.segmentId !== gapDecision.segmentId || gap.targetId !== gapDecision.targetId ||
-							gap.criteriaRevision !== gapDecision.criteriaRevision || gap.queryId !== gapDecision.queryId || (gapDecision.type === "skip" && !gap.canSkip))
+							gap.criteriaRevision !== gapDecision.criteriaRevision || gap.queryId !== gapDecision.queryId ||
+							(gapDecision.type === "skip" && (!gap.canSkip && !gap.impact || !sameGapImpact(gap.impact, gapDecision.acceptedImpact))))
 							throw new Error("待补位置或筛选条件已变化，请核对最新任务。");
 						return { ...saved, messages: [...saved.messages, {
 							id: gapDecision.userMessageId, sourceMessageId: message.id, role: "user", state: "done",
@@ -2021,8 +2051,10 @@ function ProjectChat({
 												const replacement = new FormData(event.currentTarget).get("replacement");
 												if (typeof replacement === "string" && replacement.trim()) void answerGap(current, m, replacement);
 											}}>
-												{m.semanticGap.canSkip && <Button type="button" variant="outline" size="sm" disabled={working}
-													onClick={() => void answerGap(current, m)}>跳过该段画面和字幕，后续段前移</Button>}
+												{(m.semanticGap.canSkip || m.semanticGap.impact) && <Button type="button" variant="outline" size="sm" disabled={working}
+													onClick={() => void answerGap(current, m, undefined, undefined, Boolean(m.semanticGap?.impact))}>{skipGapLabel(m.semanticGap.impact)}</Button>}
+												<Button type="button" variant="outline" size="sm" disabled={working}
+													onClick={() => void recover({chat:current, message:m, explicit:true})}>已补素材，重新查片</Button>
 												<textarea name="replacement" aria-label="该段替换文案" placeholder="输入该段的完整替换文案" required maxLength={20000} />
 												<Button type="submit" variant="outline" size="sm" disabled={working}>改稿后重查</Button>
 											</form>
