@@ -1,5 +1,6 @@
 "use client";
 
+import { IndependentSearchStatus } from "./independent-search-status";
 import { previewCaptionUrl } from "@/lib/ad-script/preview-caption";
 import { aiRequestHeaders, bindAiOperation, openAiSettings, saveAiSettings, useAiSettings, type AiProvider } from "@/lib/ad-runtime/ai-settings-client";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -2131,6 +2132,8 @@ function ProjectChat({
 													继续补充这项任务
 												</Button>
 											)}
+										{m.semanticGap && !hideQuestion && m.semanticTaskId && <IndependentSearchStatus projectId={m.projectId}
+											taskId={m.semanticTaskId} segmentId={m.semanticGap.segmentId} revision={m.semanticGap.criteriaRevision} />}
 										{m.semanticGap && !hideQuestion && current && (
 											<form onSubmit={(event) => {
 												event.preventDefault();

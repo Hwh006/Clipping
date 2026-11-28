@@ -22,9 +22,12 @@ import { readWorkbenchTimeline } from "./timeline-read";
 import { readManuscript } from "./manuscript-store";
 import type { Asset } from "../ad-library/types";
 import { fetchCatalog } from "./projection";
-import { delivered, isSemanticCreationEnabled, piSelectSegment, semanticCall } from "./semantic-io";
+import { delivered, isSemanticCreationEnabled, semanticCall } from "./semantic-io";
 import { publishSemanticVersion, readSemanticPublication, readSemanticVersion, saveSemanticRun, type SemanticCard, type SemanticRun } from "./semantic-ledger";
 import type { RunOptions } from "./semantic-run";
+
+import { independentSegments } from "../../../../../../rust/ad-script/independent-segment";
+import { searchWithIndependentReceipt, startIndependentSearch } from "./independent-search";
 
 type Prepared = NonNullable<SemanticRun["prepared"]>;
 type TrackReply = { text: string; semanticWaiting?: boolean; semanticCard?: SemanticCard;
@@ -70,8 +73,11 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		}
 		return "search";
 	};
+	const independent = () => independentSegments(run.prepared?.segments ?? [], current()?.id ?? "",
+		new Set([...track.writes, ...track.skips].map(s => s.segmentId)));
 	const facts = () => ({ taskId, projectId, sceneId, manuscriptRef: run.manuscriptRef ?? operationId,
 		copyRevision: run.copyRevision, skuId, stage: stage(), current: current(), wait: run.workbenchWait,
+		independentSegmentIds: independent().map(s => s.id),
 		selection: selection() && { coverage: selection()!.coverage, sources: selection()!.pictures.map((p) => p.source),
 			queries: selection()!.searches?.map(({ queryId, targetId }) => ({ queryId, targetId })) },
 		workRevision: workRevision(), written: track.writes, skipped: track.skips,
@@ -212,7 +218,10 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		await persist();
 		return { userMessageId: decision.userMessageId, action: decision.type, segmentId: segment.id };
 	}
-	async function search() {
+	async function search(ifGapSearchSegmentId?: unknown) {
+		const later = independent().find(s => s.id === ifGapSearchSegmentId);
+		if (ifGapSearchSegmentId !== undefined && !later)
+			throw new Error("所选后段依赖未完成的前段或不属于当前任务，请读取 context_get 中的可独立查片段。");
 		const prepared = run.prepared!;
 		const segment = current()!;
 		const index = prepared.segments.indexOf(segment);
@@ -227,19 +236,22 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		});
 		if (matched.taskId !== taskId || matched.targetSkuId !== skuId || matched.status !== "resolved")
 			throw new Error("商品规格与本次查片任务不一致。");
-		const estimate = estimateSemanticSegmentSeconds(segment);
-		const earlier = new Set(prepared.segments.slice(0, index).map(s => s.id));
-		const startSec = track.arrangement?.segments.findLast(s => earlier.has(s.id))?.timeline.endSec ?? 0;
+		const searchRequest = (row: Prepared["segments"][number], searchSignal: AbortSignal) => {
+			const estimate = estimateSemanticSegmentSeconds(row);
+			const earlier = new Set(prepared.segments.slice(0, prepared.segments.indexOf(row)).map(s => s.id));
+			const startSec = track.arrangement?.segments.findLast(s => earlier.has(s.id))?.timeline.endSec ?? 0;
+			const audio = aligned?.audioAlignment.find(s => s.segmentId === row.id);
+			if (aligned && !audio) throw new Error("请核对该段的实际配音时间窗。");
+			return { projectId, signal: searchSignal, expectedSkillFingerprint: run.n4SkillFingerprint,
+				input: { taskId, skuId, selectionMode: "generate", copyRevision: prepared.copy.revision,
+					manuscript: prepared.copy.text, segment: { ...row, estimatedSeconds: estimate },
+					contextSegments: prepared.segments.filter(s => row.contextSegmentIds?.includes(s.id)),
+					repair: track.repair?.segmentId === row.id ? track.repair : undefined,
+					window: audio ? { ...audio.timeline, basis: "audio-aligned" } : { startSec, endSec: startSec + estimate, basis: "estimated" },
+					usedSources: usedSemanticSources(track.arrangement?.segments.map(s => s.selection) ?? []) } };
+		};
 		status(`正在核对第 ${index + 1}/${prepared.segments.length} 段画面…`);
-		const reply = await piSelectSegment<{ selection: SegmentSelection; trace: unknown; pi: unknown; mediaModel: unknown;
-			skillFingerprint: string; skillVersion: string; invalidated?: boolean }>({ projectId, signal,
-			expectedSkillFingerprint: run.n4SkillFingerprint, input: { taskId, skuId, selectionMode: "generate",
-				copyRevision: prepared.copy.revision, manuscript: prepared.copy.text, segment: { ...segment, estimatedSeconds: estimate },
-				contextSegments: prepared.segments.filter((s) => segment.contextSegmentIds?.includes(s.id)),
-				repair: track.repair?.segmentId === segment.id ? track.repair : undefined,
-				window: aligned ? { ...aligned.audioAlignment[index].timeline, basis: "audio-aligned" } :
-					{ startSec, endSec: startSec + estimate, basis: "estimated" },
-				usedSources: usedSemanticSources(track.arrangement?.segments.map((s) => s.selection) ?? []) } });
+		const reply = await searchWithIndependentReceipt(searchRequest(segment, signal));
 		await verify();
 		validateSegmentSelection(reply.selection, { projectId, taskId, copy: prepared.copy }, segment);
 		if (!reply.skillFingerprint || (run.n4SkillVersion && run.n4SkillVersion !== reply.skillVersion))
@@ -261,9 +273,21 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			const canSkip = !impact;
 			track.gap = { segmentId: segment.id, targetId: admission.targetIds[0], criteriaRevision: segment.criteriaRevision,
 				queryId: reply.selection.searches?.findLast((item) => item.targetId === admission.targetIds[0])?.queryId, reason: admission.detail, canSkip, impact };
+			let searchNotice = "";
+			if (later) {
+				const number = prepared.segments.indexOf(later) + 1;
+				try {
+					const searchSignal = AbortSignal.any([parentSignal, AbortSignal.timeout(piProductionTimeoutMs)]);
+					bindAiOperation({ signal: searchSignal, operationId });
+					await startIndependentSearch(searchRequest(later, searchSignal), segment, number, prepared.copy);
+				} catch {
+					parentSignal.throwIfAborted();
+					searchNotice = `第 ${number} 段的预查未启动，处理到该段时会重新查片。`;
+				}
+			}
 			const target = segment.targets.find((t) => t.id === track.gap!.targetId);
 			return wait("footage", `已写入 ${track.writes.length} 段。第 ${index + 1} 段「${segment.text.trim()}」的目标「${target?.description ?? segment.meaning}」仍待处理。${admission.detail}\n` +
-				(canSkip ? "可以跳过该段（省略画面和字幕，后段前移），或提供该段的新文案重新查片。" : "若跳过，需要确认以下影响：" + skipGapLabel(impact) + "。也可以等补片后重查，或提供本段新文案。"));
+				(canSkip ? "可以跳过该段（省略画面和字幕，后段前移），或提供该段的新文案重新查片。" : "若跳过，需要确认以下影响：" + skipGapLabel(impact) + "。也可以等补片后重查，或提供本段新文案。") + searchNotice);
 		}
 		run.workbenchWait = undefined;
 		await persist();
@@ -444,7 +468,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 				run.prepared = { ...value, skills: [...run.manuscript!.skills, ...value.skills] };
 				await persist(); return { skills: value.skills, segments: value.segments.map(({ id, text, targets }) => ({ id, text, targets })) };
 			}
-			case "select_semantic_segment": return search();
+			case "select_semantic_segment": return search(args.ifGapSearchSegmentId);
 			case "task_segment_update": return editGap();
 			case "timeline_write_segment": return writeSegment();
 			case "timeline_save": return save();

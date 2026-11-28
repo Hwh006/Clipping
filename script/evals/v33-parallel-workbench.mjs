@@ -23,6 +23,12 @@ const manuscript = lines.join("");
 const batch = "用刚才那版文案，给项目甲、项目乙各做一条磁吸厨房剪刀视频。";
 const catalog = { publishRevision: "fixture-publication", productFacts: { skuId: "sku", skuRevision: 1 } };
 let projectA, projectB, lost = false;
+const releaseLater = Promise.withResolvers();
+let laterSearches = 0;
+const republish = process.argv.includes("--republish");
+const catalogFor = projectId => republish && projectId === projectA && calls.some(c =>
+	c.projectId === projectA && c.call === "task_segment_update" && c.status === "completed")
+	? { ...catalog, publishRevision: "updated-after-decision" } : catalog;
 
 const route = (glob, run) => page.route(glob, async (request) => {
 	try { await run(request); }
@@ -55,8 +61,11 @@ await route("**/api/ad-library/**", r => {
 	if (name === "media") return r.fulfill({ path: file, contentType: "video/mp4" });
 	const input = r.request().method() === "POST" ? r.request().postDataJSON() : {};
 	if (name === "lookup_product") return json(r, { status: "resolved", taskId: input.taskId, targetSkuId: "sku" });
-	if (name === "clip_search") return json(r, { ...catalog, projectId: new URL(r.request().url()).searchParams.get("projectId"), taskId: input.taskId, targetSkuId: "sku",
-		queryStatus: "succeeded", outcome: "complete", unprocessedAssetIds: [] });
+	if (name === "clip_search") {
+		const projectId = new URL(r.request().url()).searchParams.get("projectId");
+		return json(r, { ...catalogFor(projectId), projectId, taskId: input.taskId, targetSkuId: "sku",
+			queryStatus: "succeeded", outcome: "complete", unprocessedAssetIds: [] });
+	}
 	if (name === "inspect_semantic_picture") {
 		const s = input.source;
 		return json(r, { clip: { id: s.clipId, productId: product.id, skuId: "sku", sourceAssetId: s.assetId,
@@ -91,8 +100,12 @@ await route("**/api/ad-runtime/pi/segment", async r => {
 	const { projectId, input } = r.request().postDataJSON();
 	assert.equal(input.taskId, identities.get(projectId)?.taskId);
 	if (projectId === projectB && input.segment.id === "segment-7") await aWaiting.promise;
+	if (projectId === projectA && input.segment.id === "segment-9") {
+		laterSearches++;
+		await releaseLater.promise;
+	}
 	const missing = projectId === projectA && input.segment.id === "segment-8";
-	return json(r, await fixedSelection(input, projectId, missing, catalog));
+	return json(r, await fixedSelection(input, projectId, missing, catalogFor(projectId)));
 });
 await route("**/api/ad-runtime/pi", async r => {
 	if (r.request().method() === "GET") return json(r, { enabled: true, productionEnabled: true });
@@ -127,12 +140,12 @@ await route("**/api/ad-runtime/pi", async r => {
 	}
 	identities.set(projectId, identity);
 	const steps = [];
-	const add = (name, stage) => steps.push([name, stage]);
+	const add = (name, stage, args = {}) => steps.push([name, stage, args]);
 	if (data.initialStage === "adopt") {
 		add("manuscript_adopt", "adopt"); add("analyze_manuscript", "analyze");
 		const count = projectId === projectA ? 8 : 9;
 		for (let i = 1; i <= count; i++) {
-			add("select_semantic_segment", "search");
+			add("select_semantic_segment", "search", projectId === projectA && i === 8 ? { ifGapSearchSegmentId: "segment-9" } : {});
 			if (projectId !== projectA || i !== 8) add("timeline_write_segment", "write");
 		}
 		if (projectId === projectB) add("timeline_save", "save");
@@ -142,8 +155,8 @@ await route("**/api/ad-runtime/pi", async r => {
 	} else if (data.initialStage === "verify") add("timeline_get", "verify");
 	else throw new Error("未预期的恢复阶段 " + data.initialStage);
 	const token = randomUUID();
-	const frames = steps.map(([name, stage]) => {
-		const cmd = { type: "tool", name, stage, args: {}, context: identity, token, requestId: randomUUID(), callId: randomUUID() };
+	const frames = steps.map(([name, stage, args]) => {
+		const cmd = { type: "tool", name, stage, args, context: identity, token, requestId: randomUUID(), callId: randomUUID() };
 		commands.set(cmd.requestId, cmd); return cmd;
 	});
 	return r.fulfill({ contentType: "application/x-ndjson", body: [...frames,
@@ -205,6 +218,11 @@ async function verify() {
 	const aState = await state(page, projectA);
 	assert.equal(aState.run.track.gap.segmentId, "segment-8");
 	assert.equal(aState.run.track.writes.length, 7);
+	await page.getByText("第 9 段正在查片。", { exact: true }).waitFor();
+	assert.ok(await skip.isEnabled());
+	releaseLater.resolve();
+	await page.getByText("第 9 段已查片，等待前段决定后核对入轨条件。", { exact: true }).waitFor();
+	assert.equal((await state(page, projectA)).scene.tracks.main.elements.length, 7);
 	const savedOperation = await Promise.race([bSaved.promise, new Promise((_, reject) => {
 		const timer = setTimeout(() => reject(new Error("B 在 A 待答期间未保存")), 60_000); timer.unref();
 	})]);
@@ -242,9 +260,11 @@ async function verify() {
 	assert.deepEqual(a.run.manuscriptSource, b.run.manuscriptSource);
 	assert.deepEqual(a.run.track.skips.map(s => s.segmentId), ["segment-8"]); assert.equal(b.run.track.skips.length, 0);
 	assert.equal(b.versions[0].operationId, savedOperation);
+	assert.equal(laterSearches, republish ? 2 : 1);
+	assert.equal(a.versions[0].arrangement.segments.at(-1).selection.publishRevision, catalogFor(projectA).publishRevision);
 	const waitingAt = calls.findIndex(e => e.projectId === projectA && e.status === "waiting");
 	assert.ok(calls.slice(waitingAt + 1).some(e => e.projectId === projectB && e.call === "timeline_write_segment"));
-	const evidence = { model: "固定回复", chat: a.run.chatId, videos: videos.map(p => ({ videoId: p.videoId, projectId: p.targetProjectId })), answer: accepted[0], manuscript: a.run.manuscriptSource, calls, projects: [] };
+	const evidence = { model: "固定回复", chat: a.run.chatId, videos: videos.map(p => ({ videoId: p.videoId, projectId: p.targetProjectId })), answer: accepted[0], independentSegment: { id: "segment-9", queries: laterSearches, writesBeforeAnswer: 7, publicationBeforeAnswer: catalog.publishRevision, publicationAtWrite: catalogFor(projectA).publishRevision }, manuscript: a.run.manuscriptSource, calls, projects: [] };
 	for (const [index, result] of results.entries()) {
 		const { run, versions, scene } = result;
 		assert.equal(versions.length, 1);
@@ -263,4 +283,4 @@ try { await Promise.race([verify(), failure.promise]); }
 catch (error) {
 	console.error("已收到的最后回执", calls.slice(-5), (await page.locator("body").innerText().catch(() => "")).slice(-2800));
 	throw error;
-} finally { allowLoss.resolve(); aWaiting.resolve(); await browser.close(); }
+} finally { allowLoss.resolve(); aWaiting.resolve(); releaseLater.resolve(); await browser.close(); }
