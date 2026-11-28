@@ -1,3 +1,4 @@
+import { restoreSkippedCheckpoint, writeRestoredTrack } from "./skip-restoration";
 import { supplementTarget } from "../../../../../../rust/ad-script/task-continuation";
 import { bindAiOperation } from "@/lib/ad-runtime/ai-settings-client";
 import { runPiWorkbench } from "@/lib/ad-runtime/pi-workbench-client";
@@ -9,7 +10,7 @@ import { timelineRevision } from "@/lib/ad-timeline/receipt";
 import { productFactsKey } from "../../../../../../rust/ad-script/semantic-product.mjs";
 import { gapImpact, sameGapImpact, skipGapLabel } from "../../../../../../rust/ad-script/gap-impact";
 import { durationConflict } from "../../../../../../rust/ad-script/duration-constraint";
-import { eligibleProductionTools, nextTrackSegment, validateGapDecision, type ProductionStage, type ProductionTrack } from "../../../../../../rust/ad-script/production-track";
+import { workPublicationId, eligibleProductionTools, nextTrackSegment, validateGapDecision, type ProductionStage, type ProductionTrack } from "../../../../../../rust/ad-script/production-track";
 import { countSubtitleCharacters, usedSemanticSources, validateSegmentSelection, verifyRoughCutSegment, type SegmentSelection } from "../../../../../../rust/ad-script/semantic-cut";
 import { assembleSemanticTimeline, estimateSemanticSegmentSeconds, semanticTargetCueWindows, SemanticTimelineError, type SemanticCaptionPlan } from "../../../../../../rust/ad-script/semantic-timeline";
 import { requestsExistingNarration, requestsSemanticCutInstruction } from "../../../../../../rust/ad-script/semantic-request";
@@ -28,16 +29,19 @@ type Prepared = NonNullable<SemanticRun["prepared"]>;
 type TrackReply = { text: string; semanticWaiting?: boolean; semanticCard?: SemanticCard;
 	semanticGap?: NonNullable<ProductionTrack["gap"]>; semanticApproval?: boolean; semanticDurationChoice?: boolean };
 
-export async function executeWorkTrack({ run, editor, signal: parentSignal, status, attempt, gapDecision, continuation }: RunOptions): Promise<TrackReply> {
+export async function executeWorkTrack({ run, editor, signal: parentSignal, status, attempt, gapDecision, continuation, undoSkip }: RunOptions): Promise<TrackReply> {
 	if (!attempt || !run.productionId) throw new Error("制作缺少可核实的任务和执行身份。");
 	const signal = AbortSignal.any([parentSignal, AbortSignal.timeout(piProductionTimeoutMs)]);
+	if (undoSkip) await restoreSkippedCheckpoint(run, undoSkip, editor, attempt);
 	const { projectId, sceneId, taskId, operationId, skuId, productId, productionId } = run;
+	const finalOperationId = workPublicationId(run);
 	const binding = { editor, projectId, sceneId };
 	const verify = () => assertPiAttemptActive({ attempt, signal, currentProjectId: () => editor.project.getActiveOrNull()?.metadata.id });
 	const persist = () => saveSemanticRun(run, attempt);
 	const resuming = Boolean(run.track);
 	const track = run.track ??= { writes: [], skips: [] };
-	const workRevision = () => track.writes.at(-1)?.revision ?? "empty";
+	const correction = track.skipRestorations?.at(-1);
+	const workRevision = () => (correction?.forkPending ? correction.baseline?.revision : track.writes.at(-1)?.revision) ?? "empty";
 	const context = { projectId, conversationId: run.chatId, productionId, taskId, runId: operationId,
 		sequence: attempt.sequence, ownerId: attempt.ownerId };
 	const current = () => nextTrackSegment(run.prepared?.segments ?? [], track);
@@ -68,7 +72,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			semanticApproval: reason === "authorization", semanticDurationChoice: reason === "duration" };
 		return detail;
 	};
-	if (continuation && !run.conversationTurns?.some(turn => turn.messageId === continuation.messageId)) {
+	if (continuation && !undoSkip && !run.conversationTurns?.some(turn => turn.messageId === continuation.messageId)) {
 		const cp = continuation.checkpoint;
 		if (cp.taskId !== taskId || cp.projectId !== projectId || cp.operationId !== operationId || cp.copyRevision !== run.copyRevision ||
 			cp.segmentId !== current()?.id || cp.criteriaRevision !== current()?.criteriaRevision)
@@ -211,7 +215,8 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		if (matched.taskId !== taskId || matched.targetSkuId !== skuId || matched.status !== "resolved")
 			throw new Error("商品规格与本次查片任务不一致。");
 		const estimate = estimateSemanticSegmentSeconds(segment);
-		const startSec = track.arrangement?.segments.at(-1)?.timeline.endSec ?? 0;
+		const earlier = new Set(prepared.segments.slice(0, index).map(s => s.id));
+		const startSec = track.arrangement?.segments.findLast(s => earlier.has(s.id))?.timeline.endSec ?? 0;
 		status(`正在核对第 ${index + 1}/${prepared.segments.length} 段画面…`);
 		const reply = await piSelectSegment<{ selection: SegmentSelection; trace: unknown; pi: unknown; mediaModel: unknown;
 			skillFingerprint: string; skillVersion: string; invalidated?: boolean }>({ projectId, signal,
@@ -262,17 +267,18 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			const picked = selection()!;
 			const admission = admissionFor(segment, picked);
 			if (admission.kind !== "ready") throw new Error(admission.detail);
-			const rows = [...priorRows.map((s) => prepared.segments.find((r) => r.id === s.id)!), segment];
+			const rows = prepared.segments.filter(row => row.id === segment.id || priorRows.some(s => s.id === row.id));
+			const priorById = new Map(priorRows.map(s => [s.id, s]));
 			const input = { projectId, taskId, copy: prepared.copy, revision: prepared.copy.revision, segments: rows, sourceSegments: prepared.segments,
-				selections: [...priorRows.map((s) => ({ ...s.selection, copyRevision: prepared.copy.revision })), picked],
+				selections: rows.map(row => row.id === segment.id ? picked : { ...priorById.get(row.id)!.selection, copyRevision: prepared.copy.revision }),
 				...(aligned && { hasNarration: true, audioAlignment: aligned.audioAlignment.filter((a) => rows.some((r) => r.id === a.segmentId)) }) };
 			const { captions, skill } = await semanticCall<{ captions: SemanticCaptionPlan[]; skill: { version: string } }>({ signal, input: {
 				...input, action: "captions", captionSegmentIds: [segment.id], skillFingerprint: run.n4SkillFingerprint } });
 			if (skill.version !== run.n4SkillVersion) throw new Error("查片与字幕使用的规则修订不一致。");
 			try {
-				const arrangement = assembleSemanticTimeline({ ...input, captions: [
-					...priorRows.map((s) => ({ segmentId: s.id, ranges: s.subtitles.map((c) => c.range) })), ...captions] });
-				track.pending = { segmentId: segment.id, arrangement, operationId: operationId + "/segment/" + segment.id + "/" + segment.criteriaRevision };
+				const arrangement = assembleSemanticTimeline({ ...input, captions: rows.map(row => row.id === segment.id ? captions[0] :
+					{ segmentId: row.id, ranges: priorById.get(row.id)!.subtitles.map(c => c.range) }) });
+				track.pending = { segmentId: segment.id, arrangement, operationId: finalOperationId + "/segment/" + segment.id + "/" + segment.criteriaRevision };
 			} catch (error) {
 				if (!(error instanceof SemanticTimelineError) || !["CUE_MISMATCH", "FOOTAGE_GAP", "WINDOW_CONFLICT"].includes(error.code)) throw error;
 				run.selections = run.selections?.filter((s) => s.segmentId !== segment.id);
@@ -292,7 +298,8 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		const pending = track.pending;
 		let written: Awaited<ReturnType<typeof writeWorkTrack>>;
 		try {
-			written = await writeWorkTrack({ binding, arrangement: pending.arrangement, operationId: pending.operationId,
+			written = correction?.forkPending ? await writeRestoredTrack(run, editor, pending.arrangement, pending.operationId, checkWrite, signal, aligned?.audioTracks) :
+				await writeWorkTrack({ binding, arrangement: pending.arrangement, operationId: pending.operationId,
 				previous: track.writes.at(-1), verify: checkWrite, signal, audioTracks: aligned?.audioTracks });
 		} catch (error) {
 			// The locked writer already checked the original operation and baseline before rejecting this pending cut.
@@ -302,12 +309,13 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			return { action: "recheck", segmentId: segment.id, reason: error.message };
 		}
 		const { receipt } = written;
+		if (correction) correction.forkPending = false;
 		track.writes.push({ operationId: pending.operationId, segmentId: segment.id, revision: receipt.revision });
 		track.arrangement = pending.arrangement;
 		track.pending = undefined;
 		track.repair = undefined;
 		await persist();
-		return { ...track.writes.at(-1), elements: receipt.segmentElements.at(-1) };
+		return { ...track.writes.at(-1), elements: receipt.segmentElements.find(row => row.segmentId === pending.segmentId) };
 	}
 	async function save() {
 		if (!track.arrangement || !track.writes.length) {
@@ -339,10 +347,12 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		run.arrangement = arrangement;
 		track.finalizing = true;
 		await persist();
-		const { scene, receipt } = await writeWorkTrack({ binding, arrangement, operationId, previous: track.writes.at(-1),
+		const { scene, receipt } = correction?.forkPending ? await writeRestoredTrack(run, editor, arrangement, finalOperationId, checkWrite, signal, aligned?.audioTracks) :
+			await writeWorkTrack({ binding, arrangement, operationId: finalOperationId, previous: track.writes.at(-1),
 			verify: checkWrite, signal, final: true, audioTracks: aligned?.audioTracks });
-		const card = await publishSemanticVersion({ run: { ...run, arrangement }, attempt, revision: receipt.revision,
+		const card = await publishSemanticVersion({ run: { ...run, operationId: finalOperationId, arrangement }, sourceVersionNumber: correction?.baselineVersion || undefined, attempt, revision: receipt.revision,
 			snapshot: { scene, settings: receipt.generation.settings }, segmentElements: receipt.segmentElements });
+		if (correction) correction.forkPending = false;
 		track.finalizing = false;
 		track.verifiedVersion = card.number;
 		await persist();
@@ -388,7 +398,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 				record: run.manuscriptRef ? await readManuscript(run, `operation/${run.manuscriptRef}`) : undefined };
 			case "timeline_get": {
 				const scene = await readWorkTrack(binding);
-				const card = await readSemanticPublication(run);
+				const card = await readSemanticPublication({ ...run, operationId: finalOperationId });
 				const verifying = card && track.verifiedVersion === card.number;
 				if (args.selector && args.selector !== "live" && (!verifying || args.selector === "available" ||
 					(args.selector === "version" && args.version !== card.number))) {
@@ -397,11 +407,11 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 					if (record.result === "error") throw new Error(String(record.value));
 					return record;
 				}
-				if (!scene) return { status: "empty", sceneId, taskId, revision: "empty" };
+				if (!scene) return correction?.forkPending ? { status: "restoring", sceneId, taskId, revision: workRevision(), baseline: correction.baseline } : { status: "empty", sceneId, taskId, revision: "empty" };
 				if (verifying && args.selector !== "live") {
 					const version = await readSemanticVersion({ projectId, taskId, number: card.number });
 					if (!version) throw new Error("已保存版本暂未读回。");
-					readSemanticTimeline({ scene, arrangement: version.arrangement, operationId, assets: editor.media.getAssets() });
+					readSemanticTimeline({ scene, arrangement: version.arrangement, operationId: finalOperationId, assets: editor.media.getAssets() });
 					outcome = await delivered({ projectId, card });
 					return { card, revision: version.revision, elements: version.segmentElements, skips: track.skips };
 				}

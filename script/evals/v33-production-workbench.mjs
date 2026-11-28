@@ -137,7 +137,8 @@ async function scenario(browser, mode) {
 	const supplemented = mode === "new-footage";
 	const skipLast = mode === "constrained-last";
 	const constrained = mode === "constrained-skip" || skipLast;
-	const skipped = mode === "skip" || constrained;
+	const restoring = mode === "restore-skip";
+	const skipped = mode === "skip" || restoring || constrained;
 	const instruction = "做一条磁吸厨房剪刀的广告，" + (constrained ? "沿用已有配音，保留全部字幕，硬性时长固定为 10 秒，" : "") + "文案：" + initial.join("");
 	const stale = mode === "republish" || mode === "product-change";
 	const firstAlreadyWritten = stale || skipLast || supplemented;
@@ -208,7 +209,7 @@ async function scenario(browser, mode) {
 		assert.equal(scoped, projectId); assert.equal(input.selectionMode, "generate"); assert.equal(input.taskId, id.taskId);
 		requests.push(input);
 		if (input.segment.id === findSegment(1)) assert.deepEqual(input.usedSources.map((s) => s.assetId), skipped && !skipLast ? [] : ["asset-segment-1"]);
-		const missing = firstAlreadyWritten ? !updated && input.segment.id === findSegment(1) : mode !== "lost-ack" && input.segment.text === initial[0];
+		const missing = firstAlreadyWritten ? !updated && input.segment.id === findSegment(1) : mode !== "lost-ack" && input.segment.text === initial[0] && !(restoring && updated);
 		const result = await fixedSelection(input, scoped, missing, catalog);
 		if (mode === "lost-ack" && input.segment.id === findSegment(0)) {
 			const { pictures: [picture], coverage } = result.selection;
@@ -254,7 +255,7 @@ async function scenario(browser, mode) {
 		const reads = mode === "lost-ack" ? readFirst : readProduct;
 		const begin = [["timeline_save", "adopt", "invalid"], ["manuscript_adopt", "adopt"], ["analyze_manuscript", "analyze"], ...reads];
 		const steps = !resume && firstAlreadyWritten ? [...begin, search, write, [...search, "waiting"]] : !resume ? [...begin, mode === "lost-ack" ? search : [...search, "waiting"], ...(mode === "lost-ack" ? [write] : [])] :
-			supplemented ? [search, write, ...finish] : mode === "lost-ack" ? [...readProduct, search, write, ...finish] : skipLast ? [["task_segment_update", "decision"], ...finish] :
+			(supplemented || restoring && updated) ? [search, write, ...finish] : mode === "lost-ack" ? [...readProduct, search, write, ...finish] : skipLast ? [["task_segment_update", "decision"], ...finish] :
 			[["task_segment_update", "decision"], ...(mode === "revise" ? [search, write] : []), search, write, ...finish];
 		assert.equal(data.initialStage, steps[0][1]);
 		const token = randomUUID();
@@ -364,6 +365,23 @@ async function scenario(browser, mode) {
 			assert.equal(first.pictures[0].targetEvidence.length, 2);
 			assert.equal(v.segmentElements[0].pictures.length, 1);
 			assert.equal(v.segmentElements[0].pictures[0].elementId, mid.scene.tracks.main.elements[0].id);
+		}
+		if (restoring) {
+			updated = true;
+			await page.keyboard.press("Escape");
+			const field = page.getByLabel("给剪辑 Agent 发消息");
+			await field.fill("刚才那段别跳了"); await field.press("Enter");
+			await Promise.race([failure.promise, page.getByRole("button", {name:"查看视频 V2"}).waitFor()]);
+			const restored = await state(page, projectId);
+			assert.equal(restored.versions.length, 2);
+			const latest = restored.versions.find(row => row.number === 2);
+			assert.notEqual(latest.sceneId,v.sceneId);
+			assert.deepEqual(restored.versions.find(row => row.number === 1), v);
+			assert.deepEqual(latest.segmentElements.map(s => s.segmentId), [findSegment(0),findSegment(1)]);
+			assert.equal(latest.segmentElements[1].pictures[0].elementId,v.segmentElements[0].pictures[0].elementId);
+			assert.equal(latest.segmentElements[1].subtitles[0].elementId,v.segmentElements[0].subtitles[0].elementId);
+			assert.equal(restored.run.track.skipRestorations[0].originalMessageId,run.track.skips[0].userMessageId);
+			return {mode,projectId,taskId:id.taskId,versions:[v.number,latest.number],sourceScene:v.sceneId,restoredScene:latest.sceneId};
 		}
 		if (supplemented) assert.ok(!calls.some(c => c.name === "task_segment_update"));
 		if (stale || supplemented) assert.deepEqual(requests.map((i) => i.segment.id), [findSegment(0), findSegment(1), findSegment(1)]);

@@ -65,7 +65,7 @@ export function settleChatDecision(chat: Conversation, operationId: string, stat
 /** Read the exact persisted user decision; unrelated progress never acknowledges it. */
 export function readGapDecisionResult(run: SemanticRun | undefined, q: QuestionObservation, userMessageId: string) {
 	if (!run?.track || run.projectId !== q.projectId || run.taskId !== q.taskId || run.operationId !== q.sourceId || !q.gap) return;
-	const receipt = [...run.track.skips, ...(run.track.revisions ?? [])].find(r => r.userMessageId === userMessageId && r.segmentId === q.gap!.segmentId);
+	const receipt = [...run.track.skips, ...(run.track.revisions ?? []), ...(run.track.skipRestorations ?? []).flatMap(r => r.priorSkip ?? [])].find(r => r.userMessageId === userMessageId && r.segmentId === q.gap!.segmentId);
 	if (receipt) return { status: "applied" as const, receipt: JSON.stringify(receipt) };
 	if (run.track.decision?.userMessageId === userMessageId) return { status: "unknown" as const, receipt: "该操作已进入制作检查点，正在等待业务回执。" };
 	return { status: "not-applied" as const, receipt: "已核对原操作的制作检查点，未出现此消息对应的跳过或改稿回执。" };

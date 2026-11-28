@@ -1,6 +1,7 @@
 import type { EditorCore } from "@/core";
 import type { TProjectSettings } from "@/project/types";
 import type {
+	SceneTracks,
 	TextElement,
 	TextTrack,
 	TScene,
@@ -62,6 +63,7 @@ interface PublishRevision extends Omit<
 	"projectId" | "updateProjectFrameRate"
 > {
 	baseline: { sceneId: string; revision: string };
+	correction?: { verify: () => Promise<void>; audioTracks?: SceneTracks["audio"] };
 	source: SavedVersion;
 	reference?: SavedVersion;
 	arrangement: SemanticArrangement;
@@ -501,11 +503,12 @@ async function editNativeTracks({
 					element.startTime === mediaTime(card.timeline.startSec) &&
 					element.startTime + element.duration ===
 						mediaTime(card.timeline.endSec),
-			);
+			) ?? (input.correction && priorSubtitles.find(({ element }) => element.ad?.rowId === segment.id && !usedElements.has(element.id) &&
+				element.ad.copyRange?.start === card.range.start && element.ad.copyRange?.end === card.range.end));
 			const track = matched?.track ?? titleTrack;
 			const previous = matched?.element;
 			const unchanged =
-				previous &&
+				previous && previous.startTime === mediaTime(card.timeline.startSec) && previous.startTime + previous.duration === mediaTime(card.timeline.endSec) &&
 				previous.params.content === content &&
 				previous.ad?.copyRange?.start === card.range.start &&
 				previous.ad.copyRange.end === card.range.end;
@@ -677,6 +680,7 @@ async function writeSemanticRevision(input: PublishRevision) {
 			throw new Error("已采用画面或字幕的位置与确认目标不同，请重新核对。");
 		appliedScope({ source, arrangement, scope, live });
 		scene.tracks = await editNativeTracks({ input, live, provider });
+		if (input.correction?.audioTracks) scene.tracks.audio = input.correction.audioTracks;
 	}
 	signal?.throwIfAborted();
 	checkedBaseline();
@@ -720,6 +724,7 @@ async function writeSemanticRevision(input: PublishRevision) {
 		});
 	}
 	try {
+		await input.correction?.verify();
 		checkedBaseline();
 		return await publishSemanticScene({
 			editor,

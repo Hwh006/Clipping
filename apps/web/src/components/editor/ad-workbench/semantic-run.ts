@@ -42,7 +42,10 @@ import { executeWorkTrack } from "./work-track-run";
 import { delivered, isSemanticCreationEnabled, piSelectSegment, semanticCall } from "./semantic-io";
 export { delivered, isSemanticCreationEnabled, piSelectSegment, semanticCall } from "./semantic-io";
 
+import { workPublicationId, type UndoSkip } from "../../../../../../rust/ad-script/production-track";
+
 export type RunOptions = {
+	undoSkip?: UndoSkip;
 	run: SemanticRun;
 	editor: EditorCore;
 	signal: AbortSignal;
@@ -56,11 +59,11 @@ export type RunOptions = {
 };
 export async function executeSemanticRun(options: RunOptions) {
 	const { run } = options;
-	const saved = await readSemanticPublication(run);
-	if (saved) return delivered({ projectId: run.projectId, card: saved });
+	const saved = await readSemanticPublication({ ...run, operationId: workPublicationId(run) });
+	if (saved && (!options.undoSkip || run.track?.skipRestorations?.at(-1)?.userMessageId === options.undoSkip.userMessageId)) return delivered({ projectId: run.projectId, card: saved });
 	const attempt = run.productionId ? await claimPiAttempt({
 		projectId: run.projectId, productionId: run.productionId, runId: run.operationId,
-		ownerId: crypto.randomUUID(), mode: options.resuming ? "resume" : "start",
+		ownerId: crypto.randomUUID(), mode: options.undoSkip ? "correct" : options.resuming ? "resume" : "start",
 	}) : undefined;
 	try {
 		const outcome = await EditorCore.withProject(options.editor, run.projectId, (editor) =>
@@ -79,8 +82,8 @@ export async function executeSemanticRun(options: RunOptions) {
 
 async function executeAdmittedSemanticRun(options: RunOptions) {
 	const { run, signal, approvalEventId, relaxDuration, attempt } = options;
-	const card = await readSemanticPublication(run);
-	if (card) return delivered({ projectId: run.projectId, card });
+	const card = await readSemanticPublication({ ...run, operationId: workPublicationId(run) });
+	if (card && !options.undoSkip) return delivered({ projectId: run.projectId, card });
 	if (relaxDuration) {
 		if (run.workbenchWait?.reason !== "duration")
 			throw new Error("当前任务没有等待确认的时长取舍。");

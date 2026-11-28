@@ -15,13 +15,36 @@ export interface GapDecision extends GapReference {
 	userMessageId: string;
 }
 
+export interface UndoSkip {
+	projectId: string;
+	taskId: string;
+	segmentId: string;
+	criteriaRevision: number;
+	originalMessageId: string;
+	userMessageId: string;
+}
+
 export interface SegmentWrite {
 	operationId: string;
 	segmentId: string;
 	revision: string;
 }
 
+export interface SkipRestoration extends UndoSkip {
+	priorSkip?: ProductionTrack["skips"][number];
+	baselineVersion: number;
+	/** The prior native scene stays playable until the replacement has verified footage. */
+	baseline?: { sceneId: string; revision: string; operationId: string };
+	forkPending?: boolean;
+}
+
+export function workPublicationId(run: { operationId: string; track?: ProductionTrack }) {
+	const correction = run.track?.skipRestorations?.at(-1);
+	return correction ? `${run.operationId}/restore/${correction.userMessageId}` : run.operationId;
+}
+
 export interface ProductionTrack {
+	skipRestorations?: SkipRestoration[];
 	writes: SegmentWrite[];
 	skips: (GapReference & { userMessageId: string; reason: string; impact?: GapImpact })[];
 	arrangement?: SemanticArrangement;

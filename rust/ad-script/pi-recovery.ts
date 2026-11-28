@@ -10,7 +10,7 @@ export interface PiExecutionAttempt extends PiExecutionIdentity {
 	state: "active" | "paused" | "finished";
 }
 
-export type PiAttemptClaim = PiExecutionIdentity & { mode?: "start" | "resume" };
+export type PiAttemptClaim = PiExecutionIdentity & { mode?: "start" | "resume" | "correct" };
 
 export class PiAttemptError extends Error {
 	constructor(readonly code: "ACTIVE" | "WRONG_RUN" | "STALE" | "PAUSED" | "FINISHED" | "PROJECT_CHANGED", message: string) {
@@ -35,9 +35,9 @@ export function nextPiExecutionAttempt(previous: PiExecutionAttempt | undefined,
 	if (previous) {
 		if (previous.projectId !== identity.projectId || previous.productionId !== identity.productionId)
 			throw new PiAttemptError("STALE", "制作任务的原运行归属不符。");
-		if (mode === "resume" && previous.runId !== identity.runId)
+		if (mode !== "start" && previous.runId !== identity.runId && !(mode === "correct" && previous.state === "finished"))
 			throw new PiAttemptError("WRONG_RUN", "请选择当前制作任务对应的原操作续接。");
-		if (previous.state === "finished" && previous.runId === identity.runId)
+		if (mode !== "correct" && previous.state === "finished" && previous.runId === identity.runId)
 			throw new PiAttemptError("FINISHED", "此操作已结束，请读取已保存的结果。");
 		if (mode === "start" && previous.state !== "finished")
 			throw new PiAttemptError(previous.state === "active" ? "ACTIVE" : "PAUSED", previous.state === "active"

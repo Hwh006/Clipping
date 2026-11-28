@@ -308,7 +308,8 @@ export async function publishSemanticVersion({
 				const request = store.get(counter);
 				request.onsuccess = () => {
 					const latest = request.result ?? 0;
-					if (run.edit && latest !== run.edit.baselineVersion) {
+					const baselineVersion = run.edit?.baselineVersion ?? run.track?.skipRestorations?.at(-1)?.baselineVersion;
+					if (baselineVersion !== undefined && latest !== baselineVersion) {
 						error = new Error(
 							"同一制作任务已有更新的成功版本，请重新核对调整范围。",
 						);
