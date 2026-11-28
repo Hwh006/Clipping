@@ -186,7 +186,7 @@ export async function drivePiSegment({ run, ready, signal, resources }: { run: D
 			systemPrompt: initialInstructions + "\n每次只调用一个声明的业务工具，对照回执结果再决定下一步。使用工具参数表达原规则中的 action，不要用正文输出 JSON。回执 newImageIds 按本次图像顺序对应实际实帧，先前图像留在上下文中。仅收到完成回执后结束。",
 			message: JSON.stringify(first.request.context), images: newImages(first.request),
 			tools, initialStage: stageFor(first.request), terminalStage: "resolved",
-			limits: { modelRounds: 25, toolCalls: 24, concurrency: 1, maxCost: 25 },
+			limits: { modelRounds: 25, toolCalls: 24, concurrency: 1, maxCost: 25, activeMs: 5 * 60 * 1000 },
 			onEvent(event) {
 				if (event.type === "model_request") actionTaken = false;
 				events.push(event);

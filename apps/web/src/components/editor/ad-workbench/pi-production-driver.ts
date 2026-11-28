@@ -16,7 +16,7 @@ const toolStage = {
 
 type Tool = keyof typeof toolStage;
 type Stage = (typeof toolStage)[Tool];
-const timeoutMessage = "本次制作已达到 20 分钟上限。已保存的进度可继续。";
+const timeoutMessage = `本次制作已达到 ${piProductionTimeoutMs / 60_000} 分钟上限。已保存的进度可继续。`;
 
 function deferred<T>() {
 	let resolve!: (value: T) => void;
