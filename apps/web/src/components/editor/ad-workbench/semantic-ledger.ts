@@ -89,6 +89,7 @@ export interface SemanticRun {
 }
 
 export type SavedSemanticVersion = SemanticVideoVersion<PublishedTimeline> & {
+	roughCut?: { skipped: { segmentId: string; reason: string; userMessageId: string }[] };
 	edit?: SemanticRevisionCheckpoint & { instruction: string };
 };
 
@@ -192,6 +193,7 @@ export async function saveSemanticRun(run: SemanticRun, attempt?: PiExecutionAtt
 
 export async function reserveSemanticRun(
 	input: Omit<SemanticRun, "copyRevision">,
+	afterRevision = 0,
 ): Promise<SemanticRun> {
 	const db = await storyboardDatabase();
 	return new Promise((resolve, reject) => {
@@ -207,7 +209,7 @@ export async function reserveSemanticRun(
 			const key = ["semantic-copy-revision", input.projectId, input.taskId];
 			const counter = store.get(key);
 			counter.onsuccess = () => {
-				const copyRevision = (counter.result ?? 0) + 1;
+				const copyRevision = Math.max(counter.result ?? 0, afterRevision) + 1;
 				run = { ...input, copyRevision };
 				store.add(run, runKey(run));
 				store.put(copyRevision, key);
@@ -324,6 +326,8 @@ export async function publishSemanticVersion({
 						arrangement,
 						snapshot,
 						segmentElements,
+						...(run.track && { roughCut: { skipped: run.track.skips.map(({ segmentId, reason, userMessageId }) =>
+							({ segmentId, reason, userMessageId })) } }),
 						...(run.edit && {
 							edit: { ...run.edit, instruction: run.instruction },
 						}),

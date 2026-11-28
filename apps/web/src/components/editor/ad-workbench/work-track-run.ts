@@ -219,7 +219,18 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			outcome = { text: "各段均已跳过，本次没有可交付的初剪。已保留原稿和逐段选择。" };
 			return outcome;
 		}
-		const arrangement = track.arrangement;
+		// A final, revised segment may subsequently be skipped. Publish the current
+		// manuscript even when the last native segment write preceded that revision.
+		const prepared = run.prepared!;
+		const arrangement = track.arrangement.copy.revision === prepared.copy.revision ? track.arrangement : {
+			...track.arrangement,
+			copy: prepared.copy,
+			revision: prepared.copy.revision,
+			sourceSegments: prepared.segments,
+			segments: track.arrangement.segments.map((row) => ({
+				...row, selection: { ...row.selection, copyRevision: prepared.copy.revision },
+			})),
+		};
 		const aligned = narration();
 		if (aligned?.status === "waiting") return wait("narration", aligned.reason);
 		const conflict = durationConflict([{ duration: Math.max(arrangement.segments.at(-1)!.timeline.endSec, aligned?.endSec ?? 0) }], run.durationConstraint);
@@ -276,7 +287,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 				if (!scoped.some((a) => a.assetId === args.assetId)) return { status: "no-match" };
 				return api.command({ projectId, name: "asset_get", input: { assetId: args.assetId }, signal });
 			}
-			case "product_lookup": return (await fetchCatalog({ projectId, signal })).products.find((p) => p.id === productId);
+			case "product_lookup": return (await fetchCatalog({ projectId, signal })).products.find((p) => p.id === productId) ?? null;
 			case "manuscript_get": return { manuscriptRef: run.manuscriptRef ?? operationId,
 				manuscript: run.manuscript ?? run.request,
 				record: run.manuscriptRef ? await readManuscript(run, `operation/${run.manuscriptRef}`) : undefined };
@@ -297,7 +308,6 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 					if (!version) throw new Error("已保存版本暂未读回。");
 					readSemanticTimeline({ scene, arrangement: version.arrangement, operationId, assets: editor.media.getAssets() });
 					outcome = await delivered({ projectId, card });
-					if (track.skips.length) outcome.text += "\n已按要求跳过：" + track.skips.map((s) => run.prepared?.segments.find((r) => r.id === s.segmentId)?.text.trim() ?? s.segmentId).join("、");
 					return { card, revision: version.revision, elements: version.segmentElements, skips: track.skips };
 				}
 				const marker = scene.tracks.main.adSemanticGeneration;

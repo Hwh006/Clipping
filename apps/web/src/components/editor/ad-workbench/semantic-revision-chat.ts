@@ -379,7 +379,7 @@ export async function handleSemanticRevisionChat({
 		durationConstraint: baseRun.durationConstraint,
 		edit: edition,
 		arrangement: proposal?.arrangement,
-	});
+	}, baseline.arrangement.copy.revision);
 	if (run.taskId !== taskId || run.chatId !== chatId || run.instruction !== message)
 		throw new Error("同一操作的范围已改变，请重新发起调整。");
 	return executeSemanticRevision({ run, editor, signal, status });
