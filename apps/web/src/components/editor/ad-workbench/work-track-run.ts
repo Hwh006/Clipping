@@ -498,6 +498,24 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		track.runs.push({ sequence: attempt.sequence, ...result.trace });
 		await persist();
 	}
+	// A lost acknowledgement can follow a completed native save. Reconcile that operation before offering recovery.
+	if ((track.finalizing || track.verifiedVersion) && !outcome?.semanticCard && run.arrangement) {
+		const scene = await readWorkTrack(binding);
+		if (scene?.tracks.main.adSemanticGeneration?.operationId === finalOperationId) {
+			const receipt = readSemanticTimeline({ scene, arrangement:run.arrangement, operationId:finalOperationId, assets:editor.media.getAssets() });
+			const identity = { ...run, operationId:finalOperationId, arrangement:run.arrangement };
+			const card = await readSemanticPublication(identity) ?? await publishSemanticVersion({ run:identity, attempt,
+				sourceVersionNumber:correction?.baselineVersion || undefined, revision:receipt.revision,
+				snapshot:{scene, settings:receipt.generation.settings}, segmentElements:receipt.segmentElements });
+			const version = await readSemanticVersion({projectId,taskId,number:card.number});
+			if (version?.revision !== receipt.revision || version.sceneId !== scene.id) throw new Error("已保存版本与当前工作轨修订不符，请核对原操作。");
+			track.verifiedVersion = card.number;
+			track.finalizing = false;
+			run.workbenchWait = undefined;
+			await persist();
+			return delivered({projectId,card});
+		}
+	}
 	if (outcome) return outcome;
 	if (!result || result.type === "fallback") throw new Error("制作 Agent 暂不可用。" + (result?.reason ?? "请核对 AI 服务。"));
 	const reason = result.reason + (result.trace?.error ? "。" + result.trace.error : "");
