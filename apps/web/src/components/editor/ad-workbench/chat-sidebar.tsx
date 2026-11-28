@@ -210,6 +210,7 @@ function replyReceipt(result: Reply, intent: Intent, createdId?: string, conditi
 		? "succeeded" : "waiting" };
 }
 export interface ChatTurn {
+	sourceTurn?: { id: string; text: string };
 	productionId?: string;
 	reportStatus?: (status: string) => void;
 	batchReadOnly?: boolean;
@@ -844,8 +845,12 @@ function ProjectChat({
 			const names: Record<IntentDispatchReceipt["state"], string> = {
 				succeeded: "已完成", failed: "失败", waiting: "待处理", running: "执行中", blocked: "被阻塞", skipped: "未触发",
 			};
-			const summary = children.map((item, index) =>
-				`${index + 1}. ${names[item.queryTask?.receipt?.state ?? "waiting"]} · ${item.queryTask?.task.user_request}`).join("\n");
+			const summary = children.map((item, index) => {
+				const project = item.projectName ?? projects.find(p => p.id === item.projectId)?.name ?? item.projectId;
+				const status = names[item.queryTask?.receipt?.state ?? "waiting"];
+				const request = item.queryTask?.task.rewritten_request || item.queryTask?.task.user_request || item.text;
+				return [`${index + 1}. ${status}`, project, request].filter(Boolean).join(" · ");
+			}).join("\n");
 			await save({ chat: saved, edit: (state) => ({
 				...state, messages: state.messages.map((item) => item.role === "assistant" && item.sourceMessageId === parentId && !item.queryTask
 					? { ...item, state: "done", text: summary } : item),
@@ -937,6 +942,7 @@ function ProjectChat({
 		const selectedId = dispatched?.targetProjectId ?? distinct[0]?.projectId ?? activeChat?.selectedProjectId ?? projectId;
 		const latestReply = activeChat?.messages.at(-1);
 		const dispatch = dispatched?.row.queryTask;
+		const parentMessage = dispatch && activeChat?.messages.find(m => m.id === dispatch.parentId && m.role === "user");
 		const retrySource = retryRewrite && activeChat?.messages.find(({ id }) => id === retryRewrite.sourceMessageId);
 		const activeProduction = activeChat?.currentProductionId
 			? activeChat.productions?.[activeChat.currentProductionId] : undefined;
@@ -975,7 +981,7 @@ function ProjectChat({
 		)
 			return;
 		const images = dispatched
-			? activeChat?.messages.find(({ id }) => id === dispatch?.parentId)?.images ?? []
+			? parentMessage?.images ?? []
 			: retrySource?.images ?? [];
 		const input = dispatch?.task.user_request ?? retrySource?.text ??
 			(
@@ -1559,7 +1565,8 @@ function ProjectChat({
 				(await navigator.locks.request("ad-chat-turn:" + messageId, () => onSend({
 					message,
 					intentRecognition,
-					responseConstraints: dispatched?.chat.messages.find(({ id }) => id === dispatch?.parentId)?.intentRecognition?.response_constraints ??
+					sourceTurn: parentMessage && { id: parentMessage.id, text: parentMessage.text },
+					responseConstraints: parentMessage?.intentRecognition?.response_constraints ??
 						intentRecognition.response_constraints,
 					previewOnly,
 					visualCondition: dispatched?.visualCondition,
@@ -2085,9 +2092,14 @@ function ProjectChat({
 								}}
 								className="min-w-0 max-w-36 truncate bg-transparent text-xs">
 								<option value="">选择制作任务</option>
-								{Object.values(current.productions ?? {}).map((task) => (
-									<option key={task.id} value={task.id}>{task.request.split("\n")[0].slice(0, 32)}{task.pending ? " · 待补充" : ""}</option>
-								))}
+								{Object.values(current.productions ?? {}).map((task) => {
+									const target = productionTarget(task);
+									const project = projects.find(p => p.id === target)?.name
+										?? current.messages.find(m => m.productionId === task.id && m.projectName)?.projectName ?? target;
+									return <option key={task.id} value={task.id}>
+										{project && project + " · "}{task.request.split("\n")[0].slice(0, 32)}{task.pending ? " · 待补充" : ""}
+									</option>;
+								})}
 							</select>
 						)}
 						<Button

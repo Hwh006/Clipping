@@ -95,6 +95,7 @@ async function executeAdmittedSemanticRun(options: RunOptions) {
 		if (run.workbenchWait?.reason !== "duration")
 			throw new Error("当前任务没有等待确认的时长取舍。");
 		run.durationConstraint = undefined;
+		run.workbenchWait = undefined;
 		run.durationReleaseMessageId = options.continuation?.messageId;
 		await saveSemanticRun(run, attempt);
 	}
@@ -105,6 +106,7 @@ async function executeAdmittedSemanticRun(options: RunOptions) {
 			eventId: approvalEventId, sceneId: run.sceneId, copyRevision: run.prepared.copy.revision,
 			arrangementRevision: run.arrangement?.revision ?? run.copyRevision,
 		};
+		run.workbenchWait = undefined;
 		await saveSemanticRun(run, attempt);
 	}
 	if (run.productionId && (options.adoptDraft || run.track || (!run.executor && !run.arrangement && !run.prepared)))
@@ -501,7 +503,7 @@ async function runSemanticSteps({
 	signal.throwIfAborted();
 	const arrangement = run.arrangement;
 	if (!arrangement) throw new Error("尚未取得可保存的语义编排。");
-	const hasDirectAuthorization = requestsSemanticCutInstruction(run.instruction);
+	const hasDirectAuthorization = requestsSemanticCutInstruction(run.instruction, run.sourceUserMessageId ? run.originalMessage : undefined);
 	const approval = run.generationApproval;
 	const approved = approval?.sceneId === sceneId && approval.copyRevision === copy.revision &&
 		approval.arrangementRevision === arrangement.revision;

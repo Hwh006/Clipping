@@ -43,6 +43,7 @@ export async function handleSemanticChat({
 		| "projectProductions"
 		| "message"
 		| "messageId"
+		| "sourceTurn"
 		| "pendingBrief"
 		| "selectedSlot"
 		| "signal"
@@ -334,7 +335,8 @@ export async function handleSemanticChat({
 		productId: scope.product.id,
 		skuId: scope.sku.id,
 		instruction,
-		originalMessage: message,
+		originalMessage: turn.sourceTurn?.text ?? message,
+		...(turn.sourceTurn && { sourceUserMessageId: turn.sourceTurn.id }),
 		...(chosenDraft && request.mode === "adopt" && request.copy.text === chosenDraft.copy.text && { manuscriptRef: chosenDraft.messageId, manuscriptSource: manuscriptSource(chosenDraft) }),
 		request,
 		durationConstraint: readDurationConstraint(instruction),

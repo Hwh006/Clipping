@@ -21,12 +21,13 @@ export function requestsExistingNarration(instruction: string) {
 }
 
 /** Only surrounding user instructions can authorize generation, never the manuscript itself. */
-export function requestsSemanticCutInstruction(instruction: string): boolean {
+export function requestsSemanticCutInstruction(instruction: string, sourceMessage?: string): boolean {
+	if (sourceMessage !== undefined && !requestsSemanticCutInstruction(productionRequest(sourceMessage).instruction)) return false;
 	const text = instruction
 		.replace(/「[^」]*」|“[^”]*”|『[^』]*』|‘[^’]*’|"[^"\n]*"/gu, "…")
 		.trim();
 	if (
-		/怎么|怎样|如何|为什么|能否|能不能|可不可以|如果|假如|(?:不要|不用|无需|暂不|别)(?:生成|制作|剪|做)|只看方案|[？?]/u.test(
+		/怎么|怎样|如何|为什么|能否|能不能|可不可以|如果|假如|(?:不要|不用|无需|暂不|(?<!分)别)(?:生成|制作|剪|做|保存|写入|入轨)|只(?:看方案|预览)|[？?]/u.test(
 			text,
 		) ||
 		/^(?:请|帮我|先|麻烦)*(?:解释|讨论|举例|示范|只看|只想了解)/u.test(text)
@@ -36,7 +37,11 @@ export function requestsSemanticCutInstruction(instruction: string): boolean {
 	const shortCut = /^(?:请|帮我|麻烦|现在|直接|就)*(?:用|按|按照|根据).{0,16}(?:文案|采用稿|原稿|口播稿)(?:来)?(?:剪|做)一下(?:吧)?[。！!]?$/u;
 	const video = /^(?:那就|请|帮我|麻烦|我想|我要|现在|直接|开始|继续|再|另)*(?:生成|制作|剪辑|剪|做)(?:(?:一条|一个|一支|个|条|新的?|\d+秒的?))*?(?:广告视频|广告片|广告|短视频|视频|初剪|粗剪|成片|宣传片)(?=$|[\s，,。；;！!])/u;
 	const productVideo = /^(?:那就|请|帮我|麻烦|我想|我要|现在|直接|开始|继续|再|另)*(?:生成|制作|拍摄|剪辑|拍|剪|做)(?:一条|一个|一支|个|条)?[^，,。；;！!\n]{2,48}的(?:广告视频|广告片|广告|短视频|视频|宣传片)(?=$|[\s，,。；;！!])/u;
-	return fromCopy.test(text) || shortCut.test(text) || video.test(text) || productVideo.test(text);
+	if (fromCopy.test(text) || shortCut.test(text) || video.test(text) || productVideo.test(text)) return true;
+	// A scoped rewrite can insert the project and manuscript between the original verb and object.
+	// Require both a direct instruction in the source and an explicit make-and-save clause for this child.
+	return Boolean(sourceMessage &&
+		/(?:^|[，,。；;])\s*(?:请)?直接[^，,。；;？?]{0,40}(?:制作|生成|剪辑)[^，,。；;？?]{0,15}(?:视频|成片)(?:并|并且)(?:分别)?保存[。！!]?$/u.test(text));
 }
 
 export function semanticCutRequest(message: string) {

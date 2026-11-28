@@ -137,7 +137,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			[{segmentId:s.segmentId, window:s.impact.narration}] : []));
 		return { ...result, originalAlignment: original.audioAlignment };
 	};
-	const authorized = () => requestsSemanticCutInstruction(run.instruction) ||
+	const authorized = () => requestsSemanticCutInstruction(run.instruction, run.sourceUserMessageId ? run.originalMessage : undefined) ||
 		(run.generationApproval?.sceneId === sceneId && run.generationApproval.copyRevision === run.copyRevision);
 	const checkWrite = async () => {
 		await verify();
@@ -391,6 +391,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			snapshot: { scene, settings: receipt.generation.settings }, segmentElements: receipt.segmentElements });
 		if (correction) correction.forkPending = false;
 		track.finalizing = false;
+		run.workbenchWait = undefined;
 		track.verifiedVersion = card.number;
 		await persist();
 		return card;
@@ -481,7 +482,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 	const result = await runPiWorkbench({
 		kind: "production", context, initialStage, resuming, onQueued:status,
 		onAccepted: () => status("制作任务已开始执行。"), message: JSON.stringify({
-			userRequest: run.originalMessage ?? run.instruction, conversationTurn: continuation, facts: facts(),
+			userRequest: run.originalMessage ?? run.instruction, scopedRequest: run.instruction, sourceUserMessageId: run.sourceUserMessageId, conversationTurn: continuation, facts: facts(),
 		}), signal, execute: async (command): Promise<PiWorkbenchReply> => {
 			await verify();
 			const before = stage();

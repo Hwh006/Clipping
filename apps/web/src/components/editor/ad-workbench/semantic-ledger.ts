@@ -71,6 +71,7 @@ export interface SemanticRun {
 	operationId: string;
 	instruction: string;
 	originalMessage?: string;
+	sourceUserMessageId?: string;
 	sceneId: string;
 	productId: string;
 	skuId: string;
