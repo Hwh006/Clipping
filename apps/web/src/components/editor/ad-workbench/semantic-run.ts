@@ -1,5 +1,4 @@
 import type { EditorCore } from "@/core";
-import { aiRequestHeaders } from "@/lib/ad-runtime/ai-settings-client";
 import { appendRunEvent } from "@/lib/ad-runtime/events";
 import { issueEditorConfirmation, runEditorTool } from "@/lib/ad-runtime/host";
 import {
@@ -32,98 +31,25 @@ import { readProductionContext } from "./production-context";
 import { assertPiAttemptActive, claimPiAttempt, finishPiAttempt, pausePiAttempt, type PiExecutionAttempt } from "./pi-recovery";
 import { runPiProduction, type ProductionGate } from "./pi-production-driver";
 import {
-	describeSemanticVersion,
 	publishSemanticVersion,
 	readSemanticPublication,
-	readSemanticVersion,
 	saveSemanticRun,
 	type SemanticCard,
 	type SemanticRun,
 } from "./semantic-ledger";
 
-export async function semanticCall<T>({
-	input,
-	signal,
-}: {
-	input: object;
-	signal: AbortSignal;
-}): Promise<T> {
-	const response = await fetch("/api/ad-runtime/semantic", {
-		method: "POST",
-		headers: await aiRequestHeaders(signal),
-		body: JSON.stringify(input),
-		signal,
-	});
-	const value = await response.json();
-	if (!response.ok) throw new Error(value.error ?? "文案直剪请求失败。");
-	return value;
-}
+import { executeWorkTrack } from "./work-track-run";
+import { delivered, isSemanticCreationEnabled, piSelectSegment, semanticCall } from "./semantic-io";
+export { delivered, isSemanticCreationEnabled, piSelectSegment, semanticCall } from "./semantic-io";
 
-async function piSelectSegment<T>({
-	projectId, input, signal, expectedSkillFingerprint,
-}: { projectId: string; input: object; signal: AbortSignal; expectedSkillFingerprint?: string }) {
-	const response = await fetch("/api/ad-runtime/pi/segment", {
-		method: "POST",
-		headers: await aiRequestHeaders(signal),
-		body: JSON.stringify({ projectId, input, expectedSkillFingerprint, continuingAcceptedTask: true }),
-		signal,
-	});
-	const value = await response.json();
-	if (!response.ok) throw new Error(value.error ?? "Pi 查片失败。");
-	return value as T;
-}
-
-export async function isSemanticCreationEnabled(signal: AbortSignal) {
-	const response = await fetch("/api/ad-runtime/semantic", {
-		cache: "no-store",
-		signal,
-	});
-	if (!response.ok) throw new Error("文案直剪入口状态暂不可核对。");
-	const value: unknown = await response.json();
-	if (
-		value &&
-		typeof value === "object" &&
-		"newTasksEnabled" in value &&
-		typeof value.newTasksEnabled === "boolean"
-	)
-		return value.newTasksEnabled;
-	throw new Error("文案直剪入口状态暂不可核对。");
-}
-
-export async function delivered({
-	projectId,
-	card,
-}: {
-	projectId: string;
-	card: SemanticCard;
-}) {
-	const version = await readSemanticVersion({
-		projectId,
-		taskId: card.taskId,
-		number: card.number,
-	});
-	if (!version || version.operationId !== card.operationId)
-		throw new Error("保存的版本回执待核对。");
-	const gaps = describeSemanticVersion(version).flatMap((segment) =>
-		segment.gaps.map(
-			(gap) => `「${segment.text.trim()}」${gap.description}。${gap.detail}`,
-		),
-	);
-	return {
-		semanticCard: card,
-		text: gaps.length
-			? "初剪待补，已保存视频 V" + card.number + "。\n" + gaps.join("\n")
-			: "已保存视频 V" + card.number + "，可在时间线播放和编辑。",
-	};
-}
-
-type RunOptions = {
+export type RunOptions = {
 	run: SemanticRun;
 	editor: EditorCore;
 	signal: AbortSignal;
 	status: (message: string) => void;
 	approvalEventId?: string;
 	relaxDuration?: boolean;
+	gapDecision?: import("../../../../../../rust/ad-script/production-track").GapDecision;
 	resuming?: boolean;
 	attempt?: PiExecutionAttempt;
 };
@@ -160,14 +86,16 @@ async function executeAdmittedSemanticRun(options: RunOptions) {
 		await saveSemanticRun(run, attempt);
 	}
 	if (approvalEventId) {
-		if (run.workbenchWait?.reason !== "authorization" || !run.arrangement || !run.prepared)
+		if (run.workbenchWait?.reason !== "authorization" || (!run.arrangement && !run.track) || !run.prepared)
 			throw new Error("找不到可确认的生成方案，请重新核对任务。");
 		run.generationApproval = {
 			eventId: approvalEventId, sceneId: run.sceneId, copyRevision: run.prepared.copy.revision,
-			arrangementRevision: run.arrangement.revision,
+			arrangementRevision: run.arrangement?.revision ?? run.copyRevision,
 		};
 		await saveSemanticRun(run, attempt);
 	}
+	if (run.productionId && (run.track || (!run.executor && !run.arrangement && !run.prepared)))
+		return executeWorkTrack(options);
 	if (run.productionId && run.executor !== "semantic") {
 		const outcome = await runPiProduction({
 			context: {

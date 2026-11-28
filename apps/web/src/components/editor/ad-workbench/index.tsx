@@ -1919,7 +1919,7 @@ export function AdWorkbench({
 				};
 				const piEdit = !visualCondition && !startSemanticCut && !pendingBrief && !selectedSlot && !images?.length &&
 					!confirmsSemanticEdit(message)
-					? await planWithPiSemanticEdit({ turn: { ...revisionTurn, projectProductions }, editor, signal: activeSignal })
+					? await planWithPiSemanticEdit({ turn: { ...revisionTurn, projectProductions }, editor, signal: activeSignal, previewOnly, requestedVersion })
 					: undefined;
 				if (piEdit && "text" in piEdit) return piEdit;
 				const revision = await handleSemanticRevisionChat({
@@ -3106,14 +3106,14 @@ export function AdWorkbench({
 			external: signal,
 		});
 	}
-	async function resumeConversation({ sourceId, sourceProjectId, chatId, signal, reportStatus, approvalEventId, relaxDuration }: Parameters<React.ComponentProps<typeof ChatSidebar>["onResume"]>[0]) {
+	async function resumeConversation({ sourceId, sourceProjectId, chatId, signal, reportStatus, approvalEventId, relaxDuration, gapDecision }: Parameters<React.ComponentProps<typeof ChatSidebar>["onResume"]>[0]) {
 		const semantic = await readSemanticRun({ projectId: sourceProjectId, operationId: sourceId });
 		if (semantic) {
 			if (semantic.chatId !== chatId || sourceProjectId !== projectId) throw Error("请在这个对话的目标项目中恢复文案直剪。");
 			return work({ label: "正在恢复文案直剪…", aiOperationId: sourceId, external: signal, parallel: !semantic.edit && Boolean(semantic.productionId),
 				fn: async (activeSignal) => {
 					const options = { run: semantic, editor, signal: activeSignal, status: reportStatus };
-					return semantic.edit ? await executeSemanticRevision(options) : await executeSemanticRun({ ...options, approvalEventId, relaxDuration, resuming: true });
+					return semantic.edit ? await executeSemanticRevision(options) : await executeSemanticRun({ ...options, approvalEventId, relaxDuration, gapDecision, resuming: true });
 				} });
 		}
 		const checkpoint = await readDraftCheckpoint(sourceId);

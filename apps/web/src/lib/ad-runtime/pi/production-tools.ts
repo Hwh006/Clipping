@@ -4,9 +4,13 @@ import type { PiBusinessTool } from "./session";
 
 const descriptions = {
 	context_get: "读取本轮任务、原话、已确认条件及当前段和目标的回执。",
+	product_list: "读取当前项目的实际商品和规格清单。",
+	asset_list: "读取绑定规格的可用原片和发布状态。",
+	asset_get: "读取绑定规格内指定原片的当前状态。",
 	product_lookup: "核对本任务已绑定的商品规格和可用素材状态。",
 	timeline_get: "读取实际工作轨；保存后核对同一版本和来源。",
-	adopt_manuscript: "绑定已由用户选定的稿件。",
+	manuscript_get: "按当前已确认的稿件引用读回原稿、来源和采用状态。",
+	manuscript_adopt: "绑定已由用户选定的稿件。",
 	analyze_manuscript: "使用 N3 从采用原稿取得查片段、目标和检索方向。",
 	select_semantic_segment: "委托 N4 查证回执指定的当前段。根据当前目标检索、换词、取帧或提交。",
 	timeline_write_segment: "将当前核准画面与原文字幕写入工作轨并读回。",
@@ -14,11 +18,30 @@ const descriptions = {
 	timeline_save: "核对所有段均已写入或明确跳过，保存该工作轨的最终版本。",
 };
 
+const optionalId = Type.Optional(Type.String({ minLength: 1, maxLength: 256 }));
+const expectedRevision = Type.Optional(Type.String({ minLength: 1, maxLength: 256,
+	description: "使用 timeline_get(selector=live) 返回的 revision。未建立的工作轨返回 empty；省略时宿主使用任务当前基线。" }));
+const scope = { taskId: optionalId };
+const parameters = {
+	context_get: { segmentId: optionalId },
+	product_lookup: { productId: optionalId },
+	asset_get: { assetId: Type.String({ minLength: 1 }) },
+	manuscript_get: { manuscriptRef: optionalId },
+	manuscript_adopt: { manuscriptRef: optionalId },
+	timeline_get: { ...scope, selector: Type.Optional(Type.Union(["live", "current", "latest", "version", "available"].map((s) => Type.Literal(s)))),
+		version: Type.Optional(Type.Integer({ minimum: 1 })) },
+	select_semantic_segment: { ...scope, segmentId: optionalId },
+	timeline_write_segment: { ...scope, segmentId: optionalId, expectedRevision,
+		action: Type.Optional(Type.Literal("insert")), pictureIds: Type.Optional(Type.Array(Type.String())) },
+	timeline_save: { ...scope, sceneId: optionalId, expectedRevision },
+	task_segment_update: { ...scope, segmentId: optionalId, action: Type.Optional(Type.Union([Type.Literal("skip"), Type.Literal("replace_copy")])),
+		text: Type.Optional(Type.String({ maxLength: 20000 })), criteriaRevision: Type.Optional(Type.Integer({ minimum: 0 })) },
+};
 export function workTrackTools(execute: PiBusinessTool["execute"]): PiBusinessTool[] {
 	const stages = Object.keys(productionActions) as ProductionStage[];
 	return Object.entries(descriptions).map(([name, description]) => ({
 		name, label: description, description,
-		parameters: Type.Object({}, { additionalProperties: false }), execute,
+		parameters: Type.Object(parameters[name as keyof typeof parameters] ?? {}, { additionalProperties: false }), execute,
 		stages: stages.filter((stage) => eligibleProductionTools(stage).includes(name)),
 	}));
 }

@@ -45,6 +45,8 @@ export interface SemanticRevisionCheckpoint {
 }
 
 export interface SemanticRun {
+	manuscriptRef?: string;
+	track?: import("../../../../../../rust/ad-script/production-track").ProductionTrack;
 	productionId?: string;
 	executor?: "semantic" | "pi";
 	manuscript?: { copy: SemanticCopy; skills: { name: string; version: string }[] };

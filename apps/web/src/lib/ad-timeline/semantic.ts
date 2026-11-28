@@ -133,8 +133,8 @@ export function readSemanticTimeline({
 				Math.abs(startSec - picture.timeline.startSec) > timingTolerance ||
 				Math.abs(endSec - picture.timeline.endSec) > timingTolerance ||
 				selected.evidence.some(
-					({ frameAtSec }) =>
-						frameAtSec < sourceIn - semanticTick || frameAtSec >= sourceOut,
+					({ frameAtSec, playbackRole }) => playbackRole !== "reference" &&
+						(frameAtSec < sourceIn - semanticTick || frameAtSec >= sourceOut),
 				)
 			)
 				throw new Error(

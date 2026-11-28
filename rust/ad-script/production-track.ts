@@ -27,6 +27,11 @@ export interface ProductionTrack {
 	decision?: GapDecision;
 	revisions?: { segmentId: string; before: string; after: string; userMessageId: string }[];
 	verifiedVersion?: number;
+	/** Check the original save operation after a missing acknowledgement. */
+	finalizing?: boolean;
+	runs?: { sequence: number; events: unknown[]; used: unknown; reason: string; error?: string }[];
+	repair?: { segmentId: string; reason: string; cues: { targetId: string; startSec: number; endSec: number }[] };
+	calls?: { callId: string; name: string; stage: string; target?: string; available: string[]; status: string; nextStage?: string; elapsedMs: number; args?: Record<string, unknown>; value: unknown }[];
 }
 
 export function nextTrackSegment(segments: SemanticSegment[], track: ProductionTrack) {
@@ -45,9 +50,9 @@ export function validateGapDecision(track: ProductionTrack, decision: GapDecisio
 		throw new Error("请给出当前段的完整替换文案。");
 }
 
-export const productionReadTools = ["context_get", "product_lookup", "timeline_get"] as const;
+export const productionReadTools = ["context_get", "product_list", "product_lookup", "asset_list", "asset_get", "manuscript_get", "timeline_get"] as const;
 export const productionActions = {
-	adopt: "adopt_manuscript",
+	adopt: "manuscript_adopt",
 	analyze: "analyze_manuscript",
 	search: "select_semantic_segment",
 	write: "timeline_write_segment",
