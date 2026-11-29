@@ -10,6 +10,8 @@ V3.2 以 PRD 评审稿 11 为需求基线，覆盖从采用稿直接生成视频
 | [Plan · 技术方案](plan.md) | 核对 Agent、工作台、工具和 Skill 的职责及编排、写入、版本和恢复方案。 |
 | [Task · 开发任务](task.md) | 按 14 项任务安排开发，查对应 PRD 条款、依赖、完成判断和验收编号。 |
 | [Checklist · 验收清单](checklist.md) | 执行 41 项验收，分别登记固定测试、工作台和真实模型及实拍的结果。 |
+| [意图体系](intent-spec.md) | 查看四类意图、槽位、当前识别时序与跨项目承接。 |
+| [V3.2 多任务补充优化](multi-intent-supplement.md) | 复核 Query 改写、最近 5 轮上下文、执行关系和按任务状态分派的目标方案。 |
 | [OpenCut Classic Agent 的 Pi SDK 迁移](pi-agent-sdk/prd.md) | 按 V3.2 时序在采用稿就绪后进入视频生成循环。查看六项时序接线、开发验收和[当前能力基线](pi-agent-sdk/capability-baseline.md)。历史分镜仅回读已保存数据。 |
 
 ## 配套评审文档

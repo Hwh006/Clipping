@@ -1,6 +1,5 @@
 import { Type, type ImageContent } from "@earendil-works/pi-ai";
 import { localAiSettings, type AiRoute } from "../ai-settings-server";
-import { runModel } from "../model-server";
 import { createDeepSeekPiModel, resolvePiModel } from "./model-provider";
 import { runOpenCutPi, type PiRunEvent } from "./session";
 
@@ -11,7 +10,6 @@ const image: ImageContent = {
 	// The synthetic 64 × 64 image distinguishes real visual input from echoed receipt text.
 	data: "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAeUlEQVR4nO3PQQkAMAzAwCqaf0XTURF7HINABFxmzv07L2hACxrQgga0oAEtaEALGtCCBrSgAS1oQAsa0IIGtKABLWhACxrQgga0oAEtaEALGtCCBrSgAS1oQAsa0IIGtKABLWhACxrQgga0oAEtaEALGtCCBrTgrQUzLkEAfhx1OAAAAABJRU5ErkJggg==",
 };
-const resultSchema = Type.Object({ dominantColor: Type.String(), nonce: Type.String() }, { additionalProperties: false });
 
 function succeeded(result: unknown) {
 	return typeof result === "object" && result !== null &&
@@ -72,17 +70,26 @@ async function probeCodex() {
 		provider: "codex", revision: "model-probe", mediaModel: "gpt-5.6-luna", legacyMedia: false,
 		chatModel: process.env.OPENCUT_AD_CODEX_MODEL?.trim() || undefined,
 	};
-	const fallback = await resolvePiModel(route);
-	const output = await runModel({
-		route,
-		prompt: `Read the dominant color of the attached test image. Return its English name and the synthetic host receipt nonce ${nonce} exactly.`,
-		systemPrompt: "Do not use tools. Return only the structured response.",
-		images: [{ dataUrl: `data:${image.mimeType};base64,${image.data}` }],
-		outputSchema: resultSchema,
-		signal: AbortSignal.timeout(35_000),
+	const ready = await resolvePiModel(route);
+	if (ready.status !== "ready") throw new Error(ready.reason);
+	const result = await runOpenCutPi({
+		...ready,
+		systemPrompt: "Call probe_frame now. Read the returned image and nonce. In the final text return a JSON object with exactly dominantColor (English name) and nonce (from the receipt).",
+		message: "Read a frame via the tool and return my JSON result.",
+		initialStage: "frame",
+		tools: [{
+			name: "probe_frame", label: "Frame probe", description: "Return a synthetic test frame and receipt nonce.",
+			stages: ["frame"], parameters: Type.Object({}),
+			execute: async () => ({ status: "completed", value: { nonce }, images: [image], nextStage: "answer" }),
+		}],
+		limits: { modelRounds: 2, toolCalls: 1, activeMs: 90_000 },
 	});
-	const verified = succeeded(output) && fallback.status === "unavailable" && fallback.fallback === "semantic";
-	console.log(JSON.stringify({ provider: route.provider, model: route.chatModel ?? "CLI default", executor: "semantic", verified }));
+	let output: unknown;
+	try { output = JSON.parse(result.text); } catch {}
+	const verified = result.reason === "complete" && succeeded(output) &&
+		result.receipts.length === 1 && result.receipts[0]?.name === "probe_frame" && result.used.modelRounds === 2;
+	console.log(JSON.stringify({ provider: result.provider, model: result.model, sdk: result.sdkVersion, reason: result.reason,
+		calls: result.receipts.map(({ name }) => name), rounds: result.used.modelRounds, verified }));
 	return verified;
 }
 

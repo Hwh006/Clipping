@@ -4,6 +4,7 @@ import { readJson, rejectsRemoteRequest } from "@/lib/ad-runtime/model-server";
 import {
 	piReplySchema,
 	piRequestSchema,
+	piProductionTimeoutMs,
 	type PiWorkbenchCommand,
 	type PiWorkbenchFrame,
 	type PiWorkbenchReply,
@@ -20,9 +21,9 @@ type Pending = {
 	resolve: (reply: PiWorkbenchReply) => void;
 };
 const active = new Map<string, { context: PiWorkbenchCommand["context"]; abort: AbortController }>();
-const allowedTransitions: Record<string, string> = {
-	manuscript: "analysis", analysis: "selection", selection: "assembly",
-	assembly: "generate", generate: "delivered", adjustment: "proposal",
+const allowedTransitions: Record<string, readonly string[]> = {
+	manuscript: ["analysis"], analysis: ["selection"], selection: ["assembly"],
+	assembly: ["selection", "generate"], generate: ["delivered"], adjustment: ["proposal"],
 };
 const pending = new Map<string, Pending>();
 
@@ -32,9 +33,14 @@ function denied() {
 function enabled() {
 	return process.env.OPENCUT_AD_PI_NEW_TASKS === "1";
 }
+function productionEnabled() {
+	return process.env.OPENCUT_AD_PI_NEW_TASKS !== "0";
+}
 export function GET(request: Request) {
 	if (rejectsRemoteRequest(request)) return denied();
-	return Response.json({ enabled: enabled() }, { headers: { "Cache-Control": "no-store" } });
+	return Response.json({ enabled: enabled(), productionEnabled: productionEnabled() }, {
+		headers: { "Cache-Control": "no-store" },
+	});
 }
 
 export async function PUT(request: Request) {
@@ -43,10 +49,12 @@ export async function PUT(request: Request) {
 		const reply = piReplySchema.parse(await readJson(request));
 		const key = reply.token + ":" + reply.requestId;
 		const call = pending.get(key);
-		if (!call || JSON.stringify(call.context) !== JSON.stringify(reply.context))
-			return Response.json({ error: "当前运行已结束或回执身份不符。" }, { status: 409 });
+		if (!call)
+			return Response.json({ error: "当前 Pi 会话已结束，或已不再等待这条回执。" }, { status: 409 });
+		if (JSON.stringify(call.context) !== JSON.stringify(reply.context))
+			return Response.json({ error: "工作台回执与当前运行身份不符。" }, { status: 409 });
 		const nextStage = reply.nextStage;
-		if (nextStage && nextStage !== call.stage && allowedTransitions[call.stage] !== nextStage)
+		if (nextStage && nextStage !== call.stage && !allowedTransitions[call.stage]?.includes(nextStage))
 			return Response.json({ error: "工作台回执的阶段变化无效。" }, { status: 409 });
 		pending.delete(key);
 		call.resolve({ status: reply.status, value: reply.value, nextStage });
@@ -60,7 +68,7 @@ export async function POST(request: Request) {
 	if (rejectsRemoteRequest(request)) return denied();
 	try {
 		const { message, context, kind, initialStage, resuming } = piRequestSchema.parse(await readJson(request));
-		if (!enabled() && !(resuming && kind === "production"))
+		if (kind === "production" ? !productionEnabled() && !resuming : !enabled())
 			return Response.json({ available: false, reason: "Pi 工作台入口未开启。" }, { status: 409 });
 		if (kind === "production" && (!context.productionId || !context.taskId || !context.sequence || !context.ownerId || !initialStage))
 			return Response.json({ error: "制作运行缺少已绑定的任务或阶段。" }, { status: 422 });
@@ -69,7 +77,10 @@ export async function POST(request: Request) {
 			context.conversationId,
 			kind === "production" ? context.productionId : context.runId,
 		]);
-		const model = await resolvePiModel(await localAiSettings().aiRouteForRequest(request));
+		const aiRoute = await localAiSettings().aiRouteForRequest(request);
+		if (kind !== "production" && aiRoute.provider === "codex")
+			return Response.json({ available: false, reason: "此工具回合仍使用 Codex CLI 的现有工作台路径。" }, { status: 409 });
+		const model = await resolvePiModel(aiRoute);
 		if (model.status !== "ready")
 			return Response.json({ available: false, reason: model.reason }, { status: 409 });
 		const old = active.get(binding);
@@ -83,7 +94,10 @@ export async function POST(request: Request) {
 		const abort = new AbortController();
 		const running = { context, abort };
 		active.set(binding, running);
-		const signal = AbortSignal.any([abort.signal, request.signal]);
+		const deadline = kind === "production" ? AbortSignal.timeout(piProductionTimeoutMs) : undefined;
+		const signal = AbortSignal.any(deadline
+			? [abort.signal, request.signal, deadline]
+			: [abort.signal, request.signal]);
 		const encoder = new TextEncoder();
 		const stream = new ReadableStream<Uint8Array>({
 			start(controller) {
@@ -126,7 +140,8 @@ export async function POST(request: Request) {
 							initialStage: kind === "production" ? initialStage! : kind,
 							...(kind === "production" && {
 								terminalStage: "delivered",
-								limits: { modelRounds: 180, toolCalls: 160, concurrency: 1, maxCost: 180, activeMs: 720_000 },
+								pauseActiveTimeoutDuringTools: true,
+								limits: { modelRounds: 180, toolCalls: 160, concurrency: 1, maxCost: 180, activeMs: piProductionTimeoutMs },
 							}),
 							message,
 							signal,
@@ -155,7 +170,7 @@ export async function POST(request: Request) {
 								["timeline_generate", "经实际用户授权和工作台校验后保存，并回读版本。", "generate"],
 							].map(([name, description, stage]) => ({
 								name, label: description, description, stages: [stage],
-								parameters: Type.Object({}), execute: dispatch,
+								parameters: Type.Object({}, { additionalProperties: false }), execute: dispatch,
 							})) : [{
 								name: "production_get_context",
 								label: "读取制作条件",
@@ -187,7 +202,7 @@ export async function POST(request: Request) {
 								execute: dispatch,
 							}] : [])],
 						});
-						send({ type: "done", text: outcome.text, reason: outcome.reason, calls: outcome.receipts.length });
+						send({ type: "done", text: outcome.text, reason: deadline?.aborted ? "timeout" : outcome.reason, calls: outcome.receipts.length });
 					} catch {
 						send({ type: "error", message: "Pi 工作台运行失败，请检查模型服务或重试。" });
 					} finally {

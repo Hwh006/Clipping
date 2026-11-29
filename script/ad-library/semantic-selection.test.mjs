@@ -108,12 +108,11 @@ const frameRead = ({ asset, times }) =>
 const read = (asset, times = [0.5, 2.5]) => ({
 	action: "get_frames",
 	assetId: asset.assetId,
-	publishedRunId: asset.publishedRunId,
 	times,
+	supplement: false,
 });
 const pick = (asset, evidenceIds, startOffsetSec = null) => ({
 	assetId: asset.assetId,
-	publishedRunId: asset.publishedRunId,
 	sourceIn: 0.5,
 	sourceOut: 3,
 	description: asset.summary,
@@ -136,9 +135,43 @@ async function run(input) {
 		inspect,
 		readFrames: async (args) => frameRead(args),
 		signal: new AbortController().signal,
+		readIndex: input.search,
 		...input,
+		decide: (request) => request.context.searched || request.context.toolError
+			? input.decide(request)
+			: { action: "clip_search", terms: [] },
 	});
 }
+
+test("重新解析后仍用同一素材 ID，重新读取当前索引的实帧", async () => {
+	const original = candidate("chicken", "first-index");
+	const updated = candidate(original.assetId, "updated-index");
+	const input = { segment: { ...segment, targets: [target("chicken")] } };
+	const decide = async ({ context, outputSchema }) => {
+		assert.equal(Object.hasOwn(outputSchema.properties, "publishedRunId"), false);
+		assert.equal(Object.hasOwn(outputSchema.properties.pictures.items.properties, "publishedRunId"), false);
+		assert.equal(context.candidates[0].assetId, original.assetId);
+		assert.equal(Object.hasOwn(context.candidates[0], "publishedRunId"), false);
+		assert.ok(context.images.every((frame) => !Object.hasOwn(frame, "publishedRunId")));
+		return context.images.length ? cover(pick(original, [0, 1])) : read(original);
+	};
+	const before = await run({ ...input, decide, search: async () => publication([original]) });
+	assert.equal(before.selection.pictures[0].source.publishedRunId, original.publishedRunId);
+	const reads = [];
+	const after = await run({
+		...input,
+		decide,
+		prior: before.selection,
+		search: async () => publication([updated], "pub-2"),
+		readFrames: async (args) => {
+			reads.push(args.asset.publishedRunId);
+			return frameRead(args);
+		},
+	});
+	assert.deepEqual(reads, [updated.publishedRunId]);
+	assert.equal(after.selection.pictures[0].source.publishedRunId, updated.publishedRunId);
+	assert.ok(after.selection.pictures[0].evidence.every((frame) => frame.publishedRunId === updated.publishedRunId));
+});
 
 test("段内逐项查证，跨索引连续区间和第二条原片同时保留，缺鱼单独记账", async () => {
 	const chicken = candidate("chicken", undefined, true);
@@ -246,7 +279,7 @@ test("补抽前必须粗读，与采用范围同源且结果帧早于出点", as
 		{ times: [0.6], window: { fromSec: 0, toSec: 3 } },
 		{ times: [0.5, 2.5], window: undefined },
 	]);
-	assert.equal(result.selection.coverage[0].status, "blocked");
+	assert.equal(result.selection.coverage[0].status, "covered");
 	assert.equal(
 		result.trace.filter(({ tool }) => tool === "decision_validation").length,
 		4,
@@ -255,7 +288,7 @@ test("补抽前必须粗读，与采用范围同源且结果帧早于出点", as
 		result.trace.find(({ requested }) => requested?.times.includes(4)).requested.times,
 		[4],
 	);
-	assert.equal(result.selection.pictures.length, 0);
+	assert.equal(result.selection.pictures.length, 1);
 });
 
 test("取帧时码因解码越过出点时，可在容差内引用并保留原出点", async () => {
@@ -294,7 +327,8 @@ test("N4 从命中段向前后读帧，再用采用区间内的帧跨索引重�
 	const steps = [
 		[null, read(chicken, [2.4, 3.5])],
 		[null, { ...read(chicken, [1.75]), supplement: true }],
-		[/已按同一原片时码先粗读/, read(chicken, [0.75, 4.25, 5])],
+		[/超出已粗读窗口/, read(chicken, [1.75])],
+		[null, read(chicken, [0.75, 4.25, 5])],
 		[null, cover({ ...recut, evidenceIds: [0, 2, 4, 5] })],
 		[/实帧 #5 的实际时码 5 秒超出采用区间/, cover(recut)],
 	];
@@ -317,13 +351,12 @@ test("N4 从命中段向前后读帧，再用采用区间内的帧跨索引重�
 	assert.deepEqual(result.selection.pictureOffsets, [
 		{ pictureId: picture.id, startSec: 0 },
 	]);
-	const expanded = result.trace.find(({ requestedSupplement }) => requestedSupplement);
+	const expanded = result.trace.find(({ frames }) => frames?.some(({ frameAtSec }) => frameAtSec === 1.75));
 	assert.equal(expanded.supplement, false);
 	assert.equal(expanded.frames[0].frameAtSec, 1.75);
 	const rejected = result.trace.find(({ proposedRanges }) => proposedRanges);
 	assert.deepEqual(rejected.proposedRanges, [{
 		assetId: chicken.assetId,
-		publishedRunId: chicken.publishedRunId,
 		sourceIn: 1.5,
 		sourceOut: 4.6,
 		evidenceIds: [0, 2, 4, 5],
@@ -406,7 +439,7 @@ test("失败、预算与已查完分开，停止后保留已核对区间并只�
 	);
 	assert.ok(first.trace.some(({ code }) => code === "SELECTION_STOPPED"));
 	const resumed = [];
-	const missing = { action: "resolve", outcome: "missing", detail: "没有剪鱼" };
+	const blocked = { action: "resolve", outcome: "blocked", detail: "剪鱼取帧失败，需要续查" };
 	const remaining = await run({
 		prior: first.selection,
 		search: async () => publication([chicken, crab]),
@@ -414,14 +447,14 @@ test("失败、预算与已查完分开，停止后保留已核对区间并只�
 			resumed.push(context.activeTarget.id);
 			return context.activeTarget.id === "fish"
 				? context.feedback
-					? missing
+					? blocked
 					: read(chicken)
 				: read(crab, [0.5, 1, 2, 3]);
 		},
 		readFrames: async () => [],
-		frameBudget: 4,
+		frameBudget: 2,
 	});
-	assert.deepEqual(resumed, ["fish", "fish", "crab"]);
+	assert.deepEqual(resumed, ["fish", "fish"]);
 	assert.deepEqual(
 		remaining.selection.coverage.map(({ status }) => status),
 		["covered", "blocked", "pending"],
@@ -431,7 +464,7 @@ test("失败、预算与已查完分开，停止后保留已核对区间并只�
 	const fresh = await run({
 		prior: first.selection,
 		search: async () => publication([changed, crab], "pub-2"),
-		turnBudget: 1,
+		turnBudget: 2,
 		decide: async ({ context }) => {
 			assert.equal(context.activeTarget.id, "chicken");
 			return read(changed);
@@ -467,7 +500,7 @@ test("索引或取帧中断保留鸡蟹证据，剪鱼续查完成后才能转�
 		decide: async ({ context }) => {
 			const id = context.activeTarget.id;
 			if (id === "fish")
-				return context.feedback ? missing : read(chicken, [0.75, 2.75]);
+				return context.feedback ? { ...missing, outcome: "blocked" } : read(chicken, [0.75, 2.75]);
 			const asset = id === "chicken" ? chicken : crab;
 			const seen = context.images.filter(
 				({ assetId }) => assetId === asset.assetId,
@@ -518,7 +551,7 @@ test("索引或取帧中断保留鸡蟹证据，剪鱼续查完成后才能转�
 		prior: checkpoint,
 		checkpoint: save,
 		frameBudget: 2,
-		turnBudget: 1,
+		turnBudget: 2,
 		readFrames: async () => {
 			throw frameError;
 		},
@@ -527,8 +560,9 @@ test("索引或取帧中断保留鸡蟹证据，剪鱼续查完成后才能转�
 			return read(chicken);
 		},
 	});
-	assert.deepEqual(exhausted.selection.coverage, first.selection.coverage);
+	assert.deepEqual(exhausted.selection.coverage.map(({ status }) => status), ["covered", "pending", "covered"]);
 	assert.deepEqual(exhausted.selection.pictures, pictures);
+	assert.deepEqual(exhausted.selection.resume, [{ targetId: "fish", assetId: chicken.assetId, times: [0.5, 2.5], framesRead: false }]);
 
 	const completed = await run({
 		search,
@@ -536,6 +570,7 @@ test("索引或取帧中断保留鸡蟹证据，剪鱼续查完成后才能转�
 		checkpoint: save,
 		decide: async ({ context }) => {
 			assert.equal(context.activeTarget.id, "fish");
+			if (!context.images.length) assert.equal(context.resume.assetId, chicken.assetId);
 			const unread = [chicken, crab].find(
 				(asset) =>
 					!context.images.some(({ assetId }) => assetId === asset.assetId),
@@ -552,4 +587,27 @@ test("索引或取帧中断保留鸡蟹证据，剪鱼续查完成后才能转�
 		completed.trace.find(({ tool }) => tool === "checkpoint_resume")?.targetIds,
 		["chicken", "crab"],
 	);
+});
+
+test("同一批时码在工具失败后可以重试，恢复后可按实帧确认缺片", async () => {
+	const chicken = candidate("chicken");
+	let calls = 0;
+	const result = await run({
+		segment: { ...segment, targets: [target("fish")] },
+		search: async () => publication([chicken]),
+		readFrames: async (request) => {
+			if (++calls === 1) throw Object.assign(new Error("暂时无法读取原片"), { code: "FRAMES_NOT_FOUND" });
+			return frameRead(request);
+		},
+		decide: async ({ context }) => {
+			if (calls === 1) assert.deepEqual(context.toolError, {
+				code: "FRAMES_NOT_FOUND", detail: "暂时无法读取原片", assetId: chicken.assetId, times: [0.5, 2.5],
+			});
+			return context.images.length
+				? { action: "resolve", outcome: "missing", detail: "实帧均是剪鸡，未找到剪鱼" }
+				: read(chicken);
+		},
+	});
+	assert.equal(calls, 2);
+	assert.equal(result.selection.coverage[0].status, "missing");
 });

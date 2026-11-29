@@ -1,0 +1,28 @@
+sequenceDiagram
+    actor U as 用户
+    participant UI as 浏览器编辑页和工作台
+    participant E as EditorCore
+    participant B as 浏览器存储
+    participant API as Next 本地 API
+    participant L as OpenFilm-Ads 素材引擎
+    participant M as 配置的模型服务
+    U->>UI: 打开或新建项目
+    UI->>E: 创建或加载项目
+    E->>B: 读取或保存项目、场景与媒体
+    U->>UI: 上传素材并发起解析
+    UI->>API: 商品、素材与解析请求
+    API->>L: 调用本地素材库模块
+    L->>M: 在需要时请求素材解析
+    M-->>L: 返回素材描述和证据
+    L-->>UI: 返回任务与索引状态
+    U->>UI: 提交文案制作需求
+    UI->>API: 改写、识别并进入制作路径
+    API->>M: 根据当前步骤调用模型
+    M-->>API: 返回决策或工具请求
+    API-->>UI: 事件和工具请求
+    UI->>E: 校验后生成或修改原生场景
+    E->>B: 保存工程和制作记录
+    U->>UI: 编辑并导出
+    UI->>E: 渲染场景并编码
+    E-->>UI: 返回导出结果
+    UI-->>U: 展示导出结果

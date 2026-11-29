@@ -8,6 +8,11 @@ const chatReply = z.object({
 	choices: z.array(z.object({ message: z.object({ content: z.string().optional() }) })),
 });
 export const maxImageBytes = 3 * 1024 * 1024;
+// The server marks SDK receipts. Request JSON cannot grant the tool evidence allowance.
+export const toolEvidenceImage = Symbol("tool evidence image");
+export type ModelImage = { dataUrl: string; [toolEvidenceImage]?: true };
+const maxToolEvidenceBytes = 24 * 1024 * 1024;
+const maxToolEvidenceFrames = 32;
 export async function readJson(request: Request) {
 	const limit = 5 * 1024 * 1024;
 	const reader = request.body?.getReader();
@@ -30,16 +35,25 @@ export async function readJson(request: Request) {
 		reader.releaseLock();
 	}
 }
-function decodeImages(images: { dataUrl: string }[]) {
+function decodeImages(images: ModelImage[]) {
 	let size = 0;
-	return images.map(({ dataUrl }) => {
+	let evidenceSize = 0;
+	let evidenceFrames = 0;
+	return images.map(({ dataUrl, [toolEvidenceImage]: evidence }) => {
 		const match = dataUrl.match(
 			/^data:image\/(jpeg|png);base64,([A-Za-z0-9+/]+={0,2})$/,
 		);
 		if (!match) throw new Error("附件请使用有效的 JPEG 或 PNG 图片。");
 		const bytes = Buffer.from(match[2], "base64");
-		size += bytes.length;
-		if (size > maxImageBytes) throw new Error("图片合计请控制在 3 MiB 以内。");
+		if (evidence) {
+			evidenceSize += bytes.length;
+			evidenceFrames++;
+			if (evidenceSize > maxToolEvidenceBytes || evidenceFrames > maxToolEvidenceFrames)
+				throw new Error("查片证据超出 32 张或 24 MiB 的上限。");
+		} else {
+			size += bytes.length;
+			if (size > maxImageBytes) throw new Error("图片合计请控制在 3 MiB 以内。");
+		}
 		const header = bytes.subarray(0, 8).toString("hex");
 		const jpeg =
 			match[1] === "jpeg" &&
@@ -66,7 +80,7 @@ export async function runModel({
 	systemPrompt?: string;
 	signal: AbortSignal;
 	outputSchema: object;
-	images?: { dataUrl: string }[];
+	images?: ModelImage[];
 	route?: AiRoute;
 }) {
 	const cliPrompt = systemPrompt ? systemPrompt + "\n\n" + prompt : prompt;
@@ -221,7 +235,7 @@ async function runCodex({
 	prompt: string;
 	signal: AbortSignal;
 	outputSchema: object;
-	images?: { dataUrl: string }[];
+	images?: ModelImage[];
 	model?: string | null;
 }) {
 	const dir = await mkdtemp(join(tmpdir(), "opencut-storyboard-"));

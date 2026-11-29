@@ -61,6 +61,13 @@ export function semanticCutRequest(message: string) {
 	};
 }
 
+export function preserveSuppliedManuscript(executionText: string, source: string) {
+	const { copy } = semanticCutRequest(source);
+	if (copy === undefined) return executionText;
+	const parsed = semanticCutRequest(executionText);
+	if (parsed.copy === copy) return executionText;
+	return parsed.instruction.trimEnd() + "\n【附带脚本原文 · 本轮提交】\n" + copy;
+}
 
 /** Drafting alone never authorizes the video generation stage. */
 export function semanticDraftIntent(instruction: string) {

@@ -1,5 +1,6 @@
 // Isolated browser clients share IndexedDB and Web Locks. The model and media APIs return fixed receipts.
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import {
@@ -23,6 +24,8 @@ const sourceFile = fileURLToPath(
 );
 const copy = "推荐厨房剪刀展示弹簧开合";
 const foodCopy = "展示剪鸡、剪鱼和剪蟹的过程";
+const productionQuery = "用这段文案生成视频，商品是并发测试剪刀。";
+const skillFingerprint = "c".repeat(64);
 const foodPictureDuration = [...foodCopy].length / 12;
 const foodTargets = [
 	{ id: "chicken", description: "剪鸡" },
@@ -50,8 +53,11 @@ const selectionCalls = [];
 const selectionCheckpoints = new Map();
 const selectionTraces = [];
 const frameReads = [];
+const productionCommands = new Map();
 let publication = 1;
 let newTasksEnabled = true;
+let closedEntryCheck;
+let firstProjectId;
 let blockInitialSecondSegment;
 let competing;
 let foodSearch = "frame-error";
@@ -129,7 +135,61 @@ await context.addInitScript(() => {
 	};
 });
 
-await context.route("**/api/ad-runtime/pi", (route) => route.fulfill({ json: { enabled: false } }));
+await context.route("**/api/ad-runtime/**", (route) => route.abort("blockedbyclient"));
+await context.route("**/api/ad-runtime/query-rewrite", (route) => {
+	const { query } = route.request().postDataJSON();
+	return route.fulfill({ json: { original_query: query, rewritten_query: query, need_clarification: false, clarification_question: null } });
+});
+await context.route("**/api/ad-runtime/intent", (route) => {
+	const { original_query, rewritten_query } = route.request().postDataJSON();
+	assert.equal(original_query, productionQuery);
+	return route.fulfill({ json: {
+		status: "recognized", tasks: [{
+			query_task_id: "q1", intent: "script_generate", user_request: original_query, rewritten_request: rewritten_query,
+		}], execution_order: ["q1"], relations: [], response_constraints: [], clarification_question: null,
+	} });
+});
+await context.route("**/api/ad-runtime/pi", (route) => {
+	const request = route.request();
+	if (request.method() === "GET")
+		return route.fulfill({ json: { enabled: false, productionEnabled: true } });
+	const payload = request.postDataJSON();
+	if (request.method() === "PUT") {
+		const command = productionCommands.get(payload.requestId);
+		assert.ok(command, "unknown production acknowledgement");
+		assert.equal(payload.token, command.token);
+		assert.deepEqual(payload.context, command.context);
+		assert.ok(["completed", "waiting", "retryable"].includes(payload.status));
+		productionCommands.delete(payload.requestId);
+		return route.fulfill({ status: 204 });
+	}
+	assert.equal(payload.kind, "production");
+	assert.equal(request.headers()["x-opencut-ai-operation"], "fixture");
+	const { context: binding, initialStage } = payload;
+	assert.ok(binding.productionId && binding.taskId && binding.runId);
+	const food = binding.projectId !== firstProjectId;
+	const tools = [
+		["manuscript", "adopt_manuscript"],
+		["analysis", "analyze_manuscript"],
+		["selection", "select_semantic_segment"],
+		...(!food ? [["selection", "select_semantic_segment"]] : []),
+		...(!food || foodSearch === "confirmed-missing" ? [
+			["assembly", "assemble_timeline"], ["generate", "timeline_generate"],
+		] : []),
+	];
+	const start = tools.findIndex(([stage]) => stage === initialStage);
+	assert.ok(start >= 0, `unexpected production stage ${initialStage}`);
+	const token = randomUUID();
+	const commands = tools.slice(start).map(([stage, name]) => {
+		const command = { type: "tool", name, stage, args: {}, token, requestId: randomUUID(), callId: randomUUID(), context: binding };
+		productionCommands.set(command.requestId, command);
+		return command;
+	});
+	return route.fulfill({ contentType: "application/x-ndjson", body:
+		[...commands, { type: "done", text: "已按工作台回执推进", reason: "complete", calls: commands.length }]
+			.map((frame) => JSON.stringify(frame) + "\n").join(""),
+	});
+});
 
 await context.route("**/api/ai-settings", async (route) => {
 	if (route.request().method() === "GET")
@@ -140,12 +200,18 @@ await context.route("**/api/ai-settings", async (route) => {
 	});
 });
 await context.route("**/api/ad-runtime/semantic", async (route) => {
-	if (route.request().method() === "GET")
+	if (route.request().method() === "GET") {
+		if (!newTasksEnabled) closedEntryCheck?.resolve();
 		return route.fulfill({ json: { newTasksEnabled } });
+	}
 	const input = route.request().postDataJSON();
-	if (input.action === "prepare") {
+	if (input.action === "manuscript") {
+		assert.equal(input.request.mode, "adopt");
+		return route.fulfill({ json: { copy: { ...input.request.copy, skuId, revision: input.copyRevision }, skills: [] } });
+	}
+	if (input.action === "analyze") {
 		prepared.push(input);
-		const adopted = input.request.copy.text;
+		const adopted = input.copy.text;
 		assert.ok([copy, foodCopy].includes(adopted));
 		const segments =
 			adopted === foodCopy
@@ -176,13 +242,14 @@ await context.route("**/api/ad-runtime/semantic", async (route) => {
 					}));
 		return route.fulfill({
 			json: {
-				copy: { ...input.request.copy, skuId, revision: input.copyRevision },
+				copy: input.copy,
 				segments,
 				skills: [{ name: "storyboard", version: "14" }],
 			},
 		});
 	}
 	assert.equal(input.action, "captions");
+	assert.equal(input.skillFingerprint, skillFingerprint);
 	captioned.push(input.projectId);
 	return route.fulfill({
 		json: {
@@ -193,6 +260,12 @@ await context.route("**/api/ad-runtime/semantic", async (route) => {
 			skill: { name: "clip-selection", version: "11" },
 		},
 	});
+});
+await context.route("**/api/ad-runtime/pi/segment", (route) => {
+	const { projectId, input, expectedSkillFingerprint, continuingAcceptedTask } = route.request().postDataJSON();
+	assert.equal(continuingAcceptedTask, true);
+	assert.ok(expectedSkillFingerprint === undefined || expectedSkillFingerprint === skillFingerprint);
+	return fixtureSelection(route, input, projectId);
 });
 await context.route("**/api/ad-library/**", async (route) => {
 	const url = new URL(route.request().url());
@@ -231,6 +304,11 @@ await context.route("**/api/ad-library/**", async (route) => {
 	}
 	if (action !== "select_semantic_segment")
 		return route.fulfill({ json: { assets: [] } });
+	assert.ok(input.productionTaskId || input.replaceSource, "new production bypassed the scoped selection gate");
+	return fixtureSelection(route, input, url.searchParams.get("projectId"));
+});
+
+async function fixtureSelection(route, input, projectId) {
 	const { segment, copyRevision, window } = input;
 	const taskId = input.productionTaskId ?? input.taskId;
 	const adjustment = Boolean(input.productionTaskId || input.replaceSource);
@@ -286,7 +364,6 @@ await context.route("**/api/ad-library/**", async (route) => {
 			sourceFingerprint: `fingerprint-${assetId}`,
 		})),
 	};
-	const projectId = url.searchParams.get("projectId");
 	const key = JSON.stringify([
 		projectId,
 		taskId,
@@ -305,6 +382,8 @@ await context.route("**/api/ad-library/**", async (route) => {
 		signal: new AbortController().signal,
 		skill: { version: "11", body: "固定模型回包测试。" },
 		search: async () =>
+			food && foodSearch === "index-error" ? { queryStatus: "failed" } : index,
+		readIndex: async () =>
 			food && foodSearch === "index-error" ? { queryStatus: "failed" } : index,
 		inspect: (currentIndex, source) =>
 			semanticSource({
@@ -332,13 +411,15 @@ await context.route("**/api/ad-library/**", async (route) => {
 				bytes: Buffer.from([1, 2, 3]),
 			}));
 		},
-		decide: async ({ context: { activeTarget, feedback, images } }) => {
+		decide: async ({ context: { activeTarget, feedback, images, searched, toolError } }) => {
+			if (!searched && !toolError) return { action: "clip_search", terms: [] };
+			if (toolError) return { action: "resolve", outcome: "blocked", detail: toolError.detail };
 			const framesOf = (id) => images.filter(({ assetId }) => assetId === id);
 			const read = ({ assetId, ranges }, offsets) => ({
 				action: "get_frames",
 				assetId,
-				publishedRunId,
 				times: offsets.map((offset) => ranges[0].sourceIn + offset),
+				supplement: false,
 			});
 			if (food && activeTarget.id === "fish") {
 				const unread = candidates.find(
@@ -367,7 +448,6 @@ await context.route("**/api/ad-library/**", async (route) => {
 						pictures: [
 							{
 								assetId,
-								publishedRunId,
 								sourceIn: range.sourceIn,
 								sourceOut: range.sourceOut,
 								description: range.description,
@@ -385,8 +465,8 @@ await context.route("**/api/ad-library/**", async (route) => {
 		targetId,
 		trace: result.trace,
 	});
-	await route.fulfill({ json: result });
-});
+	await route.fulfill({ json: { ...result, skillFingerprint } });
+}
 
 async function durable(page, projectId) {
 	return page.evaluate(async (projectId) => {
@@ -501,17 +581,19 @@ let second;
 let foodPage;
 try {
 	first = await context.newPage();
-	await first.goto(origin + "/projects", { waitUntil: "domcontentloaded" });
+	const projects = await first.goto(origin + "/projects", { waitUntil: "domcontentloaded" });
+	assert.ok(projects?.ok(), `fixture projects page returned HTTP ${projects?.status()}`);
 	await first.getByRole("button", { name: "创建第一个项目" }).click();
 	await first.waitForURL("**/editor/**");
 	const editorUrl = first.url();
 	const projectId = new URL(editorUrl).pathname.split("/").at(-1);
+	firstProjectId = projectId;
 	await enableCodex(first);
 	await send(first, "文案：\n" + copy);
 	await waitForReply(first, "done", "采用稿已保存");
 
 	await stopBeforeSecondSegment(first, () =>
-		send(first, "用这段文案生成视频，商品是并发测试剪刀。"),
+		send(first, productionQuery),
 	);
 	const stopped = await durable(first, projectId);
 	assert.equal(stopped.versions.length, 0);
@@ -531,12 +613,12 @@ try {
 
 	await first.reload({ waitUntil: "domcontentloaded" });
 	newTasksEnabled = false;
+	closedEntryCheck = Promise.withResolvers();
 	const stoppedCallCount = selectionCalls.length;
 	await recovery(first).click();
-	await first
-		.getByRole("alert")
-		.filter({ hasText: /文案直剪的新任务入口已关闭/ })
-		.waitFor();
+	await reached(closedEntryCheck, "recovery did not check the closed creation entry");
+	await recovery(first).waitFor();
+	closedEntryCheck = undefined;
 	assert.equal(selectionCalls.length, stoppedCallCount);
 	assert.deepEqual((await durable(first, projectId)).versions, []);
 	newTasksEnabled = true;
@@ -565,10 +647,6 @@ try {
 		() => window.__opencutConcurrencyFixture.publicationAborts === 1,
 	);
 	await recovery(first).waitFor();
-	await first
-		.getByText(/视频版本保存失败/)
-		.first()
-		.waitFor();
 	const unpublished = await durable(first, projectId);
 	const republished = selectionTraces[2];
 	assert.deepEqual(
@@ -738,7 +816,7 @@ try {
 	await enableCodex(foodPage);
 	await send(foodPage, "文案：\n" + foodCopy);
 	await waitForReply(foodPage, "done", "采用稿已保存");
-	await send(foodPage, "用这段文案生成视频，商品是并发测试剪刀。");
+	await send(foodPage, productionQuery);
 	await waitForReply(foodPage, "done", "剪鱼候选取帧失败");
 	const interrupted = await durable(foodPage, foodProjectId);
 	const [foodRun] = interrupted.runs;

@@ -1,0 +1,32 @@
+sequenceDiagram
+    actor U as 用户
+    participant UI as 项目页与编辑页
+    participant P as ProjectManager
+    participant S as StorageService
+    participant C as EditorCore和命令
+    participant FS as IndexedDB和OPFS
+    U->>UI: 创建项目或打开已有项目
+    alt 新项目
+        UI->>P: createNewProject
+        P->>P: 创建项目及默认场景
+        P->>S: 保存工程
+        S->>FS: 写入项目元数据和场景
+    else 打开已有项目
+        UI->>P: loadProject(projectId)
+        P->>P: 保存待写入的旧工程
+        P->>S: 加载并迁移工程
+        S->>FS: 读取项目、素材元数据和文件
+        S-->>P: 场景及素材
+        P-->>UI: 初始化编辑器
+    end
+    U->>UI: 分割、移动或调整元素
+    UI->>C: 动作转时间线命令
+    C->>C: 执行并记录撤销历史
+    C-->>UI: 更新预览和轨道
+    C->>S: 自动保存变更
+    S->>FS: 持久化项目
+    opt 用户撤销或重做
+        U->>UI: 撤销或重做
+        UI->>C: 执行历史命令
+        C->>S: 保存变更
+    end

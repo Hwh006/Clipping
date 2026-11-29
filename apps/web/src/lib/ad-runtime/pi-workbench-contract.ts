@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export const piProductionTimeoutMs = 20 * 60 * 1000;
+
 const id = z.string().min(1).max(250);
 export const piContextSchema = z.strictObject({
 	projectId: id,

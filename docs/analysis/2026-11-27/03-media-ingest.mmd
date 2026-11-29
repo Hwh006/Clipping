@@ -1,0 +1,26 @@
+sequenceDiagram
+    actor U as 用户
+    participant UI as 素材面板
+    participant API as 素材API
+    participant A as Classic素材适配器
+    participant O as OpenFilm-Ads素材服务
+    participant D as SQLite和受管媒体
+    participant F as FFmpeg和素材模型
+    U->>UI: 选择商品规格、素材类型并上传
+    UI->>API: 提交素材及绑定信息
+    API->>A: 转交本地素材请求
+    A->>O: 创建素材或解析任务
+    O->>D: 保存受管原片和任务
+    O-->>UI: 返回素材与任务状态
+    O->>F: 抽帧并请求解析
+    F-->>O: 返回画面、标签和源时码
+    O->>O: 核验任务、绑定及发布条件
+    alt 发布有效
+        O->>D: 保存索引、帧与发布版本
+        UI->>API: 查询任务和素材详情
+        API->>A: 读取发布结果
+        A->>O: 查询索引
+        O-->>UI: 返回状态、可用区间及预览
+    else 失败、取消或结果不符合发布条件
+        O-->>UI: 返回相应任务状态
+    end

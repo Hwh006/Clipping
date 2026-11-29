@@ -89,7 +89,6 @@ import {
 	type PublishedTimeline,
 	saveTask,
 	type AdTask,
-	type Engine,
 	type Focus,
 	type QueryFailures,
 } from "./task-store";
@@ -202,7 +201,7 @@ export function AdWorkbench({
 	}>();
 	const [orderPreview, setOrderPreview] = useState<AdTask>();
 	const [inspector, setInspector] = useState<Inspector>();
-	const [engine, setEngine] = useState<Engine>("codex");
+	const engine = "codex";
 	const [error, setError] = useState("");
 	const [status, setStatus] = useState("");
 	const working = useRef(false);
@@ -1861,13 +1860,11 @@ export function AdWorkbench({
 			aiOperationId: messageId,
 			fn: async (activeSignal) => {
 				if (batchReadOnly) {
-					if (engine !== "local") {
-						const reply = await readWithPi({
-							turn: { message, chatId, messageId, targetProjectId: scope, semanticCards },
-							editor, signal: activeSignal,
-						});
-						if (reply) return reply;
-					}
+					const reply = await readWithPi({
+						turn: { message, chatId, messageId, targetProjectId: scope, semanticCards },
+						editor, signal: activeSignal,
+					});
+					if (reply) return reply;
 					const stored = (await storageService.loadProject({ id: scope }))?.project;
 					if (!stored) return { text: "已绑定的项目暂不可访问。" };
 					const scene = stored.scenes.find(({ id }) => id === stored.currentSceneId);
@@ -1899,7 +1896,7 @@ export function AdWorkbench({
 					return projectReply;
 				}
 				const sourceQuery = semanticEditRequest(message);
-				if (engine !== "local" && !startSemanticCut && !pendingBrief &&
+				if (!startSemanticCut && !pendingBrief &&
 					!selectedSlot && !images?.length && !confirmsSemanticEdit(message) &&
 					(sourceQuery?.kind === "sources" || /^什么是(?:粗剪|初剪|精剪)[？?。]?$/u.test(message.trim()))) {
 					const reply = await readWithPi({
@@ -1913,7 +1910,7 @@ export function AdWorkbench({
 					signal: activeSignal, selectedSlot, semanticCards, semanticProposal,
 				};
 				const piEdit = !visualCondition && !startSemanticCut && !pendingBrief && !selectedSlot && !images?.length &&
-					engine !== "local" && !confirmsSemanticEdit(message)
+					!confirmsSemanticEdit(message)
 					? await planWithPiSemanticEdit({ turn: { ...revisionTurn, projectProductions }, editor, signal: activeSignal })
 					: undefined;
 				if (piEdit && "text" in piEdit) return piEdit;
@@ -2601,8 +2598,6 @@ export function AdWorkbench({
 						taskId: next.id,
 					};
 				}
-				if (images?.length && engine !== "codex")
-					throw new Error("图片分析需要选择 Codex 或 DeepSeek。");
 				const plan =
 					fixed ??
 					(await planChat({
@@ -3103,13 +3098,13 @@ export function AdWorkbench({
 			external: signal,
 		});
 	}
-	async function resumeConversation({ sourceId, sourceProjectId, chatId, signal, approvalEventId, relaxDuration }: Parameters<React.ComponentProps<typeof ChatSidebar>["onResume"]>[0]) {
+	async function resumeConversation({ sourceId, sourceProjectId, chatId, signal, reportStatus, approvalEventId, relaxDuration }: Parameters<React.ComponentProps<typeof ChatSidebar>["onResume"]>[0]) {
 		const semantic = await readSemanticRun({ projectId: sourceProjectId, operationId: sourceId });
 		if (semantic) {
 			if (semantic.chatId !== chatId || sourceProjectId !== projectId) throw Error("请在这个对话的目标项目中恢复文案直剪。");
 			return work({ label: "正在恢复文案直剪…", aiOperationId: sourceId, external: signal, parallel: !semantic.edit && Boolean(semantic.productionId),
 				fn: async (activeSignal) => {
-					const options = { run: semantic, editor, signal: activeSignal, status: semantic.edit ? setStatus : () => {} };
+					const options = { run: semantic, editor, signal: activeSignal, status: reportStatus };
 					return semantic.edit ? await executeSemanticRevision(options) : await executeSemanticRun({ ...options, approvalEventId, relaxDuration, resuming: true });
 				} });
 		}
@@ -3177,8 +3172,6 @@ export function AdWorkbench({
 		<>
 			<ChatSidebar
 				projectId={projectId}
-				engine={engine}
-				onEngine={setEngine}
 				busy={locked}
 				status={status}
 				onStop={() => abort.current?.abort()}
@@ -3187,18 +3180,6 @@ export function AdWorkbench({
 				onOpenSemantic={(card) => void openSemantic(card)}
 				collapsed={collapsed}
 				onFold={onFold}
-				catalog={catalog}
-				captureFrame={async () => {
-					const frame = await editor.renderer.createSnapshot();
-					if (!frame.success)
-						throw new Error("请在时间线上定位到有画面的位置再截图。");
-					return new Promise<string>((resolve, reject) => {
-						const reader = new FileReader();
-						reader.onload = () => resolve(String(reader.result));
-						reader.onerror = () => reject(new Error("读取当前帧失败。"));
-						reader.readAsDataURL(frame.blob);
-					});
-				}}
 			/>
 			<Dialog open={Boolean(semanticVersion)} onOpenChange={(value) => { if (!value) setSemanticVersion(undefined); }}>
 				<DialogContent className="ad-ui ad-board overflow-y-auto max-h-[85vh]">

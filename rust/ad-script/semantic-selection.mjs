@@ -4,10 +4,12 @@ const fields = {
 	action: { type: "string", enum: ["clip_search", "get_frames", "resolve"] },
 	terms: { type: "array", items: { type: "string" } },
 	assetId: { type: "string" },
-	publishedRunId: { type: "string" },
 	times: { type: "array", items: { type: "number" } },
 	supplement: { type: "boolean" },
-	outcome: { type: "string", enum: ["", "covered", "partial", "missing"] },
+	observation: { type: "string" },
+	gap: { type: "string" },
+	nextCheck: { type: "string" },
+	outcome: { type: "string", enum: ["", "covered", "partial", "missing", "blocked"] },
 	detail: { type: "string" },
 	candidateDecisions: {
 		type: "array",
@@ -22,7 +24,6 @@ const fields = {
 		type: "array",
 		items: object({
 			assetId: { type: "string" },
-			publishedRunId: { type: "string" },
 			sourceIn: { type: "number" },
 			sourceOut: { type: "number" },
 			description: { type: "string" },
@@ -41,11 +42,11 @@ function object(properties) {
 	};
 }
 
-const protocol = `当前轮只处理 activeTarget。已有相关候选时先读帧。候选不足时用 action=clip_search 提交简短可见线索 terms，由宿主沿用本目标标签和任务范围。
+const protocol = `当前轮只处理 activeTarget。每个待查目标先调用 clip_search，传简短可见线索 terms，沿用该目标标签和已绑定范围。根据回执选择候选。每次用 observation 记录本轮看到的事实，用 gap 记录还需核对的条件，用 nextCheck 写本次操作要验证什么，各字段可留空。收到 toolError 时用 code 和具体参数修正调用，或按实际结果决定换候选。resume 是续查线索，引用实帧前要重新取得该帧。
 候选的 N1 描述和索引段用于定位。命中动作后，沿同一原片对照前后实帧，再确定可跨相邻索引段的 sourceIn/sourceOut。minPlacementDurationSec 是无配音段的最低画面时长，需要更长时可保留完整动作。maxPlacementDurationSec 有值时是配音或既有编辑窗的上限。null 表示未限制该端。
 remainingPlacementSec 是以段窗计算的未覆盖时长参考。查询时给后续目标留位置，最后一个目标可用相容实帧补齐。采用区间连续放置，startOffsetSec 不能留下空档。没有必要的局部定位时填 null，由工作台连续顺排。usedSources 是其他文案段已占用的原片区间，采用区间不得和这些内容重叠。同一原片的其他无重叠区间可继续取帧和选用。
-选择 get_frames 时复制候选 assetId、publishedRunId 和 1–4 个有效原片时码。若相关的起手、操作或结果分布在相邻索引段，粗读各相关段的内部时码，确认它们是否属于同一次动作。向动作前后扩大已读范围时，用 supplement=false 继续读取原片，包括命中索引段之外。已粗读窗口内需要更密的帧时用 supplement=true。实际图片按 context.images 顺序提供，以 frameAtSec 判断实际时码。粗读可能返回请求时码之后的索引帧。若要看边界前的动作却读到了边界后的帧，请向前调取帧时码，或在已粗读窗口内用 supplement=true 读取。目标要求包含准备动作时，须看到动作起效之前的实帧再确认完整。
-repair 有值时，按 reason 修正空档或字幕错位，cues 是各目标相对本段起点的实际字幕时窗。以 resolve 返回当前目标的 covered、partial 或 missing。操作画面交 covered 前，在 reason 写明每次「起效前实帧 → 起效实帧」「完成前实帧 → 结果实帧」的实际时码与可见变化。缺相邻对照时继续读帧。covered/partial 交一条或多条按播放顺序排列的 pictures。evidenceIds 填同一原片及发布版本、实际时码位于采用区间 [sourceIn, sourceOut) 的实帧 id，至少两个不同时刻，覆盖每个采用的索引段。请求时码在入点和出点之间（含两端），实际时码因取帧偏差越界且与请求时码相差不超过 0.2 秒时，仍可引用并保留实际时码。主动请求的范围外对照帧留作上下文。partial 另填未覆盖详情。没有可用范围时提交 missing 加说明，仅可在核对过授权范围的可用候选后使用。candidateDecisions 记录看过但排除的重要候选及其时码和理由。宿主记录工具失败、预算和停止状态。startOffsetSec 表示相对本段起点的位置，暂不确定填 null。闲置字段使用空串、空数组或 false。`;
+选择 get_frames 时提交候选 assetId 和 1–4 个有效原片时码。resolve 的每条画面也用 assetId 指定候选，索引版本由宿主记录和核验。若相关的起手、操作或结果分布在相邻索引段，粗读各相关段的内部时码，确认它们是否属于同一次动作。向动作前后扩大已读范围时，用 supplement=false 继续读取原片，包括命中索引段之外。已粗读窗口内需要更密的帧时用 supplement=true。实际图片按 context.images 顺序提供，以 frameAtSec 判断实际时码。粗读可能返回请求时码之后的索引帧。若要看边界前的动作却读到了边界后的帧，请向前调取帧时码，或在已粗读窗口内用 supplement=true 读取。目标要求包含准备动作时，须看到动作起效之前的实帧再确认完整。
+repair 有值时，按 reason 修正空档或字幕错位，cues 是各目标相对本段起点的实际字幕时窗。用 resolve 提交当前目标的 covered、partial、missing 或 blocked。操作画面交 covered 前，在 reason 写明每次「起效前实帧 → 起效实帧」「完成前实帧 → 结果实帧」的实际时码与可见变化。缺相邻对照时继续读帧。covered/partial 交一条或多条按播放顺序排列的 pictures。evidenceIds 填同一原片及发布版本、实际时码位于采用区间 [sourceIn, sourceOut) 的实帧 id，至少两个不同时刻，覆盖每个采用的索引段。请求时码在入点和出点之间（含两端），实际时码因取帧偏差越界且与请求时码相差不超过 0.2 秒时，仍可引用并保留实际时码。主动请求的范围外对照帧留作上下文。相关候选仍可能补齐证据时继续查；核对完才交 partial 或 missing，并说明已查范围和缺口。查询失败、素材未就绪或实际取帧失败导致无法查完时，先尝试可用的修正路径，仍受阻则交 blocked 并说明恢复条件。candidateDecisions 记录看过但排除的重要候选及其时码和理由。startOffsetSec 表示相对本段起点的位置，暂不确定填 null。闲置字段使用空串、空数组或 false。`;
 
 const sameSource = (a, b) =>
 	a.assetId === b.assetId && a.publishedRunId === b.publishedRunId;
@@ -68,8 +69,10 @@ const inRange = (time, from, to) =>
 const usableText = (value, max = 1600) =>
 	typeof value === "string" && value.trim() && value.length <= max;
 const withoutPixels = ({ bytes, mimeType, ...ref }) => ref;
-const problem = (message, code = "INVALID_SELECTION") =>
-	Object.assign(new Error(message), { code });
+const modelSource = ({ publishedRunId, ...source }) => source;
+const problem = (message, code = "INVALID_SELECTION", fields) =>
+	Object.assign(new Error(message), { code, fields });
+const problemCode = (failure) => failure?.extra?.code ?? failure?.code;
 
 /** Resolve one proposed half-open interval against a freshly scoped published index. */
 export function semanticSource({
@@ -120,14 +123,12 @@ function scopedCandidates(index) {
 		({
 			assetId,
 			sourceName,
-			publishedRunId,
 			durationSec,
 			summary,
 			ranges,
 		}) => ({
 			assetId,
 			sourceName,
-			publishedRunId,
 			durationSec,
 			summary,
 			ranges: ranges.map(
@@ -204,12 +205,15 @@ export async function selectSemanticSegment({
 	skill,
 	decide,
 	search,
+	readIndex,
 	readFrames,
 	inspect,
 	checkpoint,
 	frameBudget = 32,
 	turnBudget = 24,
 }) {
+	// Adapt the legacy tool example without changing the skill fingerprint of resumable runs.
+	const instructions = skill.body.replaceAll("、`publishedRunId`", "") + "\n" + protocol;
 	const trace = [];
 	const pictures = [];
 	const coverage = new Map();
@@ -221,14 +225,22 @@ export async function selectSemanticSegment({
 	let imageId = 0;
 	let pictureId = 0;
 	let turns = 0;
+	const resumePoints = new Map();
 	const placementDurationSec = window ? window.endSec - window.startSec : null;
 	const estimated = window?.basis === "estimated";
 	const maxPlacementDurationSec = estimated ? null : placementDurationSec;
+	const currentCandidate = (assetId) => {
+		const candidate = index?.candidates?.find((item) => item.assetId === assetId);
+		if (!candidate) throw problem("assetId 未匹配当前候选，请使用 context.candidates 中的素材 ID。", "CANDIDATE_NOT_FOUND", { assetId });
+		return candidate;
+	};
 	const inspectUnused = (source) => {
 		const inspected = inspect(index, source);
 		const conflict = usedSources.find((used) => sourceWindowsOverlap(inspected.identity, used));
 		if (conflict)
-			throw problem(`该源区间与文案段 ${conflict.segmentId} 已采用的 ${conflict.sourceIn}–${conflict.sourceOut} 秒重叠，请换区间或候选。`);
+			throw problem(`该源区间与文案段 ${conflict.segmentId} 已采用的 ${conflict.sourceIn}–${conflict.sourceOut} 秒重叠，请换区间或候选。`, "SOURCE_OVERLAP", {
+				assetId: source.assetId, segmentId: conflict.segmentId, sourceIn: conflict.sourceIn, sourceOut: conflict.sourceOut,
+			});
 		return inspected;
 	};
 	const makeReceipt = () => {
@@ -255,6 +267,8 @@ export async function selectSemanticSegment({
 					startSec: startOffsetSec,
 				}))
 			: [];
+		const resume = [...resumePoints.values()].filter(({ targetId }) =>
+			!["covered", "partial", "missing"].includes(coverage.get(targetId)?.status));
 		return {
 			projectId: scope.projectId,
 			taskId: scope.taskId,
@@ -267,15 +281,26 @@ export async function selectSemanticSegment({
 				({ id }) => coverage.get(id) ?? { targetId: id, status: "pending" },
 			),
 			...(offsets.length ? { pictureOffsets: offsets } : {}),
+			...(resume.length ? { resume } : {}),
 		};
 	};
-	const searchIndex = async ({ targetId, terms = [], tags = [] }) => {
-		const result = await search({ terms, tags, signal });
+	const validateIndex = (result) => {
 		if (
 			!usableText(result?.publishRevision) ||
 			result.queryStatus !== "succeeded"
 		)
 			throw problem("素材查询未返回可用发布索引。", "INDEX_UNAVAILABLE");
+		if (
+			index && (
+				index.publishRevision !== result.publishRevision ||
+				JSON.stringify(index.productFacts) !== JSON.stringify(result.productFacts)
+			)
+		)
+			throw problem("查片期间素材发布或访问范围已变化，请重新核对。", "QUERY_CHANGED");
+		return result;
+	};
+	const searchIndex = async ({ targetId, terms, tags }) => {
+		const result = validateIndex(await search({ terms, tags, signal }));
 		trace.push({
 			tool: "clip_search",
 			targetId,
@@ -290,28 +315,21 @@ export async function selectSemanticSegment({
 			),
 			unprocessed: result.coverage?.unprocessedDetails ?? [],
 		});
-		if (
-			index &&
-			(index.publishRevision !== result.publishRevision ||
-				JSON.stringify(index.productFacts) !==
-					JSON.stringify(result.productFacts))
-		)
-			throw problem(
-				"查片期间素材发布或访问范围已变化，请重新核对。",
-				"QUERY_CHANGED",
-			);
 		index = result;
 	};
 	let activeTarget;
 	try {
-		await searchIndex({});
 		if (prior) {
+			// Validate a saved checkpoint against the current catalog before reusing its evidence.
+			index = validateIndex(await readIndex({ signal }));
 			const validPrior =
 				prior.projectId === scope.projectId &&
 				prior.taskId === scope.taskId &&
 				prior.copyRevision === scope.copyRevision &&
 				prior.criteriaRevision === segment.criteriaRevision &&
 				prior.segmentId === segment.id;
+			if (validPrior && prior.publishRevision === index.publishRevision)
+				for (const point of prior.resume ?? []) resumePoints.set(point.targetId, point);
 			const validPictures = new Map();
 			if (validPrior)
 				for (const item of prior.pictures) {
@@ -362,7 +380,6 @@ export async function selectSemanticSegment({
 		for (const target of segment.targets) {
 			if (coverage.has(target.id)) continue;
 			activeTarget = target;
-			if (target.tags.length) await searchIndex({ targetId: target.id, tags: target.tags });
 			if (turns >= turnBudget || remaining <= 0) {
 				trace.push({
 					targetId: target.id,
@@ -372,28 +389,21 @@ export async function selectSemanticSegment({
 				});
 				break;
 			}
-			if (!index.candidates?.length) {
-				coverage.set(
-					target.id,
-					index.unprocessedAssetIds?.length
-						? {
-								targetId: target.id,
-								status: "blocked",
-								code: "INDEX_INCOMPLETE",
-								detail: "授权范围内有素材未解析或解析失败。",
-							}
-						: {
-								targetId: target.id,
-								status: "missing",
-								detail: "当前授权范围没有已发布的可用区间。",
-							},
-				);
-				continue;
-			}
 			let feedback = "";
-			let frameFailure;
-			let badDecisions = 0;
-			let queryAttempts = 0;
+			let toolError;
+			let frameRead;
+			let searched = false;
+			let searchFailure;
+			const frameFailures = new Map();
+			const blocker = () => searchFailure ?? frameFailures.values().next().value ??
+				(index?.unprocessedAssetIds?.length ? {
+					code: "INDEX_INCOMPLETE", detail: "仍有授权素材未解析或解析失败。",
+				} : undefined);
+			let resume = resumePoints.get(target.id) ?? { targetId: target.id };
+			const rememberPosition = (position) => {
+				resume = { ...resume, ...position };
+				resumePoints.set(target.id, resume);
+			};
 			while (turns < turnBudget && !coverage.has(target.id)) {
 				signal.throwIfAborted();
 				turns++;
@@ -402,7 +412,7 @@ export async function selectSemanticSegment({
 						a.assetId.localeCompare(b.assetId) || a.frameAtSec - b.frameAtSec,
 				);
 				const request = {
-					instructions: skill.body + "\n" + protocol,
+					instructions,
 					outputSchema: object(fields),
 					signal,
 					context: {
@@ -419,69 +429,99 @@ export async function selectSemanticSegment({
 							placementDurationSec == null
 								? null
 								: Math.max(0, placementDurationSec - totalPictureSeconds(pictures)),
-						replaceSource,
-						product: index.productFacts,
-						candidates: scopedCandidates(index),
-						unprocessed: index.coverage?.unprocessedDetails,
+						replaceSource: replaceSource && modelSource(replaceSource),
+						product: index?.productFacts,
+						searched,
+						candidates: searched ? scopedCandidates(index) : [],
+						unprocessed: searched ? index.coverage?.unprocessedDetails : undefined,
+						resume,
 						retainedPictures: pictures.map(
 							({ id, source, description, targetIds }) => ({
 								id,
-								source,
+								source: modelSource(source),
 								description,
 								targetIds,
 							}),
 						),
-						images: orderedFrames.map(withoutPixels),
+						images: orderedFrames.map((frame) => modelSource(withoutPixels(frame))),
 						remainingFrames: remaining,
 						remainingTurns: turnBudget - turns,
 						feedback,
+						toolError,
+						frameRead,
 					},
 					frames: orderedFrames.map(({ bytes, mimeType }) => ({
 						bytes,
 						mimeType,
 					})),
 				};
-				const step = await decide(request);
-				signal.throwIfAborted();
+				let step;
+				try {
+					step = await decide(request);
+					signal.throwIfAborted();
+				} catch (failure) {
+					signal.throwIfAborted();
+					if (problemCode(failure) !== "INVALID_ANALYSIS") throw failure;
+					const detail = "上轮输出无法按工具参数解析，请重新提交一个工具动作。";
+					toolError = { code: "INVALID_ACTION", detail };
+					feedback = detail;
+					trace.push({ targetId: target.id, tool: "decision_validation", ...toolError });
+					continue;
+				}
+				const note = Object.fromEntries(["observation", "gap", "nextCheck"]
+					.filter((key) => usableText(step?.[key], 500))
+					.map((key) => [key, step[key].trim()]));
+				if (Object.keys(note).length) {
+					trace.push({ targetId: target.id, tool: "agent_decision", round: turns, action: step.action, ...note });
+					if (note.nextCheck) rememberPosition({ nextCheck: note.nextCheck });
+				}
+				feedback = "";
+				toolError = undefined;
+				frameRead = undefined;
 				try {
 					if (step?.action === "clip_search") {
 						if (
-							++queryAttempts > 3 ||
 							!Array.isArray(step.terms) ||
 							step.terms.length > 12 ||
 							step.terms.some((term) => !usableText(term, 100))
 						)
 							throw problem(
-								"每项目标按简短可见线索查片，请用现有候选继续取帧。",
+								"请用最多 12 条简短可见线索查片。",
+								"INVALID_SEARCH_TERMS",
 							);
-						await searchIndex({
-							targetId: target.id,
-							terms: step.terms,
-							tags: target.tags,
-						});
-						feedback = "";
+						try {
+							await searchIndex({ targetId: target.id, terms: step.terms, tags: target.tags });
+							searched = true;
+							searchFailure = undefined;
+						} catch (failure) {
+							searchFailure = { code: problemCode(failure) ?? "INDEX_UNAVAILABLE", detail: failure.message };
+							throw failure;
+						}
 						continue;
 					}
+					if (!searched && !(step?.action === "resolve" && step.outcome === "blocked" && searchFailure))
+						throw problem("请先调用 clip_search 获取当前目标的候选。", "SEARCH_REQUIRED");
 					if (step?.action === "get_frames") {
-						const asset = index.candidates.find((item) =>
-							sameSource(item, step),
-						);
-						if (!asset) {
-							const candidate = index.candidates.find(({ assetId }) => assetId === step.assetId);
-							throw problem(candidate
-								? `原片 ${candidate.sourceName} 的当前 publishedRunId 是 ${candidate.publishedRunId}，请复制该发布版本。`
-								: "assetId 未匹配当前候选。请复制 context.candidates 中的 assetId，保留其原片版本与时码。");
-						}
+						const asset = currentCandidate(step.assetId);
 						if (
 							!Array.isArray(step.times) ||
 							step.times.length < 1 ||
 							step.times.length > 4
 						)
-							throw problem("每次 get_frames 接受 1–4 个原片时码。请拆成多次读取。");
+							throw problem("每次 get_frames 接受 1–4 个原片时码。请拆成多次读取。", "FRAME_BATCH_SIZE", {
+								minTimes: 1, maxTimes: 4, receivedTimes: step.times?.length,
+							});
+						if (typeof step.supplement !== "boolean")
+							throw problem("get_frames 的 supplement 需要布尔值。", "INVALID_FRAME_MODE");
 						const outside = step.times.filter((time) => !inRange(time, 0, asset.durationSec));
 						if (outside.length)
-							throw problem(`取帧时码 ${outside.join("、")} 超出原片范围 [0, ${asset.durationSec}) 秒。`);
+							throw problem(`取帧时码 ${outside.join("、")} 超出原片范围 [0, ${asset.durationSec}) 秒。`, "FRAME_OUT_OF_RANGE", {
+								assetId: asset.assetId, durationSec: asset.durationSec, times: outside,
+							});
+						rememberPosition({ assetId: asset.assetId, times: step.times, framesRead: false });
 						if (step.times.length > remaining) {
+							if (remaining > 0)
+								throw problem(`本轮还可读取 ${remaining} 个时码，请缩小本批请求。`, "FRAME_BUDGET_REMAINING", { maxTimes: remaining });
 							trace.push({
 								targetId: target.id,
 								status: "pending",
@@ -493,15 +533,16 @@ export async function selectSemanticSegment({
 						}
 						const coarse = coarseReads.get(asset.assetId) ?? [];
 						if (step.supplement && !coarse.length)
-							throw problem("补帧前请先用 supplement=false 粗读同一候选。");
+							throw problem("补帧前请先用 supplement=false 粗读同一候选。", "COARSE_READ_REQUIRED", { assetId: asset.assetId });
 						const frameWindow = {
 							fromSec: Math.max(0, Math.min(...coarse) - 0.5),
 							toSec: Math.min(asset.durationSec, Math.max(...coarse) + 0.5),
 						};
-						const supplement = !!step.supplement && step.times.every(
-							(time) => inRange(time, frameWindow.fromSec, frameWindow.toSec),
-						);
-						const expanded = step.supplement && !supplement;
+						const { supplement } = step;
+						if (supplement && step.times.some((time) => !inRange(time, frameWindow.fromSec, frameWindow.toSec)))
+							throw problem("补帧请求超出已粗读窗口，请缩小补帧范围或先扩大粗读范围。", "SUPPLEMENT_OUTSIDE_WINDOW", {
+								assetId: asset.assetId, ...frameWindow, times: step.times,
+							});
 						const key = JSON.stringify([
 							asset.assetId,
 							asset.publishedRunId,
@@ -512,8 +553,8 @@ export async function selectSemanticSegment({
 							throw problem(
 								"该候选的相同时码已核对，请调整时码或复用已有实帧。",
 							);
-						attempts.add(key);
 						remaining -= step.times.length;
+						const frameKey = (time) => JSON.stringify([asset.assetId, time]);
 						try {
 							const result = await readFrames({
 								asset,
@@ -523,7 +564,7 @@ export async function selectSemanticSegment({
 								signal,
 							});
 							const accepted = new Set();
-							const frameCount = frames.size;
+							const returned = [];
 							for (const {
 								frameAtSec,
 								requestedAtSec,
@@ -541,6 +582,7 @@ export async function selectSemanticSegment({
 									(frame) =>
 										sameSource(frame, asset) && frame.frameAtSec === frameAtSec,
 								);
+								returned.push({ id: priorFrame?.id ?? imageId, requestedAtSec, frameAtSec });
 								if (!priorFrame)
 									frames.set(imageId, {
 										id: imageId++,
@@ -555,44 +597,40 @@ export async function selectSemanticSegment({
 								accepted.add(requestedAtSec);
 								if (!supplement) coarse.push(requestedAtSec, frameAtSec);
 							}
+							frameRead = { assetId: asset.assetId, frames: returned };
 							if (!supplement) coarseReads.set(asset.assetId, coarse);
-							if (frames.size > frameCount) badDecisions = 0;
-							feedback =
-								accepted.size === step.times.length
-									? ""
-									: "部分或全部请求未能读取实际帧，请核对时码或换候选。";
-							if (feedback)
-								frameFailure = { code: "FRAMES_NOT_FOUND", detail: feedback };
+							const missingTimes = step.times.filter((time) => !accepted.has(time));
+							for (const time of accepted) frameFailures.delete(frameKey(time));
+							if (missingTimes.length) {
+								feedback = "部分或全部请求未能读取实际帧，请核对时码或换候选。";
+								toolError = { code: "FRAMES_NOT_FOUND", detail: feedback, assetId: asset.assetId, times: missingTimes };
+								for (const time of missingTimes) frameFailures.set(frameKey(time), toolError);
+								rememberPosition({ times: missingTimes });
+							} else {
+								attempts.add(key);
+								rememberPosition({ framesRead: true });
+							}
 							trace.push({
 								targetId: target.id,
 								tool: "get_frames",
 								assetId: asset.assetId,
 								publishedRunId: asset.publishedRunId,
 								supplement,
-								...(expanded && { requestedSupplement: true }),
 								frames: result.map(withoutPixels),
 								...(feedback && { error: feedback }),
 							});
-							if (expanded && !feedback)
-								feedback = "该请求超出已粗读窗口，已按同一原片时码先粗读。请以实际帧时码为准，必要时再补帧。";
 						} catch (failure) {
 							signal.throwIfAborted();
-							if (
-								failure.code === "QUERY_CHANGED" ||
-								failure.extra?.code === "QUERY_CHANGED"
-							)
-								throw failure;
-							frameFailure = {
-								code: failure.extra?.code ?? failure.code ?? "FRAMES_NOT_FOUND",
-								detail: failure.message,
-							};
-							feedback = frameFailure.detail;
+							if (["QUERY_CHANGED", "SCOPE_MISMATCH"].includes(problemCode(failure))) throw failure;
+							feedback = failure.message;
+							toolError = { code: problemCode(failure) ?? "FRAMES_NOT_FOUND", detail: feedback, assetId: asset.assetId, times: step.times };
+							for (const time of step.times) frameFailures.set(frameKey(time), toolError);
 							trace.push({
 								targetId: target.id,
 								tool: "get_frames",
 								assetId: asset.assetId,
 								error: feedback,
-								code: frameFailure.code,
+								code: toolError.code,
 							});
 						}
 						continue;
@@ -606,43 +644,17 @@ export async function selectSemanticSegment({
 							inRange(frame.frameAtSec, entry.sourceIn, entry.sourceOut),
 						),
 					);
-					if (step.outcome === "missing" && usableText(step.detail)) {
-						if (index.unprocessedAssetIds?.length || frameFailure) {
-							const failure = frameFailure ?? {
-								code: "INDEX_INCOMPLETE",
-								detail: "仍有授权素材未解析或解析失败。",
-							};
-							coverage.set(target.id, {
-								targetId: target.id,
-								status: "blocked",
-								...failure,
-							});
-						} else {
-							if (
-								index.candidates.some((candidate) =>
-									candidate.ranges.some(
-										(range) =>
-											!orderedFrames.some(
-												(frame) =>
-													sameSource(candidate, frame) &&
-													inRange(
-														frame.frameAtSec,
-														range.sourceIn,
-														range.sourceOut,
-													),
-											),
-									),
-								)
-							)
-								throw problem(
-									"尚有可用索引区间没有读到实帧，不能确认缺片。请继续核对。",
-								);
-							coverage.set(target.id, {
-								targetId: target.id,
-								status: "missing",
-								detail: step.detail.trim(),
-							});
-						}
+					const unresolved = blocker();
+					if ((step.outcome === "missing" || step.outcome === "partial") && unresolved)
+						throw problem(unresolved.detail, unresolved.code);
+					if (step.outcome === "blocked" || step.outcome === "missing") {
+						if (!usableText(step.detail) || step.pictures?.length)
+							throw problem("请说明本目标的阻断或缺片情况，画面列表应为空。");
+						if (step.outcome === "blocked" && !unresolved)
+							throw problem("当前目标没有工具返回的阻断原因。");
+						coverage.set(target.id, step.outcome === "blocked"
+							? { targetId: target.id, status: "blocked", code: unresolved.code, detail: unresolved.detail }
+							: { targetId: target.id, status: "missing", detail: step.detail.trim() });
 					} else {
 						if (
 							!Array.isArray(step.pictures) ||
@@ -654,45 +666,14 @@ export async function selectSemanticSegment({
 							throw problem(
 								"覆盖结论需要逐条区间及可核对依据，部分覆盖需要说明缺口。",
 							);
-						if (
-							step.outcome === "partial" &&
-							(frameFailure || index.unprocessedAssetIds?.length)
-						) {
-							const failure = frameFailure ?? {
-								code: "INDEX_INCOMPLETE",
-								detail: "仍有授权素材未解析或解析失败。",
-							};
-							coverage.set(target.id, {
-								targetId: target.id,
-								status: "blocked",
-								...failure,
-							});
-							break;
-						}
 						const review = (source) =>
 							reviewPicture({
-								source,
+								source: { ...source, publishedRunId: currentCandidate(source?.assetId).publishedRunId },
 								frames,
 								inspect: inspectUnused,
 							});
 						let selected = step.pictures.map(review);
 						let detail = step.detail;
-						if (step.outcome === "partial" && !frameFailure && remaining > 0) {
-							const otherMatches = index.candidates.filter((candidate) =>
-								candidate.ranges.some(({ ranking }) => ranking?.score > 0) &&
-								selected.every(({ source }) => source.assetId !== candidate.assetId),
-							);
-							const compared = otherMatches.some((candidate) =>
-								candidate.ranges.some(({ ranking, sourceIn, sourceOut }) =>
-									ranking?.score > 0 && orderedFrames.some((frame) =>
-										sameSource(candidate, frame) && inRange(frame.frameAtSec, sourceIn, sourceOut),
-									),
-								),
-							);
-							const alternative = compared ? undefined : otherMatches[0];
-							if (alternative)
-								throw problem(`部分覆盖前请先核对另一条有检索命中的候选 ${alternative.sourceName}（${alternative.assetId}），优先查看缺失阶段或可辨认的位置。`);
-						}
 						const requiredSec = totalPictureSeconds(pictures, selected);
 						if (
 							maxPlacementDurationSec != null &&
@@ -778,7 +759,7 @@ export async function selectSemanticSegment({
 						targetId: target.id,
 						outcome: coverage.get(target.id).status,
 						excluded: candidateDecisions,
-						unread: (index.candidates ?? []).flatMap((candidate) =>
+							unread: (index?.candidates ?? []).flatMap((candidate) =>
 							candidate.ranges.filter((range) => !orderedFrames.some((frame) =>
 								sameSource(candidate, frame) && inRange(frame.frameAtSec, range.sourceIn, range.sourceOut),
 							)).map(({ rangeId }) => ({ assetId: candidate.assetId, rangeId })),
@@ -786,21 +767,19 @@ export async function selectSemanticSegment({
 					});
 				} catch (failure) {
 					signal.throwIfAborted();
-					if (
-						failure.code === "QUERY_CHANGED" ||
-						failure.extra?.code === "QUERY_CHANGED"
-					)
-						throw failure;
+					const code = problemCode(failure);
+					if (code === "QUERY_CHANGED" || code === "SCOPE_MISMATCH") throw failure;
 					feedback = failure.message;
+					toolError = { code: code ?? "INVALID_SELECTION", detail: feedback, ...failure.fields };
 					trace.push({
 						targetId: target.id,
 						tool: "decision_validation",
 						action: step?.action,
+						code: toolError.code,
 						error: feedback,
 						...(step?.action === "get_frames" && {
 							requested: {
 								assetId: step.assetId,
-								publishedRunId: step.publishedRunId,
 								times: step.times,
 								supplement: step.supplement,
 							},
@@ -809,33 +788,17 @@ export async function selectSemanticSegment({
 							Array.isArray(step.pictures) && {
 								proposedRanges: step.pictures.map((picture) => ({
 									assetId: picture?.assetId,
-									publishedRunId: picture?.publishedRunId,
 									sourceIn: picture?.sourceIn,
 									sourceOut: picture?.sourceOut,
 									evidenceIds: picture?.evidenceIds,
 								})),
 							}),
 					});
-					if (++badDecisions >= 3)
-						coverage.set(target.id, {
-							targetId: target.id,
-							status: "blocked",
-							...(frameFailure ?? {
-								code: "INVALID_SELECTION",
-								detail: feedback,
-							}),
-						});
 				}
 			}
 			if (coverage.has(target.id)) {
 				trace.push({ targetId: target.id, ...coverage.get(target.id) });
 				checkpoint?.(makeReceipt());
-			} else if (frameFailure) {
-				coverage.set(target.id, {
-					targetId: target.id,
-					status: "blocked",
-					...frameFailure,
-				});
 			} else if (turns >= turnBudget) {
 				trace.push({
 					targetId: target.id,
@@ -846,17 +809,17 @@ export async function selectSemanticSegment({
 			}
 		}
 		activeTarget = undefined;
-		await searchIndex({});
+		if (index && turns) validateIndex(await readIndex({ signal }));
 	} catch (failure) {
 		const code = signal.aborted
 			? "SELECTION_STOPPED"
-			: (failure.extra?.code ?? failure.code ?? "SELECTION_FAILED");
+			: (problemCode(failure) ?? "SELECTION_FAILED");
 		const detail = signal.aborted
 			? "查片已停止，可保留已核对结果后续查。"
-			: failure.message || "查片未能完成。";
+			: failure?.message || "查片未能完成。";
 		trace.push({ targetId: activeTarget?.id, code, detail });
-		if (!signal.aborted) {
-			const invalidated = code === "QUERY_CHANGED" || !activeTarget;
+		if (!signal.aborted && code !== "SELECTION_BUDGET") {
+			const invalidated = code === "QUERY_CHANGED" || code === "SCOPE_MISMATCH" || !activeTarget;
 			for (const target of segment.targets) {
 				if (invalidated || !index || target.id === activeTarget?.id)
 					coverage.set(target.id, {
@@ -868,6 +831,7 @@ export async function selectSemanticSegment({
 			}
 			if (invalidated) {
 				pictures.length = 0;
+				resumePoints.clear();
 				return {
 					selection: makeReceipt(),
 					trace,

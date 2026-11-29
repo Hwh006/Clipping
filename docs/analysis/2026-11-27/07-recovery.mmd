@@ -1,0 +1,35 @@
+sequenceDiagram
+    actor U as 用户
+    participant UI as 项目聊天工作台
+    participant PM as ProjectManager
+    participant DB as 会话和任务存储
+    participant LK as 浏览器任务锁
+    participant H as 制作宿主
+    participant PI as Pi运行
+    opt 目标任务属于其他项目且符合导航条件
+        UI->>PM: prepareExit 保存当前项目
+        UI->>UI: 登记目标标签及活动会话
+        UI-->>U: 打开目标项目
+    end
+    UI->>DB: 读取排队、检查点、暂停及运行记录
+    DB-->>UI: 匹配当前会话的任务状态
+    alt 满足自动恢复条件
+        UI->>UI: 触发一次自动恢复
+    else 可手动继续
+        UI-->>U: 展示恢复入口
+        U->>UI: 选择继续
+    end
+    UI->>LK: 请求该消息的恢复锁
+    alt 获得锁
+        UI->>H: 恢复已绑定项目和任务
+        H->>DB: 读取进度并申请执行轮次
+        DB-->>H: 返回检查点、所有者和序号
+        H->>PI: 按已保存进度从相应阶段继续
+        PI-->>H: 工具请求和回执
+        H->>DB: 校验当前轮次并保存进度或结果
+        H-->>UI: 返回已完成、等待或失败
+        UI->>DB: 更新会话及绑定状态
+        UI-->>U: 展示实际恢复结果
+    else 其他执行者持锁
+        LK-->>UI: 当前不重复执行
+    end

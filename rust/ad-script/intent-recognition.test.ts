@@ -8,6 +8,22 @@ import {
 	recognizeIntentByRules,
 } from "./intent-recognition";
 
+test("改写后按规则识别同一制作意图，并保留原话中的原稿", () => {
+	const rewritten = "制作一条瑞士力康磁吸厨房剪刀的广告";
+	for (const colon of [":", "："]) {
+		const original = "做一条瑞士力康磁吸厨房剪刀的广告，文案" + colon + "我觉得所有厨房剪刀都应该好好学一学\n这样剪食材就轻松多了";
+		expect(recognizeIntentByRules(rewritten, [], original)).toEqual(
+			recognizedIntent("script_generate", original, rewritten),
+		);
+	}
+	for (const original of [
+		"只看方案：做一条剪刀广告，文案：剪食材更省力",
+		"新建一个项目，再做一条剪刀广告，文案：剪食材更省力",
+		"文案：做一条厨房剪刀广告。",
+		"继续上次那个",
+	]) expect(recognizeIntentByRules(rewritten, [], original)).toBeUndefined();
+});
+
 test("明确的制作、项目、修改和只读请求走现有规则", () => {
 	const copy = "用这段文案生成视频\n文案：我觉得这把剪刀很好用。";
 	expect(recognizeIntentByRules(copy, [])).toEqual(recognizedIntent("script_generate", copy));

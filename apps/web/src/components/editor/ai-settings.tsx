@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
+	DialogBody,
 	DialogContent,
 	DialogDescription,
 	DialogFooter,
@@ -13,7 +14,6 @@ import {
 import { Input } from "@/components/ui/input";
 import {
 	AI_SETTINGS_STORAGE,
-	aiProviderLabel,
 	aiSettingsCommand,
 	loadAiSettings,
 	notifyAiSettingsChange,
@@ -36,8 +36,10 @@ export function AiSettingsDialog() {
 	const [key, setKey] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
-	const [feedback, setFeedback] = useState("");
 	const [login, setLogin] = useState<keyof typeof loginMessages>();
+	const selectedProvider = switchToDeepSeek ? "deepseek" : settings?.provider;
+	const canSaveKey =
+		selectedProvider === "deepseek" && !busy && Boolean(key.trim());
 
 	useEffect(() => {
 		const refresh = () => void loadAiSettings().catch(() => {});
@@ -66,14 +68,12 @@ export function AiSettingsDialog() {
 
 	function close() {
 		setKey("");
-		setFeedback("");
 		setError("");
 		useAiSettings.setState({ open: false, switchToDeepSeek: false });
 	}
 
 	async function perform(task: () => Promise<void>) {
 		setError("");
-		setFeedback("");
 		setBusy(true);
 		try {
 			await task();
@@ -85,10 +85,18 @@ export function AiSettingsDialog() {
 	}
 
 	function switchProvider(provider: AiProvider) {
+		setKey("");
+		setError("");
+		const needsKey = provider === "deepseek" && !settings?.deepseekSource;
+		if (provider === settings?.provider || needsKey) {
+			useAiSettings.setState({ switchToDeepSeek: needsKey });
+			return;
+		}
+
 		void perform(async () => {
 			await saveAiSettings({ provider });
 			if (provider === "codex") setLogin("ready");
-			setFeedback(`已切换到 ${aiProviderLabel[provider]}。`);
+			useAiSettings.setState({ switchToDeepSeek: false });
 		});
 	}
 
@@ -99,17 +107,18 @@ export function AiSettingsDialog() {
 				if (!value && !busy) close();
 			}}
 		>
-			<DialogContent className="sm:max-w-lg">
-				<DialogHeader>
+			<DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-[34rem]">
+				<DialogHeader className="shrink-0 px-5 py-5 pr-14 sm:px-6 sm:pr-14">
 					<DialogTitle>设置 · AI 服务</DialogTitle>
 					<DialogDescription>
 						此设置应用于所有项目的 AI 对话、素材解析和选段。
 					</DialogDescription>
 				</DialogHeader>
 				<form
-					className="grid gap-4"
+					className="flex min-h-0 flex-col"
 					onSubmit={(event) => {
 						event.preventDefault();
+						if (!canSaveKey) return;
 						void perform(async () => {
 							await saveAiSettings({
 								deepseekKey: key,
@@ -117,88 +126,125 @@ export function AiSettingsDialog() {
 							});
 							setKey("");
 							if (switchToDeepSeek) close();
-							else setFeedback("DeepSeek 密钥已保存并验证。");
 						});
 					}}
 				>
-					<div className="grid gap-2">
-						<label htmlFor="ai-service">当前 AI 服务</label>
-						<select
-							id="ai-service"
-							className="border-input bg-background rounded-md border px-3 py-2 text-sm"
-							value={settings?.provider ?? ""}
-							disabled={busy || !settings}
-							onChange={(event) =>
-								switchProvider(
-									event.target.value === "deepseek" ? "deepseek" : "codex",
-								)
-							}
-						>
-							{!settings && <option value="">正在读取设置…</option>}
-							<option value="codex">Codex</option>
-							<option value="deepseek" disabled={!settings?.deepseekSource}>
-								DeepSeek
-							</option>
-						</select>
-						{settings && (
-							<p className="text-muted-foreground text-sm">
-								对话 {settings.chatModel} · 素材 {settings.mediaModel}
+					<DialogBody className="min-h-0 gap-5 overflow-y-auto px-5 py-5 sm:px-6">
+						<div className="grid gap-3">
+							<div className="grid gap-2">
+								<label className="text-sm font-medium" htmlFor="ai-service">
+									当前 AI 服务
+								</label>
+								<select
+									id="ai-service"
+									className="border-border bg-input h-10 w-full min-w-0 rounded-md border px-3 text-sm outline-none focus-visible:border-primary/50 focus-visible:ring-2 focus-visible:ring-primary/20 disabled:opacity-50"
+									value={selectedProvider ?? ""}
+									disabled={busy || !settings}
+									onChange={(event) =>
+										switchProvider(
+											event.target.value === "deepseek" ? "deepseek" : "codex",
+										)
+									}
+								>
+									{!settings && <option value="">正在读取设置…</option>}
+									<option value="codex">Codex</option>
+									<option value="deepseek">DeepSeek</option>
+								</select>
+							</div>
+							{settings && selectedProvider === settings.provider && (
+								<dl className="bg-muted/25 grid grid-cols-2 gap-4 rounded-md border px-3 py-2.5">
+									<div className="min-w-0">
+										<dt className="text-muted-foreground text-xs">对话模型</dt>
+										<dd className="mt-1 font-mono text-xs break-all">
+											{settings.chatModel}
+										</dd>
+									</div>
+									<div className="min-w-0">
+										<dt className="text-muted-foreground text-xs">素材模型</dt>
+										<dd className="mt-1 font-mono text-xs break-all">
+											{settings.mediaModel}
+										</dd>
+									</div>
+								</dl>
+							)}
+						</div>
+						{selectedProvider && (
+							<div className="border-t pt-4">
+								{selectedProvider === "codex" ? (
+									<div className="flex items-center justify-between gap-3">
+										<div className="grid gap-1">
+											<h3 className="text-sm font-medium">Codex 登录</h3>
+											<p
+												aria-live="polite"
+												className="text-muted-foreground text-xs"
+											>
+												{login ? loginMessages[login] : "使用本机 CLI 登录"}
+											</p>
+										</div>
+										<Button
+											type="button"
+											variant="outline"
+											size="sm"
+											className="shrink-0"
+											disabled={busy}
+											onClick={() =>
+												void perform(async () => {
+													const result = await aiSettingsCommand<{
+														status: keyof typeof loginMessages;
+													}>({ input: { action: "checkCodex" } });
+													setLogin(result.status);
+												})
+											}
+										>
+											检查登录
+										</Button>
+									</div>
+								) : (
+									<div className="grid gap-2">
+										<div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+											<label
+												className="text-sm font-medium"
+												htmlFor="deepseek-key"
+											>
+												DeepSeek API 密钥
+											</label>
+											<p
+												id="deepseek-key-status"
+												className="text-muted-foreground text-xs"
+											>
+												{settings?.deepseekSource === "saved"
+													? "已保存密钥"
+													: settings?.deepseekSource === "environment"
+														? "使用系统配置"
+														: "尚未添加密钥"}
+											</p>
+										</div>
+										<Input
+											id="deepseek-key"
+											aria-describedby="deepseek-key-status"
+											className="h-10 text-sm"
+											type="password"
+											autoComplete="off"
+											spellCheck={false}
+											value={key}
+											maxLength={512}
+											disabled={busy}
+											onChange={(event) => setKey(event.target.value)}
+											placeholder={
+												settings?.deepseekSource ? "••••••••" : "粘贴密钥"
+											}
+										/>
+									</div>
+								)}
+							</div>
+						)}
+						{error && (
+							<p role="alert" className="text-destructive text-sm break-words">
+								{error}
 							</p>
 						)}
-					</div>
-					<div className="flex items-center justify-between gap-3 text-sm">
-						<span>
-							{login ? loginMessages[login] : "Codex 使用本机 CLI 登录"}
-						</span>
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							disabled={busy}
-							onClick={() =>
-								void perform(async () => {
-									const result = await aiSettingsCommand<{
-										status: keyof typeof loginMessages;
-									}>({ input: { action: "checkCodex" } });
-									setLogin(result.status);
-								})
-							}
-						>
-							检查登录
-						</Button>
-					</div>
-					<div className="grid gap-2">
-						<label htmlFor="deepseek-key">DeepSeek API 密钥</label>
-						<Input
-							id="deepseek-key"
-							type="password"
-							autoComplete="off"
-							spellCheck={false}
-							value={key}
-							maxLength={512}
-							disabled={busy}
-							onChange={(event) => setKey(event.target.value)}
-							placeholder={settings?.deepseekSource ? "••••••••" : "粘贴密钥"}
-						/>
-						<p className="text-muted-foreground text-sm">
-							{settings?.deepseekSource === "saved"
-								? "已保存密钥"
-								: settings?.deepseekSource === "environment"
-									? "使用系统配置"
-									: "尚未添加密钥"}
-						</p>
-					</div>
-					{error && (
-						<p role="alert" className="text-destructive text-sm">
-							{error}
-						</p>
-					)}
-					{feedback && (
-						<p role="status" className="text-sm">
-							{feedback}
-						</p>
-					)}
-					<DialogFooter>
+					</DialogBody>
+					<DialogFooter className="bg-muted/20 shrink-0 flex-row justify-end px-5 py-4 sm:px-6">
 						<Button
 							type="button"
 							variant="outline"
@@ -207,13 +253,15 @@ export function AiSettingsDialog() {
 						>
 							关闭
 						</Button>
-						<Button type="submit" disabled={busy || !key.trim()}>
-							{busy
-								? "正在处理…"
-								: switchToDeepSeek
-									? "保存并切换"
-									: "保存并验证"}
-						</Button>
+						{selectedProvider === "deepseek" && (
+							<Button type="submit" disabled={!canSaveKey}>
+								{busy
+									? "正在处理…"
+									: switchToDeepSeek
+										? "保存并切换"
+										: "保存并验证"}
+							</Button>
+						)}
 					</DialogFooter>
 				</form>
 			</DialogContent>

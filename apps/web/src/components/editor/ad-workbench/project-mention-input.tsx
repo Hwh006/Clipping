@@ -44,7 +44,9 @@ export function ProjectMentionOptions({ projects, search, onSelect }: {
 	onSelect: (project: ProjectChoice) => void;
 }) {
 	const needle = search.trim().toLowerCase();
-	return projects.filter(({ name }) => name.trim() && name.toLowerCase().includes(needle)).slice(0, 24).map((project) => (
+	const matches = projects.filter(({ name }) => name.trim() && name.toLowerCase().includes(needle)).slice(0, 24);
+	if (!matches.length) return <p>没有匹配的项目。</p>;
+	return matches.map((project) => (
 		<button
 			key={project.id}
 			type="button"

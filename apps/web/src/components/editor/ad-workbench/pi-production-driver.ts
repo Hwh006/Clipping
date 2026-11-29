@@ -1,5 +1,6 @@
 import { bindAiOperation } from "@/lib/ad-runtime/ai-settings-client";
 import { runPiWorkbench } from "@/lib/ad-runtime/pi-workbench-client";
+import { piProductionTimeoutMs } from "@/lib/ad-runtime/pi-workbench-contract";
 import type { PiWorkbenchReply, PiWorkbenchRequest } from "@/lib/ad-runtime/pi-workbench-contract";
 
 const toolStage = {
@@ -12,6 +13,7 @@ const toolStage = {
 
 type Tool = keyof typeof toolStage;
 type Stage = (typeof toolStage)[Tool];
+const timeoutMessage = "本次制作已达到 20 分钟上限。已保存的进度可继续。";
 
 function deferred<T>() {
 	let resolve!: (value: T) => void;
@@ -49,7 +51,8 @@ export async function runPiProduction<T>({
 	process: (gate: ProductionGate, signal: AbortSignal) => Promise<T>;
 }) {
 	const stop = new AbortController();
-	const workSignal = AbortSignal.any([signal, stop.signal]);
+	const deadline = AbortSignal.timeout(piProductionTimeoutMs);
+	const workSignal = AbortSignal.any([signal, stop.signal, deadline]);
 	bindAiOperation({ signal: workSignal, operationId: context.runId });
 	let next = deferred<Action | undefined>();
 	let finished: Outcome<T> | undefined;
@@ -123,7 +126,12 @@ export async function runPiProduction<T>({
 		if (!bridge || bridge.type === "fallback") return bridge;
 		if (finished && "error" in finished) throw finished.error;
 		if (finished && "result" in finished) return { type: "processed" as const, result: finished.result };
+		if (bridge.reason === "timeout") throw new Error(timeoutMessage);
 		throw new Error("Pi 制作运行已停止（" + bridge.reason + "）。已核对的进度可继续。");
+	} catch (error) {
+		if (deadline.aborted && !signal.aborted)
+			throw new Error(timeoutMessage);
+		throw error;
 	} finally {
 		stop.abort(new Error("Pi 制作会话已结束。"));
 		await work;

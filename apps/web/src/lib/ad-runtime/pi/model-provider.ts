@@ -2,10 +2,11 @@ import { InMemoryCredentialStore, type Api, type Model } from "@earendil-works/p
 import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { localAiSettings, type AiRoute } from "../ai-settings-server";
+import { createCodexPiModel } from "./codex-provider";
 
 export type PiModelResolution =
 	| { status: "ready"; modelRuntime: ModelRuntime; model: Model<Api> }
-	| { status: "unavailable"; provider: AiRoute["provider"]; reason: string; fallback: "semantic" };
+	| { status: "unavailable"; provider: AiRoute["provider"]; reason: string };
 
 const provider = "deepseek";
 const chatEndpoint = "https://api.deepseek.com/chat/completions";
@@ -60,10 +61,14 @@ export async function createDeepSeekPiModel({
 /** Resolve only the model and credential pinned to the accepted workbench operation. */
 export async function resolvePiModel(route: AiRoute): Promise<PiModelResolution> {
 	const unavailable = (reason: string): PiModelResolution => ({
-		status: "unavailable", provider: route.provider, reason, fallback: "semantic",
+		status: "unavailable", provider: route.provider, reason,
 	});
 	if (route.provider === "codex") {
-		return unavailable("Codex CLI 的结构化单轮输出尚无已验证的 Pi 工具回合适配。请使用现有文案直剪通道。");
+		try {
+			return { status: "ready", ...await createCodexPiModel({ route: { ...route, provider: "codex" } }) };
+		} catch {
+			return unavailable("无法启动 Codex CLI 的工作台工具回合。");
+		}
 	}
 	if (!route.chatModel || !route.credentialRef) {
 		return unavailable("本次操作缺少已受理的 DeepSeek 模型或凭据。");

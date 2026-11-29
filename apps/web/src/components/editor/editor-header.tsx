@@ -19,6 +19,7 @@ import {
 	Logout05Icon,
 	MoreHorizontalIcon,
 	PlusSignIcon,
+	Settings01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ShortcutsDialog } from "@/actions/components/shortcuts-dialog";
@@ -177,7 +178,12 @@ function EditorMenu() {
 						快捷键
 					</DropdownMenuItem>
 
-					<DropdownMenuItem onClick={() => openAiSettings()}>设置</DropdownMenuItem>
+					<DropdownMenuItem
+						onClick={() => openAiSettings()}
+						icon={<HugeiconsIcon icon={Settings01Icon} />}
+					>
+						设置
+					</DropdownMenuItem>
 				</DropdownMenuContent>
 			</DropdownMenu>
 			<ShortcutsDialog isOpen={shortcutsOpen} onOpenChange={setShortcutsOpen} />

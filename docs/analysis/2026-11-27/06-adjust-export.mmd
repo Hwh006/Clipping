@@ -1,0 +1,31 @@
+sequenceDiagram
+    actor U as 用户
+    participant UI as 工作台
+    participant P as Pi调整会话
+    participant R as 调整宿主
+    participant E as EditorCore与场景
+    participant B as 浏览器存储
+    participant X as 浏览器渲染编码
+    U->>UI: 查询已有版本或要求换片、改稿
+    UI->>P: 绑定项目、任务及调整请求
+    P->>R: 请求读取时间线与版本
+    R->>E: 获取实际轨道和修订
+    E-->>P: 返回来源、时码和版本
+    P-->>UI: 返回查询或调整提案
+    opt 调整并经确认
+        UI->>R: 应用已确认的调整
+        R->>E: 校验基线修订和当前场景
+        alt 基线仍有效
+            R->>E: 更新受影响的元素并生成新版本
+            E->>B: 保存场景和回执
+            R-->>UI: 返回实际保存版本
+        else 基线已变化或缺少证据
+            R-->>UI: 拒绝旧操作并要求重新核对
+        end
+    end
+    U->>UI: 导出当前或确认版本
+    UI->>E: 校验素材并准备导出快照
+    E->>B: 持久化广告导出输入和作业
+    E->>X: 构建渲染场景并逐帧编码
+    X-->>UI: 返回编码结果或错误
+    UI-->>U: 提供导出结果
