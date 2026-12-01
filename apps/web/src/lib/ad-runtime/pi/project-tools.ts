@@ -37,7 +37,7 @@ export function projectTools(execute: PiBusinessTool["execute"]): PiBusinessTool
 		tool("manuscript_get", "读取当前会话在此工程保存的稿件。稿件修订独立于成片版本。续读正文须带消息 ID、修订和 UTF-16 字符偏移。",
 			{ selector: Type.Optional(literals(["latest","adopted"])), revision: Type.Optional(integer), messageId: optId,
 				field: literals(["metadata","text","source"]), offset: Type.Optional(natural), limit: Type.Optional(Type.Integer({minimum:1,maximum:4000})) }),
-		tool("project_locate", "定位任务、工作运行、保存版本或文案段。查当前工程时可省略 projectId、taskId；显式指定时只用工作台实际返回的 ID。语义线索可先取段落摘要供判断。ordinal 从 1 开始。",
+		tool("project_locate", "定位任务、工作运行、保存版本或文案段。查当前工程时可省略 projectId、taskId；显式指定时只用工作台实际返回的 ID。语义线索可先取段落摘要供判断。ordinal 从 1 开始。timeline.basis=saved-timeline 为保存成片的实际时码，estimated 为尚未核实的计划时间。",
 			{ kind: literals(["versions", "segments", "tasks", "runs", "working_track"]), projectId: optId, taskId: optId, operationId: optId,
 				selector: Type.Optional(literals(["current", "latest", "version"])), version: Type.Optional(integer), query: optId,
 				ordinal: Type.Optional(integer), atSec: Type.Optional(Type.Number({ minimum: 0 })), ...paging }),

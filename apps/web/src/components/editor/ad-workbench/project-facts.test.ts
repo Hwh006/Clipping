@@ -68,8 +68,8 @@ test("保存版时码来自实际轨道；只有估算记录时保留该口径",
 	if (el.type !== "video") throw Error("视频元素未建立");
 	v.snapshot.scene.tracks.main.elements.push({ ...el, id:row.elementId, ad:{ role:"picture", rowId:"seg-0" } });
 	v.revision = timelineRevision(v.snapshot.scene.tracks);
-	expect(savedSegmentTime(v, "seg-0")).toEqual({ startSec:0, endSec:1, basis:"saved-timeline", timingBasis:"estimated" });
-	expect(savedSegmentTime(v, "seg-1")).toMatchObject({ basis:"estimated", timingBasis:"audio-aligned" });
+	expect(savedSegmentTime(v, "seg-0")).toEqual({ startSec:0, endSec:1, basis:"saved-timeline" });
+	expect(savedSegmentTime(v, "seg-1")).toMatchObject({ basis:"estimated", planningBasis:"audio-aligned" });
 });
 
 test("比较实际入轨源区间和位置，已换元素名称不影响画面，对齐缺失的段不能触发条件写入", () => {

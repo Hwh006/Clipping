@@ -79,7 +79,7 @@ function verifiedSnapshot(version: SavedSemanticVersion) {
 	return receipt.revision === version.revision && JSON.stringify(receipt.segmentElements) === JSON.stringify(version.segmentElements);
 }
 
-type SegmentTime = TimelineWindow & { basis: "saved-timeline" | "estimated"; timingBasis: "estimated" | "audio-aligned" };
+type SegmentTime = TimelineWindow & { basis: "saved-timeline" | "estimated"; planningBasis?: "estimated" | "audio-aligned" };
 const savedTimes = new WeakMap<SavedSemanticVersion, Map<string, SegmentTime>>();
 
 /** Report actual saved cut times separately from the timing method N3 used to plan the segment. */
@@ -93,7 +93,7 @@ export function savedSegmentTime(version: SavedSemanticVersion, segmentId: strin
 	const placements = new Map(version.segmentElements.map(row => [row.segmentId, row]));
 	for (const segment of version.arrangement.segments) {
 		const plan = segment.timeline;
-		times.set(segment.id, { ...plan, basis: "estimated", timingBasis: plan.basis });
+		times.set(segment.id, { ...plan, basis: "estimated", planningBasis: plan.basis });
 		const placement = placements.get(segment.id);
 		if (!placement || !verifiedRevision) continue;
 		const rows = [...placement.pictures, ...placement.subtitles];
@@ -110,7 +110,7 @@ export function savedSegmentTime(version: SavedSemanticVersion, segmentId: strin
 			startSec = Math.min(startSec, el.startTime / TICKS_PER_SECOND);
 			endSec = Math.max(endSec, (el.startTime + el.duration) / TICKS_PER_SECOND);
 		}
-		if (Number.isFinite(startSec)) times.set(segment.id, { startSec, endSec, basis: "saved-timeline", timingBasis: plan.basis });
+		if (Number.isFinite(startSec)) times.set(segment.id, { startSec, endSec, basis: "saved-timeline" });
 	}
 	savedTimes.set(version, times);
 	return times.get(segmentId);
