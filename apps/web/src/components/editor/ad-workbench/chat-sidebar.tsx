@@ -2198,6 +2198,8 @@ function ProjectChat({
 									const needsTarget = m.semanticQueued === true && m.projectId !== projectId && !m.productionId;
 									const task = m.queryTask;
 									const waitingTask = task?.receipt?.state === "waiting";
+									const queryContext = m.queryTurn?.input.business_context;
+									const logOriginProjectId = queryContext?.current_project?.projectId ?? queryContext?.open_project?.projectId;
 									const exclusive = task && waitingTask && current.messages.find(({ id }) => id === task.parentId)
 										?.intentRecognition?.relations?.some((relation) => relation.type === "exclusive" &&
 											!relation.selected && relation.tasks.includes(task.task.query_task_id));
@@ -2314,10 +2316,17 @@ function ProjectChat({
 															}}
 												/>
 											)}
-										{m.role === "assistant" && m.id === current.messages.at(-1)?.id && (
+										{m.role === "assistant" && (
 											<RuntimeEvents
-												key={latestTurnId}
-												turnId={latestTurnId}
+												projectId={m.projectId}
+												turnId={m.id === current.messages.at(-1)?.id ? latestTurnId : undefined}
+												modelRunId={m.sourceMessageId ?? m.runId}
+												alternateRunId={m.runId}
+												parentRunId={m.queryTask?.parentId ?? m.projectBatch?.parent}
+												parentTaskId={m.semanticTaskId ?? m.semanticCard?.taskId ?? m.taskId ??
+													(m.productionId ? current.productions?.[m.productionId]?.taskId : undefined)}
+												origin={logOriginProjectId ? { projectId: logOriginProjectId,
+													runId: m.sourceMessageId ?? queryContext?.source_message_id ?? m.runId } : undefined}
 												active={rowWorking}
 												outcome={m.state}
 											/>
