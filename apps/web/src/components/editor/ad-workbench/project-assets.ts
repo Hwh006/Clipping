@@ -1,6 +1,6 @@
 import type { PiWorkbenchReply } from "@/lib/ad-runtime/pi-workbench-contract";
 import { usedSemanticSources, type SemanticSegment, type SegmentSelection } from "../../../../../../rust/ad-script/semantic-cut";
-import { replacementRequirement } from "../../../../../../rust/ad-script/project-picture-edit";
+import { replacementRequirement, replaceProjectSegment } from "../../../../../../rust/ad-script/project-picture-edit";
 import { productFactsKey } from "../../../../../../rust/ad-script/semantic-product.mjs";
 import { api } from "../ad-library/client";
 import type { Asset } from "../ad-library/types";
@@ -63,6 +63,7 @@ export async function readProjectAssets({ projectId, taskId, message, name, args
 				status: a.status, publishedRunId: a.publishedRunId })), nextOffset: offset + limit < items.length ? offset + limit : null } };
 	}
 	if (name !== "project_search_assets") return missing("未登记的素材工具。");
+	if (args.coverage !== undefined && args.coverage !== "candidate" && args.coverage !== "segment") return missing("素材查证范围无效。");
 	const ref = args.ref as SavedRef | undefined;
 	const visual = typeof args.visual === "string" ? args.visual.trim() : undefined;
 	if (ref && (ref.projectId !== projectId || (taskId && ref.taskId !== taskId))) return missing("段落引用与所选项目或任务不符。");
@@ -84,6 +85,8 @@ export async function readProjectAssets({ projectId, taskId, message, name, args
 	if (!source || !copy || !source.targets.length || (gap && gap.criteriaRevision !== source.criteriaRevision)) return missing("缺少与当前修订一致的原稿、段落或条件。");
 	const targets = targetId ? source.targets.filter(t => t.id === targetId) : source.targets;
 	if (!targets.length) return missing("该段中没有指定的画面目标。");
+	const fullWindow = Boolean(row && visual && !targetId && args.coverage !== "candidate");
+	if (args.coverage === "segment" && !fullWindow) return missing("核对整段可替换的画面需要已保存段引用及整段的新画面要求。");
 	const segment: SemanticSegment = row && visual && !targetId ? replacementRequirement(row, visual, row.criteriaRevision + 1) : {
 		id: source.id, range: source.range, text: source.text, meaning: source.meaning, estimatedSeconds: source.estimatedSeconds,
 		criteriaRevision: source.criteriaRevision, targets: visual ? targets.map(t => ({ ...t, description: visual, tags: [] })) : targets,
@@ -92,7 +95,7 @@ export async function readProjectAssets({ projectId, taskId, message, name, args
 	const used = saved ? saved.arrangement.segments.map(s => s.selection) : run?.selections ?? [];
 	const { selection, ...info } = await piSelectSegment<SearchResult>({ projectId, signal, input: {
 		taskId: boundTask, skuId: copy.skuId, copyRevision: copy.revision, manuscript: copy.text, segment, selectionMode: "adjust",
-		window: row ? { startSec: 0, endSec: row.timeline.endSec - row.timeline.startSec, ...(visual && !targetId && {requireFullCoverage:true}) } : undefined,
+		window: row && args.coverage !== "candidate" ? { startSec: 0, endSec: row.timeline.endSec - row.timeline.startSec, ...(fullWindow && {requireFullCoverage:true}) } : undefined,
 		usedSources: usedSemanticSources(used, source.id),
 	} });
 	if (selection.projectId !== projectId || selection.taskId !== boundTask || selection.skuId !== copy.skuId ||
@@ -104,11 +107,17 @@ export async function readProjectAssets({ projectId, taskId, message, name, args
 	const allMissing = complete && !selection.pictures.length && coverage.every(c => c.status === "missing");
 	const value = { projectId, taskId: boundTask, segmentId: source.id, operationId, targetId, criteriaRevision: source.criteriaRevision,
 		ref, visual, ...(row && saved && { targetTimeline: savedSegmentTime(saved, row.id) }), copyRevision: copy.revision, queryId: gap?.queryId, publishRevision: selection.publishRevision, protocol: selection.protocol, skillVersion: info.skillVersion,
-		skillFingerprint: info.skillFingerprint, coverage, complete,
+		skillFingerprint: info.skillFingerprint, coverage, complete, placementScope: fullWindow ? "segment" : "candidate",
 		searches: selection.searches?.map(q => ({ queryId: q.queryId, targetId: q.targetId, terms: q.terms })),
 		outcome: allMissing ? "missing" : complete ? "found" : "partial", pictures: selection.pictures.map(p => ({
 			id: p.id, source: p.source, targetIds: p.targetIds, reason: p.reason, evidenceSeconds: p.evidence.map(e => e.frameAtSec),
 		})) };
+	if (fullWindow && saved && complete && !allMissing) {
+		try { replaceProjectSegment(saved.arrangement, segment, selection); }
+		catch (error) {
+			return {status:"unresolved",value:{...value,complete:false,outcome:"partial",reason:error instanceof Error ? error.message : "查证到的素材尚未满足该段时长或入轨条件。"}};
+		}
+	}
 	selections.set(value, { ...info, selection, segment, ref, visual, operationId, userRequest: message });
 	return { status: allMissing ? "no-match" : complete ? "completed" : "unresolved", value };
 }

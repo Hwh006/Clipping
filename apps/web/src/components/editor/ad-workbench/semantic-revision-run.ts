@@ -1,6 +1,7 @@
 import type { EditorCore } from "@/core";
 import { issueEditorConfirmation, runEditorTool } from "@/lib/ad-runtime/host";
 import { readSemanticTimeline } from "@/lib/ad-timeline/semantic";
+import { availableSemanticMedia } from "@/lib/ad-timeline/semantic-elements";
 import {
 	publishSemanticRevision,
 	semanticPictureExpansionImpact,
@@ -251,12 +252,14 @@ async function prepareCopyEdit({
 }
 
 async function preparePictureEdit({
+	editor,
 	run,
 	baseline,
 	reference,
 	signal,
 	status,
 }: {
+	editor: EditorCore;
 	run: SemanticRun;
 	baseline: SavedSemanticVersion;
 	reference?: SavedSemanticVersion;
@@ -271,6 +274,24 @@ async function preparePictureEdit({
 		const row = baseline.arrangement.segments.find(item => item.id === edit.target!.segmentId);
 		if (!row) throw new Error("原文案段已变化。");
 		if (command.kind === "reference" && reference && edit.sourceSegmentId) {
+			const source = reference.arrangement.segments.find(s => s.id === edit.sourceSegmentId);
+			const members = reference.segmentElements.find(s => s.segmentId === edit.sourceSegmentId)?.pictures;
+			if (!source || !members || members.length !== source.selection.pictures.length)
+				throw new Error("历史版目标段缺少完整入轨回执。");
+			for (const picture of source.selection.pictures) {
+				const identity = members.find(member => member.pictureId === picture.id);
+				const element = reference.snapshot.scene.tracks.main.elements.find(el => el.id === identity?.elementId);
+				const asset = element?.type === "video" ? editor.media.getAssets().find(a => a.id === element.mediaId) : undefined;
+				if (availableSemanticMedia({asset,picture})) continue;
+				try {
+					await api.command({projectId:run.projectId, name:"inspect_semantic_picture", signal,
+						input:{taskId:run.taskId,skuId:run.skuId,source:picture.source}});
+				} catch (error) {
+					if (error instanceof ApiError) throw new Error(
+						`V${reference.number} 的文案段 ${source.id} 需要原片 ${picture.source.sourceName} 的 ${displaySecond(picture.source.sourceIn)}–${displaySecond(picture.source.sourceOut)} 秒。当前本地媒体和素材服务无法提供该区间（${error.message}）。`);
+					throw error;
+				}
+			}
 			run.arrangement = historicalProjectSegment(baseline.arrangement, row.id, reference.arrangement, edit.sourceSegmentId);
 			edit.summary = `文案段「${row.text.trim()}」的画面已按 V${reference.number} 的实际入轨区间编排。`;
 			return;
@@ -565,6 +586,7 @@ export async function executeSemanticRevision({
 			await prepareCopyEdit({ run, baseline, signal, status });
 		else {
 			const waiting = await preparePictureEdit({
+				editor,
 				run,
 				baseline,
 				reference,
