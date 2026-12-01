@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { unresolvedProjectTarget } from "./project-target-guard";
+import { unresolvedProjectTarget, verifyCandidatePosition } from "./project-target-guard";
 import type { TargetObservation } from "./project-target-guard";
 
 test("a candidate's own text cannot erase an unresolved editing choice", () => {
@@ -25,4 +25,12 @@ test("a live element and a candidate search cannot authorize their own guessed s
 	expect(unresolvedProjectTarget("project_edit",{targetRef:target},"换第二段",[segments])).toBeUndefined();
 	expect(unresolvedProjectTarget("project_edit",{targetRef:target},"3 秒那段",[segments])).toBeUndefined();
 	expect(unresolvedProjectTarget("project_edit",{targetRef:target},"换刚找到的那个",[],[target])).toBeUndefined();
+});
+
+test("selection uses actual cut order and keeps an even middle unresolved", () => {
+	const choices = [{segmentId:"a", ordinal:2},{segmentId:"b",ordinal:3}];
+	expect(verifyCandidatePosition("靠近结尾的那段","b",choices)).toBe("matched");
+	expect(verifyCandidatePosition("中间那段","a",choices)).toBe("ambiguous");
+	expect(verifyCandidatePosition("第二段","b",choices)).toBe("mismatch");
+	expect(verifyCandidatePosition("居中的","b",[...choices,{segmentId:"c",ordinal:4}])).toBe("matched");
 });

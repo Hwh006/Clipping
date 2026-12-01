@@ -43,3 +43,19 @@ export function unresolvedProjectTarget(name: string, args: Record<string, unkno
 	// An element or a guessed segment reference identifies a database row but does not bind it to the user's request.
 	return [];
 }
+
+/** Interpret a relative follow-up within the offered segments in actual cut order. */
+export function verifyCandidatePosition(message: string, segmentId: string,
+	ordered: readonly { segmentId: string; ordinal: number }[]): "matched" | "ambiguous" | "mismatch" | undefined {
+	if (!ordered.length) return;
+	const explicit = segmentLocation(message).segmentNumber;
+	if (explicit !== undefined && /第\s*[\d一二三四五六七八九十]+\s*(?:个)?段/u.test(message)) return ordered.some(s => s.ordinal === explicit && s.segmentId === segmentId) ? "matched" : "mismatch";
+	const start = /靠前|前面|较早|最早|开头|开场|开篇|开始处/u.test(message);
+	const end = /靠后|后面|较晚|最晚|最后|结尾|末尾|片尾/u.test(message);
+	const middle = /居中|中间|中部|正中/u.test(message);
+	const locations = Number(start) + Number(end) + Number(middle);
+	if (!locations) return;
+	if (locations > 1 || (middle && ordered.length % 2 === 0)) return "ambiguous";
+	const index = start ? 0 : end ? ordered.length - 1 : Math.floor(ordered.length / 2);
+	return ordered[index].segmentId === segmentId ? "matched" : "mismatch";
+}
