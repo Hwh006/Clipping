@@ -1,8 +1,8 @@
 "use client";
 import { projectVersionRef } from "../../../../../../rust/ad-script/project-facts";
-import { runProjectChat, sourceDelivery, type ProjectHandoff, type ProjectTurnMemory } from "./project-agent";
+import { persistedProjectFeedback, runProjectChat, sourceDelivery, type ProjectHandoff, type ProjectTurnMemory } from "./project-agent";
 import { isCurrentProjectNoMatch } from "./project-assets";
-import { verifiedDelivery } from "./project-delivery";
+import { UnavailableDeliveryProject, verifiedDelivery } from "./project-delivery";
 import { handoffTask, projectAccess } from "../../../../../../rust/ad-script/project-turn";
 
 
@@ -817,17 +817,18 @@ function ProjectChat({
 				if (task.deferredRead) {
 					if (!gate.delivery) { await update(row, { state: "waiting" }, "等待实际交付的版本。"); return; }
 					const deliveries = [task.deferredRead.original, gate.delivery].filter((d): d is NonNullable<typeof d> => !!d);
-					const references = await Promise.all(deliveries.map(async d => projectVersionRef(await verifiedDelivery(d))));
 					const persist = async (projectTurn: ProjectTurnMemory) => { await save({chat:snapshot,edit:c => ({ ...c,
 						messages:c.messages.map(m => m.id === row.id && m.queryTask ? { ...m, projectTurn,
 							queryTask: { ...m.queryTask, issued:true, receipt:{state:"running"} } } : m) })}); };
 					try {
+						const references = await Promise.all(deliveries.map(async d => projectVersionRef(await verifiedDelivery(d))));
 						const result = await runProjectChat({ editor, chat:snapshot, message:task.user_request, runId:row.sourceMessageId!,
 							projectId:gate.delivery.projectId, taskId:gate.delivery.taskId, projects: projects.filter(p => deliveries.some(d => d.projectId === p.id)),
 							checkpoints:[], access:"preview", signal, cards:deliveries, references, deliveries,
 							status:detail => reportStatus(parentId,detail), persist, handoff:async () => ({status:"waiting",value:"这项等待步骤仅获准查读。"}) });
 						await update(row, {state:result.complete ? "succeeded" : "waiting"}, result.text);
-					} catch (error) { await update(row, {state:"failed"}, error instanceof Error ? error.message : "交付后查询失败。"); }
+					} catch (error) { await update(row, {state:error instanceof UnavailableDeliveryProject ? "blocked" : "failed"},
+						error instanceof Error ? error.message : "交付后查询失败。"); }
 					return;
 				}
 				if (task.intent === "script_adjust" && target !== editor.project.getActiveOrNull()?.metadata.id) {
@@ -2468,7 +2469,7 @@ function ProjectChat({
 													</>
 												) : needsTarget ? (
 													`任务等待在「${m.projectName ?? "目标项目"}」（${m.projectId.slice(0, 8)}）继续。`
-												) : m.text || "此轮尚未收到执行结果。"}
+												) : persistedProjectFeedback(m.projectTurn, m.text) || "此轮尚未收到执行结果。"}
 											</p>
 										) : (
 											<p className="ad-chat-text">

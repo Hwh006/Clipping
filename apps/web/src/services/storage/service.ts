@@ -248,6 +248,11 @@ class StorageService {
 		return { project };
 	}
 
+	async hasProject(id: string): Promise<boolean> {
+		await this.ensureMigrations();
+		return (await this.projectsAdapter.list()).includes(id);
+	}
+
 	async loadAllProjects(): Promise<TProject[]> {
 		const projectIds = await this.projectsAdapter.list();
 		const projects: TProject[] = [];
