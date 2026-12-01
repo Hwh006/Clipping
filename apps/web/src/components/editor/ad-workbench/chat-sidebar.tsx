@@ -853,6 +853,8 @@ function ProjectChat({
 						}
 						adoptDraft = {projectId:checkpoint.projectId, taskId:checkpoint.taskId,userMessageId:parentId,source:manuscriptSource(draft)};
 					}
+					await save({chat:snapshot,edit:c => ({...c,messages:c.messages.map(m => m.id === row.id && m.queryTask ?
+						{...m,queryTask:{...m.queryTask,issued:true,receipt:{state:"running"}}} : m)})});
 					const result = await recover({chat: snapshot, message: owner, explicit: true, dispatchParent: parentId, adoptDraft,
 						continuation: {checkpoint, action: task.continuation.action, terms: task.continuation.terms,
 							messageId: parentId, rawText: parent!.text, intent: task.intent} });
@@ -865,7 +867,7 @@ function ProjectChat({
 					/保留/u.test(task.user_request) && plan.relations.some((relation) =>
 						relation.type === "fallback_branch" && relation.to === taskId &&
 						receipts[relation.from]?.outcomes?.[relation.condition] === true));
-				await send({ dispatched: { chat: snapshot, row, targetProjectId: target, signal, preserveOriginal, manuscriptRef: gate.manuscriptRef,
+				await send({ dispatched: { chat: snapshot, row, targetProjectId: target, signal, preserveOriginal, manuscriptRef: gate.manuscriptRef ?? task.manuscriptRef,
 					upstreamDelivery: gate.delivery ?? task.delivery,
 					visualCondition: canVerifyVisual ? visual : undefined,
 					outcomeConditions: canVerifyVisual ? [
@@ -963,12 +965,19 @@ function ProjectChat({
 		const baselineCards = chat.messages.filter(m => m.projectId === scope && m.semanticCard).map(m => m.semanticCard!);
 		const baseline = baselineCards.findLast(c => c.sceneId === opened);
 		const bound = baseline && { ...baseline, projectId: scope };
+		const sourceReceipt = receipts.find(r => r.name === "manuscript_get" && r.status === "completed" && r.callId === args.sourceDeliveryCallId);
+		const value = sourceReceipt?.value;
+		const ref = value && typeof value === "object" && "ref" in value ? value.ref : undefined;
+		const manuscriptRef = ref && typeof ref === "object" && "messageId" in ref && typeof ref.messageId === "string" ? ref.messageId : undefined;
+		const draft = manuscriptRef && await readManuscript({ projectId: scope, chatId: chat.id }, `operation/${manuscriptRef}`);
+		const acceptedDraft = draft && draft.projectId === scope && draft.chatId === chat.id && ref && typeof ref === "object" &&
+			"revision" in ref && ref.revision === draft.revision ? draft.messageId : undefined;
 		const source = args.sourceDeliveryCallId ? await sourceDelivery(receipts, args.sourceDeliveryCallId, scope) :
 			args.action === "create_video" && /(?:这份|这版|同一份|刚才的|当前的?)(?:原?稿|文案)/u.test(request) ? bound : undefined;
 		if (args.action === "after_delivery" && (!dependency || args.dependency === "ordered"))
 			return { status: "waiting", value: "延后查询需绑定实际交付依赖步骤。" };
-		if (args.sourceDeliveryCallId && !source) return { status: "unresolved", value: "尚未取得该操作实际保存的成片回执。" };
-		if (args.action === "create_video" && !source && !productionRequest(request).copy && /(?:这份|这版|同一份|刚才的|当前的?)(?:原?稿|文案)/u.test(request))
+		if (args.sourceDeliveryCallId && !source && !acceptedDraft) return { status: "unresolved", value: "尚未取得该操作实际保存的成片回执。" };
+		if (args.action === "create_video" && !source && !acceptedDraft && !productionRequest(request).copy && /(?:这份|这版|同一份|刚才的|当前的?)(?:原?稿|文案)/u.test(request))
 			return { status: "waiting", value: "请先定位原版本或采用稿。若引用保存版，传入只定位了该版的 sourceDeliveryCallId。" };
 		if (source) await verifiedDelivery(source);
 		const resultType = prior && prior.queryTask?.task.intent === "project_create" ? "projectId" :
@@ -976,7 +985,13 @@ function ProjectChat({
 		const relation: IntentRelation | undefined = dependency ? args.dependency === "ordered" ?
 			{ type: "ordered", from: dependency, to: task.query_task_id } :
 			{ type: "depends_on", from: dependency, to: task.query_task_id, condition: "前项已交付", use_result: resultType } : undefined;
-		const key = JSON.stringify([args.action, task, target, relation, source]);
+		const key = JSON.stringify([args.action, task.user_request, task.continuation, target, dependency, args.dependency, source, acceptedDraft]);
+		const priorHandoff = chat.messages.find(r => r.queryTask?.parentId === parentId && r.queryTask.task.handoffKey === key);
+		if (priorHandoff?.queryTask && priorHandoff.queryTask.task.query_task_id !== task.query_task_id) return {
+			status: priorHandoff.queryTask.receipt?.state === "succeeded" ? "completed" : "waiting",
+			value: { stepId: priorHandoff.queryTask.task.query_task_id, state: priorHandoff.queryTask.receipt?.state ?? "accepted",
+				result: priorHandoff.queryTask.receipt?.result, detail: priorHandoff.text },
+		};
 		const sourceId = crypto.randomUUID();
 		const registered = await save({ chat, edit: state => {
 			const parent = state.messages.find(m => m.id === parentId && m.role === "user");
@@ -993,7 +1008,7 @@ function ProjectChat({
 				relations: [...(old?.relations ?? []), ...(relation ? [relation] : [])], response_constraints: [] };
 			const child: ChatMessage = { id: crypto.randomUUID(), sourceMessageId: sourceId, runId: sourceId, projectId: target, projectName: explicitProject ? explicitProject.name : undefined,
 				intent: task.intent, role: "assistant", text: "待执行", state: "done", queryTask: { parentId,
-					task: { ...task, handoffKey: key, delivery: source, ...(args.action === "after_delivery" && { deferredRead: { original: bound } }), ...(explicitProject && { project: explicitProject, implicitProject: !allowed.includes(target) }) } } };
+					task: { ...task, handoffKey: key, delivery: source, manuscriptRef: acceptedDraft, ...(args.action === "after_delivery" && { deferredRead: { original: bound } }), ...(explicitProject && { project: explicitProject, implicitProject: !allowed.includes(target) }) } } };
 			return { ...state, messages: [...state.messages.map(m => m.id === parentId ? { ...m, intentRecognition: plan } : m), child] };
 		} });
 		// The production may outlive this Pi turn. Persist the child before returning its acceptance.

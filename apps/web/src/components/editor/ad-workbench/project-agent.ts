@@ -1,3 +1,6 @@
+import { readProjectManuscript } from "./project-manuscript";
+import { projectChats } from "./chat-store";
+import { conversationCheckpoints } from "./conversation-checkpoints";
 import { verifiedDelivery } from "./project-delivery";
 import { projectVersionRef } from "../../../../../../rust/ad-script/project-facts";
 import type { EditorCore } from "@/core";
@@ -34,7 +37,8 @@ export async function runProjectChat(options: {
 	const memory: ProjectTurnMemory = { projectId, taskId, access, references: [], receipts: [] };
 	const observations: ProjectObservation[] = [];
 	const readDeliveries = new Set<string>();
-	const history = chat.messages.filter(m => m.state === "done" && (m.projectId === projectId || m.projectTurn) && m.text)
+	const visibleProjects = new Set([projectId, ...(options.deliveries ?? []).map(d => d.projectId)]);
+	const history = chat.messages.filter(m => m.state === "done" && visibleProjects.has(m.projectId) && m.text)
 		.slice(-12).map(m => ({ role: m.role, text: m.text.slice(0, 1600) }));
 	const active = editor.project.getActiveOrNull();
 	const context = { conversationId: chat.id, runId, ...(projectId && { projectId }), ...(taskId && { taskId }), ...(productionId && { productionId }) };
@@ -42,14 +46,18 @@ export async function runProjectChat(options: {
 		productionId, taskId, access, deliveries: options.deliveries, pendingProposalId: options.proposalId };
 	const turn = { history, scope: JSON.stringify(scope), constraints: [access], references: options.references };
 	async function execute(name: string, args: Record<string, unknown>): Promise<PiWorkbenchReply> {
-		if (name === "context_get") return { status: "completed", value: {
+		if (name === "context_get") {
+			const current = (await projectChats(chat.projectId)).find(c => c.id === chat.id) ?? chat;
+			const checkpoints = await conversationCheckpoints(current, options.projects);
+			return { status: "completed", value: {
 			...scope, projects: options.projects, references: options.references,
-			productions: Object.values(chat.productions ?? {}).map(({ id, projectId, targetProjectId, taskId }) =>
+			productions: Object.values(current.productions ?? {}).map(({ id, projectId, targetProjectId, taskId }) =>
 				({ productionId: id, projectId: targetProjectId ?? projectId, taskId })).slice(-30),
-			checkpoints: options.checkpoints, pending: chat.questionLedger?.questions.filter(q =>
+			checkpoints, pending: current.questionLedger?.questions.filter(q =>
 				["asked", "queued", "deferred"].includes(q.status)).map(({ id, kind, projectId, taskId, gap, prompt }) =>
 				({ questionId: id, kind, projectId, taskId, gap, prompt: prompt.slice(0, 800) })),
 		} };
+		}
 		if (name === "task_handoff") return access === "apply" ? options.handoff(args, observations)
 			: { status: "waiting", value: { access, reason: "本轮只展示方案，任务保持原状态。" } };
 		if (options.deliveries?.length && ["project_locate", "project_read", "project_compare"].includes(name)) {
@@ -74,6 +82,7 @@ export async function runProjectChat(options: {
 		}
 		if (!projectId) return { status: "waiting", value: { reason: "本轮尚未定位工程。", projects: options.projects } };
 		const scoped = { projectId, taskId, signal, name, args };
+		if (name === "manuscript_get") return readProjectManuscript({ projectId, chatId:chat.id, args });
 		if (name === "project_edit") {
 			return executeProjectEdit({ ...scoped, editor, chatId: chat.id, runId, message, access, receipts: observations,
 				status: options.status, proposalId: options.proposalId });
