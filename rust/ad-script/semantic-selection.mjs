@@ -509,9 +509,14 @@ export async function selectSemanticSegment({
 							saved.ranges.every(({ rangeId }) => candidate.ranges.some((range) => range.rangeId === rangeId)))))
 						searches.push(query);
 				}
-				if (directClip) frameReads.push(...(prior.frameReads ?? []).filter((read) => searches.some((query) =>
-					query.targetId === read.targetId && query.queryId === read.queryId && query.candidates.some((asset) => sameSource(asset, read)),
-				)));
+				if (directClip) {
+					frameReads.push(...(prior.frameReads ?? []).filter((read) => searches.some((query) =>
+						query.targetId === read.targetId && query.queryId === read.queryId && query.candidates.some((asset) => sameSource(asset, read)),
+					)));
+					// Receipts keep their frame IDs even if a cached image can no longer be restored.
+					for (const { frames: recorded } of frameReads)
+						for (const { id } of recorded) imageId = Math.max(imageId, id + 1);
+				}
 				const retainedFrames = v33 ? prior.pictures.flatMap((p) => [
 					...p.evidence, ...(p.targetEvidence ?? []).flatMap((item) => item.evidence),
 				]) : [];

@@ -716,6 +716,18 @@ test("AC341-04/05 out-of-window decoder frames are rejected and a verified gap s
 	assert.deepEqual(out.selection.pictures, []);
 });
 
+test("AC341-05 a missing cached image cannot alias a new frame when resuming", async () => {
+	const catalog = publication([directAsset]);
+	const first = await replay33({ catalog, scope: directScope, steps: [searchWith("下剪"), exactRead("range-1", [1.2, 1.8])] });
+	const resumed = await replay33({ catalog, scope: directScope, prior: first.selection, restoreFrame: () => undefined, steps: [
+		exactRead("range-2", [2.2], "after"), exactRead("range-1", [1.4]), exactRead("range-2", [2.2], "after"),
+		cover({ ...pick(directAsset, [2, 3]), sourceIn: 1.35, sourceOut: 2.4 }),
+	] });
+	assert.ok(resumed.trace.some(({ code }) => code === "FRAME_ADJACENCY_REQUIRED"));
+	assert.deepEqual(resumed.selection.frameReads.map(({ frames }) => frames.map(({ id }) => id)), [[0, 1], [2], [3]]);
+	assert.equal(resumed.selection.coverage[0].status, "covered");
+});
+
 test("a mistyped candidate ID is rejected with the exact current source of the cited frames", async () => {
 	const asset = candidate("original-uuid");
 	const picture = pick(asset, [0, 1]);
