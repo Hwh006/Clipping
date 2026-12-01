@@ -33,7 +33,12 @@ function receiptRows(value: unknown) {
 }
 function hasReadRef(receipts: readonly Receipt[], ref: ProjectObjectRef) {
 	return receipts.some(({ name, value }) => {
-		if (name === "project_compare") return [row(value).left, row(value).right].some(r => canonical(r) === canonical(ref));
+		if (name === "project_compare") {
+			const compared = row(value);
+			const changes = Array.isArray(compared.changes) ? compared.changes.map(row) : [];
+			const refs = [compared.left, compared.right, ...changes.flatMap(change => [change.leftRef, change.rightRef])];
+			return refs.some(candidate => isProjectObjectRef(candidate) && canonical(candidate) === canonical(ref));
+		}
 		return (name === "project_locate" || name === "project_read") &&
 			receiptRows(value).some(item => canonical(item.ref) === canonical(ref));
 	});
@@ -133,7 +138,7 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 	const confirming = args.action === "confirm";
 	if (confirming && (mode !== "apply" || !input.proposalId || args.proposalId !== input.proposalId)) throw new Error("当前回合未绑定可确认的提案。");
 	if (args.actionText !== undefined && (typeof args.actionText !== "string" || !args.actionText.trim() || !message.includes(args.actionText)))
-		throw new Error("本步委托与用户原始消息不一致。");
+		throw new Error("actionText 需逐字引用本轮用户的原话，也可以省略该字段。");
 
 	const operationId = confirming ? input.proposalId + "/confirmed" : runId + "/edit/" + stepId;
 	const signature = canonical({ args, mode, message, runId, chatId, projectId, taskId });
@@ -158,7 +163,7 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 		...(proposal.edit.target && {segmentId:proposal.edit.target.segmentId}),
 	} : args.targetRef;
 	if (!isProjectObjectRef(target) || target.projectId !== projectId || target.taskId !== taskId ||
-		(!confirming && !prior && !hasReadRef(input.receipts, target))) throw new Error("请先从当前工程的工具回执读取本步目标引用。");
+		(!confirming && !prior && !hasReadRef(input.receipts, target))) throw new Error("targetRef 需要工具实际返回的引用。请读取 project_compare 差异项的段引用，或用 project_locate 在指定版本查找对应段。");
 	const baseline = await versionFor(target);
 	const condition = proposal?.edit?.projectCondition ?? prior?.edit?.projectCondition ?? comparison(input, target);
 	const source = isProjectObjectRef(args.sourceRef) ? args.sourceRef : undefined;
