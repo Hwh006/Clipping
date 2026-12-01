@@ -17,7 +17,7 @@ export async function readProjectManuscript({ projectId, chatId, args }: {
 		typeof number === "number" ? number : args.selector === "adopted" ? "adopted" : "latest";
 	const draft = await readManuscript({ projectId, chatId }, selector);
 	if (!draft || draft.projectId !== projectId || draft.chatId !== chatId)
-		return { status: "no-match", value: { projectId, chatId, reason: "在所选工程的当前会话中未找到该稿件。" } };
+		return { status: "no-match", value: { projectId, chatId, reason: "当前会话未查到独立稿件。已剪成片的采用稿可用 currentVersion 或 project_locate(kind=versions) 返回的版本引用，随后 project_read(field=text) 读取。" } };
 	if (number !== undefined && draft.revision !== number) return { status: "expired", value: "稿件消息和修订不匹配。" };
 	const ref = { ...manuscriptSource(draft), chatId };
 	const text = draft.copy.text;

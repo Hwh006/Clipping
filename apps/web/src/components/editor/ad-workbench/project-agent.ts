@@ -1,3 +1,4 @@
+import { unresolvedProjectTarget } from "./project-target-guard";
 import { readProjectManuscript } from "./project-manuscript";
 import { asksForExplanation } from "../../../../../../rust/ad-script/chat";
 import { projectChats } from "./chat-store";
@@ -79,6 +80,12 @@ export async function runProjectChat(options: {
 			memory.clarification = { id:runId, question:args.question, candidates:refs,
 				forAction: args.forAction === "edit" && !asksForExplanation(message) ? "edit" : "read" };
 			return {status:"waiting",value:memory.clarification};
+		}
+		const candidates = unresolvedProjectTarget(name, args, message, observations);
+		if (candidates && !args.continuationId) {
+			const question = "本轮线索对应多个候选。请列出它们的原文和成片时码，询问用户要处理的范围。";
+			memory.clarification = { id: runId, question, candidates, forAction: asksForExplanation(message) ? "read" : "edit" };
+			return { status: "waiting", value: { ...memory.clarification, reason: "候选范围尚未确定。" } };
 		}
 		let source = message;
 		if (args.continuationId !== undefined) {

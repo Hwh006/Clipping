@@ -102,7 +102,7 @@ export async function readProjectAssets({ projectId, taskId, message, name, args
 		coverage.some(c => c.targetId === t.id && (c.status === "covered" || c.status === "missing")));
 	const allMissing = complete && !selection.pictures.length && coverage.every(c => c.status === "missing");
 	const value = { projectId, taskId: boundTask, segmentId: source.id, operationId, targetId, criteriaRevision: source.criteriaRevision,
-		ref, visual, copyRevision: copy.revision, queryId: gap?.queryId, publishRevision: selection.publishRevision, coverage, complete,
+		ref, visual, ...(row && { targetTimeline: row.timeline }), copyRevision: copy.revision, queryId: gap?.queryId, publishRevision: selection.publishRevision, coverage, complete,
 		searches: selection.searches?.map(q => ({ queryId: q.queryId, targetId: q.targetId, terms: q.terms })),
 		outcome: allMissing ? "missing" : complete ? "found" : "partial", pictures: selection.pictures.map(p => ({
 			id: p.id, source: p.source, targetIds: p.targetIds, reason: p.reason, evidenceSeconds: p.evidence.map(e => e.frameAtSec),
