@@ -288,8 +288,9 @@ export async function selectSemanticSegment({
 	const placementDurationSec = window ? window.endSec - window.startSec : null;
 	const estimated = window?.basis === "estimated";
 	const roughCut = v33 && estimated && scope.mode === "generate";
-	const minPlacementDurationSec = estimated ? (roughCut ? segment.estimatedSeconds ?? placementDurationSec : placementDurationSec) : null;
-	const maxPlacementDurationSec = estimated ? (v33 ? 2 * minPlacementDurationSec : null) : placementDurationSec;
+	const fixedWindow = scope.mode === "adjust" && window?.requireFullCoverage === true;
+	const minPlacementDurationSec = fixedWindow ? placementDurationSec : estimated ? (roughCut ? segment.estimatedSeconds ?? placementDurationSec : placementDurationSec) : null;
+	const maxPlacementDurationSec = fixedWindow ? placementDurationSec : estimated ? (v33 ? 2 * minPlacementDurationSec : null) : placementDurationSec;
 	const exceedsPlacement = (seconds) => maxPlacementDurationSec != null && (roughCut
 		? exceedsEstimatedSeconds(seconds, maxPlacementDurationSec) : seconds > maxPlacementDurationSec + 1e-8);
 	const currentCandidate = (assetId, evidenceIds) => {
@@ -683,6 +684,7 @@ export async function selectSemanticSegment({
 						activeTarget: target,
 						contextSegments,
 						placementDurationSec,
+						...(fixedWindow && { placementConstraint: "整段换片保留原时间窗。采用片段按顺序连续放置，实际原片时长合计须等于 placementDurationSec。可在有实帧支持的原片区间内选择任意起止秒数。", }),
 						minPlacementDurationSec,
 						usedSources,
 						repair,
@@ -1076,6 +1078,11 @@ export async function selectSemanticSegment({
 								record.error = failure.message;
 							}
 							trace.push(record);
+						}
+						if (fixedWindow) {
+							const duration = totalPictureSeconds(pictures, selected, v33);
+							if (playbackTick(duration) !== playbackTick(placementDurationSec))
+								throw new Error(`整段原时间窗为 ${placementDurationSec} 秒，已选区间合计 ${duration} 秒。请用已查证的区间调整起止点或补充实帧，保留该段时长。`);
 						}
 						const ids = new Set();
 						for (const item of selected) {

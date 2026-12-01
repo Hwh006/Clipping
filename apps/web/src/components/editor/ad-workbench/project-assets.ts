@@ -91,7 +91,7 @@ export async function readProjectAssets({ projectId, taskId, message, name, args
 	const used = saved ? saved.arrangement.segments.map(s => s.selection) : run?.selections ?? [];
 	const { selection, ...info } = await piSelectSegment<SearchResult>({ projectId, signal, input: {
 		taskId: boundTask, skuId: copy.skuId, copyRevision: copy.revision, manuscript: copy.text, segment, selectionMode: "adjust",
-		window: row ? { startSec: 0, endSec: row.timeline.endSec - row.timeline.startSec } : undefined,
+		window: row ? { startSec: 0, endSec: row.timeline.endSec - row.timeline.startSec, ...(visual && !targetId && {requireFullCoverage:true}) } : undefined,
 		usedSources: usedSemanticSources(used, source.id),
 	} });
 	if (selection.projectId !== projectId || selection.taskId !== boundTask || selection.skuId !== copy.skuId ||

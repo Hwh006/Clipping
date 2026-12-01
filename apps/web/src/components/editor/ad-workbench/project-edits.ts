@@ -79,7 +79,7 @@ async function prepare(input: Input, baseline: SavedSemanticVersion, ref: Projec
 	const segment = baseline.arrangement.segments.find(item => item.id === ref.segmentId);
 	const edit = { baselineRevision: ref.revision, baselineVersion: ref.version, baselineSceneId: ref.sceneId };
 	if (args.action === "undo") {
-		const read = input.receipts.some(r => r.name === "project_read" && receiptRows(r.value).some(item => item.operationId === args.operationId));
+		const read = input.receipts.some(r => r.name === "project_read" && row(r.value).field === "history" && receiptRows(r.value).some(item => item.operationId === args.operationId));
 		const record = read && (await readSemanticEdits(ref)).find(item => item.operationId === args.operationId && !item.undoneBy);
 		if (!record) throw new Error("请先读取当前任务中可撤销的实际操作。");
 		return { ...edit, request: { kind: "undo", operationId: record.operationId, ordinal: record.ordinal, preview } } satisfies SemanticRevisionCheckpoint;
@@ -198,6 +198,7 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 		sourceUserMessageId: runId, productionId: origin.productionId, productId: origin.productId,
 		skuId: baseline.arrangement.copy.skuId, durationConstraint: origin.durationConstraint,
 		request: { mode: "adopt" as const, copy: baseline.arrangement.copy }, edit, arrangement: verifiedArrangement,
+		...(proposal && { n4SkillVersion: proposal.n4SkillVersion, n4SkillFingerprint: proposal.n4SkillFingerprint, selectionTraces: proposal.selectionTraces }),
 		...(verification && target.segmentId && { n4SkillVersion: verification.skillVersion, n4SkillFingerprint: verification.skillFingerprint,
 			selectionTraces: { [target.segmentId]: { selection: verification.selection, operationId: verification.operationId } } }),
 	};

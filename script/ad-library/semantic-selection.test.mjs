@@ -992,3 +992,23 @@ test("AC33-20 an explicit placement conflict returns both positions; another cut
 		[[0, 2, ["sheath", "hang"]], [2, 4, ["hang"]]]);
 	assert.deepEqual(resumed.selection.pictureOffsets.map((p) => p.startSec), [0, 2]);
 });
+
+test("整段换片要求使用实帧选够原时长，普通调整可用较短区间", async () => {
+	const asset = candidate("chicken");
+	for (const requireFullCoverage of [true, false]) {
+		const selected = pick(asset, [0, 1]);
+		const steps = [read(asset), cover(selected)];
+		if (requireFullCoverage) steps.push(cover({ ...selected, sourceOut: 3.5 }));
+		let feedback;
+		const result = await run({
+			scope: { ...scope, mode: "adjust" },
+			segment: { ...segment, targets: [target("chicken")] },
+			window: { startSec: 10, endSec: 13, requireFullCoverage },
+			search: async () => publication([asset]),
+			decide: async ({ context }) => { feedback = context.feedback; return steps.shift(); },
+		});
+		assert.deepEqual(steps, []);
+		assert.equal(result.selection.pictures[0].source.sourceOut, requireFullCoverage ? 3.5 : 3);
+		if (requireFullCoverage) assert.match(feedback, /原时间窗为 3 秒/);
+	}
+});

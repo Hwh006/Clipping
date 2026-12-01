@@ -32,7 +32,8 @@ export function replaceProjectSegment(baseline: SemanticArrangement, requirement
 			? historical.pictures[index].timeline.startSec - historical.timeline.startSec
 			: selection.pictureOffsets?.[index]?.startSec;
 		const startSec = relativeStart === undefined ? cursor : row.timeline.startSec + relativeStart;
-		const endSec = startSec + (picture.source.sourceOut - picture.source.sourceIn);
+		const sourceEnd = startSec + (picture.source.sourceOut - picture.source.sourceIn);
+		const endSec = Math.abs(sourceEnd - row.timeline.endSec) < 0.000001 ? row.timeline.endSec : sourceEnd;
 		if (playbackTick(startSec) < playbackTick(cursor) || playbackTick(endSec) > playbackTick(row.timeline.endSec) ||
 			(!historical && playbackTick(startSec) !== playbackTick(cursor)))
 			throw new Error("采用区间与原段落时间窗不符，请重新核对选片。");
