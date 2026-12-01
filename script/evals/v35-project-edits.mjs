@@ -9,6 +9,7 @@ const { page, close } = await openFixtureWorkbench({
 	server: process.env.OPENCUT_AD_ORIGIN,
 	original,
 	sourceProfile: process.env.OPENCUT_FIXTURE_PROFILE,
+	existingProfile: process.env.OPENCUT_EXISTING_TEST_PROFILE,
 	profileOut: process.env.OPENCUT_FIXTURE_OUTPUT,
 });
 

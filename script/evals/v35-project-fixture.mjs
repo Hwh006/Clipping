@@ -343,8 +343,8 @@ export async function seedProjectCase(
 					if (changed.includes(i))
 						pictures = [
 							byPublished(
-								i === 0 ? "IMG_5079..MP4" : "IMG_5660.MP4",
-								0,
+								i === 0 ? "IMG_5079..MP4" : "IMG_4765.MP4",
+								i === 0 ? 0 : 2,
 								"historical-cut",
 								targetId,
 								originalDur,
