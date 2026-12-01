@@ -533,6 +533,7 @@ export async function executeSemanticRevision({
 			throw new Error("原时间线已在编辑器中更新，调整依据已失效。");
 	};
 	let undoSnapshot: SavedSemanticVersion | undefined;
+	let undoMedia: SavedSemanticVersion | undefined;
 	if (edit.request.kind === "undo" && (!run.arrangement || !edit.projectStep || !editor.scenes.getScenes().some(scene => scene.id === sceneId))) {
 		const original = selectSemanticEdit(await readSemanticEdits({ projectId, taskId }), edit.request.ordinal, edit.request.filter);
 		if (!original || original.operationId !== edit.request.operationId || original.undoneBy)
@@ -548,6 +549,7 @@ export async function executeSemanticRevision({
 			undoSnapshot = before;
 			run.arrangement = { ...before.arrangement, revision: baseline.arrangement.revision + 1 };
 		} else {
+			undoMedia = before;
 			try {
 				run.arrangement = undoSemanticArrangement({ before: before.arrangement, after: after.arrangement,
 					current: baseline.arrangement, copyRevision: run.copyRevision });
@@ -700,7 +702,7 @@ export async function executeSemanticRevision({
 			baseline: { sceneId: baseline.sceneId, revision: baseline.revision },
 			source: undoSnapshot ?? (edit.request.kind === "restore" ? reference! : baseline),
 			kind: undoSnapshot || edit.request.kind === "restore" ? "restore" : "edit",
-			reference: edit.request.kind === "reference" ? reference : undefined,
+			reference: edit.request.kind === "reference" ? reference : undoMedia,
 			arrangement,
 			sceneId,
 			operationId,

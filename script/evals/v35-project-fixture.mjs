@@ -189,7 +189,10 @@ export async function seedProjectCase(
 						.then((h) => h.getFile())
 						.catch(() => undefined);
 					if (saved?.size === existing.size) {
-						media.set(file, existing);
+						media.set(file, {
+							...existing,
+							adSource: { ...existing.adSource, key: c.sourceUrl },
+						});
 						continue;
 					}
 				}
@@ -209,6 +212,7 @@ export async function seedProjectCase(
 					fps: c.fps,
 					adLibraryAssetId: c.sourceAssetId,
 					adSource: {
+						key: c.sourceUrl,
 						sourceAssetId: c.sourceAssetId,
 						sourceName: file,
 						sourceUrl: c.sourceUrl,
