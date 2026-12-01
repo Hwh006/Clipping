@@ -131,7 +131,7 @@ export class ProjectManager {
 		}
 	}
 
-	async loadProject({ id }: { id: string }): Promise<void> {
+	async loadProject({ id }: { id: string }): Promise<boolean> {
 		if (this.active && this.editor.save.getIsDirty()) {
 			await this.editor.save.flush();
 		}
@@ -143,14 +143,11 @@ export class ProjectManager {
 		this.editor.save.pause();
 		try {
 			await this.ensureStorageMigrations();
+			const result = await storageService.loadProject({ id });
+			if (!result) return false;
+
 			this.editor.media.clearAllAssets();
 			this.editor.scenes.clearScenes();
-
-			const result = await storageService.loadProject({ id });
-			if (!result) {
-				throw new Error(`Project with id ${id} not found`);
-			}
-
 			const project = result.project;
 
 			this.active = project;
@@ -185,6 +182,7 @@ export class ProjectManager {
 					console.error("Failed to generate project thumbnail:", error);
 				}
 			}
+			return true;
 		} catch (error) {
 			console.error("Failed to load project:", error);
 			throw error;

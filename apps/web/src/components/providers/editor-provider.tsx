@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
 import { Loader2 } from "lucide-react";
 import { EditorCore } from "@/core";
 import { useEditor } from "@/editor/use-editor";
@@ -22,7 +23,6 @@ interface EditorProviderProps {
 
 export function EditorProvider({ projectId, children }: EditorProviderProps) {
 	const activeProject = useEditor((e) => e.project.getActiveOrNull());
-	const router = useRouter();
 	const [isLoading, setIsLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
 	const { setLoadingProject } = useKeybindingsStore();
@@ -38,45 +38,32 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 		const loadProject = async () => {
 			try {
 				setIsLoading(true);
+				setError(null);
 				await initializeGpuRenderer();
+				if (cancelled) return;
 				editor.renderer.setDegraded(!isGpuAvailable());
-				await editor.project.loadProject({ id: projectId });
+				const found = await editor.project.loadProject({ id: projectId });
 
 				if (cancelled) return;
+				if (!found) {
+					setError("当前浏览器中找不到此项目。");
+					return;
+				}
 
-				setIsLoading(false);
 				loadFontAtlas();
 			} catch (err) {
 				if (cancelled) return;
 
-				const isNotFound =
-					err instanceof Error &&
-					(err.message.includes("not found") ||
-						err.message.includes("does not exist"));
-
-				if (isNotFound) {
-					try {
-						const newProjectId = await editor.project.createNewProject({
-							name: "未命名项目",
-						});
-						router.replace(`/editor/${newProjectId}`);
-					} catch (_createErr) {
-						setError("Failed to create project");
-						setIsLoading(false);
-					}
-				} else {
-					const wasmPanic = (window as Window & { __wasmPanic?: string })
-						.__wasmPanic;
-					if (wasmPanic) {
-						delete (window as Window & { __wasmPanic?: string }).__wasmPanic;
-						setError(wasmPanic);
-					} else {
-						setError(
-							err instanceof Error ? err.message : "项目加载失败",
-						);
-					}
-					setIsLoading(false);
+				const wasmPanic = (window as Window & { __wasmPanic?: string })
+					.__wasmPanic;
+				if (wasmPanic) {
+					delete (window as Window & { __wasmPanic?: string }).__wasmPanic;
 				}
+				setError(
+					wasmPanic ?? (err instanceof Error ? err.message : "项目加载失败"),
+				);
+			} finally {
+				if (!cancelled) setIsLoading(false);
 			}
 		};
 
@@ -85,13 +72,16 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 		return () => {
 			cancelled = true;
 		};
-	}, [projectId, router]);
+	}, [projectId]);
 
 	if (error) {
 		return (
 			<div className="bg-background flex h-screen w-screen items-center justify-center">
 				<div className="flex flex-col items-center gap-4">
-					<p className="text-destructive text-sm">{error}</p>
+					<p role="alert" className="text-destructive text-sm">{error}</p>
+					<Button asChild variant="outline">
+						<Link href="/projects">返回项目列表</Link>
+					</Button>
 				</div>
 			</div>
 		);
