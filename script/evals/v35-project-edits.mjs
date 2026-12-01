@@ -13,7 +13,21 @@ const { page, close } = await openFixtureWorkbench({
 	profileOut: process.env.OPENCUT_FIXTURE_OUTPUT,
 });
 
+// The isolated browser maps its original origin to the test server. Fault injections forward the
+// original browser request to that same server before delaying, dropping, or narrowing a response.
+async function forwardFaultRequest(route, replacement) {
+	const req = route.request();
+	const originalUrl = new URL(req.url());
+	const url = new URL(originalUrl.pathname+originalUrl.search,process.env.OPENCUT_AD_ORIGIN);
+	const headers = new Headers(req.headers());
+	for (const key of ["content-length","host","connection","accept-encoding"]) headers.delete(key);
+	headers.set("origin",url.origin);
+	const response = await fetch(url,{ method:req.method(),headers,body:replacement === undefined ? req.postData() : JSON.stringify(replacement),signal:AbortSignal.timeout(300000) });
+	return {status:response.status,contentType:response.headers.get("content-type")??"application/json",body:Buffer.from(await response.arrayBuffer())};
+}
 const calls = [];
+const fault = process.env.OPENCUT_V35_FAULT;
+let duplicateCount = 0;
 const log = (value) =>
 	process.env.OPENCUT_TEST_EVIDENCE
 		? appendFile(
@@ -95,7 +109,10 @@ const versions = () =>
 						id: row.id,
 						text: row.text,
 						subtitles: row.subtitles,
-						pictures: version.segmentElements[index].pictures.map((p) => ({
+						pictures: (
+							version.segmentElements.find((s) => s.segmentId === row.id)
+								?.pictures ?? []
+						).map((p) => ({
 							source: p.source,
 							timeline: p.timeline,
 						})),
@@ -222,10 +239,14 @@ try {
 	const oc = process.env.OPENCUT_V35_CASE;
 	let seed;
 	if (oc) {
-		const lines = oc === "OC-01" ? goldenLines.slice(0, 2) : goldenLines;
+		const lines =
+			oc === "OC-01"
+				? goldenLines.slice(0, fault === "one-segment" ? 1 : 2)
+				: goldenLines;
 		seed = await seedProjectCase(page, {
 			projectId,
 			lines,
+			fault,
 			dbPath: process.env.OPENCUT_FIXTURE_DB,
 			variant: oc.startsWith("OC-05") ? oc.slice(-1) : "base",
 		});
@@ -234,6 +255,55 @@ try {
 	const current = async () =>
 		(await versions()).filter((v) => !seed || v.taskId === seed.taskId).at(-1);
 	const before = await current();
+	if (fault === "unavailable-source") {
+		await page.route("**/command/inspect_semantic_picture?*", async (route) => {
+			const req = route.request().postDataJSON();
+			if (req.source?.sourceName === "IMG_5073..MP4") {
+				await route.fulfill({
+					status: 410,
+					contentType: "application/json",
+					body: JSON.stringify({ error: "故障注入：历史源素材已不可用" }),
+				});
+			} else await route.continue();
+		});
+	}
+	if (fault === "short-footage") {
+		let observed;
+		await page.route("**/api/ad-runtime/pi/segment", async (route) => {
+			const body = route.request().postDataJSON();
+			if (!body.input?.window || body.input.segment.id !== seed.ids[1])
+				return route.continue();
+			body.input.window.endSec = body.input.window.startSec + 1;
+			observed ??= await forwardFaultRequest(route,body);
+			await route.fulfill(observed);
+		});
+	}
+	if (fault === "lost-ack") {
+		const lost = new Set();
+		await page.route("**/api/ad-runtime/pi", async (route) => {
+			const req = route.request();
+			if (req.method() !== "PUT" || !req.postDataJSON().value?.semanticCard)
+				return route.continue();
+			const body = req.postDataJSON(),
+				response = await forwardFaultRequest(route);
+			if (!lost.has(body.requestId)) {
+				assert.equal(response.status, 204);
+				const altered = await forwardFaultRequest(route,{ ...body, value: { detail: "changed receipt" } });
+				assert.equal(altered.status,409);
+				lost.add(body.requestId);
+				await route.abort("connectionreset");
+			} else {
+				assert.equal(response.status,204);
+				duplicateCount++;
+				await log({
+					phase: "replayed-ack",
+					operationId: body.value.operationId,
+					requestId: body.requestId,
+				});
+				await route.fulfill(response);
+			}
+		});
+	}
 	assert.ok(before?.segments.length);
 	console.log(
 		"baseline",
@@ -259,7 +329,16 @@ try {
 				b.segments.filter((_, i) => i !== affected),
 			);
 		};
-		if (oc.startsWith("OC-05")) {
+		if (["one-segment", "short-footage"].includes(fault)) {
+			const reply = await send("将第二段换成剪鸡的");
+			assert.deepEqual(await current(), before);
+			assert.match(
+				reply,
+				fault === "one-segment"
+					? /第.?二段|一段|1 段|第 2 段/
+					: /时长|时间窗|覆盖|不足|不够/,
+			);
+		} else if (oc.startsWith("OC-05")) {
 			const v1 = (await versions()).find(
 				(v) => v.taskId === seed.taskId && v.number === 1,
 			);
@@ -268,7 +347,9 @@ try {
 					"比较当前版和 V1。如果只有开头换过画面，就把开头换回 V1。",
 			);
 			const actual = await current();
-			if (oc === "OC-05A") {
+			if (fault === "missing-opening" || fault === "unavailable-source")
+				assert.deepEqual(actual, before);
+			else if (oc === "OC-05A") {
 				assert.equal(actual.number, 3);
 				unchanged(before, actual);
 				assert.deepEqual(actual.segments[0].pictures, v1.segments[0].pictures);
@@ -319,7 +400,7 @@ try {
 					const afterSelection =
 						process.env.OPENCUT_CONFLICT_AT === "after-selection";
 					const response = afterSelection
-						? await route.fetch({ timeout: 300000 })
+						? await forwardFaultRequest(route)
 						: null;
 					const main = page
 						.getByRole("button", { name: "选择轨道「Main Track」" })
@@ -364,7 +445,7 @@ try {
 						prior,
 						edited,
 					});
-					if (response) await route.fulfill({ response });
+					if (response) await route.fulfill(response);
 					else await route.continue();
 				} catch (e) {
 					interceptError = e;
@@ -378,9 +459,11 @@ try {
 			assert.equal((await current()).number, before.number);
 			assert.match(reply, /冲突|变[化更]|过期|修订|手动|手改|改动/);
 		}
+		if (fault === "lost-ack") assert.equal(duplicateCount, 2);
 		await log({
 			phase: "verified",
 			case: oc,
+			fault,
 			seed,
 			before,
 			after: await current(),

@@ -13,7 +13,7 @@ export const goldenLines = [
 ];
 export async function seedProjectCase(
 	page,
-	{ projectId, dbPath, lines = goldenLines, variant = "base" },
+	{ projectId, dbPath, lines = goldenLines, variant = "base", fault },
 ) {
 	const library = new DatabaseSync(dbPath, { readOnly: true });
 	let selections, frames, originalFiles;
@@ -101,7 +101,7 @@ export async function seedProjectCase(
 	if (pending.size)
 		throw Error("Cannot bind real published media in the isolated fixture.");
 	const result = await page.evaluate(
-		async ({ projectId, lines, selections, frames, variant }) => {
+		async ({ projectId, lines, selections, frames, variant, fault }) => {
 			const req = (r) =>
 				new Promise((resolve, reject) => {
 					r.onsuccess = () => resolve(r.result);
@@ -550,11 +550,30 @@ export async function seedProjectCase(
 				(s) => s.isMain && !s.tracks.main.adSemanticGeneration,
 			);
 			const first = make(1, []);
+			if (fault === "missing-opening") first.segmentElements.shift();
 			const current =
 				variant === "A" || variant === "B"
 					? make(2, variant === "A" ? [0] : [0, 2])
 					: first;
 			project.currentSceneId = current.sceneId;
+			if (fault === "unavailable-source") {
+				const missing =
+					first.arrangement.segments[0].selection.pictures[0].source;
+				const dbMedia = await db(mediaName);
+				try {
+					const tx = dbMedia.transaction("media-metadata", "readwrite");
+					const store = tx.objectStore("media-metadata");
+					for (const m of await req(store.getAll()))
+						if (m.adSource?.sourceAssetId === missing.assetId)
+							store.delete(m.id);
+					await new Promise((ok, no) => {
+						tx.oncomplete = ok;
+						tx.onabort = () => no(tx.error);
+					});
+				} finally {
+					dbMedia.close();
+				}
+			}
 			project.metadata.name = "V3.5 " + lines.length + "段 " + variant;
 			project.metadata.updatedAt = new Date().toISOString();
 			delete project.adCutRevision;
@@ -621,7 +640,7 @@ export async function seedProjectCase(
 				materialNames: [...names],
 			};
 		},
-		{ projectId, lines, selections, frames, variant },
+		{ projectId, lines, selections, frames, variant, fault },
 	);
 	await page.reload({ waitUntil: "domcontentloaded" });
 	await page.getByLabel("给剪辑 Agent 发消息").waitFor({ timeout: 90000 });
