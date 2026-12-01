@@ -4,6 +4,10 @@ export interface DurationConstraint { seconds: number; kind: "maximum" | "minimu
 
 export function readDurationConstraint(text: string): DurationConstraint | undefined {
 	for (const clause of text.split(/[，,；;。\n]/)) {
+		const deliverable = /(?:制作|生成|导出|输出|保存|做|剪|改)(?:一条|一支|一个|一版|成|为|条|支|版)?\s*(?:时长为|总长|共)?\s*(\d+(?:\.\d+)?)\s*(秒|分钟)\s*(?:的)?\s*(?:短版|长版|广告片|短片|成片|视频|版本)/u.exec(clause);
+		if (deliverable && +deliverable[1] > 0) return {
+			kind:"exact", seconds:+deliverable[1] * (deliverable[2] === "分钟" ? 60 : 1),
+		};
 		const match = /(?:成片(?:总)?时长|视频总时长|硬性时长|总时长|整条视频)(?:要求|限制|务必|必须|严格|控制|保持|为|在|是|[ ：:])*(不(?:能|得|可)?超过|最多|至多|不超|不长于|至少|不能少于|不少于|正好|恰好|等于|固定为)?\s*(\d+(?:\.\d+)?)\s*秒(以内|内|以上)?/.exec(clause);
 		if (!match || +match[2] <= 0) continue;
 		const [full, word, amount, suffix] = match;

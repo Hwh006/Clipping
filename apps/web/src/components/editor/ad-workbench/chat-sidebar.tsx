@@ -330,7 +330,8 @@ async function reconcileWaitingCards(chat: Chat) {
 		const run = await readSemanticRun({ projectId: message.projectId, operationId: message.sourceMessageId }).catch(() => undefined);
 		const waiting = run?.workbenchWait;
 		if (!run?.track || run.projectId !== message.projectId || run.chatId !== chat.id ||
-			(run.productionId && run.productionId !== message.productionId)) continue;
+			(message.semanticTaskId && message.semanticTaskId !== run.taskId) ||
+			(message.productionId && run.productionId && run.productionId !== message.productionId)) continue;
 		if (run.track.verifiedVersion && message.queryTask) {
 			const saved = await readSemanticVersion({ projectId: run.projectId, taskId: run.taskId, number: run.track.verifiedVersion });
 			if (saved?.operationId !== workPublicationId(run) || saved.arrangement.taskId !== run.taskId || saved.arrangement.projectId !== run.projectId) continue;
@@ -341,9 +342,9 @@ async function reconcileWaitingCards(chat: Chat) {
 			continue;
 		}
 		if (!waiting || run.track.verifiedVersion) continue;
-		const next = { text: waiting.detail, semanticGap: run.track.gap, semanticWaiting: true,
+		const next = { text: waiting.detail, semanticGap: run.track.gap, semanticWaiting: true, semanticTaskId:run.taskId, productionId:run.productionId ?? message.productionId,
 			semanticApproval: waiting.reason === "authorization", semanticDurationChoice: waiting.reason === "duration" };
-		if (message.text !== next.text || JSON.stringify(message.semanticGap) !== JSON.stringify(next.semanticGap) ||
+		if (message.semanticTaskId !== next.semanticTaskId || message.productionId !== next.productionId || message.text !== next.text || JSON.stringify(message.semanticGap) !== JSON.stringify(next.semanticGap) ||
 			Boolean(message.semanticApproval) !== next.semanticApproval || Boolean(message.semanticDurationChoice) !== next.semanticDurationChoice)
 			corrections.set(message.id, { prior: message, next });
 	}
@@ -1782,6 +1783,9 @@ function ProjectChat({
 					(!item.sourceMessageId || !confirmations.has(item.sourceMessageId) || item.semanticCard))?.semanticProposal;
 			}
 			if (intent === "script_adjust" && !immediate) reportStatus(pendingId, "正在定位要调整的视频版本…");
+			const createGrant = dispatch?.task.handoffKey && dispatch.task.intent === "script_generate" && !dispatch.task.continuation && productionId &&
+				parentMessage?.text.includes(dispatch.task.user_request) ? { chatId:chat.id,projectId:targetId,productionId,parentId:parentMessage.id,
+					stepId:dispatch.task.query_task_id, request:dispatch.task.user_request } : undefined;
 			const result: Reply =
 				immediate ?? resource ??
 				(await navigator.locks.request("ad-chat-turn:" + messageId, () => onSend({
@@ -1816,9 +1820,9 @@ function ProjectChat({
 					choice,
 					linkedTaskId: chosenDraft ?? (startsProduction ? undefined : binding?.draftId),
 					images: images.map(({ dataUrl }) => ({ dataUrl })),
-					pendingBrief: candidate && base?.brief ? base.brief : dispatched?.upstreamDelivery ?
-						{ semanticCut: true, query: message, upstreamDelivery: dispatched.upstreamDelivery } : dispatched?.manuscriptRef ?
-						{ semanticCut: true, query: message, manuscriptRef: dispatched.manuscriptRef } : undefined,
+					pendingBrief: candidate && base?.brief ? base.brief : (createGrant || dispatched?.upstreamDelivery || dispatched?.manuscriptRef) ?
+						{ semanticCut:true, query:message, upstreamDelivery:dispatched?.upstreamDelivery, manuscriptRef:dispatched?.manuscriptRef,
+							projectGenerationGrant:createGrant } : undefined,
 					selectedSlot: candidate && typeof candidate !== "boolean" && slot ? { field: slot.field, id: candidate.id, semanticChoice: slot.semanticChoice } : undefined,
 					semanticCards: chat.messages.flatMap((item) => item.projectId === targetId && item.semanticCard &&
 						(intent !== "script_adjust" || !linkedProduction || item.productionId === linkedProduction.id ||
@@ -2132,7 +2136,7 @@ function ProjectChat({
 	}: {
 		chat: Chat;
 		message: ChatMessage; explicit: boolean; approvalEventId?: string; relaxDuration?: boolean; gapDecision?: GapDecision; sourceText?: string; continuation?: ContinuationTurn; undoSkip?: UndoSkip; adoptDraft?: AdoptTaskDraft; dispatchParent?: string; decisionOperationId?: string;
-	}) {
+	}): Promise<Reply | undefined> {
 		const controlId = decisionOperationId ?? message.id;
 		if (controllers.current.has(controlId) || !message.sourceMessageId) return;
 		if (!decisionOperationId && message.productionId && [...controllers.current.values()].some((run) =>
@@ -2227,8 +2231,8 @@ function ProjectChat({
 				await dispatchQueryTasks(recovered, message.queryTask.parentId, runner.signal);
 			return reply;
 		} catch (cause) {
+			const detail = cause instanceof Error ? cause.message : "无法恢复项目任务。";
 			if (alive.current) {
-				const detail = cause instanceof Error ? cause.message : "无法恢复项目任务。";
 				if (explicit && !runner.signal.aborted) setError(detail);
 				await save({
 					chat,
@@ -2240,6 +2244,7 @@ function ProjectChat({
 					}),
 				}).catch(() => setError(detail));
 			}
+			if (dispatchParent) return { text:detail, businessState:"failed" };
 		} finally {
 			finishRun(controlId);
 		}

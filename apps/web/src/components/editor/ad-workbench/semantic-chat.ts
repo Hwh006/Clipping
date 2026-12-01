@@ -206,6 +206,7 @@ export async function handleSemanticChat({
 		skuId: pending?.skuId,
 		manuscriptRef: linkedRef,
 		upstreamDelivery: pending?.upstreamDelivery,
+		projectGenerationGrant: turn.pendingBrief?.projectGenerationGrant,
 		...fields,
 	});
 	if (!request)
@@ -346,6 +347,6 @@ export async function handleSemanticChat({
 		...(chosenDraft && request.mode === "adopt" && request.copy.text === chosenDraft.copy.text && { manuscriptRef: chosenDraft.messageId, manuscriptSource: manuscriptSource(chosenDraft) }),
 		request,
 		durationConstraint: readDurationConstraint(instruction),
-	});
+	}, 0, turn.pendingBrief?.projectGenerationGrant);
 	return { ...(await executeSemanticRun({ run, editor, signal, status })), semanticTaskId: run.taskId };
 }

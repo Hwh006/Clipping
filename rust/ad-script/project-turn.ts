@@ -5,13 +5,24 @@ import { isProjectObjectRef } from "./project-facts";
 
 export type ProjectAccess = "apply" | "propose" | "preview";
 
+function wholeTurnInstructions(text: string) {
+	const localObject = "(?:其[他它余]|别的|余下|剩余|未指定|字幕|配音|旁白|音频|转场|第[一二三四五六七八九十0-9]+段)";
+	const keep = "(?:不要|别|不许|请勿|不用|暂不)(?:再|去|直接|随便)?(?:改动|修改|调整|改|动|换|删|碰)";
+	return text.replace(new RegExp(`${keep}\\s*${localObject}[^，,；;。\\n]*|${localObject}[^，,；;。\\n]{0,10}${keep}`,"gu"), "");
+}
+
 export function narrowProjectAccess(current: ProjectAccess, args: Record<string, unknown>, message: string): ProjectAccess {
 	if (typeof args.quote !== "string" || !args.quote.trim() || !message.includes(args.quote) ||
 		(args.access !== "preview" && args.access !== "propose")) throw new Error("约束需要引用本轮的用户原话。");
+	const overall = wholeTurnInstructions(message);
+	if (overall !== message && (!overall.includes(args.quote) || !wholeTurnInstructions(args.quote).trim()) &&
+		projectAccess(overall) === "apply" && !/(?:我来决定|等我|待我|给我选|让我选)/u.test(overall))
+		throw new Error("这项约束保护指定内容，不能将整轮改为仅预览；请按原委托核对可修改的对象。");
 	return current === "preview" ? current : args.access;
 }
 
 export function projectAccess(message: string, previous?: ProjectAccess): ProjectAccess {
+	message = wholeTurnInstructions(message);
 	if (/(?:等|待|要|需要)?我(?:先)?(?:确认|同意|批准)(?:后|完|以后|之后|了)?(?:再|才能)|先(?:给我|让我)?确认(?:方案|后再)/u.test(message)) return "propose";
 	if (/(?:只|仅|先)(?:想|要|需|让我|给我)?(?:看|给|列|做|出|展示|讨论|说明)(?:看|一下|个|一份)?(?:方案|预览|计划)|(?:别|不许|请勿|不要|暂不|不用)(?:直接|实际|真的|立刻|马上)?(?:改|动|写入|执行|应用|保存|开始制作|继续制作)|仅预览/u.test(message)) return "preview";
 	// An earlier restriction applies to follow-ups until the user grants execution.
@@ -26,6 +37,16 @@ export interface DeliveryRef {
 	number: number;
 	sceneId: string;
 	operationId: string;
+}
+
+export interface ProjectGenerationGrant {
+	chatId:string; projectId:string; productionId:string; parentId:string; stepId:string; request:string;
+}
+
+export function creationApproval(grant:ProjectGenerationGrant | undefined, run:{chatId:string;projectId:string;productionId?:string;sceneId:string;copyRevision:number;instruction:string}) {
+	if (!grant || grant.chatId !== run.chatId || grant.projectId !== run.projectId || grant.productionId !== run.productionId ||
+		!grant.request.trim() || !run.instruction.includes(grant.request)) return;
+	return { eventId: `${grant.parentId}/create/${grant.stepId}`, sceneId:run.sceneId,copyRevision:run.copyRevision,arrangementRevision:1 };
 }
 
 /** Durable bindings decide which task may contribute detailed records to this turn. */
@@ -43,6 +64,54 @@ export function matchesProjectCandidate(target: unknown, candidates: readonly Pr
 	return isProjectObjectRef(target) && candidates.some(c => "version" in c && c.projectId === target.projectId &&
 		c.taskId === target.taskId && c.version === target.version && c.sceneId === target.sceneId &&
 		c.revision === target.revision && c.segmentId === target.segmentId);
+}
+
+export function clarificationText(values: unknown[], candidates: readonly ProjectObjectRef[], answer: string) {
+	const lines = new Set<string>();
+	const normalized = (text:string) => text.replace(/[\p{P}\s]/gu, "");
+	for (const value of values) {
+		if (!value || typeof value !== "object" || !("rows" in value) || !Array.isArray(value.rows)) continue;
+		for (const row of value.rows) {
+			if (!row || !matchesProjectCandidate(row.ref,candidates) || typeof row.text !== "string" || !Number.isInteger(row.ordinal)) continue;
+			const text = row.text.trim();
+			answer = answer.replace(/([「“"])([^」”"\n]+)([」”"])/gu, (original, open:string, quoted:string, close:string) =>
+				normalized(quoted) === normalized(text) ? open + text + close : original);
+			if (!text || answer.includes(text)) continue;
+			const t = row.timeline;
+			const window = t && [t.startSec,t.endSec].every(Number.isFinite) ? `（${+t.startSec.toFixed(3)}–${+t.endSec.toFixed(3)} 秒）` : "";
+			lines.add(`第 ${row.ordinal} 段${window}「${text}」`);
+		}
+	}
+	return [answer, ...(lines.size ? ["本轮核对的候选原文", ...lines] : [])].join("\n");
+}
+
+export function projectConflictFeedback(receipts: readonly {name:string; status:string; value:unknown}[]) {
+	const unresolved = new Map<string,string>();
+	const delivered = new Map<string,string>();
+	for (const receipt of receipts) {
+		if (!receipt.value || typeof receipt.value !== "object") continue;
+		const value = receipt.value as Record<string, unknown>;
+		if (receipt.name === "task_handoff" && typeof value.stepId === "string" && typeof value.state === "string") {
+			const states: Record<string,string> = { accepted:"已受理",running:"执行中",waiting:"等待处理",succeeded:"已完成",failed:"失败",blocked:"受阻" };
+			if (states[value.state]) delivered.set(value.stepId, `步骤 ${value.stepId} ${states[value.state]}。`);
+		}
+		if (receipt.name !== "project_edit") continue;
+		if (receipt.status === "expired" && value.code === "working_revision_changed" && isProjectObjectRef(value.targetRef)) {
+			const ref = value.targetRef, segment = value.segmentId ?? ref.segmentId;
+			const detail = typeof value.detail === "string" ? value.detail : "工作轨修订已变化。";
+			unresolved.set(JSON.stringify([ref.taskId,segment]), `${detail} ${segment ?? "目标"} 的基线修订为 ${value.expectedRevision}，当前修订为 ${value.actualRevision}。已保留手动修改。可以按当前工作轨重新确认该段的调整范围。`);
+		}
+		if (receipt.status !== "completed" || !value.semanticCard || typeof value.semanticCard !== "object" || !("taskId" in value.semanticCard)) continue;
+		const edit = value.edit as {operationId?:string; changes?:{before?:{segmentId?:string}; after?:{segmentId?:string}}[]} | undefined;
+		if (!edit?.operationId || !Array.isArray(edit.changes)) continue;
+		for (const change of edit.changes) {
+			for (const placement of [change.before, change.after]) {
+				if (placement?.segmentId) unresolved.delete(JSON.stringify([value.semanticCard.taskId,placement.segmentId]));
+			}
+		}
+		if (typeof value.text === "string") delivered.set(edit.operationId,value.text);
+	}
+	return unresolved.size ? [...new Set([...unresolved.values(),...delivered.values()])].join("\n") : undefined;
 }
 
 export function collectProjectRefs(value: unknown, projectId: string): ProjectObjectRef[] {
@@ -72,7 +141,7 @@ const actionIntent = {
 	create_video: "script_generate", resume: "script_generate", update_conditions: "script_generate",
 	after_delivery: "fallback", create_project: "project_create", generate_copy: "copy_generate", adjust_copy: "copy_adjust",
 } as const;
-const legacyIntents = new Set(["asset_query", "asset_delete", "project_rename", "project_delete", "script_adjust", "fallback"]);
+const legacyIntents = new Set(["asset_query", "asset_delete", "project_rename", "project_delete"]);
 export function handoffTask(args: Record<string, unknown>, message: string, checkpoints: TaskCheckpoint[]) {
 	const { request, stepId, action, capability } = args;
 	if (typeof request !== "string" || !request.trim() || !message.includes(request) ||

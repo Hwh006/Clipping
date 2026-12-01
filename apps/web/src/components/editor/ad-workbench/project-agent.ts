@@ -4,14 +4,14 @@ import { asksForExplanation } from "../../../../../../rust/ad-script/chat";
 import { projectChats } from "./chat-store";
 import { conversationCheckpoints } from "./conversation-checkpoints";
 import { verifiedDelivery } from "./project-delivery";
-import { projectVersionRef } from "../../../../../../rust/ad-script/project-facts";
+import { isProjectObjectRef, projectVersionRef } from "../../../../../../rust/ad-script/project-facts";
 import type { EditorCore } from "@/core";
 import { runPiWorkbench } from "@/lib/ad-runtime/pi-workbench-client";
 import type { PiWorkbenchReply } from "@/lib/ad-runtime/pi-workbench-contract";
-import { collectProjectRefs, matchesProjectCandidate, narrowProjectAccess, scopedTaskDetails, type DeliveryRef, type ProjectAccess, type ProjectObjectRef } from "../../../../../../rust/ad-script/project-turn";
+import { clarificationText, collectProjectRefs, matchesProjectCandidate, narrowProjectAccess, projectConflictFeedback, scopedTaskDetails, type DeliveryRef, type ProjectAccess, type ProjectObjectRef } from "../../../../../../rust/ad-script/project-turn";
 import type { TaskCheckpoint } from "../../../../../../rust/ad-script/query-rewrite";
 import { executeProjectEdit } from "./project-edits";
-import { readProjectFacts } from "./project-facts";
+import { compareVerifiedDeliveries, readProjectFacts } from "./project-facts";
 import { readProjectAssets } from "./project-assets";
 import { readSemanticVersion, type SemanticCard } from "./semantic-ledger";
 import type { Chat } from "./chat-sidebar";
@@ -98,8 +98,15 @@ export async function runProjectChat(options: {
 		if (name === "context_get") {
 			const current = (await projectChats(chat.projectId)).find(c => c.id === chat.id) ?? chat;
 			const checkpoints = await conversationCheckpoints(current, options.projects);
+			const opened = active?.metadata.id === projectId ? editor.scenes.getActiveSceneOrNull()?.id : undefined;
+			const card = opened && cards.findLast(c => c.sceneId === opened && inScope({projectId,taskId:c.taskId}));
+			const version = card ? await readSemanticVersion({projectId,taskId:card.taskId,number:card.number}) : undefined;
+			const currentVersion = version && card && version.sceneId === card.sceneId && version.operationId === card.operationId ? {
+				ref: projectVersionRef(version), adoptedCopyRevision: version.arrangement.copy.revision,
+				detail: "该保存版关联实际采用稿和成片段落，可按此版本查读。",
+			} : undefined;
 			return { status: "completed", value: {
-			...scope, access, projects: options.projects, references,
+			...scope, access, projects: options.projects, references, currentVersion,
 			steps: current.messages.filter(m => m.queryTask?.parentId === runId).map(m => ({
 				stepId: m.queryTask!.task.query_task_id, state: m.queryTask!.receipt?.state ?? "accepted",
 				sourceDelivery: m.queryTask!.task.delivery, result: m.queryTask!.receipt?.result,
@@ -125,11 +132,20 @@ export async function runProjectChat(options: {
 			if (matches.length !== 1) return { status: "waiting", value: { reason: "请选择本次交付或原始基线中的明确版本。", deliveries: candidates } };
 			const d = matches[0];
 			if (name === "project_locate" && !["segments", "versions"].includes(String(args.kind))) return { status: "unresolved", value: "交付后查询仅开放绑定的两份保存版。" };
-			if (name === "project_compare" && !candidates.some(d => {
-				const other = args.right as Record<string, unknown> | undefined;
-				return other?.projectId === d.projectId && other.taskId === d.taskId && other.version === d.number;
-			})) return { status: "unresolved", value: "比较来源超出已交付范围。" };
 			const actual = await verifiedDelivery(d);
+			if (name === "project_compare") {
+				const left = args.left, right = args.right;
+				if (!isProjectObjectRef(left) || !isProjectObjectRef(right) || left.segmentId || right.segmentId)
+					return { status:"unresolved", value:"需要两份完整版本的来源引用。" };
+				const other = candidates.find(c => right.projectId === c.projectId && right.taskId === c.taskId && right.version === c.number && right.sceneId === c.sceneId);
+				if (!other) return { status:"unresolved", value:"比较来源超出已交付范围。" };
+				const target = await verifiedDelivery(other);
+				if (actual.revision !== left.revision || target.revision !== right.revision)
+					return { status:"expired", value:"版本修订已变化，请重新读取。" };
+				const comparison = compareVerifiedDeliveries(actual,target);
+				if (comparison.status === "completed") { readDeliveries.add(d.operationId); readDeliveries.add(other.operationId); }
+				return comparison;
+			}
 			if (name === "project_locate" && args.kind === "versions") return { status: "completed", value: { rows: [{ ref: projectVersionRef(actual) }] } };
 			const scopedArgs = name === "project_locate" ? { ...args, taskId: d.taskId, selector: "version", version: d.number } : args;
 			const reply = await readProjectFacts({ name, args: scopedArgs, projectId: d.projectId, taskId: d.taskId, cards:[d], editor, signal });
@@ -187,7 +203,10 @@ export async function runProjectChat(options: {
 	}
 	const expected = new Set((options.deliveries ?? []).map(d => d.operationId)).size;
 	const complete = result.reason === "complete" && readDeliveries.size >= expected;
-	return { complete, text: [readDeliveries.size < expected ? "已保存交付版本，原查询尚未读齐所需工程事实。" : result.text.trim(), ...(result.reason === "complete" ? [] :
+	const answer = projectConflictFeedback(observations) ?? result.text.trim();
+	const grounded = memory.clarification ? clarificationText(observations.filter(o => o.name === "project_locate" && o.status === "completed")
+		.map(o => o.value), memory.clarification.candidates, answer) : answer;
+	return { complete, text: [readDeliveries.size < expected ? "已保存交付版本，原查询尚未读齐所需工程事实。" : grounded, ...(result.reason === "complete" ? [] :
 		["本轮停止（" + result.reason + "），已记录 " + memory.receipts.length + " 次工具回执。"])].filter(Boolean).join("\n") || "本轮没有取得答复。",
 		projectTurn: memory, semanticCard: memory.semanticCard, semanticProposal: memory.semanticProposal };
 }
@@ -208,8 +227,10 @@ export async function sourceDelivery(receipts: ProjectObservation[], callId: unk
 			return delivery;
 		}
 	}
-	if (receipt && ["project_read", "project_locate"].includes(receipt.name)) {
-		const refs = collectProjectRefs(receipt.value, projectId).filter(ref => "version" in ref);
+	if (receipt && ["project_read", "project_locate", "context_get"].includes(receipt.name)) {
+		const record = receipt.value;
+		const source = receipt.name === "context_get" ? record && typeof record === "object" && "currentVersion" in record && record.currentVersion : record;
+		const refs = collectProjectRefs(source, projectId).filter(ref => "version" in ref);
 		const ids = new Set(refs.map(r => JSON.stringify([r.taskId,r.version,r.sceneId,r.revision])));
 		if (ids.size !== 1) return;
 		const ref = refs[0];

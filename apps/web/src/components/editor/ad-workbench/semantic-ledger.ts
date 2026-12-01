@@ -16,6 +16,7 @@ import type { SemanticEditRequest } from "../../../../../../rust/ad-script/seman
 import type { SemanticNarrationSource } from "@/lib/ad-timeline/semantic-narration";
 import { piAttemptKey, requireActivePiExecutionAttempt, type PiExecutionAttempt } from "../../../../../../rust/ad-script/pi-recovery";
 import { projectSavedTimeline } from "../../../../../../rust/ad-script/timeline-read";
+import { creationApproval, type ProjectGenerationGrant } from "../../../../../../rust/ad-script/project-turn";
 
 export type CopySource =
 	| { mode: "adopt"; copy: Omit<SemanticCopy, "skuId" | "revision"> }
@@ -224,6 +225,7 @@ export async function saveSemanticRun(run: SemanticRun, attempt?: PiExecutionAtt
 export async function reserveSemanticRun(
 	input: Omit<SemanticRun, "copyRevision">,
 	afterRevision = 0,
+	creationGrant?: ProjectGenerationGrant,
 ): Promise<SemanticRun> {
 	const db = await storyboardDatabase();
 	return new Promise((resolve, reject) => {
@@ -241,6 +243,8 @@ export async function reserveSemanticRun(
 			counter.onsuccess = () => {
 				const copyRevision = Math.max(counter.result ?? 0, afterRevision) + 1;
 				run = { ...input, copyRevision };
+				const approved = creationApproval(creationGrant, run);
+				if (approved) run.generationApproval = approved;
 				store.add(run, runKey(run));
 				store.put(copyRevision, key);
 			};

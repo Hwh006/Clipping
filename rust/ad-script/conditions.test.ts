@@ -40,6 +40,10 @@ test("成片硬上限独立于单镜估时；裁切需指定范围及省略阶�
 	const rule = readDurationConstraint("成片总时长不能超过5秒");
 	expect(rule).toEqual({ seconds: 5, kind: "maximum" });
 	expect(readDurationConstraint("大约5秒的视频")).toBeUndefined();
+	expect(readDurationConstraint("用这版稿另做一条 15 秒的短版")).toEqual({kind:"exact",seconds:15});
+	expect(readDurationConstraint("生成一个 2 分钟的视频")).toEqual({kind:"exact",seconds:120});
+	expect(readDurationConstraint("做一条大约15秒的视频")).toBeUndefined();
+	expect(readDurationConstraint("剪成5秒的开场画面")).toBeUndefined();
 	expect(durationConflict([{duration:3.5},{duration:2}], rule)).toContain("5.5 秒");
 	expect(durationConflict([{duration:3},{duration:2}], rule)).toBeUndefined();
 	expect(authorizedTrim("不同意第2镜保留原片3–5秒，省略准备阶段")).toBeUndefined();

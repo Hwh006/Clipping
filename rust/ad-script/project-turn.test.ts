@@ -1,7 +1,24 @@
 import { expect, test } from "bun:test";
-import { collectProjectRefs, handoffTask, matchesProjectCandidate, narrowProjectAccess, projectAccess, scopedTaskDetails } from "./project-turn";
+import { clarificationText, collectProjectRefs, creationApproval, handoffTask, matchesProjectCandidate, narrowProjectAccess, projectAccess, projectConflictFeedback, scopedTaskDetails } from "./project-turn";
 import { intentDispatchGate } from "./multi-intent-dispatch";
 import type { IntentRelation } from "./intent-recognition";
+
+test("production grants bind original user step to the newly allocated project, task scene and revision", () => {
+	const grant = { chatId:"c",projectId:"new",productionId:"production",parentId:"u",stepId:"create",request:"另做一条" };
+	const run = { chatId:"c",projectId:"new",productionId:"production",sceneId:"scene",copyRevision:3,instruction:"另做一条" };
+	expect(creationApproval(grant,run)).toEqual({eventId:"u/create/create",sceneId:"scene",copyRevision:3,arrangementRevision:1});
+	for (const change of [{projectId:"old"},{productionId:"sibling"},{instruction:"另一个请求"}]) expect(creationApproval(grant,{...run,...change})).toBeUndefined();
+	expect(creationApproval(undefined,run)).toBeUndefined();
+});
+
+test("a later answer preserves the actual working revision and independently saved steps", () => {
+	const ref = { projectId:"p",taskId:"t",version:1,sceneId:"s",revision:"R1",segmentId:"seg-2" };
+	const conflict = {name:"project_edit",status:"expired",value:{code:"working_revision_changed",targetRef:ref,segmentId:"seg-2",expectedRevision:"R1",actualRevision:"R2"}};
+	const save = (segmentId:string) => ({name:"project_edit",status:"completed",value:{semanticCard:{taskId:"t"},text:"已保存独立操作",edit:{operationId:"saved",changes:[{after:{segmentId}}]}}});
+	const feedback = projectConflictFeedback([conflict,save("seg-3")]);
+	for (const part of ["seg-2","R1","R2","已保存独立操作"]) expect(feedback).toContain(part);
+	expect(projectConflictFeedback([conflict,save("seg-2")])).toBeUndefined();
+});
 
 test("Pi can narrow the host grant based only on a verbatim instruction and cannot widen it", () => {
 	const msg = "先把选择列给我，我来决定";
@@ -9,6 +26,10 @@ test("Pi can narrow the host grant based only on a verbatim instruction and cann
 	expect(narrowProjectAccess("preview",{access:"propose",quote:"我来决定"},msg)).toBe("preview");
 	expect(() => narrowProjectAccess("propose",{access:"apply",quote:msg},msg)).toThrow();
 	expect(() => narrowProjectAccess("apply",{access:"preview",quote:"已授权"},msg)).toThrow();
+	const scoped = "只动过开头就把它还原，别改其他地方。";
+	expect(projectAccess(scoped)).toBe("apply");
+	expect(() => narrowProjectAccess("apply",{access:"preview",quote:scoped},scoped)).toThrow();
+	expect(projectAccess("字幕不要动，先让我看看方案")).toBe("preview");
 });
 
 test("context details follow the selected project/task pair and separately verified deliveries", () => {
@@ -37,10 +58,16 @@ test("handoff consumes a source span and a verified checkpoint", () => {
 	expect(handoffTask(args, "看看这些差异，再做一条", []).intent).toBe("script_generate");
 	expect(() => handoffTask(args, "为什么这样剪？", [])).toThrow();
 	expect(() => handoffTask({ ...args, action:"resume" }, args.request, [])).toThrow();
+	for (const capability of ["script_adjust","fallback"])
+		expect(() => handoffTask({...args,action:"legacy_operation",capability},args.request,[])).toThrow();
 });
 test("a clarification can continue only an offered object at the same revision", () => {
 	const ref = { projectId:"p",taskId:"t",version:1,sceneId:"s",revision:"r",segmentId:"second" };
 	expect(matchesProjectCandidate({...ref}, [ref])).toBe(true);
+	const row = {ref,ordinal:2,text:"这就是原句\n",timeline:{startSec:1.2,endSec:4}};
+	const observed = [{rows:[row,{...row,text:"别的版本",ref:{...ref,revision:"stale"}}]}];
+	expect(clarificationText(observed,[ref],"它指的是「这，就是原句」")).toBe("它指的是「这就是原句」");
+	expect(clarificationText(observed,[ref],"这是哪个？")).toBe("这是哪个？\n本轮核对的候选原文\n第 2 段（1.2–4 秒）「这就是原句」");
 	for (const unrelated of [{...ref,projectId:"other"}, {...ref,revision:"new"}, {...ref,segmentId:"first"}, {...ref,segmentId:undefined}])
 		expect(matchesProjectCandidate(unrelated, [ref])).toBe(false);
 });
