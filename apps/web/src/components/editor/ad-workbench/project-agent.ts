@@ -1,0 +1,150 @@
+import { verifiedDelivery } from "./project-delivery";
+import { projectVersionRef } from "../../../../../../rust/ad-script/project-facts";
+import type { EditorCore } from "@/core";
+import { runPiWorkbench } from "@/lib/ad-runtime/pi-workbench-client";
+import type { PiWorkbenchReply } from "@/lib/ad-runtime/pi-workbench-contract";
+import { collectProjectRefs, type DeliveryRef, type ProjectAccess, type ProjectObjectRef } from "../../../../../../rust/ad-script/project-turn";
+import type { TaskCheckpoint } from "../../../../../../rust/ad-script/query-rewrite";
+import { executeProjectEdit } from "./project-edits";
+import { readProjectFacts } from "./project-facts";
+import { readProjectAssets } from "./project-assets";
+import { readSemanticVersion, type SemanticCard } from "./semantic-ledger";
+import type { Chat } from "./chat-sidebar";
+
+export type ProjectObservation = { name: string; callId: string; status: PiWorkbenchReply["status"]; value: unknown };
+export interface ProjectTurnMemory {
+	projectId: string;
+	taskId?: string;
+	access: ProjectAccess;
+	references: ProjectObjectRef[];
+	receipts: { name: string; callId: string; status: string; bytes: number; ms: number }[];
+	trace?: { used: unknown; reason: string; error?: string; tools: string[]; results: { name: string; status: string; callId: string }[] };
+	semanticProposal?: string;
+	semanticCard?: SemanticCard;
+}
+export type ProjectHandoff = (args: Record<string, unknown>, receipts: ProjectObservation[]) => Promise<PiWorkbenchReply>;
+
+export async function runProjectChat(options: {
+	editor: EditorCore; chat: Chat; message: string; runId: string; projectId: string; taskId?: string; productionId?: string;
+	deliveries?: DeliveryRef[]; projects: { id: string; name: string }[]; checkpoints: TaskCheckpoint[]; cards: SemanticCard[];
+	access: ProjectAccess; signal: AbortSignal; references: ProjectObjectRef[]; proposalId?: string;
+	status: (detail: string) => void; persist: (memory: ProjectTurnMemory) => Promise<void>; handoff: ProjectHandoff;
+}) {
+	const { editor, chat, message, runId, projectId, taskId, productionId, signal, access, cards } = options;
+	const memory: ProjectTurnMemory = { projectId, taskId, access, references: [], receipts: [] };
+	const observations: ProjectObservation[] = [];
+	const readDeliveries = new Set<string>();
+	const history = chat.messages.filter(m => m.state === "done" && (m.projectId === projectId || m.projectTurn) && m.text)
+		.slice(-12).map(m => ({ role: m.role, text: m.text.slice(0, 1600) }));
+	const active = editor.project.getActiveOrNull();
+	const context = { conversationId: chat.id, runId, ...(projectId && { projectId }), ...(taskId && { taskId }), ...(productionId && { productionId }) };
+	const scope = { selected: projectId || null, open: active?.metadata.id, sceneId: active ? editor.scenes.getActiveSceneOrNull()?.id : undefined,
+		productionId, taskId, access, deliveries: options.deliveries, pendingProposalId: options.proposalId };
+	const turn = { history, scope: JSON.stringify(scope), constraints: [access], references: options.references };
+	async function execute(name: string, args: Record<string, unknown>): Promise<PiWorkbenchReply> {
+		if (name === "context_get") return { status: "completed", value: {
+			...scope, projects: options.projects, references: options.references,
+			productions: Object.values(chat.productions ?? {}).map(({ id, projectId, targetProjectId, taskId }) =>
+				({ productionId: id, projectId: targetProjectId ?? projectId, taskId })).slice(-30),
+			checkpoints: options.checkpoints, pending: chat.questionLedger?.questions.filter(q =>
+				["asked", "queued", "deferred"].includes(q.status)).map(({ id, kind, projectId, taskId, gap, prompt }) =>
+				({ questionId: id, kind, projectId, taskId, gap, prompt: prompt.slice(0, 800) })),
+		} };
+		if (name === "task_handoff") return access === "apply" ? options.handoff(args, observations)
+			: { status: "waiting", value: { access, reason: "本轮只展示方案，任务保持原状态。" } };
+		if (options.deliveries?.length && ["project_locate", "project_read", "project_compare"].includes(name)) {
+			const candidates = options.deliveries;
+			const requested = name === "project_locate" ? args : name === "project_read" ? args.ref : args.left;
+			const ref = requested && typeof requested === "object" ? requested as Record<string, unknown> : {};
+			const matches = candidates.filter(d => (!ref.projectId || d.projectId === ref.projectId) && (!ref.taskId || d.taskId === ref.taskId) &&
+				(!ref.version || d.number === ref.version) && (!ref.sceneId || d.sceneId === ref.sceneId));
+			if (matches.length !== 1) return { status: "waiting", value: { reason: "请选择本次交付或原始基线中的明确版本。", deliveries: candidates } };
+			const d = matches[0];
+			if (name === "project_locate" && !["segments", "versions"].includes(String(args.kind))) return { status: "unresolved", value: "交付后查询仅开放绑定的两份保存版。" };
+			if (name === "project_compare" && !candidates.some(d => {
+				const other = args.right as Record<string, unknown> | undefined;
+				return other?.projectId === d.projectId && other.taskId === d.taskId && other.version === d.number;
+			})) return { status: "unresolved", value: "比较来源超出已交付范围。" };
+			const actual = await verifiedDelivery(d);
+			if (name === "project_locate" && args.kind === "versions") return { status: "completed", value: { rows: [{ ref: projectVersionRef(actual) }] } };
+			const scopedArgs = name === "project_locate" ? { ...args, taskId: d.taskId, selector: "version", version: d.number } : args;
+			const reply = await readProjectFacts({ name, args: scopedArgs, projectId: d.projectId, taskId: d.taskId, cards:[d], editor, signal });
+			if (name === "project_read" && reply.status === "completed") readDeliveries.add(d.operationId);
+			return reply;
+		}
+		if (!projectId) return { status: "waiting", value: { reason: "本轮尚未定位工程。", projects: options.projects } };
+		const scoped = { projectId, taskId, signal, name, args };
+		if (name === "project_edit") {
+			return executeProjectEdit({ ...scoped, editor, chatId: chat.id, runId, message, access, receipts: observations,
+				status: options.status, proposalId: options.proposalId });
+		}
+		if (["asset_get", "asset_list", "project_search_assets"].includes(name)) return readProjectAssets({ ...scoped, message });
+		if (["project_read", "project_locate", "project_compare"].includes(name))
+			return readProjectFacts({ ...scoped, cards, editor });
+		return { status: "unresolved", value: { reason: "此工程回合未登记该工具。" } };
+	}
+	await options.persist(memory);
+	const result = await runPiWorkbench({ kind: "project", message, context, turn, signal, execute: async command => {
+		signal.throwIfAborted();
+		const { stage, name, args, callId } = command;
+		if (stage !== "project") return { status: "unresolved", value: { reason: "工具阶段与工程回合不符。" } };
+		options.status("正在处理 " + name + "…");
+		const start = performance.now();
+		const reply = await execute(name, args);
+		const value = reply.value;
+		observations.push({ name, callId, status: reply.status, value });
+		if (reply.status === "completed") {
+			const refs = collectProjectRefs(value, projectId);
+			if (refs.length) memory.references = [...new Map([...memory.references, ...refs]
+				.map(ref => [JSON.stringify(ref), ref])).values()].slice(-32);
+		}
+		if (name === "project_edit" && value && typeof value === "object") {
+			if ("semanticProposal" in value && typeof value.semanticProposal === "string" && access !== "preview")
+				memory.semanticProposal = value.semanticProposal;
+			if (reply.status === "completed" && "semanticCard" in value && isCard(value.semanticCard))
+				memory.semanticCard = value.semanticCard;
+		}
+		memory.receipts.push({ name, callId, status: reply.status, bytes: new TextEncoder().encode(JSON.stringify(value)).length,
+			ms: Math.round(performance.now() - start) });
+		await options.persist(memory);
+		return { ...reply, value: value && typeof value === "object" && !Array.isArray(value)
+			? { ...value, callId } : { result: value, callId } };
+	} });
+	if (!result || result.type === "fallback") throw new Error(result?.reason ?? "Pi 工程会话暂时不可用。");
+	if (result.trace) {
+		const events = result.trace.events.filter((event): event is Record<string, unknown> => !!event && typeof event === "object");
+		memory.trace = { used: result.trace.used, reason: result.trace.reason, error: result.trace.error,
+			tools: [...new Set(events.flatMap(e => e.type === "model_request" && Array.isArray(e.tools)
+				? e.tools.filter((t): t is string => typeof t === "string") : []))],
+			results: events.flatMap(e => e.type === "tool_finished" && typeof e.name === "string" &&
+				typeof e.status === "string" && typeof e.callId === "string" ? [{ name: e.name, status: e.status, callId: e.callId }] : []) };
+		await options.persist(memory);
+	}
+	const complete = result.reason === "complete" && (!options.deliveries?.length || readDeliveries.size > 0);
+	return { complete, text: [result.text.trim(), ...(result.reason === "complete" ? [] :
+		["本轮停止（" + result.reason + "），已记录 " + memory.receipts.length + " 次工具回执。"])].filter(Boolean).join("\n") || "本轮没有取得答复。",
+		projectTurn: memory, semanticCard: memory.semanticCard, semanticProposal: memory.semanticProposal };
+}
+
+function isCard(value: unknown): value is SemanticCard {
+	if (!value || typeof value !== "object") return false;
+	const c = value as Partial<SemanticCard>;
+	return typeof c.taskId === "string" && typeof c.sceneId === "string" && typeof c.operationId === "string" && Number.isInteger(c.number);
+}
+
+export async function sourceDelivery(receipts: ProjectObservation[], callId: unknown, projectId: string): Promise<DeliveryRef | undefined> {
+	const receipt = receipts.find(r => r.callId === callId && r.status === "completed");
+	if (receipt && ["project_read", "project_locate"].includes(receipt.name)) {
+		const refs = collectProjectRefs(receipt.value, projectId).filter(ref => "version" in ref);
+		const ids = new Set(refs.map(r => JSON.stringify([r.taskId,r.version,r.sceneId,r.revision])));
+		if (ids.size !== 1) return;
+		const ref = refs[0];
+		const saved = await readSemanticVersion({ projectId: ref.projectId, taskId: ref.taskId, number: ref.version });
+		if (saved?.sceneId === ref.sceneId && saved.revision === ref.revision) return { projectId, taskId:ref.taskId, sceneId:saved.sceneId, number:saved.number, operationId:saved.operationId };
+		return;
+	}
+	if (receipt?.name !== "project_edit") return;
+	const value = receipt?.value;
+	if (value && typeof value === "object" && "semanticCard" in value && isCard(value.semanticCard))
+		return { projectId, ...value.semanticCard };
+}

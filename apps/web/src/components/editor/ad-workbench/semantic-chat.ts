@@ -1,3 +1,4 @@
+import { verifiedDelivery } from "./project-delivery";
 import type { EditorCore } from "@/core";
 import { bindModelLog } from "@/lib/ad-runtime/ai-settings-client";
 import { resolveScope } from "../../../../../../rust/ad-script/search";
@@ -130,7 +131,8 @@ export async function handleSemanticChat({
 			: undefined,
 	});
 	const ownRecord = turn.projectProductions?.find((item) => item.id === productionId);
-	const saved = chosenDraft?.copy ?? compatibility.manuscript ?? (ownRecord?.copy ? {
+	const upstream = pending?.upstreamDelivery && await verifiedDelivery(pending.upstreamDelivery);
+	const saved = upstream?.arrangement.copy ?? chosenDraft?.copy ?? compatibility.manuscript ?? (ownRecord?.copy ? {
 		text: ownRecord.copy, source: "user" as const, retain: retainedLines(parsed.instruction),
 	} : undefined);
 	const instruction = pending?.query ?? parsed.instruction;
@@ -203,6 +205,7 @@ export async function handleSemanticChat({
 		productId: pending?.productId,
 		skuId: pending?.skuId,
 		manuscriptRef: linkedRef,
+		upstreamDelivery: pending?.upstreamDelivery,
 		...fields,
 	});
 	if (!request)
@@ -338,6 +341,7 @@ export async function handleSemanticChat({
 		skuId: scope.sku.id,
 		instruction,
 		originalMessage: turn.sourceTurn?.text ?? message,
+		...(upstream && { upstreamDelivery: pending?.upstreamDelivery }),
 		...(turn.sourceTurn && { sourceUserMessageId: turn.sourceTurn.id }),
 		...(chosenDraft && request.mode === "adopt" && request.copy.text === chosenDraft.copy.text && { manuscriptRef: chosenDraft.messageId, manuscriptSource: manuscriptSource(chosenDraft) }),
 		request,

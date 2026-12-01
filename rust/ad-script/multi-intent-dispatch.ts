@@ -6,6 +6,9 @@ import { projectReferencesInText, type ProjectReference } from "./project-refere
 import type { ProjectChoice } from "./project-requests";
 
 export interface IntentDispatchTask extends QueryIntentTask {
+	delivery?: import("./project-turn").DeliveryRef;
+	handoffKey?: string;
+	deferredRead?: { original?: import("./project-turn").DeliveryRef };
 	project?: ProjectChoice;
 	implicitProject?: boolean;
 	projectChoices?: ProjectChoice[];
@@ -16,13 +19,13 @@ export interface IntentDispatchTask extends QueryIntentTask {
 
 export interface IntentDispatchReceipt {
 	state: "succeeded" | "failed" | "waiting" | "running" | "blocked" | "skipped";
-	result?: { projectId?: string; manuscriptRef?: string };
+	result?: { projectId?: string; manuscriptRef?: string; delivery?: import("./project-turn").DeliveryRef };
 	/** Conditions evaluated by the host from tool or storage receipts. */
 	outcomes?: Record<string, boolean>;
 }
 
 export type IntentDispatchGate =
-	| { state: "ready"; projectId?: string; manuscriptRef?: string }
+	| { state: "ready"; projectId?: string; manuscriptRef?: string; delivery?: import("./project-turn").DeliveryRef }
 	| { state: "waiting" | "blocked" | "skipped"; reason: string; condition?: string };
 
 function projectReferencesForTask(query: string, source: string, references: readonly ProjectReference[]) {
@@ -144,6 +147,7 @@ export function intentDispatchGate({ taskId, relations, receipts }: {
 }): IntentDispatchGate {
 	let projectId: string | undefined;
 	let manuscriptRef: string | undefined;
+	let delivery: import("./project-turn").DeliveryRef | undefined;
 	const receipt = (id: string) => Object.hasOwn(receipts, id) ? receipts[id] : undefined;
 	for (const relation of relations) {
 		if (relation.type === "parallel") continue;
@@ -166,7 +170,13 @@ export function intentDispatchGate({ taskId, relations, receipts }: {
 			if (relation.use_result) {
 				const usesProject = usesProjectsFromReceipt(relation);
 				const usesManuscript = /\bmanuscriptRef\b/u.test(relation.use_result);
-				if (!usesProject && !usesManuscript || usesProject && !prior.result?.projectId || usesManuscript && !prior.result?.manuscriptRef)
+				const usesDelivery = /\bdeliveryRef\b/u.test(relation.use_result);
+				if (usesDelivery) {
+					if (!prior.result?.delivery) return { state: "waiting", reason: "等待前置任务实际保存的成片。" };
+					if (delivery && delivery.operationId !== prior.result.delivery.operationId) return { state: "blocked", reason: "前置任务指向多个成片，请明确采用范围。" };
+					delivery = prior.result.delivery;
+				}
+				if (!usesProject && !usesManuscript && !usesDelivery || usesProject && !prior.result?.projectId || usesManuscript && !prior.result?.manuscriptRef)
 					return { state: "blocked", reason: "前置任务缺少所需回执。", condition: relation.condition };
 				if (usesProject) {
 					if (projectId && projectId !== prior.result!.projectId)
@@ -192,7 +202,7 @@ export function intentDispatchGate({ taskId, relations, receipts }: {
 		if (relation.type === "fallback_branch" && relation.decision_required)
 			return { state: "waiting", reason: "请先确认备选操作。", condition: relation.condition };
 	}
-	return { state: "ready", ...(projectId && { projectId }), ...(manuscriptRef && { manuscriptRef }) };
+	return { state: "ready", ...(projectId && { projectId }), ...(manuscriptRef && { manuscriptRef }), ...(delivery && { delivery }) };
 }
 
 /** Enforce business edges, preserving the default order except for independent production or lookup work. */
