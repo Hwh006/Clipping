@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
 import { buildDefaultScene } from "@/timeline/scenes";
+import { buildElementFromMedia } from "@/timeline/element-utils";
+import { timelineRevision } from "@/lib/ad-timeline/receipt";
+import { mediaTime, TICKS_PER_SECOND } from "@/wasm";
+import { savedSegmentTime } from "./project-facts";
 import type { SegmentSelection } from "../../../../../../rust/ad-script/semantic-cut";
 import { compareDeliveredPictures, compareProjectPictures, matchesProjectRef, matchesSegmentClues, projectVersionRef } from "../../../../../../rust/ad-script/project-facts";
 import { pictureExecution } from "./project-evidence";
@@ -48,6 +52,18 @@ test("带修饰语的线索保留所有共有主题的候选，由 Agent 比较�
 		make("桌脚贴了毛毡", "移动时防刮地面"),
 	];
 	expect(candidates.map((s,i) => matchesSegmentClues(s,i + 1, { query: "看看讲调整高度的地方" }))).toEqual([true,true,false]);
+});
+
+test("保存版时码来自实际轨道；只有估算记录时保留该口径", () => {
+	const v = version(1);
+	const row = v.segmentElements[0].pictures[0];
+	const el = buildElementFromMedia({ mediaType:"video", mediaId:"test", name:"镜头",
+		startTime:mediaTime({ticks:0}), duration:mediaTime({ticks:TICKS_PER_SECOND}) });
+	if (el.type !== "video") throw Error("视频元素未建立");
+	v.snapshot.scene.tracks.main.elements.push({ ...el, id:row.elementId, ad:{ role:"picture", rowId:"seg-0" } });
+	v.revision = timelineRevision(v.snapshot.scene.tracks);
+	expect(savedSegmentTime(v, "seg-0")).toEqual({ startSec:0, endSec:1, basis:"saved-timeline", timingBasis:"estimated" });
+	expect(savedSegmentTime(v, "seg-1")?.basis).toBe("estimated");
 });
 
 test("比较实际入轨源区间和位置，已换元素名称不影响画面，对齐缺失的段不能触发条件写入", () => {

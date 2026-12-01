@@ -1,6 +1,7 @@
 import type { EditorCore } from "@/core";
 import type { PiWorkbenchReply } from "@/lib/ad-runtime/pi-workbench-contract";
-import { describeScene } from "@/lib/ad-timeline/receipt";
+import { describeScene, timelineRevision } from "@/lib/ad-timeline/receipt";
+import { TICKS_PER_SECOND } from "@/wasm";
 import { readSemanticTimeline } from "@/lib/ad-timeline/semantic";
 import { compareDeliveredPictures, compareProjectPictures, executionRows, isProjectObjectRef, matchesProjectRef, matchingSegmentTerms, matchesSegmentClues, projectVersionRef,
 	sameProjectSource, segmentTargetRows, targetExecutionRows, type ProjectObjectRef } from "../../../../../../rust/ad-script/project-facts";
@@ -76,6 +77,43 @@ async function getVersion(ref: ProjectObjectRef, opts: Options) {
 function verifiedSnapshot(version: SavedSemanticVersion) {
 	const receipt = readSemanticTimeline({ scene: version.snapshot.scene, arrangement: version.arrangement, operationId: version.operationId });
 	return receipt.revision === version.revision && JSON.stringify(receipt.segmentElements) === JSON.stringify(version.segmentElements);
+}
+
+type SegmentTime = TimelineWindow & { basis: "saved-timeline" | "estimated" | "audio-aligned"; timingBasis: "estimated" | "audio-aligned" };
+const savedTimes = new WeakMap<SavedSemanticVersion, Map<string, SegmentTime>>();
+
+/** Report actual saved cut times separately from the timing method N3 used to plan the segment. */
+export function savedSegmentTime(version: SavedSemanticVersion, segmentId: string): SegmentTime | undefined {
+	const cached = savedTimes.get(version);
+	if (cached) return cached.get(segmentId);
+	const times = new Map<string, SegmentTime>();
+	const { scene } = version.snapshot;
+	const verifiedRevision = scene.id === version.sceneId && timelineRevision(scene.tracks) === version.revision;
+	const elements = new Map([scene.tracks.main, ...scene.tracks.overlay].flatMap(track => track.elements.map(el => [el.id, el] as const)));
+	const placements = new Map(version.segmentElements.map(row => [row.segmentId, row]));
+	for (const segment of version.arrangement.segments) {
+		const plan = segment.timeline;
+		times.set(segment.id, { ...plan, timingBasis: plan.basis });
+		const placement = placements.get(segment.id);
+		if (!placement || !verifiedRevision) continue;
+		const rows = [...placement.pictures, ...placement.subtitles];
+		if (!rows.length || rows.length !== segment.pictures.length + segment.subtitles.length) continue;
+		let startSec = Infinity, endSec = -Infinity;
+		for (const row of rows) {
+			const el = elements.get(row.elementId);
+			if (!el || el.ad?.rowId !== segment.id || el.ad.role !== ("pictureId" in row ? "picture" : "subtitle") ||
+				el.startTime !== Math.round(row.timeline.startSec * TICKS_PER_SECOND) || el.duration <= 0 ||
+				el.startTime + el.duration !== Math.round(row.timeline.endSec * TICKS_PER_SECOND)) {
+				startSec = Infinity;
+				break;
+			}
+			startSec = Math.min(startSec, el.startTime / TICKS_PER_SECOND);
+			endSec = Math.max(endSec, (el.startTime + el.duration) / TICKS_PER_SECOND);
+		}
+		if (Number.isFinite(startSec)) times.set(segment.id, { startSec, endSec, basis: "saved-timeline", timingBasis: plan.basis });
+	}
+	savedTimes.set(version, times);
+	return times.get(segmentId);
 }
 
 export function compareVerifiedDeliveries(left: SavedSemanticVersion, right: SavedSemanticVersion): PiWorkbenchReply {
@@ -190,7 +228,8 @@ async function locate(opts: Options, paging: Page) {
 	if (!selected.length) return absent("未找到指定的保存版。可查询尚未发布的 runs。", scope);
 	const v = await load(scope, selected[0]);
 	if (!v) return absent("该版本缺少可核实的工程记录。");
-	const rows = segmentRows(v.arrangement.segments, args, s => projectVersionRef(v, s.id));
+	const rows = segmentRows(v.arrangement.segments.map(s => ({ ...s, timeline: savedSegmentTime(v, s.id) })),
+		args, s => projectVersionRef(v, s.id));
 	const resolution = typeof args.query === "string" ? {
 		query: args.query, status: rows.length > 1 ? "ambiguous" : rows.length ? "unique" : "unresolved",
 		candidates: rows.map(row => row.ref),
@@ -249,7 +288,7 @@ async function readFacts(opts: Options, paging: Page) {
 	let rows: unknown[] = [];
 	if (field === "history") rows = (await readSemanticEdits(ref)).filter(row => row.version <= ref.version &&
 		(!ref.segmentId || row.target?.segmentId === ref.segmentId));
-	else if (field === "text") rows = segment ? [{ text: segment.text, range: segment.range, timeline: segment.timeline }] :
+	else if (field === "text") rows = segment ? [{ text: segment.text, range: segment.range, timeline: savedSegmentTime(version, segment.id) }] :
 		(version.arrangement.sourceSegments ?? version.arrangement.segments).map(s => ({ segmentId: s.id, text: s.text, range: s.range }));
 	else if (field === "rules") {
 		const run = await readSemanticVersionRun(version);
