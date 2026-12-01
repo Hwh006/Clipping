@@ -7,7 +7,6 @@ export interface TargetObservation {
 	status: string;
 	callId: string;
 	value: unknown;
-	args?: Record<string, unknown>;
 }
 
 export function unresolvedProjectTarget(name: string, args: Record<string, unknown>, message: string, receipts: TargetObservation[], previous: readonly ProjectObjectRef[] = []) {
