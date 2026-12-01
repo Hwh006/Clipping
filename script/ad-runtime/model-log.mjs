@@ -6,9 +6,11 @@ import { DatabaseSync } from "node:sqlite";
 let database;
 
 function modelLog() {
-	if (database) return database;
 	const directory = process.env.OPENCUT_AD_HOME || join(homedir(), "Library/Application Support/OpenCut/AdLibrary");
 	const file = directory + ".model-events.sqlite";
+	if (database?.file === file) return database;
+	database?.db.close();
+	database = undefined;
 	mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
 	closeSync(openSync(file, "a", 0o600));
 	const db = new DatabaseSync(file);
@@ -24,6 +26,8 @@ function modelLog() {
 		CREATE INDEX IF NOT EXISTS model_event_run ON model_event(projectId, runId, seq);
 	`);
 	database = {
+		file,
+		db,
 		write: db.prepare("INSERT INTO model_event(projectId, runId, payload) VALUES (?, ?, ?)"),
 		read: db.prepare("SELECT seq, payload FROM model_event WHERE projectId = ? AND runId = ? AND seq > ? ORDER BY seq LIMIT 32"),
 	};

@@ -29,4 +29,8 @@ test("readback uses project and run scope, keeps sequence and does not initializ
 	assert.equal(first.events[0].segmentId, "segment-1");
 	assert.deepEqual(readModelLog({ ...scope, after: first.nextAfter }), { events: [], nextAfter: 5 });
 	await assert.rejects(stat(process.env.OPENCUT_AD_HOME), { code: "ENOENT" });
+	process.env.OPENCUT_AD_HOME = join(temp, "other-library");
+	assert.deepEqual(readModelLog({ ...scope, after: 0 }), { events: [], nextAfter: 0 });
+	process.env.OPENCUT_AD_HOME = join(temp, "library");
+	assert.deepEqual(readModelLog({ ...scope, after: 0 }), first);
 });
