@@ -80,3 +80,13 @@ test("引用历史画面只归因于原选片，不把历史版的查证当成�
 	expect(rows).toContainEqual(expect.objectContaining({ origin: expect.objectContaining({ ref: projectVersionRef(a, "seg-0") }),
 		record: expect.objectContaining({ queryId: "query-红色" }) }));
 });
+
+test("旧版延用已采用实帧，只对可回读的取帧字段作答", async () => {
+	const v = version(1), row = v.arrangement.segments[0];
+	row.selection.pictures[0].evidence.push({ id:3, assetId:"红色", publishedRunId:"published",
+		requestedAtSec:2.4, frameAtSec:2.41, frameRef:"frames/3" });
+	const records = await pictureExecution(v, row.id, v.segmentElements[0].pictures[0], "frames", undefined,
+		{ run: async () => undefined, version: async () => undefined, edits: async () => [] });
+	expect(records).toContainEqual(expect.objectContaining({ record: expect.objectContaining({
+		basis: "adopted-frame", frameAtSec:2.41, missing:"get_frames request" }) }));
+});

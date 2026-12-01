@@ -125,7 +125,15 @@ export function targetExecutionRows(field: "searches" | "frames", selection: Seg
 
 export function executionRows(field: ExecutionField, selection: SegmentSelection, picture: VerifiedPicture, targetId?: string): unknown[] {
 	const targetIds = picture.targetIds.filter(id => !targetId || id === targetId);
-	if (field !== "decisions") return targetExecutionRows(field, selection, targetIds);
+	if (field === "frames") {
+		const reads = targetExecutionRows("frames", selection, targetIds);
+		if (reads.length) return reads;
+		// Older N4 receipts kept frames supporting adoption without the original get_frames request.
+		const specific = picture.targetEvidence?.filter(row => targetIds.includes(row.targetId));
+		const frames = specific?.length ? specific.flatMap(row => row.evidence) : picture.evidence;
+		return targetIds.length ? frames.map(frame => ({ basis: "adopted-frame", ...frame, missing: "get_frames request" })) : [];
+	}
+	if (field === "searches") return targetExecutionRows(field, selection, targetIds);
 	const evidence = picture.targetEvidence?.filter(row => targetIds.includes(row.targetId));
 	if (evidence?.length) return evidence.map(({ targetId, description, reason, evidence }) => ({
 		targetId, description, reason, frameIds: evidence.map(frame => frame.id),

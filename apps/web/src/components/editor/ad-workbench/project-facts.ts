@@ -213,7 +213,7 @@ async function readWorking(opts: Options, paging: Page, raw: Record<string, unkn
 function ruleRows(run?: SemanticRun) {
 	if (!run) return [];
 	return [...(run.prepared?.skills ?? run.manuscript?.skills ?? []),
-		...(run.n4SkillVersion ? [{ name: "segment-selection", version: run.n4SkillVersion, fingerprint: run.n4SkillFingerprint }] : [])];
+		...(run.n4SkillVersion ? [{ name: "clip-selection", version: run.n4SkillVersion, fingerprint: run.n4SkillFingerprint }] : [])];
 }
 
 async function readFacts(opts: Options, paging: Page) {

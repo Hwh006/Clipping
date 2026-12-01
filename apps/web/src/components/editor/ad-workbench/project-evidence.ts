@@ -48,7 +48,10 @@ export async function pictureExecution(
 			if (!rows.length) continue;
 			const origin = { ref: projectVersionRef(entry, id), operationId: run?.operationId ?? entry.operationId,
 				criteriaRevision: selection.criteriaRevision, publishRevision: selection.publishRevision };
-			return rows.map(row => ({ ...base, origin, record: row }));
+			return rows.map(row => ({ ...base, origin, record: row,
+				...(field === "decisions" && { targets: segment.targets.filter(t => picture.targetIds.includes(t.id) && (!targetId || t.id === targetId))
+					.map(({ id, description, level }) => ({ id, description, level })) }),
+			}));
 		}
 		if (!edit) break;
 		let parent = edit.baselineVersion;
