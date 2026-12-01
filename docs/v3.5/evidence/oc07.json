@@ -277,5 +277,189 @@
       "verifiedSelections": [],
       "fixture": "隔离浏览器的 N4 请求返回 HTTP 504"
     }
-  ]
+  ],
+  "savedTimeRecheck": {
+    "message": "找一个能替换弹簧那段的特写，先给我看看方案。",
+    "scope": {
+      "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+      "runId": "c963eb08-6dc0-45e6-96d4-ac765b425a76",
+      "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
+      "taskId": "golden-a84aaa09-d6f8-4614-8b02-f20523d6c7b4",
+      "productionId": "20c77a5d-7b7c-4748-beb2-0ad080e83306"
+    },
+    "answer": "剪辑 Agent\n\n 找到 1 个可用方案，尚未执行替换：\n\n- 画面：厨房剪刀弹簧机构的微距特写，可看到双刃、中央弹簧和手柄；连续画面包含握压、放松及刀刃开合变化。\n- 原片：`IMG_5073..MP4`\n- 源区间：13.013333–16.346666 秒\n- 拟替换位置：当前 V1 的 0–3.333333 秒（“它在开合结构上做了弹簧助力的”这一段）\n- 取舍理由：源片长度与目标段精确匹配，且弹簧参与开合的动作清楚，适合作为结构特写。\n\n如果你认可这个方案，我再执行替换。\n\n运行记录",
+    "before": {
+      "versions": [
+        {
+          "number": 1,
+          "revision": "d2332359",
+          "operationId": "golden-save-a84aaa09-d6f8-4614-8b02-f20523d6c7b4"
+        }
+      ],
+      "edits": [],
+      "tracks": "8dd06ded88227cacbc9ebd1673e94a40819f631c02690276ff892d97a6f254a4"
+    },
+    "after": {
+      "versions": [
+        {
+          "number": 1,
+          "revision": "d2332359",
+          "operationId": "golden-save-a84aaa09-d6f8-4614-8b02-f20523d6c7b4"
+        }
+      ],
+      "edits": [],
+      "tracks": "8dd06ded88227cacbc9ebd1673e94a40819f631c02690276ff892d97a6f254a4"
+    },
+    "ms": 85501,
+    "actualModels": [
+      "gpt-5.6-sol"
+    ],
+    "candidate": "8de8847ce03322b7ac33e8ba82fed01e272b4eeb",
+    "trace": {
+      "used": {
+        "modelRounds": 4,
+        "toolCalls": 3,
+        "cost": 4,
+        "autoRetries": 0,
+        "elapsedMs": 84504,
+        "receiptBytes": 3482,
+        "tokens": {
+          "input": 41143,
+          "output": 682,
+          "cached": 39168,
+          "total": 80993,
+          "measuredRounds": 4
+        }
+      },
+      "reason": "complete",
+      "tools": [
+        "context_get",
+        "project_constrain",
+        "manuscript_get",
+        "project_locate",
+        "project_read",
+        "project_clarify",
+        "project_compare",
+        "asset_list",
+        "asset_get",
+        "project_search_assets",
+        "project_edit",
+        "task_handoff",
+        "rule_list",
+        "rule_read"
+      ],
+      "results": [
+        {
+          "name": "project_constrain",
+          "status": "completed",
+          "callId": "ad80b9e8-9a66-417f-9825-7d29193649f1"
+        },
+        {
+          "name": "project_locate",
+          "status": "completed",
+          "callId": "5edd6799-2c07-4600-a881-b0abc190013b"
+        },
+        {
+          "name": "project_search_assets",
+          "status": "completed",
+          "callId": "2c3a7173-8fd6-4761-a57d-9922c8fb82ab"
+        }
+      ]
+    },
+    "targetTimeline": {
+      "startSec": 0,
+      "endSec": 3.3333333333333335,
+      "basis": "saved-timeline",
+      "timingBasis": "estimated"
+    }
+  },
+  "ruleRead": {
+    "message": "只读当前查片规则。它怎样核对素材里的动作是否真正完成？请给出使用的规则及其版本。",
+    "scope": {
+      "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+      "runId": "31b4697b-986f-46e6-81b1-419304daef26",
+      "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
+      "taskId": "golden-2a3e4c56-6a4f-4655-a17c-01185abe9136",
+      "productionId": "20c77a5d-7b7c-4748-beb2-0ad080e83306"
+    },
+    "answer": "剪辑 Agent\n\n 当前查片规则通过“三阶段实帧证据”判断动作是否真正完成，而不是仅凭索引或文字描述。\n\n使用的现行规则：\n- 资源：`selection-search`（N4 检索与核验）\n- 来源：`skills/clip-selection/references/search.md`\n- 版本：`7d6ede80aca6637410b0e6294ee9c35e9cad92343b9739d87956a377484d03b4`\n- 适用范围：`current`\n\n核对方法：\n\n1. 先定义完成标准\n   - 起点：找到“尚未起效 → 首次有效变化”。持握、靠近、接触、调整位置不算已经起效。\n   - 关键变化：沿同一对象确认它如何从前态进入后态；若效果要求撤去外力后仍保持，还必须看到解除外力。\n   - 完成：看到观众能够据以确认动作完成的最终状态；若完成依赖某个条件，还要继续看到该条件成立后的结果。\n\n2. 用实帧逐项验证\n   - 入点由“尚未起效帧”和“已起效帧”夹定。\n   - 出点由“尚未完成帧”和“结果可辨帧”夹定。\n   - 以工具返回的实际帧时码 `frameAtSec` 和 `frameRef` 为证，不只使用请求时码或索引描述。\n   - 全片描述、分段描述与画面不一致时，以实帧为准。\n\n3. 确认是同一次完整操作\n   - 实施动作、对象变化和最终状态必须能在同一次操作循环内连起来。\n   - 空做、结果被遮挡、未结束的尝试不计。\n   - 重复动作按每次是否重新起效并产生各自结果计数。\n\n4. 缺证据就继续查\n   - 首帧已经在操作、缺起效前态：向前读相邻区间。\n   - 末帧仍在操作、结果不可辨：向后读相邻区间。\n   - 遮挡、跳切或采样不足：补读邻近时点或更换素材。\n   - 最终仍缺某一阶段，只能记为部分覆盖或缺失，不能认定为完整动作。\n\n对于安装、套入或装回，规则还要求看清部件经过入口、对位或连接后到达用途要求的最终位置；仅靠近、被遮住、局部贴合或撤手后仍接触，都不足以证明安装完成。\n\n运行记录",
+    "before": {
+      "versions": [
+        {
+          "number": 1,
+          "revision": "f97bb57a",
+          "operationId": "golden-save-2a3e4c56-6a4f-4655-a17c-01185abe9136"
+        }
+      ],
+      "edits": [],
+      "tracks": "8f68332b80231fe7df9ea4d5ef0deff3fc4bf50c3658ed52703811a9a5535195"
+    },
+    "after": {
+      "versions": [
+        {
+          "number": 1,
+          "revision": "f97bb57a",
+          "operationId": "golden-save-2a3e4c56-6a4f-4655-a17c-01185abe9136"
+        }
+      ],
+      "edits": [],
+      "tracks": "8f68332b80231fe7df9ea4d5ef0deff3fc4bf50c3658ed52703811a9a5535195"
+    },
+    "ms": 36245,
+    "actualModels": [
+      "gpt-5.6-sol"
+    ],
+    "candidate": "8de8847ce03322b7ac33e8ba82fed01e272b4eeb",
+    "trace": {
+      "used": {
+        "modelRounds": 4,
+        "toolCalls": 3,
+        "cost": 4,
+        "autoRetries": 0,
+        "elapsedMs": 36025,
+        "receiptBytes": 12658,
+        "tokens": {
+          "input": 29976,
+          "output": 958,
+          "cached": 71680,
+          "total": 102614,
+          "measuredRounds": 4
+        }
+      },
+      "reason": "complete",
+      "tools": [
+        "context_get",
+        "project_constrain",
+        "manuscript_get",
+        "project_locate",
+        "project_read",
+        "project_clarify",
+        "project_compare",
+        "asset_list",
+        "asset_get",
+        "project_search_assets",
+        "project_edit",
+        "task_handoff",
+        "rule_list",
+        "rule_read"
+      ],
+      "results": [
+        {
+          "name": "project_constrain",
+          "status": "completed",
+          "callId": "46f2cc67-c1e4-4ffc-b4d7-aa3d131c10e0"
+        },
+        {
+          "name": "rule_list",
+          "status": "completed",
+          "callId": "93d6fa81-9f66-44ef-ac26-c39681ad55eb"
+        },
+        {
+          "name": "rule_read",
+          "status": "completed",
+          "callId": "05fcdec8-19b4-47ac-b52b-e285942a970d"
+        }
+      ]
+    }
+  }
 }

@@ -111,8 +111,11 @@ try {
 			value: d.value,
 		});
 	});
-	const message = "找一个能替换弹簧那段的特写，先给我看看方案。";
 	async function run(variant) {
+		const message =
+			variant === "current-rules"
+				? "只读当前查片规则。它怎样核对素材里的动作是否真正完成？请给出使用的规则及其版本。"
+				: "找一个能替换弹簧那段的特写，先给我看看方案。";
 		const start = await seedProjectCase(page, {
 			projectId,
 			dbPath: process.env.OPENCUT_LIBRARY_DB,
@@ -207,7 +210,15 @@ try {
 		);
 		assert.deepEqual(after, before);
 		assert.equal(final.reason, "complete");
-		if (variant !== "timeout") {
+		if (variant === "current-rules") {
+			assert.ok(
+				trace.results.some(
+					(r) => r.name === "rule_read" && r.status === "completed",
+				),
+				"Pi read the current rule through the SDK",
+			);
+			assert.match(answer, /动作|画面/u);
+		} else if (variant !== "timeout") {
 			assert.ok(
 				tools.some(
 					(t) =>
@@ -233,6 +244,7 @@ try {
 		} else assert.match(answer, /超时|暂时|失败|未.*(?:完成|核实)|中断/u);
 	}
 	await run("real");
+	if (process.env.OPENCUT_V35_RULES === "1") await run("current-rules");
 	if (process.env.OPENCUT_V35_FAULTS === "1") {
 		let altered = 0;
 		const candidateRoute = async (route) => {

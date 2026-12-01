@@ -60,7 +60,7 @@ export function projectTools(execute: PiBusinessTool["execute"]): PiBusinessTool
 				stepId: id, request: Type.String({ minLength: 1, maxLength: 22000 }), projectId: optId, taskId: optId,
 				checkpointId: optId, questionId: Type.Optional(Type.String({minLength:1,maxLength:8000})), dependsOnStepId: optId, dependency: Type.Optional(literals(["ordered", "delivery"])),
 				includeReference: Type.Optional(Type.Boolean({description:"后续同时查原版及新交付时设为 true。"})), sourceDeliveryCallId: optId, noMatchCallId: optId, terms: Type.Optional(Type.Array(id, { maxItems: 8 })),
-				capability: Type.Optional(literals(["asset_query", "asset_delete", "project_rename", "project_delete", "script_adjust", "fallback"])) }),
+				capability: Type.Optional(literals(["asset_query", "asset_delete", "project_rename", "project_delete"])) }),
 		...projectRuleTools(),
 	];
 }
