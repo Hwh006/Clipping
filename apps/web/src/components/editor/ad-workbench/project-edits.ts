@@ -127,6 +127,10 @@ async function prepare(input: Input, baseline: SavedSemanticVersion, ref: Projec
 
 async function editProject(input: Input): Promise<PiWorkbenchReply> {
 	const { args, projectId, chatId, runId, message, signal, editor } = input;
+	if (args.sourceRef !== undefined && args.action !== "reference")
+		throw new Error("sourceRef 用于从已保存的历史版恢复画面，请使用 action=reference。copy 只修改采用稿文字；replace 从素材库重新查证。");
+	if (args.selectionRef !== undefined && args.action !== "replace")
+		throw new Error("selectionRef 仅绑定 project_search_assets 的选片回执。历史版画面使用 reference 和 sourceRef，比较回执填在 conditionRef。");
 	const taskId = input.taskId ?? (isProjectObjectRef(args.targetRef) ? args.targetRef.taskId : undefined);
 	signal.throwIfAborted();
 	if (!projectId || !taskId || !chatId || !runId || !message.trim()) throw new Error("请先确定请求所属工程、任务和会话。");
