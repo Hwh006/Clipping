@@ -1,0 +1,82 @@
+import { expect, test } from "bun:test";
+import { buildDefaultScene } from "@/timeline/scenes";
+import type { SegmentSelection } from "../../../../../../rust/ad-script/semantic-cut";
+import { compareProjectPictures, matchesProjectRef, matchesSegmentClues, projectVersionRef } from "../../../../../../rust/ad-script/project-facts";
+import { pictureExecution } from "./project-evidence";
+import type { SavedSemanticVersion, SemanticRun } from "./semantic-ledger";
+
+function selection(segmentId: string, term: string, criteriaRevision = 1): SegmentSelection {
+	const source = { skuId: "sk", assetId: term, clipId: term, sourceFingerprint: term, publishedRunId: "published", sourceName: term, sourceIn: 2, sourceOut: 3 };
+	return { projectId: "p", taskId: "t", criteriaRevision, segmentId, copyRevision: 1,
+		pictures: [{ id: segmentId + "-p", source, description: term, reason: "记录理由", targetIds: ["target"], evidence: [] }],
+		coverage: [{ status: "covered", targetId: "target", pictureIds: [segmentId + "-p"] }],
+		searches: [{ queryId: "query-" + term, targetId: "target", publishRevision: "pub", terms: [term],
+			candidates: [{assetId: source.assetId, publishedRunId: source.publishedRunId, ranges: [{ rangeId: source.clipId }] }] }] };
+}
+function version(number: number, terms = ["红色", "挂回"]): SavedSemanticVersion {
+	const scene = buildDefaultScene({name: "V" + number, isMain: false});
+	const segments = terms.map((term, i) => {
+		const id = "seg-" + i, text = i ? "收起来" : "抬一下", timeline = { startSec: i, endSec: i + 1, basis: "estimated" as const };
+		const chosen = selection(id, term);
+		return { id, text, range: { start: 3 * i, end: 3 * i + 3 }, meaning: i ? "方便收纳" : "省力地抬起", criteriaRevision: 1,
+			targets: [{ id: "target", level: "must" as const, description: term, tags: [] }], subtitles: [], timeline,
+			selection: chosen, pictures: [{ pictureId: chosen.pictures[0].id, timeline }] };
+	});
+	return { format: "semantic-cut-v1", number, operationId: "op-" + number, sceneId: scene.id, revision: "r" + number, createdAt: 1,
+		snapshot: { scene, settings: {} as SavedSemanticVersion["snapshot"]["settings"] },
+		arrangement: { format: "semantic-cut-v1", projectId: "p", taskId: "t", revision: number,
+			copy: { text: "抬一下收起来", skuId: "sk", revision: 1, source: "user", retain: [] }, segments },
+		segmentElements: segments.map(s => ({ segmentId: s.id, subtitles: [], pictures: s.pictures.map(p => ({
+			...p, elementId: "el-" + s.id, source: s.selection.pictures[0].source })) })) };
+}
+
+test("项目引用绑定归属、版号、时码修订和段，不受自然语言写法限制", () => {
+	const v = version(1), ref = projectVersionRef(v, "seg-0"), segment = v.arrangement.segments[0];
+	expect(matchesProjectRef(v, ref)).toBe(true);
+	for (const patch of [{ projectId: "other" }, { taskId: "other" }, { revision: "changed" }, { version: 9 }, { segmentId: "missing" }])
+		expect(matchesProjectRef(v, { ...ref, ...patch })).toBe(false);
+	expect(matchesSegmentClues(segment, 1, { query: "省力" })).toBe(true);
+	expect(matchesSegmentClues(segment, 1, { atSec: 1 })).toBe(false);
+	expect(matchesSegmentClues(segment, 1, { ordinal: 2 })).toBe(false);
+});
+
+test("比较实际入轨源区间和位置，已换元素名称不影响画面，对齐缺失的段不能触发条件写入", () => {
+	const a = version(1), b = version(2, ["蓝色", "挂回"]);
+	b.segmentElements[1].pictures[0].elementId = "reallocated";
+	expect(compareProjectPictures(a,b)).toMatchObject({ complete: true, changedSegmentIds: ["seg-0"], unknownSegmentIds: [] });
+	b.segmentElements[1].pictures[0].timeline.startSec += 0.2;
+	expect(compareProjectPictures(a,b).changedSegmentIds).toEqual(["seg-0","seg-1"]);
+	b.segmentElements.pop();
+	expect(compareProjectPictures(a,b)).toMatchObject({ complete: false, unknownSegmentIds: ["seg-1"] });
+	b.arrangement.copy.revision++;
+	expect(compareProjectPictures(a,b).unknownSegmentIds).toEqual(["seg-0","seg-1"]);
+});
+
+test("调整合并保留旧搜索时从本次运行取新画面的查询，继承画面沿原始发布查证", async () => {
+	const a = version(1), b = version(2, ["蓝色", "挂回"]);
+	const selection = b.arrangement.segments[0].selection;
+	b.edit = { baselineVersion: 1, baselineSceneId: a.sceneId, baselineRevision: a.revision, instruction: "调整",
+		target: { segmentId: "seg-0", elementId: "el-seg-0" }, request: { kind: "replace", target: {}, preview: false } };
+	b.arrangement.segments[0].selection = { ...selection, searches: a.arrangement.segments[0].selection.searches };
+	const run = { operationId: "op-2", selectionTraces: { "seg-0": {selection} } } as unknown as SemanticRun;
+	const sources = { run: async (v: SavedSemanticVersion) => v === b ? run : undefined,
+		version: async () => a, edits: async () => [] };
+	const read = (index: number) => pictureExecution(b, "seg-" + index, b.segmentElements[index].pictures[0], "searches", undefined, sources);
+	expect(await read(0)).toContainEqual(expect.objectContaining({ origin: expect.objectContaining({ operationId: "op-2" }),
+		record: expect.objectContaining({ terms: ["蓝色"] }) }));
+	expect(await read(1)).toContainEqual(expect.objectContaining({ origin: expect.objectContaining({ operationId: "op-1" }),
+		record: expect.objectContaining({ terms: ["挂回"] }) }));
+	delete run.selectionTraces;
+	expect(await read(0)).toContainEqual(expect.objectContaining({ missing: "searches" }));
+});
+
+test("引用历史画面只归因于原选片，不把历史版的查证当成本次搜索", async () => {
+	const a = version(1), b = version(3);
+	b.edit = { baselineVersion: 2, baselineSceneId: "other", baselineRevision: "r2", instruction: "用旧版开头",
+		target: { segmentId: "seg-0", elementId: "el-seg-0" }, sourceElementId: "el-seg-0",
+		request: { kind: "reference", source: {}, target: {}, sourceVersion: 1, preview: false } };
+	const rows = await pictureExecution(b, "seg-0", b.segmentElements[0].pictures[0], "searches", undefined,
+		{ run: async () => undefined, version: async key => key.number === 1 ? a : undefined, edits: async () => [] });
+	expect(rows).toContainEqual(expect.objectContaining({ origin: expect.objectContaining({ ref: projectVersionRef(a, "seg-0") }),
+		record: expect.objectContaining({ queryId: "query-红色" }) }));
+});
