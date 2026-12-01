@@ -20,6 +20,7 @@ import { shotSelections } from "./shot-selections.mjs";
 import { preprocessingSkill, legacySelectionPrompt, clipSelectionSkill, activateDialogueSkill } from "../../skills/registry.mjs";
 import { semanticSource, selectSemanticSegment } from "../../rust/ad-script/semantic-selection.mjs";
 import { aiRouteForRequest, deepseekCredential, resolveRunProfile } from "../ad-runtime/ai-settings.mjs";
+import { appendModelLog } from "../ad-runtime/model-log.mjs";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
 const toolkit = resolve(
@@ -196,6 +197,9 @@ async function openLibrary() {
 	const media = createMediaService(catalog, {
 		preprocessingSkill, resolveRunProfile, legacySelectionSkill: legacySelectionPrompt, outputKind: "clip_index",
 		resolveDeepSeekKey: async (reference) => (await deepseekCredential(reference)).key,
+		onModelEvent: ({ assetId, runId }, event) => appendModelLog({
+			projectId: assetId, runId, taskId: assetId, node: "N1 素材解析",
+		}, event),
 	});
 	const library = { id, path: join(home, "media") };
 	const { db } = catalog;
