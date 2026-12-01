@@ -1,3 +1,4 @@
+import { samePiContext } from "./pi-workbench-contract";
 import { aiRequestHeaders } from "./ai-settings-client";
 import type {
 	PiWorkbenchCommand,
@@ -22,7 +23,7 @@ export async function runPiWorkbench({
 	const configuration = await fetch(endpoint, { cache: "no-store", signal });
 	if (!configuration.ok) return;
 	const state = await configuration.json();
-	const enabled = input.kind === "production" ? state.productionEnabled ?? state.enabled : state.enabled;
+	const enabled = input.kind === "project" ? state.projectEnabled : input.kind === "production" ? state.productionEnabled ?? state.enabled : state.enabled;
 	if (!enabled && !input.resuming) return;
 	const request = { method: "POST", headers: await aiRequestHeaders(signal), body: JSON.stringify(input), signal };
 	let response = await fetch(endpoint, request);
@@ -63,7 +64,7 @@ export async function runPiWorkbench({
 				buffer = buffer.slice(end + 1);
 				if (frame.type === "done") return frame;
 				if (frame.type === "error") throw new Error(frame.message);
-				if (JSON.stringify(frame.context) !== JSON.stringify(input.context))
+				if (!samePiContext(frame.context, input.context))
 					throw new Error("Pi 命令与当前工作台任务不符。");
 				signal.throwIfAborted();
 				const reply = await execute(frame).catch((error: unknown): PiWorkbenchReply => ({

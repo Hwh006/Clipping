@@ -45,7 +45,7 @@ export async function runPiProduction<T>({
 	readContext,
 	onQueued,
 }: {
-	context: PiWorkbenchRequest["context"];
+	context: PiWorkbenchRequest["context"] & { projectId: string };
 	initialStage: Stage;
 	resuming: boolean;
 	message: string;

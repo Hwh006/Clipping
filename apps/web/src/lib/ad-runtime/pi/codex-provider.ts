@@ -126,6 +126,12 @@ export async function createCodexPiModel({ route, invoke = runModel, requireActi
 					try {
 						answer = readReply(await invoke({
 							route, signal, images, systemPrompt, outputSchema, trace,
+								onTokens: ({ input, output, cached }) => {
+									initial.usage.input = Math.max(0, input - cached);
+									initial.usage.output = output;
+									initial.usage.cacheRead = cached;
+									initial.usage.totalTokens = input + output;
+								},
 							prompt: JSON.stringify({ history, active_tools: activeTools }),
 						}), toolNames);
 					} catch (error) {

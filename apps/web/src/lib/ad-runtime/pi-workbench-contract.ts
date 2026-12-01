@@ -4,7 +4,7 @@ export const piProductionTimeoutMs = 30 * 60 * 1000;
 
 const id = z.string().min(1).max(250);
 export const piContextSchema = z.strictObject({
-	projectId: id,
+	projectId: id.optional(),
 	conversationId: id,
 	productionId: id.optional(),
 	taskId: id.optional(),
@@ -14,13 +14,19 @@ export const piContextSchema = z.strictObject({
 });
 
 export const piRequestSchema = z.strictObject({
-	kind: z.enum(["query", "production", "adjustment"]),
+	kind: z.enum(["query", "production", "adjustment", "project"]),
 	resuming: z.boolean().optional(),
 	message: z.string().min(1).max(22_000),
 	initialStage: z.enum(["manuscript", "analysis", "selection", "assembly", "generate", "adopt", "analyze", "search", "write", "decision", "save", "verify"]).optional(),
 
+	turn: z.strictObject({
+		history: z.array(z.strictObject({ role: z.enum(["user", "assistant"]), text: z.string().max(6000) })).max(30).optional(),
+		scope: z.string().max(16000).optional(),
+		references: z.array(z.unknown()).max(64).optional(),
+		constraints: z.array(z.string().max(1000)).max(16).optional(),
+	}).optional(),
 	context: piContextSchema,
-});
+}).refine((request) => request.kind === "project" || Boolean(request.context.projectId), "已有流程需要绑定工程。");
 
 export const piReplySchema = z.strictObject({
 	token: z.uuid(),
@@ -48,3 +54,7 @@ export type PiWorkbenchFrame =
 	| PiWorkbenchCommand
 	| { type: "done"; text: string; reason: string; calls: number; trace?: { events: unknown[]; used: unknown; error?: string; reason: string } }
 	| { type: "error"; message: string };
+
+export function samePiContext(a: PiWorkbenchContext, b: PiWorkbenchContext) {
+	return (Object.keys(piContextSchema.shape) as (keyof PiWorkbenchContext)[]).every((key) => a[key] === b[key]);
+}

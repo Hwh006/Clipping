@@ -93,7 +93,8 @@ export type PiRunResult = {
 	provider: string;
 	model: string;
 	sdkVersion: string;
-	used: { modelRounds: number; toolCalls: number; cost: number; autoRetries: number };
+	used: { modelRounds: number; toolCalls: number; cost: number; autoRetries: number; elapsedMs: number; receiptBytes: number;
+		tokens: { input: number; output: number; cached: number; total: number; measuredRounds: number } | null };
 	receipts: Array<CallIdentity & { receipt: Omit<PiReceipt, "images"> }>;
 };
 
@@ -182,7 +183,8 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 	const seenProgress = new Set<string>();
 	let invalidReply: string | undefined;
 	let text = "";
-	const used = { modelRounds: 0, toolCalls: 0, cost: 0, autoRetries: 0 };
+	const started = performance.now();
+	const used: PiRunResult["used"] = { modelRounds: 0, toolCalls: 0, cost: 0, autoRetries: 0, elapsedMs: 0, receiptBytes: 0, tokens: null };
 	const receipts: PiRunResult["receipts"] = [];
 	const activeNames = () => tools.filter((tool) => tool.stages.includes(stage)).map((tool) => tool.name);
 	const emit = (event: PiRunEvent) => input.onEvent?.(event);
@@ -230,7 +232,9 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 				emit({ type: "tool_started", ...call, args });
 				signal.throwIfAborted();
 				const { images, ...receipt } = await tool.execute({ ...call, args, signal });
-				const content = [{ type: "text" as const, text: JSON.stringify(receipt) }, ...(images ?? [])];
+				const receiptText = JSON.stringify(receipt);
+				const content = [{ type: "text" as const, text: receiptText }, ...(images ?? [])];
+				used.receiptBytes += Buffer.byteLength(receiptText);
 				receipts.push({ ...call, receipt });
 				if (receipt.progressKey !== undefined) {
 					if (!seenProgress.has(receipt.progressKey)) progress++;
@@ -310,6 +314,14 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 		unsubscribe = session.subscribe((event) => {
 			if (event.type === "message_end" && event.message.role === "assistant") {
 				const answer = event.message;
+				if (answer.usage?.totalTokens > 0) {
+					const tokens = used.tokens ??= { input: 0, output: 0, cached: 0, total: 0, measuredRounds: 0 };
+					tokens.input += answer.usage.input;
+					tokens.output += answer.usage.output;
+					tokens.cached += answer.usage.cacheRead;
+					tokens.total += answer.usage.totalTokens;
+					tokens.measuredRounds++;
+				}
 				invalidReply = answer.errorMessage?.includes("[PI_INVALID_REPLY]") ? answer.errorMessage : undefined;
 				emit({ type: "model_reply", stage, round: used.modelRounds, category: invalidReply ? "invalid-provider-reply" : answer.stopReason,
 					...(invalidReply && { detail: invalidReply }) });
@@ -366,5 +378,6 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 			emit({ type: "session_disposed" });
 		}
 	}
+	used.elapsedMs = Math.round(performance.now() - started);
 	return { reason, stage, text, error, provider: input.model.provider, model: input.model.id, sdkVersion: VERSION, used, receipts };
 }

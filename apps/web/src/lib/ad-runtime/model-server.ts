@@ -70,6 +70,8 @@ function decodeImages(images: ModelImage[]) {
 		return { bytes, ext: jpeg ? "jpg" : "png" };
 	});
 }
+type TokenReporter = (counts: { input: number; output: number; cached: number }) => void;
+
 export async function runModel({
 	prompt,
 	systemPrompt,
@@ -78,6 +80,7 @@ export async function runModel({
 	images = [],
 	route,
 	trace,
+	onTokens,
 }: {
 	prompt: string;
 	systemPrompt?: string;
@@ -86,11 +89,12 @@ export async function runModel({
 	images?: ModelImage[];
 	route?: AiRoute;
 	trace?: ModelTrace;
+	onTokens?: TokenReporter;
 }) {
 	const cliPrompt = systemPrompt ? systemPrompt + "\n\n" + prompt : prompt;
 	if (route) {
 		if (route.provider === "codex")
-			return runCodex({ prompt: cliPrompt, signal, outputSchema, images, trace });
+			return runCodex({ prompt: cliPrompt, signal, outputSchema, images, trace, onTokens });
 		const settings = localAiSettings();
 		const { key } = await settings.deepseekCredential(route.credentialRef);
 		if (!key) throw new Error("请在全局设置中添加 DeepSeek 密钥。");
@@ -108,7 +112,7 @@ export async function runModel({
 	try {
 		return provider === "chat"
 			? await runChat({ prompt, systemPrompt, signal, outputSchema, images, trace })
-			: await runCodex({ prompt: cliPrompt, signal, outputSchema, images, trace });
+			: await runCodex({ prompt: cliPrompt, signal, outputSchema, images, trace, onTokens });
 	} catch (error) {
 		// Codex 未登录或额度用尽时，只要配了兼容端点就自动接过去，不打断工作台。
 		// 用户主动取消的情况不重试，否则会白跑一次请求。
@@ -260,6 +264,7 @@ async function runChat({
 	}
 }
 async function runCodex({
+	onTokens,
 	prompt,
 	signal,
 	outputSchema,
@@ -271,6 +276,7 @@ async function runCodex({
 	outputSchema: object;
 	images?: ModelImage[];
 	trace?: ModelTrace;
+	onTokens?: TokenReporter;
 }) {
 	const dir = await mkdtemp(join(tmpdir(), "opencut-storyboard-"));
 	try {
@@ -300,7 +306,7 @@ async function runCodex({
 		])
 			args.push("--disable", feature);
 		args.push("--model", codexModel);
-		if (trace) args.push("--json", "-c", 'model_reasoning_summary="concise"');
+		if (trace || onTokens) args.push("--json", "-c", 'model_reasoning_summary="concise"');
 		for (const [i, image] of decodeImages(images).entries()) {
 			const path = join(dir, "frame-" + i + "." + image.ext);
 			await writeFile(path, image.bytes);
@@ -315,15 +321,18 @@ async function runCodex({
 			await new Promise<void>((resolve, reject) => {
 				const proc = spawn("codex", args, {
 					cwd: dir,
-					stdio: ["pipe", emit ? "pipe" : "ignore", "ignore"],
+					stdio: ["pipe", emit || onTokens ? "pipe" : "ignore", "ignore"],
 					signal: deadline,
 					env: codexEnv(),
 				});
-				if (emit && proc.stdout) {
+				if ((emit || onTokens) && proc.stdout) {
 					const snapshots = new Map<string, string>();
 					createInterface({ input: proc.stdout }).on("line", (line) => {
 						try {
-							const { type, item } = JSON.parse(line);
+							const { type, item, usage } = JSON.parse(line);
+							if (type === "turn.completed" && Number.isSafeInteger(usage?.input_tokens) && Number.isSafeInteger(usage.output_tokens))
+								onTokens?.({ input: usage.input_tokens, output: usage.output_tokens, cached: usage.cached_input_tokens ?? 0 });
+							if (!emit) return;
 							if (!["item.updated", "item.completed"].includes(type) || typeof item?.text !== "string" || !item.text.trim() || typeof item.id !== "string") return;
 							if (item.type !== "reasoning" && item.type !== "agent_message") return;
 							const partial = item.type === "agent_message" && type === "item.updated";
