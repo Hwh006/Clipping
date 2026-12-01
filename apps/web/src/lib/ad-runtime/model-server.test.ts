@@ -187,3 +187,23 @@ printf '%s\\n' '{"rows":[]}' > "$output"
 		await rm(dir, { recursive: true, force: true });
 	}
 });
+
+test("Codex recovers a missing output file only after a completed streamed turn", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "opencut-model-final-"));
+	const message = JSON.stringify({ type: "item.completed", item: { id: "o", type: "agent_message", text: '{"rows":[]}' } });
+	const request = {
+		route: { provider: "codex", mediaModel: "fixture", revision: "fixture", legacyMedia: false } as const,
+		signal: AbortSignal.timeout(4000), prompt: "fixture", outputSchema: schema, onTokens: () => {},
+	};
+	try {
+		process.env.PATH = dir + ":" + original.PATH;
+		for (const state of ["turn.completed", "turn.failed", "turn.started"]) {
+			await writeFile(join(dir, "codex"), "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '" + message + "' '" + JSON.stringify({ type: state }) + "'\n", {mode: 0o700});
+			const result = runModel(request);
+			if (state === "turn.completed") expect(await result).toEqual({rows: []});
+			else await expect(result).rejects.toThrow();
+		}
+	} finally {
+		await rm(dir, {recursive: true, force: true});
+	}
+});

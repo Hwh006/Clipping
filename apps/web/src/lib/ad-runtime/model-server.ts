@@ -317,6 +317,7 @@ async function runCodex({
 		deadline.throwIfAborted();
 		const emit = beginModelTrace(trace, "codex", codexModel, () => ({ prompt, outputSchema, attachments: attachmentMetadata(images) }));
 		let streamedOutput = "";
+		const turn: { state: "pending" | "completed" | "failed" } = { state: "pending" };
 		try {
 			await new Promise<void>((resolve, reject) => {
 				const proc = spawn("codex", args, {
@@ -330,17 +331,18 @@ async function runCodex({
 					createInterface({ input: proc.stdout }).on("line", (line) => {
 						try {
 							const { type, item, usage } = JSON.parse(line);
+							if (type === "turn.completed") turn.state = "completed";
+							if (type === "turn.failed") turn.state = "failed";
 							if (type === "turn.completed" && Number.isSafeInteger(usage?.input_tokens) && Number.isSafeInteger(usage.output_tokens))
 								onTokens?.({ input: usage.input_tokens, output: usage.output_tokens, cached: usage.cached_input_tokens ?? 0 });
-							if (!emit) return;
 							if (!["item.updated", "item.completed"].includes(type) || typeof item?.text !== "string" || !item.text.trim() || typeof item.id !== "string") return;
 							if (item.type !== "reasoning" && item.type !== "agent_message") return;
 							const partial = item.type === "agent_message" && type === "item.updated";
 							const key = partial ? item.id + ":partial" : item.id;
 							if (snapshots.get(key) === item.text) return;
 							snapshots.set(key, item.text);
-							if (item.type === "agent_message" && !partial) streamedOutput = item.text;
-							emit(item.type === "reasoning" ? "reasoning" : "output", item.text, partial || undefined);
+							if (item.type === "agent_message" && type === "item.completed") streamedOutput = item.text;
+							emit?.(item.type === "reasoning" ? "reasoning" : "output", item.text, partial || undefined);
 						} catch {
 							// CLI diagnostics do not affect the structured output file.
 						}
@@ -367,11 +369,24 @@ async function runCodex({
 				proc.stdin?.on("error", () => {});
 				proc.stdin?.end(prompt);
 			});
-			const output = await readFile(out, "utf8");
+			if (turn.state === "failed") throw new Error("Codex CLI 未完成本轮请求。");
+			let output: string;
+			try {
+				output = await readFile(out, "utf8");
+			} catch (error) {
+				// A completed JSON event can recover the final message when the CLI did not create its output file.
+				if ((error as NodeJS.ErrnoException).code !== "ENOENT" || turn.state !== "completed" || !streamedOutput.trim()) throw error;
+				output = streamedOutput;
+			}
 			if (streamedOutput.trim() !== output.trim()) emit?.("output", output);
 			return JSON.parse(output);
 		} catch (error) {
-			emit?.("error", deadline.aborted ? "Codex CLI 调用已取消或超时。" : "Codex CLI 调用失败或结构化结果无效。");
+			const code = (error as NodeJS.ErrnoException)?.code;
+			const detail = deadline.aborted ? "Codex CLI 调用已取消或超时。" :
+				code === "ENOSPC" ? "本机磁盘空间不足，未取得完整的模型结果。" :
+				error instanceof SyntaxError ? "Codex CLI 的最终回执不是有效 JSON。" :
+				code === "ENOENT" ? "未收到 Codex CLI 的最终输出文件。" : "Codex CLI 进程未成功结束。";
+			emit?.("error", detail);
 			throw error;
 		}
 	} finally {
