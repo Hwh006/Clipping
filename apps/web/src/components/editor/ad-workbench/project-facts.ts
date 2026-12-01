@@ -115,12 +115,16 @@ async function locate(opts: Options, paging: Page) {
 		const owner = scene.tracks.main.adSemanticGeneration?.taskId ?? opts.cards?.find(c => c.sceneId === scene.id)?.taskId;
 		if (requested && owner !== requested) return absent("当前工作场景与指定任务无可复核关联。");
 		const { shots, revision } = describeScene({ scene, assets: editor.media.getAssets() });
+		const clues = queryClues(args);
+		if (!clues) return invalid("工作轨查询时码无效。");
+		const { atSec } = clues;
 		const rows = shots.flatMap(({ id, segments, gap, gapReason, subtitles, start, duration }) => [
 			...segments.map(({ sourceUrl: _url, ...el }) => ({ type: "picture", segmentId: id, ...el })),
 			...(subtitles ?? []).map(el => ({ type: "subtitle", segmentId: id, ...el })),
 			...(gap ? [{ type: "gap", segmentId: id, start, duration, gapReason }] : []),
 		]);
-		return success(page(rows, paging, { kind, basis: "live-editor", projectId, taskId: owner, sceneId: scene.id, revision }));
+		const visible = atSec === undefined ? rows : rows.filter(el => el.start <= atSec && atSec < el.start + el.duration);
+		return success(page(visible, paging, { kind, basis: "live-editor", projectId, taskId: owner, sceneId: scene.id, revision }));
 	}
 	const tasks = requested ? [requested] : await listTaskIds(projectId);
 	if (kind === "tasks") {
@@ -170,7 +174,10 @@ async function locate(opts: Options, paging: Page) {
 	if (!selected.length) return absent("未找到指定的保存版。可查询尚未发布的 runs。", scope);
 	const v = await load(scope, selected[0]);
 	if (!v) return absent("该版本缺少可核实的工程记录。");
-	return success(page(segmentRows(v.arrangement.segments, args, s => projectVersionRef(v, s.id)), paging, { kind, selector, ref: projectVersionRef(v) }));
+	const rows = segmentRows(v.arrangement.segments, args, s => projectVersionRef(v, s.id));
+	const value = page(rows, paging, { kind, selector, ref: projectVersionRef(v) });
+	if (!rows.length && args.query) return absent("未匹配此线索，可省略 query 查阅段落原文与段意后判断。", value);
+	return success(value);
 }
 
 async function readWorking(opts: Options, paging: Page, raw: Record<string, unknown>) {
