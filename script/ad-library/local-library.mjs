@@ -457,6 +457,7 @@ async function openLibrary() {
 					// Only unaffected targets may keep prior search eligibility. Frames still pass the normal publication checks.
 					prior = { ...receipt, criteriaRevision: segment.criteriaRevision, placementBaseline: undefined,
 						searches: receipt.searches?.filter(q => q.targetId !== clue.targetId),
+						frameReads: receipt.frameReads?.filter(r => r.targetId !== clue.targetId),
 						resume: receipt.resume?.filter(r => r.targetId !== clue.targetId),
 						coverage: receipt.coverage.filter(c => c.targetId !== clue.targetId),
 						pictures: receipt.pictures.map(p => ({...p, targetIds: p.targetIds.filter(id => id !== clue.targetId),
@@ -464,7 +465,7 @@ async function openLibrary() {
 				}
 			}
 			const run = (decide, activeSignal = signal) => selectSemanticSegment({
-				scope: { projectId, taskId, copyRevision, ...(orchestration && { protocol: "v3.3", skuId: scope.skuId, mode, storyboardVersion: orchestration.storyboardVersion }) }, segment, manuscript, contextSegments, window, replaceSource, usedSources, repair, signal: activeSignal, skill,
+				scope: { projectId, taskId, copyRevision, ...(orchestration && { protocol: "v3.3", directClip: true, skuId: scope.skuId, mode, storyboardVersion: orchestration.storyboardVersion }) }, segment, manuscript, contextSegments, window, replaceSource, usedSources, repair, signal: activeSignal, skill,
 				prior,
 				checkpoint: (receipt) => saveSemanticSelection.run(...key, inputHash, JSON.stringify(receipt)),
 				search: ({ terms, tags, signal }) => command("clip_search", { ...scope, terms, tags, rankedOnly: Boolean(orchestration) }, projectId, signal),
@@ -478,8 +479,8 @@ async function openLibrary() {
 						if (failure.code !== "ENOENT") throw failure;
 					});
 				},
-				inspect: (index, source) => {
-					if (replaceSource && source.assetId === replaceSource.assetId &&
+				inspect: (index, source, { readingFrames } = {}) => {
+					if (!readingFrames && replaceSource && source.assetId === replaceSource.assetId &&
 						Math.abs(source.sourceIn - replaceSource.sourceIn) < 1e-6 && Math.abs(source.sourceOut - replaceSource.sourceOut) < 1e-6)
 						throw Object.assign(error("请采用不同于待替换区间的画面。", 422), { code: "INVALID_SELECTION" });
 					return inspectSemanticSource(index, source, projectId);

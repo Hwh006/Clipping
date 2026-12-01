@@ -636,6 +636,86 @@ async function replay33({ catalog, steps, segment: selectedSegment = singleTarge
 	return { ...receipt, contexts, checkpoints };
 }
 
+const directScope = { ...v33Scope, directClip: true };
+const directAsset = {
+	...candidate("published"),
+	ranges: ["尚未剪入", "沿切口下剪", "蟹壳分开", "另一只螃蟹"].map((description, i) => ({
+		rangeId: `range-${i}`, sourceIn: i, sourceOut: i + 1, description, tags: [], ranking: { score: i === 1 ? 2 : 0 },
+	})),
+};
+const exactRead = (rangeId, times, direction) => ({
+	action: "get_frames", assetId: directAsset.assetId, rangeId, times,
+	...(direction ? { direction, reason: "核对同次动作的缺失阶段" } : { selectionReason: "片段描述写明沿切口下剪" }),
+});
+
+test("AC341-02 direct scoped reads need no coarse read and save the selected published hit", async () => {
+	const alternative = candidate("second-source");
+	const catalog = publication([directAsset, alternative]);
+	const reads = [];
+	const out = await replay33({ catalog, scope: directScope, steps: [
+		searchWith("下剪"), exactRead("range-1", [1.1, 1.7]),
+		cover({ ...pick(directAsset, [0, 1]), sourceIn: 1.05, sourceOut: 1.85 }),
+	], readFrames: (args) => { reads.push(args); return frameRead(args); } });
+	assert.equal(out.contexts[1].candidates.length, 2);
+	const published = out.contexts[1].candidates[0];
+	assert.equal(published.publishedRunId, directAsset.publishedRunId);
+	assert.deepEqual(published.ranges.map(({ rangeId }) => rangeId), ["range-1"]);
+	assert.deepEqual(published.ranges[0].adjacentRanges.map(({ rangeId }) => rangeId), ["range-0", "range-2"]);
+	assert.equal(reads.length, 1);
+	assert.equal(reads[0].supplement, true);
+	assert.deepEqual(reads[0].window, { fromSec: 1, toSec: 2 });
+	assert.equal(out.selection.coverage[0].status, "covered");
+	assert.deepEqual(out.checkpoints.at(-1).frameReads, [{
+		targetId: "edge", queryId: "query-1", assetId: directAsset.assetId, publishedRunId: directAsset.publishedRunId,
+		rangeId: "range-1", sourceIn: 1, sourceOut: 2, description: "沿切口下剪", selectionReason: "片段描述写明沿切口下剪",
+		requestedTimes: [1.1, 1.7], missingTimes: [],
+		frames: [{ id: 0, requestedAtSec: 1.1, frameAtSec: 1.1 }, { id: 1, requestedAtSec: 1.7, frameAtSec: 1.7 }],
+	}]);
+});
+
+test("AC341-03/05 directional reads need a same-publication neighbor and preserve reference frame roles", async () => {
+	const catalog = publication([directAsset]);
+	const reads = [];
+	const out = await replay33({ catalog, scope: directScope, steps: [
+		searchWith("下剪"), exactRead("range-0", [0.9], "before"), exactRead("range-1", [1.2, 2]),
+		exactRead("range-1", [1.2, 1.8]), exactRead("range-2", [2.2], "before"), exactRead("range-3", [3.2], "after"),
+		exactRead("range-0", [0.9], "before"), exactRead("range-2", [2.2], "after"),
+		cover({ ...pick(directAsset, [0, 1, 2, 3]), sourceIn: 1.15, sourceOut: 2.4 }),
+	], readFrames: (args) => { reads.push(args); return frameRead(args); } });
+
+	assert.deepEqual(out.trace.filter(({ tool }) => tool === "decision_validation").map(({ code }) => code),
+		["FRAME_ADJACENCY_REQUIRED", "FRAME_OUTSIDE_MATCHED_RANGE", "FRAME_ADJACENCY_REQUIRED", "FRAME_ADJACENCY_REQUIRED"]);
+	assert.deepEqual(reads.map(({ window }) => window), [{ fromSec: 1, toSec: 2 }, { fromSec: 0, toSec: 1 }, { fromSec: 2, toSec: 3 }]);
+	assert.deepEqual(out.selection.frameReads.slice(1).map(({ direction, requestedTimes, frames }) =>
+		[direction, requestedTimes, frames.map(({ frameAtSec }) => frameAtSec)]), [["before", [0.9], [0.9]], ["after", [2.2], [2.2]]]);
+	assert.deepEqual(out.selection.pictures[0].evidence.map(({ playbackRole }) => playbackRole), ["playback", "playback", "reference", "playback"]);
+	const resumed = await replay33({ catalog, scope: directScope, prior: out.checkpoints.at(-1), steps: [] });
+	assert.deepEqual(resumed.selection.frameReads, out.selection.frameReads);
+	assert.equal(resumed.contexts.length, 0);
+
+	const changed = await replay33({ catalog, scope: directScope, steps: [searchWith("下剪"), exactRead("range-1", [1.2])],
+		readFrames: () => { throw Object.assign(new Error("新发布"), { code: "QUERY_CHANGED" }); } });
+	assert.equal(changed.invalidated, true);
+	assert.equal(changed.selection.coverage[0].code, "QUERY_CHANGED");
+	assert.deepEqual(changed.selection.pictures, []);
+});
+
+test("AC341-04/05 out-of-window decoder frames are rejected and a verified gap stays off track", async () => {
+	const catalog = publication([directAsset]);
+	const missing = { action: "resolve", outcome: "missing", detail: "只看到下剪过程和遮挡，缺同一次分开结果。", pictures: [] };
+	const out = await replay33({ catalog, scope: directScope, steps: [
+		searchWith("下剪"), exactRead("range-1", [1.9]), exactRead("range-1", [1.9, 1.4]), exactRead("range-2", [2.2], "after"),
+		missing, searchWith("分开结果"), searchWith("分开结果"), missing,
+	], readFrames: (args) => frameRead(args).map((frame) => args.times.length === 1 && frame.requestedAtSec === 1.9
+		? { ...frame, frameAtSec: 2 } : frame) });
+	assert.equal(out.contexts[2].toolError.code, "FRAMES_NOT_FOUND");
+	assert.deepEqual(out.selection.frameReads[0].frames, []);
+	assert.deepEqual(out.selection.frameReads[0].missingTimes, [1.9]);
+	assert.equal(out.selection.searches.length, 2);
+	assert.deepEqual(out.selection.coverage, [{ targetId: "edge", status: "missing", detail: missing.detail }]);
+	assert.deepEqual(out.selection.pictures, []);
+});
+
 test("a mistyped candidate ID is rejected with the exact current source of the cited frames", async () => {
 	const asset = candidate("original-uuid");
 	const picture = pick(asset, [0, 1]);

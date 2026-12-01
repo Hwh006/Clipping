@@ -51,6 +51,8 @@ repair 有值时，按 reason 修正空档或字幕错位，cues 是各目标相
 
 const v33Protocol = `retainedPictures 是本段已采用的画面、位置和已关联目标。当前目标完成查询后可以提交同一原片区间并引用相应实帧，按当前目标分别说明依据和缺口。共享画面只播放一次；保持原位置或留空由工作台安排。resume.placement 有值时，语义画面已经找到，按 detail 的精确时长差值及 ranges 的先前切点重新排布。以当前 images 验证可用证据，必要时继续取帧。请保留语义覆盖，采用足够精度的原片切点，切点由你核对画面后决定。V3.3 当前契约：每个目标先按 N3 条件查片。有候选时可重查或取帧，同目标检索证据与同源帧均已取得时可直接提交。素材不合适时使用 storyboard 的 N3 规则调整可见词项并重新 clip_search，保持绑定的标签、SKU 和目标不变。必需目标提交 partial 或 missing 之前必须有实际换词查询。辅助或灵活目标可说明省略理由。当前段有缺口时保留已核对部分。生成时排除前段已经采用的整个原片。无配音采用画面合计为段估时的 1 至 2 倍，上下界允许至多 0.001 秒的取整差值。evidenceIds 可附上同源区间外实帧作为 reference，对其实际时码和播出作用分别描述。区间外参考只支持前后对照；每个采用的索引段须引用至少一张实际播放区间内的实帧。`;
 
+const directFrameProtocol = `查询回执的 ranges 为本轮命中段。get_frames 首次或换候选时传 assetId、rangeId、1–4 个段内原片时码 times、对应目标和片段描述的 selectionReason。直接读取精确时码。需要完整动作且缺前态或结果时，从已读片段的 adjacentRanges 取对应方向的 rangeId，传 direction（before 或 after）和解释缺口的 reason。宿主绑定当前发布和许可区间。按 frameAtSec 核对返回画面，resolve 只引用 activeFrameIds 内的本目标实帧。`;
+
 const sameSource = (a, b) =>
 	a.assetId === b.assetId && a.publishedRunId === b.publishedRunId;
 const samePlacement = (a, b) =>
@@ -145,20 +147,36 @@ export function semanticSource({
 	return { asset, clip, identity, rangeIds };
 }
 
-function scopedCandidates(index) {
+function matchingRanges(ranges) {
+	const hits = ranges.filter((range) => !range.ranking || range.ranking.score > 0);
+	// A whole-source summary can be the only indexed hit. Keep its ranges available for verification.
+	return hits.length ? hits : ranges;
+}
+
+function adjacentRanges(ranges, anchor) {
+	return ranges.flatMap(({ rangeId, sourceIn, sourceOut, description }) => {
+		if (rangeId === anchor.rangeId) return [];
+		const direction = sourceOut === anchor.sourceIn ? "before" : sourceIn === anchor.sourceOut ? "after" : null;
+		return direction ? [{ rangeId, sourceIn, sourceOut, description, direction }] : [];
+	});
+}
+
+function scopedCandidates(index, directClip) {
 	return (index.candidates ?? []).map(
 		({
 			assetId,
 			sourceName,
 			durationSec,
+			publishedRunId,
 			summary,
 			ranges,
 		}) => ({
 			assetId,
 			sourceName,
 			durationSec,
+			...(directClip && { publishedRunId }),
 			summary,
-			ranges: ranges.map(
+			ranges: (directClip ? matchingRanges(ranges) : ranges).map(
 				({ rangeId, sourceIn, sourceOut, description, tags, ranking }) => ({
 					rangeId,
 					sourceIn,
@@ -166,6 +184,7 @@ function scopedCandidates(index) {
 					description,
 					tags,
 					ranking,
+					...(directClip && { adjacentRanges: adjacentRanges(ranges, { rangeId, sourceIn, sourceOut }) }),
 				}),
 			),
 		}),
@@ -244,8 +263,11 @@ export async function selectSemanticSegment({
 }) {
 	// Adapt the legacy tool example without changing the skill fingerprint of resumable runs.
 	const v33 = scope.protocol === "v3.3";
+	const directClip = v33 && scope.directClip === true;
+	const frameProtocol = directClip ? protocol.replace(/^选择 get_frames .*$/m, directFrameProtocol)
+		.replace("操作画面交 covered 前", "目标要求完整动作时，交 covered 前") : protocol;
 	const instructions = skill.body.replaceAll("、`publishedRunId`", "") + "\n" +
-		(v33 ? protocol.replace(/usedSources 是[^\n]+?可继续取帧和选用。/, "").replace(/evidenceIds 填[^\n]+?留作上下文。/, "") + "\n" + v33Protocol : protocol);
+		(v33 ? frameProtocol.replace(/usedSources 是[^\n]+?可继续取帧和选用。/, "").replace(/evidenceIds 填[^\n]+?留作上下文。/, "") + "\n" + v33Protocol : frameProtocol);
 	const trace = [];
 	const pictures = [];
 	const coverage = new Map();
@@ -259,6 +281,7 @@ export async function selectSemanticSegment({
 	let turns = 0;
 	const resumePoints = new Map();
 	const searches = [];
+	const frameReads = [];
 	const queryTermsKey = (terms) => JSON.stringify([...new Set(terms.map((term) => term.normalize("NFKC").trim().toLowerCase()))].sort());
 	const targetSearches = (targetId) => searches.filter((item) => item.targetId === targetId);
 	const rechecked = (targetId) => targetSearches(targetId).some((item) => item.n3Revision);
@@ -330,6 +353,7 @@ export async function selectSemanticSegment({
 			...(v33 && { protocol: "v3.3", skuId: scope.skuId, mode: scope.mode, searches: [...searches],
 				...(factsKey && { productFactsKey: factsKey }),
 				...(resume.length && { frameRefs: [...frames.values()].map(withoutPixels), ...(placementBaseline && { placementBaseline }) }) }),
+			...(directClip && { frameReads: [...frameReads] }),
 			projectId: scope.projectId,
 			taskId: scope.taskId,
 			copyRevision: scope.copyRevision,
@@ -393,10 +417,12 @@ export async function selectSemanticSegment({
 			if (!usableText(result.queryId)) throw problem("查询未返回可核对的 queryId。", "INDEX_UNAVAILABLE");
 			searches.push({
 				targetId, terms: [...terms], queryId: result.queryId, publishRevision: result.publishRevision,
+				...(directClip && { tags: [...tags] }),
 				...(n3Revision && { n3Revision }), ...(excluded.length && { excluded }),
 				candidates: (result.candidates ?? []).map(({ assetId, publishedRunId, ranges }) => ({
 					assetId, publishedRunId,
-					ranges: ranges.map(({ rangeId, ranking }) => ({ rangeId, ...(ranking && { ranking }) })),
+					ranges: ranges.map(({ rangeId, ranking, sourceIn, sourceOut, description }) => ({ rangeId, ...(ranking && { ranking }),
+						...(directClip && { sourceIn, sourceOut, description }) })),
 				})),
 			});
 		}
@@ -483,6 +509,9 @@ export async function selectSemanticSegment({
 							saved.ranges.every(({ rangeId }) => candidate.ranges.some((range) => range.rangeId === rangeId)))))
 						searches.push(query);
 				}
+				if (directClip) frameReads.push(...(prior.frameReads ?? []).filter((read) => searches.some((query) =>
+					query.targetId === read.targetId && query.queryId === read.queryId && query.candidates.some((asset) => sameSource(asset, read)),
+				)));
 				const retainedFrames = v33 ? prior.pictures.flatMap((p) => [
 					...p.evidence, ...(p.targetEvidence ?? []).flatMap((item) => item.evidence),
 				]) : [];
@@ -629,7 +658,10 @@ export async function selectSemanticSegment({
 				);
 				const queries = targetSearches(target.id);
 				const matched = searched ? index.candidates ?? [] : [];
-				const eligibleFrames = orderedFrames.filter((frame) => matched.some((candidate) => sameSource(candidate, frame)));
+				const activeFrameIds = directClip && new Set(frameReads.filter((read) => read.targetId === target.id)
+					.flatMap(({ frames }) => frames.map(({ id }) => id)));
+				const eligibleFrames = orderedFrames.filter((frame) => matched.some((candidate) => sameSource(candidate, frame)) &&
+					(!activeFrameIds || activeFrameIds.has(frame.id)));
 				const canResolve = (searched && (eligibleFrames.length >= 2 || rechecked(target.id) || target.level !== "must" && (matched.length || pictures.length))) || Boolean(searchFailure || (searched && blocker()));
 				const noMatchesAfterReview = rechecked(target.id) && !matched.length && !searchFailure;
 				const allowedActions = n3Review ? ["clip_search"] : [
@@ -668,7 +700,8 @@ export async function selectSemanticSegment({
 										.map((range) => candidate.assetId + "/" + range.rangeId))))].length,
 								orderedFrames.length, coverage.size],
 						}),
-						candidates: searched ? scopedCandidates(index) : [],
+						...(directClip && { directClip, activeFrameIds: eligibleFrames.map(({ id }) => id) }),
+						candidates: searched ? scopedCandidates(index, directClip) : [],
 						unprocessed: searched ? index.coverage?.unprocessedDetails : undefined,
 						resume,
 						retainedPictures: pictures.map(
@@ -779,13 +812,36 @@ export async function selectSemanticSegment({
 							throw problem("每次 get_frames 接受 1–4 个原片时码。请拆成多次读取。", "FRAME_BATCH_SIZE", {
 								minTimes: 1, maxTimes: 4, receivedTimes: step.times?.length,
 							});
-						if (typeof step.supplement !== "boolean")
+						if (!directClip && typeof step.supplement !== "boolean")
 							throw problem("get_frames 的 supplement 需要布尔值。", "INVALID_FRAME_MODE");
 						const outside = step.times.filter((time) => !inRange(time, 0, asset.durationSec));
 						if (outside.length)
 							throw problem(`取帧时码 ${outside.join("、")} 超出原片范围 [0, ${asset.durationSec}) 秒。`, "FRAME_OUT_OF_RANGE", {
 								assetId: asset.assetId, durationSec: asset.durationSec, times: outside,
 							});
+						let selectedRange;
+						let readScope;
+						if (directClip) {
+							const { rangeId, direction } = step;
+							const queryId = queries.at(-1).queryId;
+							selectedRange = asset.ranges.find((range) => range.rangeId === rangeId);
+							if (direction != null) {
+								const adjacent = frameReads.some((read) => read.targetId === target.id && read.queryId === queryId &&
+									sameSource(read, asset) && read.frames.some(({ id }) => frames.has(id)) &&
+									adjacentRanges(asset.ranges, read).some((range) => range.rangeId === rangeId && range.direction === direction));
+								if (!adjacent || !usableText(step.reason, 500))
+									throw problem("扩看需要同一原片已读片段对应方向的相邻片段及缺口原因。", "FRAME_ADJACENCY_REQUIRED", { assetId: asset.assetId, rangeId, direction });
+							} else if (!matchingRanges(asset.ranges).includes(selectedRange) || !usableText(step.selectionReason, 500)) {
+								throw problem("请指明本轮命中的 rangeId，并说明片段描述与目标的匹配依据。", "MATCHED_RANGE_REQUIRED", { assetId: asset.assetId, rangeId });
+							}
+							const { sourceIn, sourceOut, description } = selectedRange;
+							if (step.times.some((time) => !inRange(time, sourceIn, sourceOut)))
+								throw problem("请求时码超出所选片段的半开源区间。", "FRAME_OUTSIDE_MATCHED_RANGE", { assetId: asset.assetId, rangeId, sourceIn, sourceOut, times: step.times });
+							inspect(index, { assetId: asset.assetId, publishedRunId: asset.publishedRunId, clipId: rangeId, sourceIn, sourceOut }, { readingFrames: true });
+							readScope = { targetId: target.id, queryId, assetId: asset.assetId, publishedRunId: asset.publishedRunId,
+								rangeId, sourceIn, sourceOut, description,
+								...(direction ? { direction, reason: step.reason.trim() } : { selectionReason: step.selectionReason.trim() }) };
+						}
 						rememberPosition({ assetId: asset.assetId, times: step.times, framesRead: false });
 						if (step.times.length > remaining) {
 							if (remaining > 0)
@@ -800,13 +856,13 @@ export async function selectSemanticSegment({
 							break;
 						}
 						const coarse = coarseReads.get(asset.assetId) ?? [];
-						if (step.supplement && !coarse.length)
+						if (!directClip && step.supplement && !coarse.length)
 							throw problem("补帧前请先用 supplement=false 粗读同一候选。", "COARSE_READ_REQUIRED", { assetId: asset.assetId });
-						const frameWindow = {
+						const frameWindow = selectedRange ? { fromSec: selectedRange.sourceIn, toSec: selectedRange.sourceOut } : {
 							fromSec: Math.max(0, Math.min(...coarse) - 0.5),
 							toSec: Math.min(asset.durationSec, Math.max(...coarse) + 0.5),
 						};
-						const { supplement } = step;
+						const supplement = directClip || step.supplement;
 						if (supplement && step.times.some((time) => !inRange(time, frameWindow.fromSec, frameWindow.toSec)))
 							throw problem("补帧请求超出已粗读窗口，请缩小补帧范围或先扩大粗读范围。", "SUPPLEMENT_OUTSIDE_WINDOW", {
 								assetId: asset.assetId, ...frameWindow, times: step.times,
@@ -814,6 +870,7 @@ export async function selectSemanticSegment({
 						const key = JSON.stringify([
 							asset.assetId,
 							asset.publishedRunId,
+							...(readScope ? [target.id, readScope.queryId, readScope.rangeId] : []),
 							supplement,
 							[...step.times].sort((a, b) => a - b),
 						]);
@@ -841,6 +898,7 @@ export async function selectSemanticSegment({
 							} of result) {
 								if (
 									!inRange(frameAtSec, 0, asset.durationSec) ||
+									(directClip && !inRange(frameAtSec, frameWindow.fromSec, frameWindow.toSec)) ||
 									!step.times.includes(requestedAtSec) ||
 									!frameRef ||
 									!bytes?.length
@@ -866,9 +924,14 @@ export async function selectSemanticSegment({
 								accepted.add(requestedAtSec);
 								if (!supplement) coarse.push(requestedAtSec, frameAtSec);
 							}
-							frameRead = { assetId: asset.assetId, frames: returned };
-							if (!supplement) coarseReads.set(asset.assetId, coarse);
 							const missingTimes = step.times.filter((time) => !accepted.has(time));
+							if (readScope) {
+								const record = { ...readScope, requestedTimes: [...step.times], frames: returned, missingTimes };
+								frameReads.push(record);
+								const { targetId, publishedRunId, ...modelRead } = record;
+								frameRead = { ...modelRead, adjacentRanges: adjacentRanges(asset.ranges, selectedRange) };
+							} else frameRead = { assetId: asset.assetId, frames: returned };
+							if (!supplement) coarseReads.set(asset.assetId, coarse);
 							for (const time of accepted) frameFailures.delete(frameKey(time));
 							if (missingTimes.length) {
 								feedback = "部分或全部请求未能读取实际帧，请核对时码或换候选。";
@@ -886,7 +949,8 @@ export async function selectSemanticSegment({
 								assetId: asset.assetId,
 								publishedRunId: asset.publishedRunId,
 								supplement,
-								frames: result.map(withoutPixels),
+								...(readScope && { ...readScope, requestedTimes: step.times, missingTimes }),
+								frames: readScope ? returned : result.map(withoutPixels),
 								...(feedback && { error: feedback }),
 							});
 						} catch (failure) {
@@ -894,11 +958,16 @@ export async function selectSemanticSegment({
 							if (["QUERY_CHANGED", "SCOPE_MISMATCH"].includes(problemCode(failure))) throw failure;
 							feedback = failure.message;
 							toolError = { code: problemCode(failure) ?? "FRAMES_NOT_FOUND", detail: feedback, assetId: asset.assetId, times: step.times };
+							if (readScope) {
+								frameReads.push({ ...readScope, requestedTimes: [...step.times], frames: [], missingTimes: [...step.times], error: feedback });
+								checkpoint?.(makeReceipt());
+							}
 							for (const time of step.times) frameFailures.set(frameKey(time), toolError);
 							trace.push({
 								targetId: target.id,
 								tool: "get_frames",
 								assetId: asset.assetId,
+								...(readScope && { ...readScope, requestedTimes: step.times }),
 								error: feedback,
 								code: toolError.code,
 							});
@@ -944,7 +1013,7 @@ export async function selectSemanticSegment({
 						const review = (source) =>
 							reviewPicture({
 								source: { ...source, publishedRunId: currentCandidate(source?.assetId, source?.evidenceIds).publishedRunId },
-								frames, v33,
+									frames: directClip ? new Map(eligibleFrames.map((frame) => [frame.id, frame])) : frames, v33,
 								inspect: inspectUnused,
 							});
 						let selected = step.pictures.map(review);
@@ -1062,6 +1131,7 @@ export async function selectSemanticSegment({
 								assetId: step.assetId,
 								times: step.times,
 								supplement: step.supplement,
+									...(directClip && { rangeId: step.rangeId, direction: step.direction, reason: step.reason }),
 							},
 						}),
 						...(step?.action === "resolve" &&

@@ -79,10 +79,17 @@ export interface SegmentSelection {
 	mode?: "generate" | "adjust";
 	searches?: {
 		targetId: string; queryId: string; publishRevision: string; terms: string[];
+		tags?: string[];
 		n3Revision?: N3QueryRevision;
 		excluded?: { assetId: string; segmentId: string; code: string }[];
-		candidates: { assetId: string; publishedRunId: string; ranges: { rangeId: string; ranking?: unknown }[] }[];
+		candidates: { assetId: string; publishedRunId: string; ranges: { rangeId: string; ranking?: unknown;
+			sourceIn?: number; sourceOut?: number; description?: string }[] }[];
 	}[];
+	frameReads?: ({
+		targetId: string; queryId: string; assetId: string; publishedRunId: string; rangeId: string;
+		sourceIn: number; sourceOut: number; description: string;
+		requestedTimes: number[]; frames: Pick<SelectionFrame, "id" | "requestedAtSec" | "frameAtSec">[]; missingTimes: number[]; error?: string;
+	} & ({ selectionReason: string } | { direction: "before" | "after"; reason: string }))[];
 	frameRefs?: (SelectionFrame & { supplement?: boolean })[];
 	placementIssue?: NonNullable<ReturnType<typeof roughCutDurationIssue>>;
 	/** Last completely checked cut retained while a timing correction is still in progress. */

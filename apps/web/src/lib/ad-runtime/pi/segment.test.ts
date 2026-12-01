@@ -26,8 +26,8 @@ const read = (times: number[], supplement: boolean, id: string) =>
 const resolve = (evidenceIds: number[], id: string) =>
 	functionCall("resolve", { outcome: "covered", detail: "", pictures: [{ ...picked, evidenceIds }] }, id);
 
-async function fixture({ steps, segmentId = "A", prior, usedSources, v33 = false, hits = 1, targetCount = 1, codex }: {
-	v33?: boolean; hits?: number; targetCount?: number;
+async function fixture({ steps, segmentId = "A", prior, usedSources, v33 = false, directClip = false, hits = 1, targetCount = 1, codex }: {
+	v33?: boolean; directClip?: boolean; hits?: number; targetCount?: number;
 	codex?: NonNullable<Parameters<typeof createCodexPiModel>[0]["invoke"]>;
 	steps: FauxResponseStep[]; segmentId?: string;
 	prior?: SegmentSelection;
@@ -56,7 +56,7 @@ async function fixture({ steps, segmentId = "A", prior, usedSources, v33 = false
 		ready, signal: new AbortController().signal,
 		run: (decide, signal) => selectSemanticSegment({
 			scope: { projectId: "P", taskId: "T", copyRevision: 1,
-				...(v33 && { protocol: "v3.3", skuId: "sku", mode: "generate", storyboardVersion: "19" }) },
+				...(v33 && { protocol: "v3.3", directClip, skuId: "sku", mode: "generate", storyboardVersion: "19" }) },
 			segment: { id: segmentId, criteriaRevision: 1, text: "剪开蟹壳。", targets },
 			manuscript: "剪开蟹壳。", signal, skill: {
 				name: "clip-selection", version: "18", body: "用本次查片返回的 `assetId`、`publishedRunId` 和原片时码调用 `get_frames`。",
@@ -157,6 +157,24 @@ test("the agent can retry a proposal after the tool returns the source conflict"
 
 const searchCall = (term: string, id: string) => functionCall("clip_search", { terms: [term] }, id);
 const idle = () => fauxAssistantMessage("我还没有发起下一步。");
+
+test("AC341-02 Pi accepts a direct matched-range read without a supplement argument", async () => {
+	const out = await fixture({ v33: true, directClip: true, hits: 2, steps: [
+		searchCall("蟹壳", "search"),
+		functionCall("get_frames", { assetId: crab.assetId, rangeId: "source-segment", times: [0.6, 1.1],
+			selectionReason: "切壳片段描述对应当前蟹壳分开目标" }, "direct"),
+		(context) => {
+			const toolResult = context.messages.find((message) => message.role === "toolResult" && message.toolCallId === "direct");
+			expect(toolResult?.role === "toolResult" && toolResult.content.filter((entry) => entry.type === "image")).toHaveLength(2);
+			expect(JSON.stringify(toolResult)).toContain('"activeFrameIds":[0,1]');
+			return resolve([0, 1], "resolve");
+		},
+		fauxAssistantMessage("完成"),
+	] });
+	expect(out.reads).toEqual([{ times: [0.6, 1.1], supplement: true, window: { fromSec: 0, toSec: 3 } }]);
+	expect(out.result.selection.coverage[0].status).toBe("covered");
+	expect(out.result.selection.frameReads?.[0]).toMatchObject({ selectionReason: "切壳片段描述对应当前蟹壳分开目标" });
+});
 
 test("AC33-01 a second target starts with only its own search and can reuse the first target's verified frames", async () => {
 	const out = await fixture({ v33: true, targetCount: 2, steps: [

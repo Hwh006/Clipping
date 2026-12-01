@@ -65,11 +65,15 @@ const toolSpecs = [
 	{
 		name: "get_frames",
 		label: "读取候选实帧",
-		description: "从当前候选原片读取 1–4 个源时码的实际帧。补帧只能先粗读同一原片，再在已授权的范围内加密。",
+		description: "在本轮选中的命中片段内直接读取 1–4 个源时码的实际帧。完整动作缺起效或结果时，沿同一原片的相邻片段按方向补帧。",
 		stages: ["evidence", "search_read", "search_read_resolve"],
 		parameters: Type.Object({
 			assetId: text(256), times: Type.Array(Type.Number()),
-			supplement: Type.Boolean(), ...decisionNotes,
+			rangeId: Type.Optional(text(256)),
+			selectionReason: Type.Optional(text(500)),
+			direction: Type.Optional(Type.Union([Type.Literal("before"), Type.Literal("after")])),
+			reason: Type.Optional(text(500)),
+			supplement: Type.Optional(Type.Boolean()), ...decisionNotes,
 		}, { additionalProperties: false }),
 	},
 	{
