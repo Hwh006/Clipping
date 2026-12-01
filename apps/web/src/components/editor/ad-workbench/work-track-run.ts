@@ -52,6 +52,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 	const persist = () => saveSemanticRun(run, attempt);
 	const resuming = Boolean(run.track);
 	const track = run.track ??= { writes: [], skips: [] };
+	let rechecking: ProductionTrack["gap"];
 	const correction = activeWorkChange(track);
 	const workRevision = () => (correction?.forkPending ? correction.baseline?.revision : track.writes.at(-1)?.revision) ?? "empty";
 	const context = { projectId, conversationId: run.chatId, productionId, taskId, runId: operationId,
@@ -78,7 +79,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 	const independent = () => independentSegments(run.prepared?.segments ?? [], current()?.id ?? "",
 		new Set([...track.writes, ...track.skips].map(s => s.segmentId)));
 	const facts = () => ({ taskId, projectId, sceneId, manuscriptRef: run.manuscriptRef ?? operationId,
-		copyRevision: run.copyRevision, skuId, stage: stage(), current: current(), wait: run.workbenchWait,
+		copyRevision: run.copyRevision, skuId, stage: stage(), current: current(), wait: rechecking && track.gap === rechecking ? undefined : run.workbenchWait,
 		independentSegmentIds: independent().map(s => s.id),
 		selection: selection() && { coverage: selection()!.coverage, sources: selection()!.pictures.map((p) => p.source),
 			queries: selection()!.searches?.map(({ queryId, targetId }) => ({ queryId, targetId })) },
@@ -86,6 +87,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		adoptedManuscript: run.manuscriptSource, pendingOperation: track.pending?.operationId, confirmedDecision: track.decision, version: track.verifiedVersion });
 	let outcome: TrackReply | undefined;
 	const wait = async (reason: NonNullable<SemanticRun["workbenchWait"]>["reason"], detail: string) => {
+		rechecking = undefined;
 		const segment = current();
 		run.workbenchWait = { reason, detail, segments: segment ? [segment.id] : [] };
 		await persist();
@@ -124,10 +126,8 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		track.decision = gapDecision;
 		await persist();
 	} else if (track.gap && !track.decision) {
-		// A request to continue can follow publication of new material.
-		track.gap = undefined;
-		run.workbenchWait = undefined;
-		await persist();
+		// The last verified checkpoint survives a failed or interrupted attempt to find new material.
+		rechecking = track.gap;
 	}
 	const narration = () => {
 		if (!requestsExistingNarration(run.instruction) || !run.prepared) return;
@@ -265,6 +265,11 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		const admission = admissionFor(segment, reply.selection);
 		if (reply.invalidated || admission.kind === "paused")
 			return wait("index-or-frames", `已写入 ${track.writes.length} 段。第 ${index + 1} 段「${segment.text.trim()}」查证暂停：${admission.detail || "发布身份已变化"}。可从本目标继续。`);
+		if (rechecking && track.gap === rechecking) {
+			rechecking = undefined;
+			track.gap = undefined;
+			run.workbenchWait = undefined;
+		}
 		if (admission.kind === "repair-duration") {
 			status(admission.detail);
 			await persist();
