@@ -8,10 +8,11 @@
 
 | 登记名称 | 能力 | 正文位置 |
 | --- | --- | --- |
-| `video-preprocessing` | 素材预处理 | [SKILL.md](../../../skills/video-preprocessing/SKILL.md) |
 | `ad-copy` | 口播文案拟写或优化 | [SKILL.md](../../../skills/ad-copy/SKILL.md) |
 | `storyboard` | 文案分段与画面需求分析 | [SKILL.md](../../../skills/storyboard/SKILL.md) |
 | `clip-selection` | 查片、选段与初剪 | [SKILL.md](../../../skills/clip-selection/SKILL.md) |
+
+素材入库由工作台触发 N1 工作流。解析服务按上传类型加载并冻结[视频预处理规则](../../../script/ad-library/video-preprocessing/README.md)。
 
 ## 工具在哪里
 

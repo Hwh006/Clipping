@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 const dialogueReferences = {
@@ -15,7 +14,6 @@ function checkWorkflow(workflow) {
 }
 
 function packageRoot(name, workflow) {
-	if (name === "video-preprocessing") return new URL("./video-preprocessing/", import.meta.url);
 	if (!Object.hasOwn(dialogueReferences, name))
 		throw new Error(`未登记的 Skill「${name}」。`);
 	// Existing callers still send version 3.1 storyboard and per-shot schemas.
@@ -102,34 +100,4 @@ export function legacySelectionPrompt() {
 /** @param {DialogueWorkflow} [workflow] */
 export function clipSelectionSkill(workflow = "v3.1") {
 	return modelSkillPrompt(activateDialogueSkill("clip-selection", workflow));
-}
-
-export function preprocessingSkill() {
-	const skill = activateSkill("video-preprocessing");
-	const packageRoot = new URL("./video-preprocessing/", import.meta.url);
-	const readResource = (relative) =>
-		readPackageFile(new URL(relative, packageRoot), "video-preprocessing/" + relative);
-	const source = readResource("rules.json");
-	let rules;
-	try {
-		rules = JSON.parse(source);
-	} catch (cause) {
-		throw new Error("视频预处理 Skill 的规则资源格式无效。", { cause });
-	}
-	const fields = ["操作演示", "产品展示"];
-	const evidence = ["outcomeEvidence", "repetitionCall", "subjectClarity"];
-	if (![rules?.indexInstructions, rules?.tagging, ...fields.map((field) => rules?.segmentation?.[field]),
-		...evidence.map((field) => rules?.descriptionEvidence?.[field]),
-	].every((value) => typeof value === "string" && value.trim())) {
-		throw new Error("视频预处理 Skill 的分段、打标或描述证据规则不完整。");
-	}
-	const derivation = readResource("references/derivation.md");
-	const cases = readResource("references/cases.md");
-	if (!derivation.trim() || !cases.trim()) {
-		throw new Error("视频预处理 Skill 的派生模板或案例库为空。");
-	}
-	const fingerprint = createHash("sha256")
-		.update(source + derivation + cases)
-		.digest("hex");
-	return { revision: `${skill.version}:${fingerprint}`, rules, derivation, cases };
 }

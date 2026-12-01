@@ -21,7 +21,7 @@ Spec 关联的 Classic 基线是 `f6eb01c`。本次静态核对使用 Classic HE
 | 实际模块 | 核对结果与职责 |
 | --- | --- |
 | OpenFilm-Ads 素材引擎 | [media-analysis.mjs](../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media-analysis.mjs) 仍输出 `usableRanges/issues`，抽帧用临时目录。[media.mjs](../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media.mjs) 仍按段执行裁片、探测和校验并发布 `ad_segment`。本版由它持有索引、帧清单、作业和发布事务。 |
-| Classic Skill 与业务编排 | [video-preprocessing](../../skills/video-preprocessing/SKILL.md) 已有协议、品类、派生模板的分界。升级规则和输出语义，照现有注册器按版本冻结。复用 F03 逐镜请求与 F06 的工具运行身份，避免增加一套对话循环。 |
+| Classic Skill 与业务编排 | [video-preprocessing](../../script/ad-library/video-preprocessing/README.md) 已有协议、品类、派生模板的分界。升级规则和输出语义，照现有注册器按版本冻结。复用 F03 逐镜请求与 F06 的工具运行身份，避免增加一套对话循环。 |
 | Classic 素材适配器、类型与界面 | [local-library.mjs](../../script/ad-library/local-library.mjs) 是 OpenFilm-Ads 到 Classic 的接线，叠加当前编辑项目可见性校验。[候选弹窗](../../apps/web/src/components/editor/ad-workbench/shot-inspector.tsx) 仍按 `previewUrl` 取视频。本版由适配器提供受控原片和帧引用，界面持有未保存的选段缓冲。 |
 | Classic 分镜、时间线与导出 | [分镜存储](../../apps/web/src/components/editor/ad-workbench/task-store.ts) 保存草稿。[compose.ts](../../apps/web/src/lib/ad-timeline/compose.ts) 已计算源裁剪，[renderer/resolve.ts](../../apps/web/src/services/renderer/resolve.ts) 实际按源时间取帧。复用 [导出按钮](../../apps/web/src/components/editor/export-button.tsx) 和已确认快照。V0.3 的新路径必须禁用段预览回退，端到端验证原片引用和实际成片。 |
 

@@ -17,7 +17,8 @@ import { firstFrame } from "./thumbnail.mjs";
 import { initializeHome } from "./seed.mjs";
 import { verifiedSelection } from "./verified-selection.mjs";
 import { shotSelections } from "./shot-selections.mjs";
-import { preprocessingSkill, legacySelectionPrompt, clipSelectionSkill, activateDialogueSkill } from "../../skills/registry.mjs";
+import { legacySelectionPrompt, clipSelectionSkill, activateDialogueSkill } from "../../skills/registry.mjs";
+import { loadVideoPreprocessingRules } from "./video-preprocessing/load-rules.mjs";
 import { semanticSource, selectSemanticSegment } from "../../rust/ad-script/semantic-selection.mjs";
 import { aiRouteForRequest, deepseekCredential, resolveRunProfile } from "../ad-runtime/ai-settings.mjs";
 import { appendModelLog } from "../ad-runtime/model-log.mjs";
@@ -195,7 +196,7 @@ async function openLibrary() {
 	);
 	const catalog = openCatalog(home);
 	const media = createMediaService(catalog, {
-		preprocessingSkill, resolveRunProfile, legacySelectionSkill: legacySelectionPrompt, outputKind: "clip_index",
+		preprocessingSkill: loadVideoPreprocessingRules, resolveRunProfile, legacySelectionSkill: legacySelectionPrompt, outputKind: "clip_index",
 		resolveDeepSeekKey: async (reference) => (await deepseekCredential(reference)).key,
 		onModelEvent: ({ assetId, runId }, event) => appendModelLog({
 			projectId: assetId, runId, taskId: assetId, node: "N1 素材解析",
@@ -205,9 +206,9 @@ async function openLibrary() {
 	const { db } = catalog;
 	media.recover(library);
 
-	function requirePreprocessingSkill() {
+	function requirePreprocessingWorkflow() {
 		if (!media.supportsPreprocessingSkill)
-			throw error("当前 OpenFilm-Ads 素材引擎版本不支持视频预处理 Skill，请更新本地素材引擎。", 503);
+			throw error("当前 OpenFilm-Ads 素材引擎版本不支持视频预处理工作流，请更新本地素材引擎。", 503);
 	}
 
 	db.exec(`
@@ -575,7 +576,7 @@ async function openLibrary() {
 				throw error("片段不在本项目可用范围内", 404);
 		}
 		if (!(name === "process_footage" && body.retryOf) && ["bindAsset", "process_footage", "listAffectedAssets", "refreshAffectedAssets"].includes(name))
-			requirePreprocessingSkill();
+			requirePreprocessingWorkflow();
 		if (name === "job_status" || name === "job_cancel" || name === "job_get") {
 			const job = await media.execute(library, "job_status", body);
 			if (excluded.has(job.assetId))
@@ -846,7 +847,7 @@ async function openLibrary() {
 				throw error("所选商品规格已不可用，请重新选择。", 422);
 			if (!skuId && !uploadCategory && skus.length === 1) skuId = skus[0].skuId;
 		}
-		if (skuId && !attachment) requirePreprocessingSkill();
+		if (skuId && !attachment) requirePreprocessingWorkflow();
 		const aiProfile = skuId && !attachment ? await aiProfileFor(request) : undefined;
 		const folder = attachment
 			? join(home, "ad-attachments")

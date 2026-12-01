@@ -8,7 +8,7 @@ import { backup, DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { initializeHome } from '../../ad-library/seed.mjs';
-import { preprocessingSkill } from '../../../skills/registry.mjs';
+import { loadVideoPreprocessingRules } from '../../ad-library/video-preprocessing/load-rules.mjs';
 import { openCatalog } from '../../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/catalog.mjs';
 import { createMediaService } from '../../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media.mjs';
 import { videoFrames } from '../../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media-analysis.mjs';
@@ -82,7 +82,7 @@ const samples = [
 	},
 ];
 const media = createMediaService(catalog, {
-	preprocessingSkill,
+	preprocessingSkill: loadVideoPreprocessingRules,
 	outputKind: 'clip_index',
 	analyze: async ({ asset, file, signal, retainFrames }) => {
 		const { texts, tags, cut, category } = samples.find((sample) => sample.name === asset.filename);

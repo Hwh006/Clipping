@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { preprocessingSkill } from '../../../skills/registry.mjs';
+import { loadVideoPreprocessingRules } from '../../ad-library/video-preprocessing/load-rules.mjs';
 import { deepseekCredential } from '../../ad-runtime/ai-settings.mjs';
 import {
 	buildRule,
@@ -76,7 +76,7 @@ export default class IndexProvider {
 			variant === 'current'
 				? process.env.N1_EXPERIMENTAL_OUTCOME_REVIEW === '1'
 					? await read('experimental-outcome-review.json')
-					: preprocessingSkill()
+					: loadVideoPreprocessingRules()
 				: {
 						revision: '6:bf91f082984b856fadbe97c7a55f14b5fb34e0762b6ce29c6da19c4ce6a99778',
 						rules: baselineRules,

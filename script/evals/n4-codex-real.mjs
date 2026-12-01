@@ -9,6 +9,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { openCatalog } from "../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/catalog.mjs";
 import { activateSkill } from "../../skills/registry.mjs";
+import { videoPreprocessingRulesVersion } from "../ad-library/video-preprocessing/load-rules.mjs";
 import { initializeHome } from "../ad-library/seed.mjs";
 const group = process.argv[2],
 	targets = {
@@ -57,7 +58,7 @@ const { product, sku } = JSON.parse(
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const clock = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const skillVersions = {
-	N1: activateSkill("video-preprocessing").version,
+	N1: videoPreprocessingRulesVersion,
 	N4: activateSkill("clip-selection").version,
 };
 const trace = {

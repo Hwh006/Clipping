@@ -63,7 +63,7 @@ test('both versions send the same ordered images through the normal vision reque
 		await import('../../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media-analysis.mjs');
 	const { buildRule, ruleInput } =
 		await import('../../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media-rules.mjs');
-	const { preprocessingSkill } = await import('../../../skills/registry.mjs');
+	const { loadVideoPreprocessingRules } = await import('../../ad-library/video-preprocessing/load-rules.mjs');
 	const { product, sku } = JSON.parse(readFileSync(new URL('catalog.json', import.meta.url)));
 	const frames = [0, 0.5].map((atSec, i) => ({ atSec, bytes: Buffer.from([1 + i]), mimeType: 'image/jpeg' }));
 	const profile = {
@@ -98,7 +98,7 @@ test('both versions send the same ordered images through the normal vision reque
 	});
 	for (const rules of [
 		JSON.parse(readFileSync(new URL('baseline-rules.json', import.meta.url))),
-		preprocessingSkill().rules,
+		loadVideoPreprocessingRules().rules,
 	]) {
 		const rule = buildRule(ruleInput('test', product, sku, '产品展示', profile, 'test', 'clip_index'), rules);
 		const context = indexContext({
@@ -119,6 +119,6 @@ test('both versions send the same ordered images through the normal vision reque
 	const current = requests[1];
 	assert.deepEqual(JSON.parse(current.input[0].content[0].text).frameTimesSec, [0, 0.5]);
 	assert.ok(!JSON.stringify(current).includes('fixture-reference'));
-	assert.ok(current.instructions.includes(preprocessingSkill().rules.segmentation['产品展示']));
-	assert.ok(!current.instructions.includes(preprocessingSkill().rules.segmentation['操作演示']));
+	assert.ok(current.instructions.includes(loadVideoPreprocessingRules().rules.segmentation['产品展示']));
+	assert.ok(!current.instructions.includes(loadVideoPreprocessingRules().rules.segmentation['操作演示']));
 });

@@ -4,11 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { activateDialogueSkill, activateSkill, adCopySkill, clipSelectionSkill, listSkills, modelSkillPrompt, preprocessingSkill, storyboardSkill } from "./registry.mjs";
+import { activateDialogueSkill, activateSkill, adCopySkill, clipSelectionSkill, listSkills, modelSkillPrompt, storyboardSkill } from "./registry.mjs";
+import { loadVideoPreprocessingRules } from "../script/ad-library/video-preprocessing/load-rules.mjs";
 
 test("discovery publishes names and descriptions; activation supplies only the chosen SOP", () => {
 	const catalog = listSkills();
-	// 对话目录只列 N2–N4；视频预处理归 N1 Workflow，由 preprocessingSkill 单独取
+	// 对话目录只列 N2–N4；视频预处理归 N1 Workflow
 	assert.deepEqual(catalog.map(({ name }) => name), ["ad-copy", "clip-selection", "storyboard"]);
 	for (const entry of catalog) {
 		assert.deepEqual(Object.keys(entry), ["name", "description"]);
@@ -96,7 +97,7 @@ test("clip-selection activation carries the search and boundary rules beside the
 });
 
 test("unregistered names cannot resolve files or inherited object keys", () => {
-	for (const name of ["unregistered", "../ad-copy", "constructor"])
+	for (const name of ["unregistered", "../ad-copy", "constructor", "video-preprocessing"])
 		assert.throws(() => activateSkill(name), /未登记的 Skill/);
 });
 
@@ -115,12 +116,11 @@ test("a missing or malformed package cannot activate", async (t) => {
 	writeFileSync(join(directory, "storyboard/SKILL.md"), "# Missing metadata");
 	assert.throws(() => registry.activateSkill("ad-copy", "v3.2"), /无法读取 Skill「ad-copy」/);
 	assert.throws(() => registry.activateSkill("storyboard", "v3.2"), /元数据或正文无效/);
-	assert.equal(registry.activateSkill("video-preprocessing").name, "video-preprocessing");
 });
 
 test("video preprocessing exposes stable versioned instructions for both categories", () => {
-	const first = preprocessingSkill();
-	assert.deepEqual(preprocessingSkill(), first);
+	const first = loadVideoPreprocessingRules();
+	assert.deepEqual(loadVideoPreprocessingRules(), first);
 	assert.match(first.revision, /^\d+:[a-f0-9]{64}$/);
 	assert.match(first.rules.segmentation.操作演示, /每次独立操作只建立一条段/);
 	assert.match(first.rules.segmentation.操作演示, /同一次操作后紧接的结果停留/);

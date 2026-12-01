@@ -50,7 +50,7 @@ flowchart LR
 ## 4. 广告链路一 · 商品、素材和索引发布
 
 1. 商品档案维护商品与 SKU。用户上传时选择素材类型和规格，经 `ad-library/client.ts` 调用 `/api/ad-library/…`。本地服务接收视频或图片，登记受管原件。上传类型写在源素材上，解析产出可见画面描述和证据标签。缺失的历史上传类型保留为未知。[素材客户端](../apps/web/src/components/editor/ad-library/client.ts) · [素材 API](../apps/web/src/app/api/ad-library/%5B...path%5D/route.ts) · [服务适配](../script/ad-library/local-library.mjs) · [解析规则](../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media-analysis.mjs)
-2. `process_footage` 把素材交给 `OpenFilm-Ads` 的 `createMediaService`。入队后保存任务上下文，包含解析模型配置、绑定信息和规则快照。运行时校验原片并用 FFmpeg 抽帧，模型返回原片描述、标签和带时码的段落。宿主校验时间范围与输出结构，按业务规则处理标签。页面可以查询或取消任务。[媒体服务与任务租约](../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media.mjs) · [视频预处理 Skill](../skills/video-preprocessing/SKILL.md)
+2. `process_footage` 把素材交给 `OpenFilm-Ads` 的 `createMediaService`。入队后保存任务上下文，包含解析模型配置、绑定信息和规则快照。运行时校验原片并用 FFmpeg 抽帧，模型返回原片描述、标签和带时码的段落。宿主校验时间范围与输出结构，按业务规则处理标签。页面可以查询或取消任务。[媒体服务与任务租约](../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media.mjs) · [N1 工作流规则](../script/ad-library/video-preprocessing/README.md)
 3. V0.3 用 `clip_index` 模式。发布数据包括 `ad_asset_index` 的资产摘要与标签、`ad_clip_index` 的源区间与可用性、`ad_frame` 的取帧时码与文件引用。服务核对最新任务、SKU 绑定修订和任务租约，再更新 `publishedRunId`。原片和帧保存在受管目录，V0.2 的 `ad_segment` 与物理预览文件仍可供历史项目读取。[发布与索引表](../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media.mjs) · [V0.3 索引接口测试](../script/ad-v03-index.test.mjs)
 4. 详情页和查片入口读取已发布结果。`get_frames` 以申请的源时码检索已存帧，并返回真实帧时码及受管预览地址。播放索引素材时，预览引用原片 URL 和源区间。相同素材库服务多个浏览器项目，`opencut_project_asset_exclusion` 单独记录某个项目排除的素材。[素材详情](../apps/web/src/components/editor/ad-library/media-detail.tsx) · [路由与项目过滤](../script/ad-library/local-library.mjs) · [帧读取](../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media.mjs)
 
@@ -97,7 +97,7 @@ flowchart LR
 | --- | --- | --- |
 | 更改时间线菜单、快捷键、分割或撤销 | [动作实现](../apps/web/src/actions/use-editor-actions.ts) → [时间线管理](../apps/web/src/core/managers/timeline-manager.ts) → [命令管理](../apps/web/src/core/managers/commands.ts) | 选择态、撤销或重做、保存及重开 |
 | 调整聊天意图、追问或一行一镜 | [聊天界面](../apps/web/src/components/editor/ad-workbench/chat-sidebar.tsx) → [意图](../rust/ad-script/conversation.ts) → [文案](../rust/ad-script/copy.ts) | 项目切换、分镜 ID、保留已选区间、修订冲突 |
-| 更改素材标签或解析结果 | [视频预处理 Skill](../skills/video-preprocessing/SKILL.md) → [解析契约](../../OpenFilm-Ads/packages/openfilm/studio/server/ad/luna-schema.mjs) → [发布](../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media.mjs) | 标签归属、发布版本、旧索引和空结果 |
+| 更改素材标签或解析结果 | [N1 工作流规则](../script/ad-library/video-preprocessing/README.md) → [解析契约](../../OpenFilm-Ads/packages/openfilm/studio/server/ad/luna-schema.mjs) → [发布](../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media.mjs) | 标签归属、发布版本、旧索引和空结果 |
 | 更改模型选原片或选源区间 | [选段模型](../../OpenFilm-Ads/packages/openfilm/studio/server/ad/selection-model.mjs) → [选段校验](../../OpenFilm-Ads/packages/openfilm/studio/server/ad/selection-rules.mjs) → [Classic 写回](../script/ad-library/shot-selections.mjs) | `rangeId`、源入出点、过期查询、降级结果和用户调整 |
 | 更改生成、替换、改序或导出 | [时间线生成](../apps/web/src/lib/ad-timeline/index.ts) → [轨道和回执](../apps/web/src/lib/ad-timeline/receipt.ts) → [导出确认](../apps/web/src/components/editor/export-button.tsx) | 编辑后的时间线、媒体引用、快照回放及浏览器解码 |
 
