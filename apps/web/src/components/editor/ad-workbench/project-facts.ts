@@ -244,14 +244,15 @@ async function readFacts(opts: Options, paging: Page) {
 	else if (!actual) return absent("该保存版缺少此段的入轨映射。");
 	else if (field === "subtitles") rows = actual.subtitles.map(s => ({ ...s, text: semanticSubtitleText(version.arrangement.copy, s) }));
 	else if (field === "pictures") rows = actual.pictures.flatMap(p => {
-		const matched = segment.selection.pictures.find(s => s.id === p.pictureId && sameProjectSource(s.source, p.source));
+		const matched = segment.selection?.pictures?.find(s => s.id === p.pictureId && sameProjectSource(s.source, p.source));
 		if (target && !matched?.targetIds.includes(target)) return [];
-		return [{ ...p, sourceName: matched?.source.sourceName, targetIds: matched?.targetIds }];
+		const sourceName = matched?.source.sourceName ?? ("sourceName" in p.source ? p.source.sourceName : undefined);
+		return [{ ...p, sourceName, targetIds: matched?.targetIds }];
 	});
 	else if (field === "searches" || field === "frames" || field === "decisions") {
 		// A target can have real search attempts without a placed picture. Keep those records attributed to the target.
-		if (!version.edit && (field === "searches" || field === "frames")) {
-			const uncovered = segment.targets.filter(t => (!target || t.id === target) && !segment.selection.pictures.some(p => p.targetIds.includes(t.id)));
+		if (!version.edit && segment.selection && (field === "searches" || field === "frames")) {
+			const uncovered = segment.targets.filter(t => (!target || t.id === target) && !segment.selection.pictures?.some(p => p.targetIds.includes(t.id)));
 			for (const t of uncovered) {
 				const unplaced = targetExecutionRows(field, segment.selection, [t.id]);
 				rows.push(...unplaced.map(record => ({ targetId: t.id, placement: "no-picture", origin: {
@@ -260,8 +261,8 @@ async function readFacts(opts: Options, paging: Page) {
 			}
 		}
 		for (const p of actual.pictures) {
-			const picture = segment.selection.pictures.find(item => item.id === p.pictureId && sameProjectSource(item.source, p.source));
-			if (target && !picture?.targetIds.includes(target)) continue;
+			const known = segment.selection?.pictures?.find(item => item.id === p.pictureId && sameProjectSource(item.source, p.source));
+			if (target && known && !known.targetIds.includes(target)) continue;
 			rows.push(...await pictureExecution(version, segment.id, p, field, target));
 			opts.signal?.throwIfAborted();
 		}

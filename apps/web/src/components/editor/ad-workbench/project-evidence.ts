@@ -42,7 +42,7 @@ export async function pictureExecution(
 		const candidates = edit ? [direct, ...(run?.selections ?? [])] : [segment.selection, ...(run?.selections ?? [])];
 		for (const selection of candidates) {
 			if (!selection || !selectionMatches(selection, entry, id) || selection.criteriaRevision !== segment.criteriaRevision) continue;
-			const picture = selection.pictures.find(p => sameProjectSource(p.source, actual.source));
+			const picture = selection.pictures?.find(p => sameProjectSource(p.source, actual.source));
 			if (!picture || (targetId && !picture.targetIds.includes(targetId))) continue;
 			const rows = executionRows(field, selection, picture, targetId);
 			if (!rows.length) continue;

@@ -91,3 +91,13 @@ test("旧版延用已采用实帧，只对可回读的取帧字段作答", async
 	expect(records).toContainEqual(expect.objectContaining({ record: expect.objectContaining({
 		basis: "adopted-frame", frameAtSec:2.41, missing:"get_frames request" }) }));
 });
+
+test("旧版缺少选片回执时仍保留已入轨画面和明确的依据缺项", async () => {
+	const v = version(1);
+	const placed = v.segmentElements[0].pictures[0];
+	Reflect.deleteProperty(v.arrangement.segments[0].selection, "pictures");
+	const rows = await pictureExecution(v, "seg-0", placed, "decisions", undefined,
+		{ run: async () => undefined, version: async () => undefined, edits: async () => [] });
+	expect(rows).toEqual([expect.objectContaining({ elementId: placed.elementId, missing: "decisions" })]);
+	expect(placed.source.assetId).toBe("红色");
+});
