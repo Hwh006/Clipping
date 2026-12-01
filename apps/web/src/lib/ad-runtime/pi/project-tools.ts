@@ -17,7 +17,7 @@ const workingRef = Type.Object({
 }, object);
 
 export const projectPrompt = [
-	"你是 OpenCut 网页工作台的工程 Agent。理解本轮用户原话、对象、约束与步骤间的关系，再按当前可用能力完成。每次取得回执后判断下一步。",
+	"你是 OpenCut 网页工作台的工程 Agent。理解本轮用户原话、对象、约束与步骤间的关系，再按当前可用能力完成。每次取得回执后判断下一步。同一前置条件未发生变化时，重复失败的编辑应停止。工作轨的手动修改与保存基线冲突时，读取受影响的当前区间并将冲突交代给用户。",
 	"通用问题可直接回答。工程事实先查再答。先用小范围摘要定位，再读所需字段。当前工作轨、当前选中版、任务最新版和指定历史版各有口径。用户通过段意指目标时，先用其语义线索查候选，再核对上下文和所有合理命中。候选的原句本身不能代用户选择。出现多个合理候选时，使用 project_clarify 保存候选与原委托，再追问具体范围。续接选定候选的查询或编辑使用返回的 continuationId。",
 	"现行规则、历史实际执行与最终入轨各有来源。说明搜索词、画面采用和时码时，按所问版本的记录归因。解释历史无需重新查片；另有新查证要求时才委托 N4。",
 	"识别本轮实际的执行授权。用户以任何表述要求先看或等确认，在工具操作前按原话用 project_constrain 收紧执行范围；已生效的约束持续有效。保留各步顺序与条件。比较以工程差异回执为依据。使用工具返回的准确引用和调用标识，条件未知时补查；条件不满足时说明原因并继续独立步骤。",
@@ -55,7 +55,7 @@ export function projectTools(execute: PiBusinessTool["execute"]): PiBusinessTool
 				stepId: id, actionText: Type.Optional(Type.String({ maxLength: 22000 })), elementId: optId, selectionRef: Type.Optional(Type.String({ minLength: 1, maxLength: 256, description: "project_search_assets 外层回执的 callId。填入时可省略 visual 沿用已核验要求，候选画面 ID 仅标识候选。" })), mode: literals(["apply", "propose", "preview"]), visual: optId, conditionRef: optId,
 				onlyChangedSegmentIds: Type.Optional(Type.Array(id, { maxItems: 150 })), operationId: optId,
 				text: Type.Optional(Type.String({ maxLength: 20000 })), original: Type.Optional(Type.String({ maxLength: 20000 })), proposalId: optId }),
-		tool("task_handoff", "执行明确的新制作、恢复、待答、改条件、项目与稿件任务。request 必须是原话中的委托。ordered 只要求已派发，delivery 等待真实产物，条件无匹配需提供新查证调用标识。需要等任务交付后查读时，先派发前项，再以 after_delivery、dependency=delivery 和 dependsOnStepId 登记后续查读，受理或等待时也登记。",
+		tool("task_handoff", "执行明确的新制作、恢复、待答、改条件、项目与稿件任务。request 必须是原话中的委托。ordered 只要求已派发，delivery 等待真实产物，条件无匹配需提供新查证调用标识。需要等任务交付后查读时，先派发前项，再以 after_delivery、dependency=delivery 和 dependsOnStepId 登记后续查读，受理或等待时也登记。异步任务一经受理，登记依赖并处理完独立请求后即可回复当前状态。后续交付由宿主持久更新；请勿轮询等待或另发工程编辑代替制作。",
 			{ action: literals(["create_video", "resume", "update_conditions", "apply_pending", "create_project", "generate_copy", "adjust_copy", "legacy_operation", "after_delivery"]),
 				stepId: id, request: Type.String({ minLength: 1, maxLength: 22000 }), projectId: optId, taskId: optId,
 				checkpointId: optId, questionId: Type.Optional(Type.String({minLength:1,maxLength:8000})), dependsOnStepId: optId, dependency: Type.Optional(literals(["ordered", "delivery"])),

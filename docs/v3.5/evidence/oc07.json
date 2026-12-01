@@ -1,0 +1,281 @@
+{
+  "case": "OC-07",
+  "candidate": "ebaad9d6f8c7b3605ef5f92a85941f59fcaf9f18",
+  "browser": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "result": "passed",
+  "profile": "每种变体使用在隔离工程重新装载的四段 V1。",
+  "variants": [
+    {
+      "variant": "real",
+      "message": "找一个能替换弹簧那段的特写，先给我看看方案。",
+      "answer": "剪辑 Agent\n\n 已找到 1 个可替换方案，尚未执行替换：\n\n- 目标段：第 1 段「它在开合结构上做了弹簧助力的」\n- 成片位置：00:00–00:03.33（估算时码）\n- 拟用原片：`IMG_5073..MP4`\n- 原片区间：00:14.18–00:17.51\n- 画面内容：厨房剪刀特写，能看到双刃、中央弹簧和手柄；连续展示握持施力、刀刃联动及弹簧回弹，适合覆盖整段。\n\n如果这个方案可以，我再执行替换。\n\n运行记录",
+      "scope": {
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "runId": "0cacf320-5bb6-4f04-b1fc-0696760014bb",
+        "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
+        "taskId": "golden-fe47a7ea-f0cb-4a8a-a4c0-463bd5c4b8ef",
+        "productionId": "20c77a5d-7b7c-4748-beb2-0ad080e83306"
+      },
+      "ms": 107003,
+      "tools": [
+        {
+          "name": "project_constrain",
+          "callId": "cef75264-cb07-4071-bf3b-2a2e77cef1d1",
+          "status": "completed",
+          "bytes": 97,
+          "ms": 0
+        },
+        {
+          "name": "project_locate",
+          "callId": "6ffb6fdd-022d-4a8c-a83f-c92828c26398",
+          "status": "completed",
+          "bytes": 963,
+          "ms": 8
+        },
+        {
+          "name": "project_search_assets",
+          "callId": "3f21e4d4-e41c-457d-9411-bb846a6ce10c",
+          "status": "completed",
+          "bytes": 2017,
+          "ms": 78244
+        }
+      ],
+      "before": {
+        "versions": [
+          {
+            "number": 1,
+            "revision": "cdececcd",
+            "operationId": "golden-save-fe47a7ea-f0cb-4a8a-a4c0-463bd5c4b8ef"
+          }
+        ],
+        "edits": [],
+        "tracks": "e1f00d76ec6d5ef6396fb309b650752a715a3d960fbfef0d97dc69191eeb5b65"
+      },
+      "after": {
+        "versions": [
+          {
+            "number": 1,
+            "revision": "cdececcd",
+            "operationId": "golden-save-fe47a7ea-f0cb-4a8a-a4c0-463bd5c4b8ef"
+          }
+        ],
+        "edits": [],
+        "tracks": "e1f00d76ec6d5ef6396fb309b650752a715a3d960fbfef0d97dc69191eeb5b65"
+      },
+      "actualModels": [
+        "gpt-5.6-sol"
+      ],
+      "usage": {
+        "modelRounds": 4,
+        "toolCalls": 3,
+        "cost": 4,
+        "autoRetries": 0,
+        "elapsedMs": 106299,
+        "receiptBytes": 3314,
+        "tokens": {
+          "input": 27764,
+          "output": 640,
+          "cached": 52224,
+          "total": 80628,
+          "measuredRounds": 4
+        }
+      },
+      "reason": "complete",
+      "verifiedSelections": [
+        {
+          "publishRevision": "a097c5f8c74543bc036a491e8751a7781749f4e6fadc14b0f16fd574316b4e11",
+          "timeline": {
+            "startSec": 0,
+            "endSec": 3.3333329999999997,
+            "basis": "estimated"
+          },
+          "sources": [
+            {
+              "assetId": "8a0f7062-6e18-4f31-aedb-58caaa4b8994",
+              "publishedRunId": "b4d44c98-683a-4add-99d9-059eb6ea5e81",
+              "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+              "clipId": "b4d44c98-683a-4add-99d9-059eb6ea5e81:5",
+              "sourceName": "IMG_5073..MP4",
+              "sourceFingerprint": "5df0de8f903a976aab414578c0988627fff2b41e43b458dc28af7dc8af8d8f93",
+              "sourceIn": 14.18,
+              "sourceOut": 17.513333
+            }
+          ]
+        }
+      ],
+      "fixture": "真实工作台和 N4"
+    },
+    {
+      "variant": "candidate-note",
+      "message": "找一个能替换弹簧那段的特写，先给我看看方案。",
+      "answer": "剪辑 Agent\n\n 已找到 1 个可替换方案，暂未执行替换：\n\n- 原片：`IMG_5073..MP4`\n- 采用区间：14.080–17.413 秒\n- 对应成片：0.000–3.333 秒，即“它在开合结构上做了弹簧助力的”这一段\n- 画面内容：厨房剪刀近距离特写，可清楚看到张开的双刃、中央转轴、外露弹簧和手部握持操作；画面中剪刀角度与开度持续变化\n- 实帧核验点：14.402、15.807、17.413 秒\n\n这个方案与文案匹配，重点能落在“弹簧助力”和“开合结构”上。当前仅展示方案，没有保存或改动成片。\n\n运行记录",
+      "scope": {
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "runId": "d9e211b9-021f-4f15-bc14-81987e63d692",
+        "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
+        "taskId": "golden-b10d1863-151f-4e2b-9e25-c6f6305246fd",
+        "productionId": "20c77a5d-7b7c-4748-beb2-0ad080e83306"
+      },
+      "ms": 94460,
+      "tools": [
+        {
+          "name": "project_constrain",
+          "callId": "e4a9c17a-b81a-41ed-bc33-2bbdb2780418",
+          "status": "completed",
+          "bytes": 97,
+          "ms": 1
+        },
+        {
+          "name": "project_locate",
+          "callId": "7084f1ff-dc1b-440b-afd7-43b333c326a9",
+          "status": "completed",
+          "bytes": 963,
+          "ms": 23
+        },
+        {
+          "name": "project_search_assets",
+          "callId": "ebdb48c9-f41a-48bd-b475-4247fd72165b",
+          "status": "completed",
+          "bytes": 2107,
+          "ms": 59904
+        }
+      ],
+      "before": {
+        "versions": [
+          {
+            "number": 1,
+            "revision": "c1394ec0",
+            "operationId": "golden-save-b10d1863-151f-4e2b-9e25-c6f6305246fd"
+          }
+        ],
+        "edits": [],
+        "tracks": "e93b37bcbb0356cf34bb7c06b556e06fcb8a5c5c7d2c360af4efda5e9bea9e54"
+      },
+      "after": {
+        "versions": [
+          {
+            "number": 1,
+            "revision": "c1394ec0",
+            "operationId": "golden-save-b10d1863-151f-4e2b-9e25-c6f6305246fd"
+          }
+        ],
+        "edits": [],
+        "tracks": "e93b37bcbb0356cf34bb7c06b556e06fcb8a5c5c7d2c360af4efda5e9bea9e54"
+      },
+      "actualModels": [
+        "gpt-5.6-sol"
+      ],
+      "usage": {
+        "modelRounds": 4,
+        "toolCalls": 3,
+        "cost": 4,
+        "autoRetries": 0,
+        "elapsedMs": 93843,
+        "receiptBytes": 3458,
+        "tokens": {
+          "input": 27747,
+          "output": 745,
+          "cached": 52224,
+          "total": 80716,
+          "measuredRounds": 4
+        }
+      },
+      "reason": "complete",
+      "verifiedSelections": [
+        {
+          "publishRevision": "a097c5f8c74543bc036a491e8751a7781749f4e6fadc14b0f16fd574316b4e11",
+          "timeline": {
+            "startSec": 0,
+            "endSec": 3.3333329999999997,
+            "basis": "estimated"
+          },
+          "sources": [
+            {
+              "assetId": "8a0f7062-6e18-4f31-aedb-58caaa4b8994",
+              "publishedRunId": "b4d44c98-683a-4add-99d9-059eb6ea5e81",
+              "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+              "clipId": "b4d44c98-683a-4add-99d9-059eb6ea5e81:5",
+              "sourceName": "IMG_5073..MP4",
+              "sourceFingerprint": "5df0de8f903a976aab414578c0988627fff2b41e43b458dc28af7dc8af8d8f93",
+              "sourceIn": 14.08,
+              "sourceOut": 17.413333
+            }
+          ]
+        }
+      ],
+      "fixture": "真实查片回执的候选理由附加用例指定保存文字"
+    },
+    {
+      "variant": "timeout",
+      "message": "找一个能替换弹簧那段的特写，先给我看看方案。",
+      "answer": "剪辑 Agent\n\n 暂时没能拿到替换方案：已定位到 V1 的「弹簧助力」段（seg-1，成片约 0:00–0:03.33），但查片连续两次超时，前置条件未变化，因此已停止重复请求。\n\n当前没有执行任何画面替换，工作轨和 V1 均未改动。\n\n运行记录",
+      "scope": {
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "runId": "968768ab-7db3-4710-bbb5-ebc0a83b0c3b",
+        "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
+        "taskId": "golden-c8208cbc-6bad-41e2-9cdb-e813999c4c11",
+        "productionId": "20c77a5d-7b7c-4748-beb2-0ad080e83306"
+      },
+      "ms": 36750,
+      "tools": [
+        {
+          "name": "project_constrain",
+          "callId": "632401f8-cb06-4807-822a-3fcb697cff47",
+          "status": "completed",
+          "bytes": 97,
+          "ms": 0
+        },
+        {
+          "name": "project_locate",
+          "callId": "174d853d-c7ea-47aa-b8e9-181a6bf9d1df",
+          "status": "completed",
+          "bytes": 963,
+          "ms": 6
+        }
+      ],
+      "before": {
+        "versions": [
+          {
+            "number": 1,
+            "revision": "7d032bdb",
+            "operationId": "golden-save-c8208cbc-6bad-41e2-9cdb-e813999c4c11"
+          }
+        ],
+        "edits": [],
+        "tracks": "ef093d3a83508391f3eedbd94c3bb29127c8d32df5f32dfc10deb04b9689ba30"
+      },
+      "after": {
+        "versions": [
+          {
+            "number": 1,
+            "revision": "7d032bdb",
+            "operationId": "golden-save-c8208cbc-6bad-41e2-9cdb-e813999c4c11"
+          }
+        ],
+        "edits": [],
+        "tracks": "ef093d3a83508391f3eedbd94c3bb29127c8d32df5f32dfc10deb04b9689ba30"
+      },
+      "actualModels": [
+        "gpt-5.6-sol"
+      ],
+      "usage": {
+        "modelRounds": 5,
+        "toolCalls": 4,
+        "cost": 5,
+        "autoRetries": 0,
+        "elapsedMs": 36387,
+        "receiptBytes": 1344,
+        "tokens": {
+          "input": 34653,
+          "output": 906,
+          "cached": 65280,
+          "total": 100839,
+          "measuredRounds": 5
+        }
+      },
+      "reason": "complete",
+      "verifiedSelections": [],
+      "fixture": "隔离浏览器的 N4 请求返回 HTTP 504"
+    }
+  ]
+}
