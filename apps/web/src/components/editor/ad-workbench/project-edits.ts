@@ -187,9 +187,8 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 	if (!isProjectObjectRef(target) || target.projectId !== projectId || target.taskId !== taskId ||
 		(!confirming && !prior && !hasReadRef(input.receipts, target))) throw new Error("targetRef 需要工具实际返回的引用。请读取 project_compare 差异项的段引用，或用 project_locate 在指定版本查找对应段。");
 	const baseline = await versionFor(target);
-	const condition = proposal?.edit?.projectCondition ?? prior?.edit?.projectCondition ?? comparison(input, target);
 	const source = isProjectObjectRef(args.sourceRef) ? args.sourceRef : undefined;
-	const verifyProjectGrant = async () => {
+	const verifyLiveRevision = async () => {
 		signal.throwIfAborted();
 		const active = editor.scenes.getActiveSceneOrNull();
 		if (editor.project.getActiveOrNull()?.metadata.id !== projectId || active?.id !== baseline.sceneId)
@@ -198,9 +197,14 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 		if (liveRevision !== target.revision) throw new WorkingRevisionConflict(target, liveRevision);
 		if ((await readLatestSemanticVersion({projectId,taskId}))?.number !== target.version)
 			throw new Error("此任务有新的保存版本，请重新定位最新版并核对操作范围。");
+	};
+	if (!prior?.arrangement) await verifyLiveRevision();
+	const condition = proposal?.edit?.projectCondition ?? prior?.edit?.projectCondition ?? comparison(input, target);
+	if (!prior?.arrangement && condition) await checkCondition(condition, target, source);
+	const verifyProjectGrant = async () => {
+		await verifyLiveRevision();
 		if (condition) await checkCondition(condition, target, source);
 	};
-	if (!prior?.arrangement) await verifyProjectGrant();
 	const selectionOptions = input.receipts.filter(r => r.name === "project_search_assets" && r.status === "completed")
 		.map(r => ({callId:r.callId, selection:verifiedAssetSelection(r.value)}))
 		.filter(r => r.selection?.ref && canonical(r.selection.ref) === canonical(target));
