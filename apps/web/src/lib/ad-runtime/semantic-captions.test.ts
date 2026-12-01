@@ -84,7 +84,7 @@ test("N4 生成阶段装载正式参考，按语义回包逐字还原字幕并�
 		skill,
 		signal,
 		model: async ({ prompt }) => {
-			expect(prompt).toContain("clip-selection（版本 18）");
+			expect(prompt).toContain(`clip-selection（版本 ${skill.version}）`);
 			expect(prompt).toContain("## 字幕卡编排");
 			expect(prompt).toContain("cutPlanId");
 			return { captions: [{ segmentId: "s", cutPlanId }] };
