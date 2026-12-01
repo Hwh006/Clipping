@@ -2,7 +2,7 @@ import type { EditorCore } from "@/core";
 import type { PiWorkbenchReply } from "@/lib/ad-runtime/pi-workbench-contract";
 import { describeScene } from "@/lib/ad-timeline/receipt";
 import { readSemanticTimeline } from "@/lib/ad-timeline/semantic";
-import { compareProjectPictures, executionRows, isProjectObjectRef, matchesProjectRef, matchesSegmentClues, projectVersionRef,
+import { compareProjectPictures, executionRows, isProjectObjectRef, matchesProjectRef, matchingSegmentTerms, matchesSegmentClues, projectVersionRef,
 	sameProjectSource, segmentTargetRows, targetExecutionRows, type ProjectObjectRef } from "../../../../../../rust/ad-script/project-facts";
 import { semanticSubtitleText, type SemanticSegment, type TimelineWindow } from "../../../../../../rust/ad-script/semantic-cut";
 import { readSemanticEdits } from "./semantic-edit-history";
@@ -96,10 +96,18 @@ function segmentRows(segments: readonly (SemanticSegment & { timeline?: Timeline
 	ref: (segment: SemanticSegment) => ProjectObjectRef | RunRef) {
 	const clues = queryClues(args);
 	if (!clues) throw new Error("查询线索、段落顺序或时码无效。");
-	return [...segments].sort((a, b) => (a.timeline?.startSec ?? a.range.start) - (b.timeline?.startSec ?? b.range.start))
-		.flatMap((segment, index) => matchesSegmentClues(segment, index + 1, clues)
-			? [{ ref: ref(segment), ordinal: index + 1, text: segment.text, meaning: segment.meaning, timeline: segment.timeline }]
-			: []);
+	const rows = [...segments].sort((a, b) => (a.timeline?.startSec ?? a.range.start) - (b.timeline?.startSec ?? b.range.start))
+		.flatMap((segment, index) => {
+			const ordinal = index + 1;
+			if (!matchesSegmentClues(segment, ordinal, { ordinal: clues.ordinal, atSec: clues.atSec })) return [];
+			const matchedTerms = clues.query ? matchingSegmentTerms(segment, clues.query) : undefined;
+			if (matchedTerms && !matchedTerms.length) return [];
+			return [{ ref: ref(segment), ordinal, text: segment.text, meaning: segment.meaning, timeline: segment.timeline,
+				...(matchedTerms && { matchedTerms }) }];
+		});
+	// An entire quoted manuscript sentence identifies its actual occurrences even when other segments share words with it.
+	const exact = clues.query?.trim() && rows.filter(row => row.text.trim() === clues.query!.trim());
+	return exact && exact.length ? exact : rows;
 }
 
 async function locate(opts: Options, paging: Page) {
@@ -175,7 +183,11 @@ async function locate(opts: Options, paging: Page) {
 	const v = await load(scope, selected[0]);
 	if (!v) return absent("该版本缺少可核实的工程记录。");
 	const rows = segmentRows(v.arrangement.segments, args, s => projectVersionRef(v, s.id));
-	const value = page(rows, paging, { kind, selector, ref: projectVersionRef(v) });
+	const resolution = typeof args.query === "string" ? {
+		query: args.query, status: rows.length > 1 ? "ambiguous" : rows.length ? "unique" : "unresolved",
+		candidates: rows.map(row => row.ref),
+	} : undefined;
+	const value = page(rows, paging, { kind, selector, ref: projectVersionRef(v), ...(resolution && { resolution }) });
 	if (!rows.length && args.query) return absent("未匹配此线索，可省略 query 查阅段落原文与段意后判断。", value);
 	return success(value);
 }

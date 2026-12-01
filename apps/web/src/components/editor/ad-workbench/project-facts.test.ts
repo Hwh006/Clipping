@@ -40,6 +40,16 @@ test("项目引用绑定归属、版号、时码修订和段，不受自然语�
 	expect(matchesSegmentClues(segment, 1, { ordinal: 2 })).toBe(false);
 });
 
+test("带修饰语的线索保留所有共有主题的候选，由 Agent 比较原句并确定范围", () => {
+	const make = (text: string, meaning: string) => ({ text, meaning, targets: [] });
+	const candidates = [
+		make("升高桌板可以站着工作", "调节书桌高度"),
+		make("小朋友也可以调整高度", "书桌使用体验"),
+		make("桌脚贴了毛毡", "移动时防刮地面"),
+	];
+	expect(candidates.map((s,i) => matchesSegmentClues(s,i + 1, { query: "看看讲调整高度的地方" }))).toEqual([true,true,false]);
+});
+
 test("比较实际入轨源区间和位置，已换元素名称不影响画面，对齐缺失的段不能触发条件写入", () => {
 	const a = version(1), b = version(2, ["蓝色", "挂回"]);
 	b.segmentElements[1].pictures[0].elementId = "reallocated";

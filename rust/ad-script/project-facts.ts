@@ -37,12 +37,23 @@ export function matchesProjectRef(version: Version, ref: ProjectObjectRef) {
 }
 
 type SegmentClues = Pick<SemanticSegment, "text" | "meaning" | "targets"> & { timeline?: TimelineWindow };
+const words = new Intl.Segmenter(undefined, { granularity: "word" });
+
+export function matchingSegmentTerms(segment: SegmentClues, query: string): string[] {
+	const normalize = (s: string) => s.normalize("NFKC").trim().toLowerCase();
+	const phrase = normalize(query);
+	if (!phrase) return [];
+	const corpus = normalize([segment.text, segment.meaning, ...segment.targets.flatMap(t => [t.description, t.quote, ...t.tags])].join(" "));
+	if (corpus.includes(phrase)) return [phrase];
+	const terms = new Set([...words.segment(phrase)].filter(w => w.isWordLike && w.segment.length > 1).map(w => w.segment));
+	return [...terms].filter(term => corpus.includes(term));
+}
+
 export function matchesSegmentClues(segment: SegmentClues, ordinal: number, filter: { ordinal?: number; atSec?: number; query?: string }) {
 	if (filter.ordinal !== undefined && ordinal !== filter.ordinal) return false;
 	if (filter.atSec !== undefined && (!segment.timeline || filter.atSec < segment.timeline.startSec || filter.atSec >= segment.timeline.endSec)) return false;
 	if (!filter.query?.trim()) return true;
-	const corpus = [segment.text, segment.meaning, ...segment.targets.flatMap(t => [t.description, t.quote, ...t.tags])].join(" ").normalize("NFKC").toLowerCase();
-	return filter.query.trim().normalize("NFKC").toLowerCase().split(/\s+/u).every(token => corpus.includes(token));
+	return matchingSegmentTerms(segment, filter.query).length > 0;
 }
 
 export function sameProjectSource(a: ChosenRange, b: ChosenRange) {
