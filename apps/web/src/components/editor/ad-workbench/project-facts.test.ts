@@ -143,3 +143,15 @@ test("旧版缺少选片回执时仍保留已入轨画面和明确的依据缺�
 	expect(rows).toEqual([expect.objectContaining({ elementId: placed.elementId, missing: "decisions" })]);
 	expect(placed.source.assetId).toBe("红色");
 });
+
+test("同段重复使用同一原片区间时按入轨画面身份读取理由", async () => {
+	const v = version(1);
+	const selected = v.arrangement.segments[0].selection.pictures;
+	selected.push({ ...selected[0], id:"repeat", reason:"第二次采用记录" });
+	const source = { run:async () => undefined, version:async () => undefined, edits:async () => [] };
+	const placed = { ...v.segmentElements[0].pictures[0], pictureId:"repeat" };
+	expect(await pictureExecution(v,"seg-0",placed,"decisions",undefined,source)).toContainEqual(
+		expect.objectContaining({ record:expect.objectContaining({reason:"第二次采用记录"}) }));
+	expect(await pictureExecution(v,"seg-0",{...placed,pictureId:"lost"},"decisions",undefined,source)).toContainEqual(
+		expect.objectContaining({ missing:"decisions" }));
+});

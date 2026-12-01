@@ -42,7 +42,9 @@ export async function pictureExecution(
 		const candidates = edit ? [direct, ...(run?.selections ?? [])] : [segment.selection, ...(run?.selections ?? [])];
 		for (const selection of candidates) {
 			if (!selection || !selectionMatches(selection, entry, id) || selection.criteriaRevision !== segment.criteriaRevision) continue;
-			const picture = selection.pictures?.find(p => sameProjectSource(p.source, actual.source));
+			const sameSource = selection.pictures?.filter(p => sameProjectSource(p.source, actual.source)) ?? [];
+			const byId = sameSource.filter(p => p.id === actual.pictureId);
+			const picture = byId.length === 1 ? byId[0] : sameSource.length === 1 ? sameSource[0] : undefined;
 			if (!picture || (targetId && !picture.targetIds.includes(targetId))) continue;
 			const rows = executionRows(field, selection, picture, targetId);
 			if (!rows.length) continue;
@@ -76,10 +78,12 @@ export async function pictureExecution(
 		const matches = previous.segmentElements.flatMap(row => row.pictures
 			.filter(p => (sourceElementId ? p.elementId === sourceElementId : row.segmentId === id) && sameProjectSource(p.source, actual.source))
 			.map(p => ({ id: row.segmentId, p })));
-		if (matches.length !== 1) break;
+		const withSameId = matches.filter(match => match.p.pictureId === actual.pictureId);
+		const origin = withSameId.length === 1 ? withSameId[0] : matches.length === 1 ? matches[0] : undefined;
+		if (!origin) break;
 		entry = previous;
-		id = matches[0].id;
-		actual = matches[0].p;
+		id = origin.id;
+		actual = origin.p;
 	}
 	return [{ ...base, missing: field, detail: "已保存入轨区间；缺少能关联该画面与所问执行记录的来源。" }];
 }
