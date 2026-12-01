@@ -2,7 +2,7 @@ import {
 	validateSegmentSelection, validateSemanticArrangement, validateDistinctSemanticSources,
 	type ArrangedSegment, type SegmentSelection, type SemanticArrangement, type SemanticSegment,
 } from "./semantic-cut";
-import { playbackTick, samePlaybackInterval } from "./semantic-window.mjs";
+import { frameFitsPlacement, playbackTick, samePlaybackInterval } from "./semantic-window.mjs";
 
 /** The saved media receipt proves a positive footage requirement; other predicates require their own evidence. */
 export function canVerifyFootageCondition(message: string) {
@@ -44,6 +44,8 @@ export function replaceProjectSegment(baseline: SemanticArrangement, requirement
 		const startSec = relativeStart === undefined ? cursor : row.timeline.startSec + relativeStart;
 		const sourceEnd = startSec + (picture.source.sourceOut - picture.source.sourceIn);
 		const endSec = Math.abs(sourceEnd - row.timeline.endSec) < 0.000001 ? row.timeline.endSec : sourceEnd;
+		if (picture.evidence.some(frame => !frameFitsPlacement(frame, picture.source, startSec, endSec)))
+			throw new Error(`原片 ${picture.source.sourceName} 的证据帧在成片时码取整后超出可播放区间，请调整源时码或改用区间内实帧。`);
 		if (playbackTick(startSec) < playbackTick(cursor) || playbackTick(endSec) > playbackTick(row.timeline.endSec) ||
 			(!historical && playbackTick(startSec) !== playbackTick(cursor)))
 			throw new Error("采用区间与原段落时间窗不符，请重新核对选片。");

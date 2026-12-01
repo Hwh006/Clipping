@@ -31,6 +31,14 @@ export function framePlaybackRole(frame, source, durationSec) {
 // The native timeline stores .round(seconds * 120000), see crates/time/src/media_time.rs.
 export const playbackTick = (seconds) => Math.round(seconds * 120_000);
 
+/** Same exclusive playback end as the native track after converting both timeline endpoints to ticks. */
+export function frameFitsPlacement(frame, source, startSec, endSec) {
+	if (frame.playbackRole === "reference") return true;
+	const trim = playbackTick(source.sourceIn);
+	const duration = playbackTick(endSec) - playbackTick(startSec);
+	return frame.frameAtSec >= (trim - 1) / 120_000 && frame.frameAtSec < (trim + duration) / 120_000;
+}
+
 export function samePlaybackInterval(left, right) {
 	return left.assetId === right.assetId && left.publishedRunId === right.publishedRunId &&
 		left.sourceFingerprint === right.sourceFingerprint &&

@@ -448,6 +448,7 @@ async function openLibrary() {
 			const profile = await media.execute(library, "getMediaProfile", {}, { aiProfile });
 			const hashFor = subject => createHash("sha256").update(JSON.stringify([scope, copyRevision, manuscript, subject, contextSegments, window, replaceSource, usedSources, repair,
 				skill.version, skill.body, profile.modelId, profile.aiRevision,
+				...(window?.requireFullCoverage ? ["native-playback-window-v1"] : []),
 				...(orchestration ? [orchestration.decisionIdentity, "v3.3", mode] : [])])).digest("hex");
 			const inputHash = hashFor(segment);
 			const past = loadSemanticSelection.get(...key, inputHash);

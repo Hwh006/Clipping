@@ -1012,3 +1012,19 @@ test("整段换片要求使用实帧选够原时长，普通调整可用较短�
 		if (requireFullCoverage) assert.match(feedback, /原时间窗为 3 秒/);
 	}
 });
+
+test("a playback frame rounded onto the native exclusive end is corrected before N4 returns the cut", async () => {
+	const asset = candidate("chicken");
+	const first = { ...pick(asset,[1,2]), sourceIn:0.500001,sourceOut:3.000001 };
+	const corrected = { ...first,sourceIn:0.51,sourceOut:3.01 };
+	const steps = [read(asset,[0.5,1.5,3]),cover(first),cover(corrected)];
+	let feedback;
+	const result = await run({
+		scope:{...scope,mode:"adjust"},segment:{...segment,targets:[target("chicken")]},
+		window:{startSec:10,endSec:12.5,requireFullCoverage:true},
+		search:async()=>publication([asset]),
+		decide:async({context})=>{feedback=context.feedback;return steps.shift();},
+	});
+	assert.match(feedback,/原生播放时码取整/);
+	assert.equal(result.selection.pictures[0].source.sourceOut,3.01);
+});

@@ -1,4 +1,4 @@
-import { exceedsEstimatedSeconds, frameMatchesSourceWindow, framePlaybackRole, roughCutDurationIssue, playbackTick, samePlaybackInterval, sameOriginalSource, sourceWindowsOverlap } from "./semantic-window.mjs";
+import { exceedsEstimatedSeconds, frameFitsPlacement, frameMatchesSourceWindow, framePlaybackRole, roughCutDurationIssue, playbackTick, samePlaybackInterval, sameOriginalSource, sourceWindowsOverlap } from "./semantic-window.mjs";
 import { productFactsKey } from "./semantic-product.mjs";
 
 const fields = {
@@ -1083,6 +1083,13 @@ export async function selectSemanticSegment({
 							const duration = totalPictureSeconds(pictures, selected, v33);
 							if (playbackTick(duration) !== playbackTick(placementDurationSec))
 								throw new Error(`整段原时间窗为 ${placementDurationSec} 秒，已选区间合计 ${duration} 秒。请用已查证的区间调整起止点或补充实帧，保留该段时长。`);
+							let cursor = window.startSec;
+							for (const item of selected) {
+								const end = cursor + item.source.sourceOut - item.source.sourceIn;
+								const outside = item.evidence.find(frame => !frameFitsPlacement(frame, item.source, cursor, end));
+								if (outside) throw new Error(`实帧 ${outside.frameAtSec} 秒在原生播放时码取整后落到采用区间之外。请换用确实在区间内的证据帧，或保持时长平移源区间。`);
+								cursor = end;
+							}
 						}
 						const ids = new Set();
 						for (const item of selected) {

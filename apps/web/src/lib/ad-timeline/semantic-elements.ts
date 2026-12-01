@@ -14,6 +14,7 @@ import type {
 	TimelineWindow,
 	VerifiedPicture,
 } from "../../../../../rust/ad-script/semantic-cut";
+import { frameFitsPlacement } from "../../../../../rust/ad-script/semantic-window.mjs";
 import { importAdClip } from "./media";
 import type { AdTimelineClip } from "./types";
 
@@ -135,12 +136,8 @@ export function buildSemanticPicture({
 	if (
 		duration <= 0 ||
 		trimEnd < 0 ||
-		picture.evidence.some(
-			({ frameAtSec, playbackRole }) =>
-				frameAtSec < 0 || frameAtSec >= asset.duration || (playbackRole !== "reference" &&
-				(frameAtSec < trimStart / TICKS_PER_SECOND - semanticTick ||
-				 frameAtSec >= (trimStart + duration) / TICKS_PER_SECOND)),
-		)
+		picture.evidence.some(frame => frame.frameAtSec < 0 || frame.frameAtSec >= asset.duration ||
+			!frameFitsPlacement(frame, source, timeline.startSec, timeline.endSec))
 	)
 		throw new Error(
 			`「${source.sourceName}」的可解码区间无法保留采用片段及证据。`,

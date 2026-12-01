@@ -301,7 +301,7 @@ async function preparePictureEdit({
 		status("正在按新画面要求核对整段素材…");
 		const selection = await scopedSelection({ run, segment, manuscript: baseline.arrangement.copy.text,
 			copyRevision: baseline.arrangement.copy.revision, signal,
-			window: { startSec: 0, endSec: row.timeline.endSec - row.timeline.startSec, requireFullCoverage: true },
+			window: { startSec: row.timeline.startSec, endSec: row.timeline.endSec, requireFullCoverage: true },
 			usedSources: usedSemanticSources(baseline.arrangement.segments.map(item => item.selection), row.id),
 		});
 		const gaps = selection.coverage.filter(item => item.status !== "covered");
