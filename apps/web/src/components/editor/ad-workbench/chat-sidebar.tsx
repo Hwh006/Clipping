@@ -976,6 +976,8 @@ function ProjectChat({
 			args.action === "create_video" && /(?:这份|这版|同一份|刚才的|当前的?)(?:原?稿|文案)/u.test(request) ? bound : undefined;
 		if (args.action === "after_delivery" && (!dependency || args.dependency === "ordered"))
 			return { status: "waiting", value: "延后查询需绑定实际交付依赖步骤。" };
+		if (args.action === "after_delivery" && args.includeReference === true && !source && !bound)
+			return { status: "waiting", value: "请先定位需要同时查读的参考版本，再提交其 sourceDeliveryCallId。" };
 		if (args.sourceDeliveryCallId && !source && !acceptedDraft) return { status: "unresolved", value: "尚未取得该操作实际保存的成片回执。" };
 		if (args.action === "create_video" && !source && !acceptedDraft && !productionRequest(request).copy && /(?:这份|这版|同一份|刚才的|当前的?)(?:原?稿|文案)/u.test(request))
 			return { status: "waiting", value: "请先定位原版本或采用稿。若引用保存版，传入只定位了该版的 sourceDeliveryCallId。" };
@@ -1008,7 +1010,9 @@ function ProjectChat({
 				relations: [...(old?.relations ?? []), ...(relation ? [relation] : [])], response_constraints: [] };
 			const child: ChatMessage = { id: crypto.randomUUID(), sourceMessageId: sourceId, runId: sourceId, projectId: target, projectName: explicitProject ? explicitProject.name : undefined,
 				intent: task.intent, role: "assistant", text: "待执行", state: "done", queryTask: { parentId,
-					task: { ...task, handoffKey: key, delivery: source, manuscriptRef: acceptedDraft, ...(args.action === "after_delivery" && { deferredRead: { original: bound } }), ...(explicitProject && { project: explicitProject, implicitProject: !allowed.includes(target) }) } } };
+					task: { ...task, handoffKey: key, delivery: source, manuscriptRef: acceptedDraft,
+						...(args.action === "after_delivery" && { deferredRead: { original: source ?? (args.includeReference === true ? bound : undefined) } }),
+						...(explicitProject && { project: explicitProject, implicitProject: !allowed.includes(target) }) } } };
 			return { ...state, messages: [...state.messages.map(m => m.id === parentId ? { ...m, intentRecognition: plan } : m), child] };
 		} });
 		// The production may outlive this Pi turn. Persist the child before returning its acceptance.
@@ -1245,7 +1249,8 @@ function ProjectChat({
 				const result = await runProjectChat({ editor, chat, message: input, runId: messageId, projectId: targetId,
 					taskId: production?.taskId, productionId: production?.id, projects: available, checkpoints, access, signal,
 					cards: chat.messages.flatMap(m => m.projectId === targetId && m.semanticCard ? [m.semanticCard] : []),
-					references, proposalId: previous.findLast(m => m.semanticProposal || m.semanticCard)?.semanticProposal,
+					references, clarification: prior?.clarification,
+					proposalId: previous.findLast(m => m.semanticProposal || m.semanticCard)?.semanticProposal,
 					status: detail => reportStatus(pendingId, detail), handoff, persist: async projectTurn => {
 						await save({ chat, edit: c => ({ ...c, messages: c.messages.map(m => m.id === pendingId ?
 							{ ...m, projectId: targetId, productionId: production?.id, projectTurn } : m) }) });

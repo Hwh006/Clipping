@@ -1,6 +1,7 @@
 import type { Intent } from "./conversation";
 import type { QueryIntentTask } from "./intent-recognition";
 import type { TaskCheckpoint } from "./query-rewrite";
+import { isProjectObjectRef } from "./project-facts";
 
 export type ProjectAccess = "apply" | "propose" | "preview";
 
@@ -24,6 +25,12 @@ export interface DeliveryRef {
 export type ProjectObjectRef = import("./project-facts").ProjectObjectRef | {
 	projectId: string; taskId: string; operationId: string; copyRevision: number; segmentId?: string; criteriaRevision?: number;
 };
+
+export function matchesProjectCandidate(target: unknown, candidates: readonly ProjectObjectRef[]) {
+	return isProjectObjectRef(target) && candidates.some(c => "version" in c && c.projectId === target.projectId &&
+		c.taskId === target.taskId && c.version === target.version && c.sceneId === target.sceneId &&
+		c.revision === target.revision && c.segmentId === target.segmentId);
+}
 
 export function collectProjectRefs(value: unknown, projectId: string): ProjectObjectRef[] {
 	const refs = new Map<string, ProjectObjectRef>();

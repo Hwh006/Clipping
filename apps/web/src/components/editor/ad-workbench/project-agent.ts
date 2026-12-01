@@ -1,4 +1,5 @@
 import { readProjectManuscript } from "./project-manuscript";
+import { asksForExplanation } from "../../../../../../rust/ad-script/chat";
 import { projectChats } from "./chat-store";
 import { conversationCheckpoints } from "./conversation-checkpoints";
 import { verifiedDelivery } from "./project-delivery";
@@ -6,7 +7,7 @@ import { projectVersionRef } from "../../../../../../rust/ad-script/project-fact
 import type { EditorCore } from "@/core";
 import { runPiWorkbench } from "@/lib/ad-runtime/pi-workbench-client";
 import type { PiWorkbenchReply } from "@/lib/ad-runtime/pi-workbench-contract";
-import { collectProjectRefs, type DeliveryRef, type ProjectAccess, type ProjectObjectRef } from "../../../../../../rust/ad-script/project-turn";
+import { collectProjectRefs, matchesProjectCandidate, type DeliveryRef, type ProjectAccess, type ProjectObjectRef } from "../../../../../../rust/ad-script/project-turn";
 import type { TaskCheckpoint } from "../../../../../../rust/ad-script/query-rewrite";
 import { executeProjectEdit } from "./project-edits";
 import { readProjectFacts } from "./project-facts";
@@ -24,6 +25,7 @@ export interface ProjectTurnMemory {
 	trace?: { used: unknown; reason: string; error?: string; tools: string[]; results: { name: string; status: string; callId: string }[] };
 	semanticProposal?: string;
 	semanticCard?: SemanticCard;
+	clarification?: { id: string; question: string; forAction: "read" | "edit"; candidates: ProjectObjectRef[] };
 }
 export type ProjectHandoff = (args: Record<string, unknown>, receipts: ProjectObservation[]) => Promise<PiWorkbenchReply>;
 
@@ -31,11 +33,14 @@ export async function runProjectChat(options: {
 	editor: EditorCore; chat: Chat; message: string; runId: string; projectId: string; taskId?: string; productionId?: string;
 	deliveries?: DeliveryRef[]; projects: { id: string; name: string }[]; checkpoints: TaskCheckpoint[]; cards: SemanticCard[];
 	access: ProjectAccess; signal: AbortSignal; references: ProjectObjectRef[]; proposalId?: string;
+	clarification?: ProjectTurnMemory["clarification"];
 	status: (detail: string) => void; persist: (memory: ProjectTurnMemory) => Promise<void>; handoff: ProjectHandoff;
 }) {
 	const { editor, chat, message, runId, projectId, taskId, productionId, signal, access, cards } = options;
 	const memory: ProjectTurnMemory = { projectId, taskId, access, references: [], receipts: [] };
 	const observations: ProjectObservation[] = [];
+	const pending = options.clarification;
+	const original = pending && chat.messages.find(m => m.id === pending.id && m.role === "user" && m.projectId === projectId);
 	const readDeliveries = new Set<string>();
 	const visibleProjects = new Set([projectId, ...(options.deliveries ?? []).map(d => d.projectId)]);
 	const history = chat.messages.filter(m => m.state === "done" && visibleProjects.has(m.projectId) && m.text)
@@ -43,9 +48,32 @@ export async function runProjectChat(options: {
 	const active = editor.project.getActiveOrNull();
 	const context = { conversationId: chat.id, runId, ...(projectId && { projectId }), ...(taskId && { taskId }), ...(productionId && { productionId }) };
 	const scope = { selected: projectId || null, open: active?.metadata.id, sceneId: active ? editor.scenes.getActiveSceneOrNull()?.id : undefined,
-		productionId, taskId, access, deliveries: options.deliveries, pendingProposalId: options.proposalId };
+		productionId, taskId, access, checkpoints: options.checkpoints.filter(c => visibleProjects.has(c.projectId)).slice(0,12)
+			.map(c => ({ projectId:c.projectId,taskId:c.taskId,operationId:c.operationId,stage:c.stage,segmentId:c.segmentId })),
+		pendingClarification: original && pending ? {
+			...pending, original: original.text.slice(0,2000),
+		} : undefined, deliveries: options.deliveries?.map((d,index,list) => ({
+			...d, role: index === list.length - 1 ? "delivered" : "reference",
+		})), pendingProposalId: options.proposalId };
 	const turn = { history, scope: JSON.stringify(scope), constraints: [access], references: options.references };
 	async function execute(name: string, args: Record<string, unknown>): Promise<PiWorkbenchReply> {
+		if (name === "project_clarify") {
+			const refs = args.candidates ?? [];
+			if (typeof args.question !== "string" || !args.question.trim() || !Array.isArray(refs) ||
+				!refs.every(ref => matchesProjectCandidate(ref, memory.references)) || !["edit","read"].includes(String(args.forAction)))
+				return { status:"unresolved", value:"需要实际查到的候选与一个可回答的问题。" };
+			memory.clarification = { id:runId, question:args.question, candidates:refs,
+				forAction: args.forAction === "edit" && !asksForExplanation(message) ? "edit" : "read" };
+			return {status:"waiting",value:memory.clarification};
+		}
+		let source = message;
+		if (args.continuationId !== undefined) {
+			const target = args.targetRef ?? args.ref;
+			if (!pending || !original || args.continuationId !== pending.id || pending.forAction !== "edit" ||
+				!matchesProjectCandidate(target,pending.candidates) || asksForExplanation(message))
+				return { status:"expired", value:"补答、原委托或候选范围不匹配，请重新定位。" };
+			source = original.text + "\n用户补充：" + message;
+		}
 		if (name === "context_get") {
 			const current = (await projectChats(chat.projectId)).find(c => c.id === chat.id) ?? chat;
 			const checkpoints = await conversationCheckpoints(current, options.projects);
@@ -84,10 +112,10 @@ export async function runProjectChat(options: {
 		const scoped = { projectId, taskId, signal, name, args };
 		if (name === "manuscript_get") return readProjectManuscript({ projectId, chatId:chat.id, args });
 		if (name === "project_edit") {
-			return executeProjectEdit({ ...scoped, editor, chatId: chat.id, runId, message, access, receipts: observations,
+			return executeProjectEdit({ ...scoped, editor, chatId: chat.id, runId, message:source, access, receipts: observations,
 				status: options.status, proposalId: options.proposalId });
 		}
-		if (["asset_get", "asset_list", "project_search_assets"].includes(name)) return readProjectAssets({ ...scoped, message });
+		if (["asset_get", "asset_list", "project_search_assets"].includes(name)) return readProjectAssets({ ...scoped, message:source });
 		if (["project_read", "project_locate", "project_compare"].includes(name))
 			return readProjectFacts({ ...scoped, cards, editor });
 		return { status: "unresolved", value: { reason: "此工程回合未登记该工具。" } };
@@ -129,8 +157,9 @@ export async function runProjectChat(options: {
 				typeof e.status === "string" && typeof e.callId === "string" ? [{ name: e.name, status: e.status, callId: e.callId }] : []) };
 		await options.persist(memory);
 	}
-	const complete = result.reason === "complete" && (!options.deliveries?.length || readDeliveries.size > 0);
-	return { complete, text: [result.text.trim(), ...(result.reason === "complete" ? [] :
+	const expected = new Set((options.deliveries ?? []).map(d => d.operationId)).size;
+	const complete = result.reason === "complete" && readDeliveries.size >= expected;
+	return { complete, text: [readDeliveries.size < expected ? "已保存交付版本，原查询尚未读齐所需工程事实。" : result.text.trim(), ...(result.reason === "complete" ? [] :
 		["本轮停止（" + result.reason + "），已记录 " + memory.receipts.length + " 次工具回执。"])].filter(Boolean).join("\n") || "本轮没有取得答复。",
 		projectTurn: memory, semanticCard: memory.semanticCard, semanticProposal: memory.semanticProposal };
 }

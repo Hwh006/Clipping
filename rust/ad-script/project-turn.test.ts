@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { collectProjectRefs, handoffTask, projectAccess } from "./project-turn";
+import { collectProjectRefs, handoffTask, matchesProjectCandidate, projectAccess } from "./project-turn";
 import { intentDispatchGate } from "./multi-intent-dispatch";
 import type { IntentRelation } from "./intent-recognition";
 
@@ -20,6 +20,12 @@ test("handoff consumes a source span and a verified checkpoint", () => {
 	expect(handoffTask(args, "看看这些差异，再做一条", []).intent).toBe("script_generate");
 	expect(() => handoffTask(args, "为什么这样剪？", [])).toThrow();
 	expect(() => handoffTask({ ...args, action:"resume" }, args.request, [])).toThrow();
+});
+test("a clarification can continue only an offered object at the same revision", () => {
+	const ref = { projectId:"p",taskId:"t",version:1,sceneId:"s",revision:"r",segmentId:"second" };
+	expect(matchesProjectCandidate({...ref}, [ref])).toBe(true);
+	for (const unrelated of [{...ref,projectId:"other"}, {...ref,revision:"new"}, {...ref,segmentId:"first"}, {...ref,segmentId:undefined}])
+		expect(matchesProjectCandidate(unrelated, [ref])).toBe(false);
 });
 test("a delivered film dependency requires a real saved version; ordered may proceed after acceptance", () => {
 	const after: IntentRelation[] = [{type:"depends_on", from:"a", to:"b", condition:"完成",use_result:"deliveryRef"}];
