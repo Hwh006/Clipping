@@ -1,4 +1,5 @@
 import type { EditorCore } from "@/core";
+import { bindModelLog } from "@/lib/ad-runtime/ai-settings-client";
 import { resolveScope } from "../../../../../../rust/ad-script/search";
 import {
 	asksCopyOptimization,
@@ -289,6 +290,7 @@ export async function handleSemanticChat({
 			return { text: "必须保留的文字预计已需 " + keepSeconds + " 秒，超过目标 " + targetSeconds + " 秒。请调整保留句或时长。",
 				waitingSlot: { field: "detail", request: instruction, modelField: "调整后的要求" } satisfies WaitingSlot };
 		if (!copy && engine === "local") return { text: "请为拟稿或改写选择可用的 AI 服务。", businessState: "waiting" as const };
+		bindModelLog(signal, { projectId: targetProjectId, runId: messageId });
 		try { copy ??= (await semanticCall<{ copy: ManuscriptRecord["copy"] }>({
 			input: {
 				action: topicOnly ? "topic_manuscript" : "manuscript", projectId: targetProjectId, productId: scope.product?.id,

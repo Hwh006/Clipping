@@ -314,9 +314,10 @@ test("委托改稿调用 N2 v6，再把跨行实拍要求、试查引用及保�
 				},
 			],
 		},
-		model: async ({ prompt }) => {
+		model: async ({ prompt }, node) => {
 			calls++;
 			if (calls === 1) {
+				expect(node).toBe("N2 广告文案");
 				expect(prompt).toContain("ad-copy（版本 6）");
 				expect(prompt).toContain("口播写作手册");
 				expect(prompt).toContain(clip.id);
@@ -328,6 +329,7 @@ test("委托改稿调用 N2 v6，再把跨行实拍要求、试查引用及保�
 					visualNeeds: [{ line: credit, requirement, clipId: clip.id }],
 				};
 			}
+			expect(node).toBe("N3 文案理解");
 			const data = JSON.parse(prompt.slice(prompt.lastIndexOf("\n") + 1));
 			expect(data.visualNeeds).toContainEqual(
 				expect.objectContaining({

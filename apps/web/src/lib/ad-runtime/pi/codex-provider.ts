@@ -12,6 +12,7 @@ import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
 import { codexModel, type AiRoute } from "../ai-settings-server";
 import { runModel, toolEvidenceImage, type ModelImage } from "../model-server";
+import type { ModelTrace } from "../model-log";
 
 const provider = "opencut-codex-cli";
 const assistantReply = z.strictObject({
@@ -51,10 +52,11 @@ function readReply(value: unknown, toolNames: string[]): CodexReply {
 }
 
 /** Translate each Codex structured reply into a Pi tool request or assistant response. */
-export async function createCodexPiModel({ route, invoke = runModel, requireActiveTool = false }: {
+export async function createCodexPiModel({ route, invoke = runModel, requireActiveTool = false, trace }: {
 	route: AiRoute & { provider: "codex" };
 	invoke?: typeof runModel;
 	requireActiveTool?: boolean;
+	trace?: ModelTrace;
 }) {
 	const modelId = codexModel;
 	const modelRuntime = await ModelRuntime.create({
@@ -123,7 +125,7 @@ export async function createCodexPiModel({ route, invoke = runModel, requireActi
 					let answer: ReturnType<typeof readReply>;
 					try {
 						answer = readReply(await invoke({
-							route, signal, images, systemPrompt, outputSchema,
+							route, signal, images, systemPrompt, outputSchema, trace,
 							prompt: JSON.stringify({ history, active_tools: activeTools }),
 						}), toolNames);
 					} catch (error) {

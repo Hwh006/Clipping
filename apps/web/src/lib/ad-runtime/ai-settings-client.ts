@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { ModelLogScope } from "./model-log";
 
 export type AiProvider = "codex" | "deepseek";
 export type AiSettings = {
@@ -87,6 +88,11 @@ const operations = new WeakMap<
 	AbortSignal,
 	{ operationId: string; revision?: string; pending?: Promise<{ token: string }> }
 >();
+const logs = new WeakMap<AbortSignal, Omit<ModelLogScope, "node" | "segmentId">>();
+
+export function bindModelLog(signal: AbortSignal, scope: Omit<ModelLogScope, "node" | "segmentId">) {
+	logs.set(signal, scope);
+}
 
 export function bindAiOperation({ signal, operationId = crypto.randomUUID() }: { signal: AbortSignal; operationId?: string }) {
 	operations.set(signal, {
@@ -99,6 +105,12 @@ export async function aiRequestHeaders(
 	signal?: AbortSignal,
 ): Promise<Record<string, string>> {
 	const result: Record<string, string> = { "Content-Type": "application/json" };
+	const log = signal ? logs.get(signal) : undefined;
+	if (log) {
+		result["x-opencut-log-project"] = log.projectId;
+		result["x-opencut-log-run"] = log.runId;
+		if (log.taskId) result["x-opencut-log-task"] = log.taskId;
+	}
 	const operation = signal ? operations.get(signal) : undefined;
 	const revision = operation
 		? operation.revision

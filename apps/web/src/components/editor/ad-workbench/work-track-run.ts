@@ -1,7 +1,7 @@
 import { adoptTaskManuscript } from "./task-manuscript";
 import { restoreSkippedCheckpoint, writeRestoredTrack } from "./skip-restoration";
 import { supplementTarget } from "../../../../../../rust/ad-script/task-continuation";
-import { bindAiOperation } from "@/lib/ad-runtime/ai-settings-client";
+import { bindAiOperation, bindModelLog } from "@/lib/ad-runtime/ai-settings-client";
 import { runPiWorkbench } from "@/lib/ad-runtime/pi-workbench-client";
 import { piProductionTimeoutMs, type PiWorkbenchCommand, type PiWorkbenchReply } from "@/lib/ad-runtime/pi-workbench-contract";
 import { readWorkTrack, writeWorkTrack } from "@/lib/ad-timeline/production-track";
@@ -36,6 +36,8 @@ type TrackReply = { text: string; semanticWaiting?: boolean; semanticCard?: Sema
 export async function executeWorkTrack({ run, editor, signal: parentSignal, status, attempt, gapDecision, continuation, undoSkip, adoptDraft }: RunOptions): Promise<TrackReply> {
 	if (!attempt || !run.productionId) throw new Error("制作缺少可核实的任务和执行身份。");
 	const signal = AbortSignal.any([parentSignal, AbortSignal.timeout(piProductionTimeoutMs)]);
+	const logScope = { projectId: run.projectId, runId: run.operationId, taskId: run.taskId };
+	bindModelLog(signal, logScope);
 	if (adoptDraft) {
 		const cp = continuation?.checkpoint;
 		if (cp && (cp.operationId !== run.operationId || cp.copyRevision !== run.copyRevision) && run.track?.latestChangeId !== adoptDraft.userMessageId)
@@ -279,6 +281,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 				try {
 					const searchSignal = AbortSignal.any([parentSignal, AbortSignal.timeout(piProductionTimeoutMs)]);
 					bindAiOperation({ signal: searchSignal, operationId });
+					bindModelLog(searchSignal, logScope);
 					await startIndependentSearch(searchRequest(later, searchSignal), segment, number, prepared.copy);
 				} catch {
 					parentSignal.throwIfAborted();

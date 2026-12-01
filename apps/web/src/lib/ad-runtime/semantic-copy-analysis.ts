@@ -7,6 +7,10 @@ import {
 import type { runModel } from "./model-server";
 
 type StoryboardSkill = { name: "storyboard"; version: string; body: string };
+export type SemanticCopyModel = (
+	request: Parameters<typeof runModel>[0],
+	node: "N2 广告文案" | "N3 文案理解",
+) => Promise<unknown>;
 
 export async function analyzeSemanticCopy({
 	input,
@@ -27,7 +31,7 @@ export async function analyzeSemanticCopy({
 	};
 	skill: StoryboardSkill;
 	signal: AbortSignal;
-	model: (request: Parameters<typeof runModel>[0]) => Promise<unknown>;
+	model: SemanticCopyModel;
 	repairInvalidOutput?: boolean;
 	review?: {
 		priorManuscript: string;
@@ -71,7 +75,7 @@ export async function analyzeSemanticCopy({
 			"。请核对原文和目录后重新输出完整 JSON。不得新增标签。" : prompt,
 		outputSchema: semanticCopySchema,
 		signal,
-	});
+	}, "N3 文案理解");
 	let raw = await attempt();
 	let segments;
 	try {

@@ -23,8 +23,7 @@ import {
 } from "../../../../../rust/ad-script/semantic-copy-edit";
 import { rankedByIntent } from "../../../../../rust/ad-script/search";
 import type { AdCatalog, AdClip } from "../../../../../rust/ad-script/types";
-import type { runModel } from "./model-server";
-import { analyzeSemanticCopy } from "./semantic-copy-analysis";
+import { analyzeSemanticCopy, type SemanticCopyModel } from "./semantic-copy-analysis";
 import { skillRegistry } from "./skills-server";
 
 export type SemanticManuscriptRequest =
@@ -34,7 +33,6 @@ export type SemanticManuscriptRequest =
 			priorVisualNeeds?: SemanticCopy["visualNeeds"];
 	  });
 
-type Model = (request: Parameters<typeof runModel>[0]) => Promise<unknown>;
 type Registry = ReturnType<typeof skillRegistry>;
 
 const copyResponse = z.strictObject({
@@ -91,7 +89,7 @@ type PrepareCopyInput = {
 	excludedAssetIds?: readonly string[];
 	shotRequests?: SemanticCopyInput["shotRequests"];
 	signal: AbortSignal;
-	model: Model;
+	model: SemanticCopyModel;
 	registry?: Registry;
 	edit?: { baseline: CopyReviewBaseline; range: CopyRange };
 };
@@ -356,7 +354,7 @@ export async function generateSemanticManuscript({
 		range?: CopyRange;
 		priorVisualNeeds?: SemanticCopy["visualNeeds"];
 	};
-	model: Model;
+	model: SemanticCopyModel;
 	signal: AbortSignal;
 	clips: AdClip[];
 	prompt: string;
@@ -401,7 +399,7 @@ export async function generateSemanticManuscript({
 				: ""),
 		outputSchema: copySchema,
 		signal,
-	});
+	}, "N2 广告文案");
 	// Validate without transforming the quoted text. Leading spaces and line breaks belong to the manuscript.
 	const parsed = copyResponse.safeParse(raw);
 	if (!parsed.success)

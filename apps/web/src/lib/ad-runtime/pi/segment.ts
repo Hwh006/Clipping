@@ -7,6 +7,7 @@ import { resolvePiModel, type PiModelResolution } from "./model-provider";
 import { runOpenCutPi, type PiBusinessTool, type PiRunEvent } from "./session";
 import { readPiResources, type PiResources } from "./resources";
 import { readPiSegmentSkill } from "./segment-skill";
+import { modelTraceForRequest } from "../model-log-server";
 
 type ReadyModel = Extract<PiModelResolution, { status: "ready" }>;
 type HostRequest = {
@@ -101,7 +102,10 @@ const stageFor = ({ context }: HostRequest) => {
 const problem = (code: string, message: string) => Object.assign(new Error(message), { code });
 
 /** Keep the existing selection engine in charge of source identity, authorization, and checkpoints. */
-export async function drivePiSegment({ run, ready, signal, resources }: { run: DriveSelection; ready: ReadyModel; signal: AbortSignal; resources?: PiResources }) {
+export async function drivePiSegment({ run, ready, signal, resources, onModelStage }: {
+	run: DriveSelection; ready: ReadyModel; signal: AbortSignal; resources?: PiResources;
+	onModelStage?: (stage: string) => void;
+}) {
 	const driver = new AbortController();
 	const live = AbortSignal.any([signal, driver.signal]);
 	live.throwIfAborted();
@@ -193,7 +197,10 @@ export async function drivePiSegment({ run, ready, signal, resources }: { run: D
 			tools, initialStage: stageFor(first.request), terminalStage: "resolved",
 			limits: { modelRounds: 25, toolCalls: 24, concurrency: 1, maxCost: 25, activeMs: 5 * 60 * 1000 },
 			onEvent(event) {
-				if (event.type === "model_request") actionTaken = false;
+				if (event.type === "model_request") {
+					actionTaken = false;
+					onModelStage?.(event.stage);
+				}
 				events.push(event);
 			},
 		});
@@ -232,7 +239,18 @@ export async function selectPiSegment({ request, body, projectId, signal = reque
 	expectedSkillFingerprint?: string;
 }) {
 	const route = await localAiSettings().aiRouteForRequest(request);
-	const ready = await resolvePiModel({ ...route, chatModel: route.mediaModel }, { requireActiveTool: true });
+	const target = body.segment as { id?: string } | undefined;
+	const logScope = {
+		projectId, taskId: typeof body.productionTaskId === "string" ? body.productionTaskId : typeof body.taskId === "string" ? body.taskId : undefined,
+		segmentId: target?.id,
+	};
+	const selectionTrace = modelTraceForRequest(request, { ...logScope, node: "N4 查片与读帧" });
+	const rewordTrace = modelTraceForRequest(request, { ...logScope, node: "N3 局部检索条件" });
+	let modelStage: string;
+	const ready = await resolvePiModel({ ...route, chatModel: route.mediaModel }, {
+		requireActiveTool: true,
+		trace: selectionTrace && ((event) => (modelStage === "n3_reword" ? rewordTrace : selectionTrace)?.(event)),
+	});
 	if (ready.status !== "ready")
 		throw Object.assign(problem("PI_MODEL_UNAVAILABLE", ready.reason), { status: 409 });
 	const skill = readPiSegmentSkill();
@@ -249,7 +267,7 @@ export async function selectPiSegment({ request, body, projectId, signal = reque
 			skill,
 			storyboardVersion: resources.skills.find((item) => item.name === "storyboard")!.version,
 			decisionIdentity: ["pi", ready.model.provider, ready.model.id, skill.fingerprint, ...resources.skills.map(({ fingerprint }) => fingerprint)],
-			drive: (run) => drivePiSegment({ run, ready, signal, resources }),
+			drive: (run) => drivePiSegment({ run, ready, signal, resources, onModelStage: (stage) => { modelStage = stage; } }),
 		},
 	});
 	return {

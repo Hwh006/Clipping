@@ -1,6 +1,7 @@
 import { Type } from "@earendil-works/pi-ai";
 import { localAiSettings } from "@/lib/ad-runtime/ai-settings-server";
 import { readJson, rejectsRemoteRequest } from "@/lib/ad-runtime/model-server";
+import { modelTraceForRequest } from "@/lib/ad-runtime/model-log-server";
 import {
 	piReplySchema,
 	piRequestSchema,
@@ -94,7 +95,11 @@ export async function POST(request: Request) {
 		const aiRoute = await localAiSettings().aiRouteForRequest(request);
 		if (kind === "query" && aiRoute.provider === "codex")
 			return Response.json({ available: false, reason: "此工具回合仍使用 Codex CLI 的现有工作台路径。" }, { status: 409 });
-		const model = await resolvePiModel(aiRoute);
+		const trace = modelTraceForRequest(request, {
+			projectId: context.projectId, runId: context.runId, taskId: context.taskId,
+			node: kind === "production" ? "制作调度" : kind === "adjustment" ? "时间线调整" : "工作台查询",
+		});
+		const model = await resolvePiModel(aiRoute, { trace });
 		if (model.status !== "ready")
 			return Response.json({ available: false, reason: model.reason }, { status: 409 });
 		const old = active.get(binding);

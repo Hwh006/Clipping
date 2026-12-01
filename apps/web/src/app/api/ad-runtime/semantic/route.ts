@@ -5,6 +5,7 @@ import {
 	rejectsRemoteRequest,
 	runModel,
 } from "@/lib/ad-runtime/model-server";
+import { modelTraceForRequest } from "@/lib/ad-runtime/model-log-server";
 import {
 	analyzeAdoptedManuscript,
 	prepareSemanticManuscript, generateSemanticManuscript,
@@ -69,6 +70,7 @@ const copyData = z.object({
 const prepare = z.object({
 	action: z.literal("prepare"),
 	projectId: id,
+	taskId: id.optional(),
 	productId: id,
 	skuId: id,
 	copyRevision: revision,
@@ -161,8 +163,23 @@ export async function POST(request: Request) {
 			return Response.json({ error: semanticCreationClosed }, { status: 409 });
 		const route = await localAiSettings().aiRouteForRequest(request);
 		const signal = request.signal;
-		const model = (args: Parameters<typeof runModel>[0]) =>
-			runModel({ ...args, route });
+		if (input.action === "reanalyze") {
+			validateSemanticArrangement(input.baseline);
+			if (
+				input.baseline.projectId !== input.projectId ||
+				input.baseline.copy.skuId !== input.skuId
+			)
+				throw new Error("改稿基线不属于当前项目或商品规格。");
+			if (input.taskId && input.baseline.taskId !== input.taskId)
+				throw new Error("改稿基线不属于当前制作任务。");
+		}
+		const taskId = input.action === "reanalyze" ? input.baseline.taskId : "taskId" in input ? input.taskId : undefined;
+		const segmentId = input.action === "captions" && input.captionSegmentIds?.length === 1
+			? input.captionSegmentIds[0] : undefined;
+		const model = (args: Parameters<typeof runModel>[0], node: string) =>
+			runModel({ ...args, route, trace: modelTraceForRequest(request, {
+				projectId: input.projectId || undefined, taskId, segmentId, node,
+			}) });
 		if (input.action === "topic_manuscript") {
 			const registry = skillRegistry();
 			const skill = registry.activateDialogueSkill("ad-copy", "v3.2");
@@ -171,14 +188,6 @@ export async function POST(request: Request) {
 			return Response.json({ copy, skills: [{ name: skill.name, version: skill.version }] });
 		}
 		if (input.action !== "captions") {
-			if (input.action === "reanalyze") {
-				validateSemanticArrangement(input.baseline);
-				if (
-					input.baseline.projectId !== input.projectId ||
-					input.baseline.copy.skuId !== input.skuId
-				)
-					throw new Error("改稿基线不属于当前项目或商品规格。");
-			}
 			const url = new URL("/api/ad-library/catalog", request.url);
 			url.searchParams.set("projectId", input.projectId);
 			const response = await fetch(url, { cache: "no-store", signal });
@@ -210,7 +219,7 @@ export async function POST(request: Request) {
 			input,
 			skill: { ...skill, name: "clip-selection" },
 			signal,
-			model,
+			model: (args) => model(args, "N4 字幕编排"),
 			captionSegmentIds: input.captionSegmentIds,
 		});
 		return Response.json({

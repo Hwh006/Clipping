@@ -1,5 +1,6 @@
 import { EditorCore } from "@/core";
 import { appendRunEvent } from "@/lib/ad-runtime/events";
+import { bindModelLog } from "@/lib/ad-runtime/ai-settings-client";
 import { issueEditorConfirmation, runEditorTool } from "@/lib/ad-runtime/host";
 import {
 	generateSemanticTimeline,
@@ -159,6 +160,7 @@ async function runSemanticSteps({
 		});
 	};
 	const { projectId, taskId, operationId, sceneId, skuId } = run;
+	bindModelLog(signal, { projectId, taskId, runId: operationId });
 	const existing = await readSemanticPublication(run);
 	if (existing) return delivered({ projectId, card: existing });
 	if (editor.project.getActive().metadata.id !== projectId)

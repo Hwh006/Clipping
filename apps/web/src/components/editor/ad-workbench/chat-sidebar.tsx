@@ -2,7 +2,7 @@
 
 import { IndependentSearchStatus } from "./independent-search-status";
 import { previewCaptionUrl } from "@/lib/ad-script/preview-caption";
-import { aiRequestHeaders, bindAiOperation, openAiSettings, saveAiSettings, useAiSettings, type AiProvider } from "@/lib/ad-runtime/ai-settings-client";
+import { aiRequestHeaders, bindAiOperation, bindModelLog, openAiSettings, saveAiSettings, useAiSettings, type AiProvider } from "@/lib/ad-runtime/ai-settings-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -1119,6 +1119,7 @@ function ProjectChat({
 				if (refs.length !== trustedProjects.length)
 					throw new Error("引用的项目已不可用，请重新选择项目。");
 				bindAiOperation({ signal, operationId: messageId });
+				bindModelLog(signal, { projectId: selectedId, runId: messageId });
 				await save({ chat, edit: (saved) => ({
 					...saved, messages: saved.messages.map((item) => item.id === pendingId
 						? { ...item, queryTurn: { input: rewriteInput } } : item),

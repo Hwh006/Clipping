@@ -5,6 +5,7 @@ import {
 	rejectsRemoteRequest,
 	maxImageBytes,
 } from "@/lib/ad-runtime/model-server";
+import { modelTraceForRequest } from "@/lib/ad-runtime/model-log-server";
 import {
 	turnSchema,
 	developmentLimits,
@@ -116,6 +117,11 @@ export async function POST(request: Request) {
 			outputSchema: turnSchema,
 			images: body.images,
 			route,
+			trace: modelTraceForRequest(request, {
+				projectId: typeof body.context.projectId === "string" ? body.context.projectId : undefined,
+				runId: !request.headers.has("x-opencut-log-run") && typeof body.context.runId === "string" ? body.context.runId : undefined,
+				node: "工作台规划",
+			}),
 		});
 		const model = route.chatModel || codexModel;
 		const headers = {
