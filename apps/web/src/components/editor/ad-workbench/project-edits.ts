@@ -22,6 +22,12 @@ type Input = {
 	access: Mode; args: Record<string, unknown>; receipts: readonly Receipt[]; proposalId?: string;
 };
 
+class WorkingRevisionConflict extends Error {
+	constructor(readonly target: ProjectObjectRef, readonly actualRevision: string) {
+		super(`目标 ${target.segmentId ?? "工作轨"} 原先读取的修订为 ${target.revision}，当前手动工作轨已变更为 ${actualRevision}。保留了当前修改，可读取 working_track 核对差异。`);
+	}
+}
+
 function row(value: unknown): Record<string, unknown> {
 	return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
@@ -189,8 +195,7 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 		if (editor.project.getActiveOrNull()?.metadata.id !== projectId || active?.id !== baseline.sceneId)
 			throw new Error("工作台的项目或场景已切换。请读取当前工作轨和目标归属，再核对操作范围。");
 		const liveRevision = timelineRevision(active.tracks);
-		if (liveRevision !== target.revision) throw new Error(
-			`目标 ${target.segmentId ?? "工作轨"} 原先读取的修订为 ${target.revision}，当前手动工作轨已变更为 ${liveRevision}。保留了当前修改，可读取 working_track 核对差异。`);
+		if (liveRevision !== target.revision) throw new WorkingRevisionConflict(target, liveRevision);
 		if ((await readLatestSemanticVersion({projectId,taskId}))?.number !== target.version)
 			throw new Error("此任务有新的保存版本，请重新定位最新版并核对操作范围。");
 		if (condition) await checkCondition(condition, target, source);
@@ -249,6 +254,9 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 export async function executeProjectEdit(input: Input): Promise<PiWorkbenchReply> {
 	try { return await editProject(input); }
 	catch (error) {
+		if (error instanceof WorkingRevisionConflict)
+			return {status:"expired",value:{code:"working_revision_changed",detail:error.message,action:input.args.action,
+				targetRef:error.target,segmentId:error.target.segmentId,expectedRevision:error.target.revision,actualRevision:error.actualRevision}};
 		return { status: input.signal.aborted ? "cancelled" : "expired",
 			value: { detail: error instanceof Error ? error.message : "工程调整未完成。", action: input.args.action } };
 	}
