@@ -11,7 +11,7 @@ import {
 	readSemanticVersionRun, reserveSemanticRun, type SavedSemanticVersion, type SemanticRevisionCheckpoint, type SemanticRun,
 } from "./semantic-ledger";
 import { verifiedAssetSelection } from "./project-assets";
-import { replacementRequirement, replaceProjectSegment } from "../../../../../../rust/ad-script/project-picture-edit";
+import { canVerifyFootageCondition, replacementRequirement, replaceProjectSegment } from "../../../../../../rust/ad-script/project-picture-edit";
 import { executeSemanticRevision } from "./semantic-revision-run";
 
 type Receipt = { name: string; callId: string; status?: string; value: unknown };
@@ -33,6 +33,10 @@ function receiptRows(value: unknown) {
 }
 function hasReadRef(receipts: readonly Receipt[], ref: ProjectObjectRef) {
 	return receipts.some(({ name, value }) => {
+		if (name === "project_search_assets") {
+			const source = verifiedAssetSelection(value)?.ref;
+			return source !== undefined && canonical(source) === canonical(ref);
+		}
 		if (name === "project_compare") {
 			const compared = row(value);
 			const changes = Array.isArray(compared.changes) ? compared.changes.map(row) : [];
@@ -64,6 +68,14 @@ async function checkCondition(condition: Condition, target: ProjectObjectRef, so
 
 function comparison(input: Input, target: ProjectObjectRef): Condition | undefined {
 	const { conditionRef, onlyChangedSegmentIds } = input.args;
+	if (input.args.action === "replace" && typeof conditionRef === "string" && conditionRef === input.args.selectionRef &&
+		onlyChangedSegmentIds === undefined && canVerifyFootageCondition(input.message)) {
+		const receipt = input.receipts.find(r => r.callId === conditionRef && r.name === "project_search_assets" && r.status === "completed");
+		const selected = verifiedAssetSelection(receipt?.value);
+		if (!selected || canonical(selected.ref) !== canonical(target) || !selected.selection.pictures.length)
+			throw new Error("该查证回执未证实目标段存在可采用的素材。");
+		return;
+	}
 	if (!conditionRef && onlyChangedSegmentIds === undefined) {
 		if (/如果|若是|若仅|若只|(?:^|[，,。\s])若|只有|仅当|除非|假如|\bif\b/iu.test(input.message))
 			throw new Error("该回合含执行条件。请取得覆盖该条件的工具回执再提交。");

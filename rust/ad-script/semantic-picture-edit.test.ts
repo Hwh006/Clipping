@@ -1,5 +1,17 @@
 import { expect, test } from "bun:test";
-import { replacementRequirement, replaceProjectSegment, historicalProjectSegment } from "./project-picture-edit";
+import { canVerifyFootageCondition, replacementRequirement, replaceProjectSegment, historicalProjectSegment } from "./project-picture-edit";
+
+test("a selection receipt proves availability only for a positive footage condition", () => {
+	expect(canVerifyFootageCondition("如果找到合适的剪鸡素材，就替换第二段。")).toBe(true);
+	expect(canVerifyFootageCondition("有空先查素材；若有可用画面，则换上。")).toBe(true);
+	for (const message of [
+		"如果只有开头变了，把第二段换成新镜头。",
+		"如果没找到剪鸡的素材就跳过。",
+		"如果找到合适素材，而且只有开头变了，就换第二段。",
+		"如果找到素材，如果主管也确认，就换。",
+	])
+		expect(canVerifyFootageCondition(message)).toBe(false);
+});
 import { undoSemanticArrangement } from "./semantic-undo";
 import {
 	historicalPictureSelection,

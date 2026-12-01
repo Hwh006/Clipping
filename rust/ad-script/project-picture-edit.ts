@@ -4,6 +4,16 @@ import {
 } from "./semantic-cut";
 import { playbackTick, samePlaybackInterval } from "./semantic-window.mjs";
 
+/** The saved media receipt proves a positive footage requirement; other predicates require their own evidence. */
+export function canVerifyFootageCondition(message: string) {
+	const clauses = [...message.matchAll(/(?:如果|假如|要是|若是?|只要|只有|仅当|\bif\b)\s*([^,，。;；\n]*?)(?=[,，。;；\n]|就|则|才|\bthen\b|$)/giu)];
+	if (clauses.length !== 1) return false;
+	if (/[，,]\s*(?:而且|并且|同时|还要|且|and\b)|(?:满足|符合|确认).{0,8}(?:条件|之后)|的话[，,]/iu.test(message.slice(clauses[0].index + clauses[0][0].length))) return false;
+	const condition = clauses[0][1];
+	if (/比较|对比|[版稿]本|[Vv]\s*\d|改[过动]|变[更化]|没(?:有|能|找到|查到|搜到)|未(?:能|找到|查到|搜到)|找不到|不足|缺少|不合|除[了非]|仅|并且|同时|而且|还要|且|\b(?:and|only|not|without|version)\b/iu.test(condition)) return false;
+	return /(?:找[到出]|查到|检索到|搜到|查证到|有(?:合适|足够|可用|符合)|available|find).*(?:素材|画面|镜头|片段|原片|视频|footage|clip)/iu.test(condition);
+}
+
 /** Replace the picture requirement of the complete text segment; keep its identity and subtitle ranges. */
 export function replacementRequirement(row: ArrangedSegment, visual: string, criteriaRevision: number): SemanticSegment {
 	if (!visual.trim() || criteriaRevision <= row.criteriaRevision) throw new Error("新画面要求或条件修订缺失。");
