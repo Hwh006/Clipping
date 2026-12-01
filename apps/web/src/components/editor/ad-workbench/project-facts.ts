@@ -234,7 +234,8 @@ async function locate(opts: Options, paging: Page) {
 		args, s => projectVersionRef(v, s.id));
 	const resolution = typeof args.query === "string" ? {
 		query: args.query, status: rows.length > 1 ? "ambiguous" : rows.length ? "unique" : "unresolved",
-		candidates: rows.map(row => row.ref),
+		basis: "text-meaning-target-words", candidates: rows.map(row => row.ref),
+		...(rows.length > 1 && { detail: "候选共享词面线索。可先读取目标或已采用画面的记录，核对哪些符合用户所说的事实。写入前需要确定唯一作用范围。" }),
 	} : undefined;
 	const value = page(rows, paging, { kind, selector, ref: projectVersionRef(v), ...(resolution && { resolution }) });
 	if (!rows.length && args.query) return absent("未匹配此线索，可省略 query 查阅段落原文与段意后判断。", value);
