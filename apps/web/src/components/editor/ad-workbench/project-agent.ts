@@ -1,4 +1,4 @@
-import { unresolvedProjectTarget } from "../../../../../../rust/ad-script/project-target-guard";
+import { unresolvedProjectTarget, verifyCandidatePosition } from "../../../../../../rust/ad-script/project-target-guard";
 import { readProjectManuscript } from "./project-manuscript";
 import { asksForExplanation } from "../../../../../../rust/ad-script/chat";
 import { projectChats } from "./chat-store";
@@ -6,6 +6,7 @@ import { conversationCheckpoints } from "./conversation-checkpoints";
 import { verifiedDelivery } from "./project-delivery";
 import { isProjectObjectRef, projectVersionRef } from "../../../../../../rust/ad-script/project-facts";
 import type { EditorCore } from "@/core";
+import { timelineRevision } from "@/lib/ad-timeline/receipt";
 import { runPiWorkbench } from "@/lib/ad-runtime/pi-workbench-client";
 import type { PiWorkbenchReply } from "@/lib/ad-runtime/pi-workbench-contract";
 import { clarificationText, collectProjectRefs, matchesProjectCandidate, narrowProjectAccess, projectConflictFeedback, scopedTaskDetails, type DeliveryRef, type ProjectAccess, type ProjectObjectRef } from "../../../../../../rust/ad-script/project-turn";
@@ -16,7 +17,7 @@ import { readProjectAssets } from "./project-assets";
 import { readSemanticVersion, type SemanticCard } from "./semantic-ledger";
 import type { Chat } from "./chat-sidebar";
 
-export type ProjectObservation = { name: string; callId: string; status: PiWorkbenchReply["status"]; value: unknown };
+export type ProjectObservation = { name: string; callId: string; status: PiWorkbenchReply["status"]; value: unknown; args?:Record<string,unknown> };
 export interface ProjectTurnMemory {
 	projectId: string;
 	taskId?: string;
@@ -59,7 +60,7 @@ export async function runProjectChat(options: {
 	const context = { conversationId: chat.id, runId, ...(projectId && { projectId }), ...(taskId && { taskId }), ...(productionId && { productionId }) };
 	const scope = { selected: projectId || null, open: active?.metadata.id, sceneId: active ? editor.scenes.getActiveSceneOrNull()?.id : undefined,
 		productionId, taskId, access, checkpoints: options.checkpoints.filter(inScope).slice(0,12)
-			.map(c => ({ projectId:c.projectId,taskId:c.taskId,operationId:c.operationId,stage:c.stage,segmentId:c.segmentId })),
+			.map(c => ({ projectId:c.projectId,taskId:c.taskId,operationId:c.operationId,checkpointId:c.operationId,stage:c.stage,segmentId:c.segmentId })),
 		pendingClarification: original && pending ? {
 			...pending, original: original.text.slice(0,2000),
 		} : undefined, deliveries: options.deliveries?.map((d,index,list) => ({
@@ -81,6 +82,11 @@ export async function runProjectChat(options: {
 				forAction: args.forAction === "edit" && !asksForExplanation(message) ? "edit" : "read" };
 			return {status:"waiting",value:memory.clarification};
 		}
+		const changedCheckpoint = observations.find(r=>r.name === "task_handoff" && r.status === "expired" &&
+			r.value && typeof r.value === "object" && "code" in r.value && r.value.code === "checkpoint_changed");
+		if (changedCheckpoint && (name === "project_search_assets" || name === "project_edit") && taskId &&
+			typeof changedCheckpoint.value === "object" && changedCheckpoint.value && "taskId" in changedCheckpoint.value && changedCheckpoint.value.taskId === taskId)
+			return {status:"expired",value:changedCheckpoint.value};
 		const candidates = unresolvedProjectTarget(name, args, message, observations, options.references);
 		if (candidates && !args.continuationId) {
 			if (!candidates.length) return { status: "unresolved", value: { reason: "先用 project_locate(kind=segments) 按用户给出的原话线索、段序或时码定位。仅凭轨道元素或素材回执无法确认目标段。" } };
@@ -94,6 +100,22 @@ export async function runProjectChat(options: {
 			if (!pending || !original || args.continuationId !== pending.id || pending.forAction !== "edit" ||
 				!matchesProjectCandidate(target,pending.candidates) || asksForExplanation(message))
 				return { status:"expired", value:"补答、原委托或候选范围不匹配，请重新定位。" };
+			const scene = editor.scenes.getActiveSceneOrNull();
+			const liveRevision = scene ? timelineRevision(scene.tracks) : undefined;
+			if (!isProjectObjectRef(target) || target.projectId !== editor.project.getActiveOrNull()?.metadata.id ||
+				target.sceneId !== scene?.id || target.revision !== liveRevision)
+				return {status:"expired",value:{code:"clarification_target_changed",detail:"当前工作轨与之前澄清的版本或修订不符，请按当前工程重新定位。",
+					targetRef:target, currentSceneId:scene?.id, actualRevision:liveRevision}};
+			const saved = await readSemanticVersion({projectId:target.projectId,taskId:target.taskId,number:target.version});
+			if (!saved || saved.sceneId !== target.sceneId || saved.revision !== target.revision)
+				return {status:"expired",value:"之前澄清的保存版已变化，请重新定位候选。"};
+			const ordered = saved.arrangement.segments.flatMap((seg,i) =>
+				matchesProjectCandidate({...target,segmentId:seg.id},pending.candidates) ? [{segmentId:seg.id,ordinal:i+1}] : []);
+			const position = verifyCandidatePosition(message,target.segmentId ?? "",ordered);
+			if (position === "ambiguous" || position === "mismatch") {
+				memory.clarification = pending;
+				return {status:"waiting",value:{...pending,reason:"补答的位置仍不能确定这个候选，请按原句或段序明确。",ordered}};
+			}
 			source = original.text + "\n用户补充：" + message;
 		}
 		if (name === "context_get") {
@@ -114,7 +136,12 @@ export async function runProjectChat(options: {
 			})),
 			productions: Object.values(current.productions ?? {}).map(({ id, projectId, targetProjectId, taskId }) =>
 				({ productionId: id, projectId: targetProjectId ?? projectId, taskId })).filter(inScope).slice(-30),
-			checkpoints: checkpoints.filter(inScope),
+			checkpoints: checkpoints.filter(inScope).map(c=>({ ...c, checkpointId:c.operationId,
+				ref:{projectId:c.projectId,taskId:c.taskId,operationId:c.operationId,copyRevision:c.copyRevision,
+					segmentId:c.segmentId,criteriaRevision:c.criteriaRevision},
+				relatedFields:c.segmentId ? ["text","targets","searches","frames","decisions","pictures"] : ["text","rules"],
+				detail:"待办摘要记录当前进度。具体原文、条件和实际查证可直接按 ref 用 project_read 读取对应字段。",
+			})),
 			otherTaskCandidates: checkpoints.filter(c => !inScope(c)).slice(0,20)
 				.map(c => ({ projectId: c.projectId, taskId: c.taskId, stage: c.stage })),
 			pending: current.questionLedger?.questions.filter(q => inScope(q) &&
@@ -174,7 +201,7 @@ export async function runProjectChat(options: {
 		const start = performance.now();
 		const reply = await execute(name, args);
 		const value = reply.value;
-		observations.push({ name, callId, status: reply.status, value });
+		observations.push({ name, callId, status: reply.status, value, args });
 		if (reply.status === "completed") {
 			const refs = collectProjectRefs(value, projectId);
 			if (refs.length) memory.references = [...new Map([...memory.references, ...refs]
@@ -204,7 +231,8 @@ export async function runProjectChat(options: {
 	}
 	const expected = new Set((options.deliveries ?? []).map(d => d.operationId)).size;
 	const complete = result.reason === "complete" && readDeliveries.size >= expected;
-	const answer = projectConflictFeedback(observations) ?? result.text.trim();
+	const pendingEdit = projectConflictFeedback(observations);
+	const answer = pendingEdit && memory.clarification ? pendingEdit + "\n" + memory.clarification.question : pendingEdit ?? result.text.trim();
 	const grounded = memory.clarification ? clarificationText(observations.filter(o => o.name === "project_locate" && o.status === "completed")
 		.map(o => o.value), memory.clarification.candidates, answer) : answer;
 	return { complete, text: [readDeliveries.size < expected ? "已保存交付版本，原查询尚未读齐所需工程事实。" : grounded, ...(result.reason === "complete" ? [] :

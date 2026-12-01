@@ -1,7 +1,13 @@
 import { expect, test } from "bun:test";
-import { clarificationText, collectProjectRefs, creationApproval, handoffTask, matchesProjectCandidate, narrowProjectAccess, projectAccess, projectConflictFeedback, scopedTaskDetails } from "./project-turn";
+import { clarificationText, collectProjectRefs, creationApproval, handoffTask, matchesProjectCandidate, narrowProjectAccess, projectAccess, projectConflictFeedback, sameProjectCheckpoint, scopedTaskDetails } from "./project-turn";
 import { intentDispatchGate } from "./multi-intent-dispatch";
 import type { IntentRelation } from "./intent-recognition";
+
+test("a prior resume receipt expires when task progress or target criteria change", () => {
+	const checkpoint={projectId:"p",projectName:"A",taskId:"t",operationId:"op",messageId:"user",stage:"footage",reason:"wait",copyRevision:1,written:2,segmentId:"3",targetId:"visual",criteriaRevision:1};
+	expect(sameProjectCheckpoint({...checkpoint},checkpoint)).toBe(true);
+	for (const change of [{written:3},{segmentId:"4"},{criteriaRevision:2},{taskId:"another"}]) expect(sameProjectCheckpoint(checkpoint,{...checkpoint,...change})).toBe(false);
+});
 
 test("production grants bind original user step to the newly allocated project, task scene and revision", () => {
 	const grant = { chatId:"c",projectId:"new",productionId:"production",parentId:"u",stepId:"create",request:"另做一条" };
@@ -18,6 +24,7 @@ test("a later answer preserves the actual working revision and independently sav
 	const feedback = projectConflictFeedback([conflict,save("seg-3")]);
 	for (const part of ["seg-2","R1","R2","已保存独立操作"]) expect(feedback).toContain(part);
 	expect(projectConflictFeedback([conflict,save("seg-2")])).toBeUndefined();
+	expect(projectConflictFeedback([{name:"project_edit",status:"waiting",args:{targetRef:ref,mode:"apply"},value:{detail:"源素材不再可用"}}])).toContain("源素材不再可用");
 });
 
 test("Pi can narrow the host grant based only on a verbatim instruction and cannot widen it", () => {

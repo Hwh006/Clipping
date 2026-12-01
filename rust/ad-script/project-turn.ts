@@ -56,6 +56,11 @@ export function scopedTaskDetails(projectId: string, taskId?: string, deliveries
 		deliveries.some(d => d.projectId === record.projectId && d.taskId === record.taskId);
 }
 
+export function sameProjectCheckpoint(before: Partial<TaskCheckpoint> | undefined, after: TaskCheckpoint | undefined) {
+	const keys = ["projectId","taskId","operationId","messageId","stage","copyRevision","written","segmentId","targetId","criteriaRevision"] as const;
+	return !!before && !!after && keys.every(key=>before[key] === after[key]);
+}
+
 export type ProjectObjectRef = import("./project-facts").ProjectObjectRef | {
 	projectId: string; taskId: string; operationId: string; copyRevision: number; segmentId?: string; criteriaRevision?: number;
 };
@@ -85,28 +90,39 @@ export function clarificationText(values: unknown[], candidates: readonly Projec
 	return [answer, ...(lines.size ? ["本轮核对的候选原文", ...lines] : [])].join("\n");
 }
 
-export function projectConflictFeedback(receipts: readonly {name:string; status:string; value:unknown}[]) {
+export function projectConflictFeedback(receipts: readonly {name:string; status:string; value:unknown; args?:Record<string,unknown>}[]) {
 	const unresolved = new Map<string,string>();
+	const revisionConflicts = new Set<string>();
 	const delivered = new Map<string,string>();
 	for (const receipt of receipts) {
-		if (!receipt.value || typeof receipt.value !== "object") continue;
-		const value = receipt.value as Record<string, unknown>;
+		const value = receipt.value && typeof receipt.value === "object" ? receipt.value as Record<string, unknown> : {detail:receipt.value};
 		if (receipt.name === "task_handoff" && typeof value.stepId === "string" && typeof value.state === "string") {
 			const states: Record<string,string> = { accepted:"已受理",running:"执行中",waiting:"等待处理",succeeded:"已完成",failed:"失败",blocked:"受阻" };
 			if (states[value.state]) delivered.set(value.stepId, `步骤 ${value.stepId} ${states[value.state]}。`);
 		}
 		if (receipt.name !== "project_edit") continue;
+		const ref = value.targetRef ?? receipt.args?.targetRef;
+		const scope = isProjectObjectRef(ref) ? JSON.stringify([ref.taskId,value.segmentId ?? ref.segmentId]) : `step:${receipt.args?.stepId ?? receipt.args?.action}`;
 		if (receipt.status === "expired" && value.code === "working_revision_changed" && isProjectObjectRef(value.targetRef)) {
 			const ref = value.targetRef, segment = value.segmentId ?? ref.segmentId;
-			const detail = typeof value.detail === "string" ? value.detail : "工作轨修订已变化。";
-			unresolved.set(JSON.stringify([ref.taskId,segment]), `${detail} ${segment ?? "目标"} 的基线修订为 ${value.expectedRevision}，当前修订为 ${value.actualRevision}。已保留手动修改。可以按当前工作轨重新确认该段的调整范围。`);
+			revisionConflicts.add(scope);
+			unresolved.set(JSON.stringify([ref.taskId,segment]), `${segment ?? "目标"} 的基线修订为 ${value.expectedRevision}，当前修订为 ${value.actualRevision}。已保留手动修改。可以按当前工作轨重新确认该段的调整范围。`);
+		} else if (receipt.status !== "completed" && receipt.args?.mode !== "preview" && receipt.args?.mode !== "propose" && !revisionConflicts.has(scope)) {
+			const reason = [value.detail,value.reason,value.result].find((v):v is string=>typeof v === "string" && !!v.trim());
+			unresolved.set(scope, `这项编辑尚无已保存的版本回执。${reason ?? `工作台状态为 ${receipt.status}。`}`);
 		}
 		if (receipt.status !== "completed" || !value.semanticCard || typeof value.semanticCard !== "object" || !("taskId" in value.semanticCard)) continue;
 		const edit = value.edit as {operationId?:string; changes?:{before?:{segmentId?:string}; after?:{segmentId?:string}}[]} | undefined;
 		if (!edit?.operationId || !Array.isArray(edit.changes)) continue;
+		unresolved.delete(scope);
+		revisionConflicts.delete(scope);
 		for (const change of edit.changes) {
 			for (const placement of [change.before, change.after]) {
-				if (placement?.segmentId) unresolved.delete(JSON.stringify([value.semanticCard.taskId,placement.segmentId]));
+				if (placement?.segmentId) {
+					const saved = JSON.stringify([value.semanticCard.taskId,placement.segmentId]);
+					unresolved.delete(saved);
+					revisionConflicts.delete(saved);
+				}
 			}
 		}
 		if (typeof value.text === "string") delivered.set(edit.operationId,value.text);

@@ -57,7 +57,8 @@ import { projectReferencesInText, verifiedProjectReferences } from "../../../../
 import { preserveSuppliedManuscript, semanticCutRequest } from "../../../../../../rust/ad-script/semantic-request";
 import { suppliedCopyReply } from "../../../../../../rust/ad-script/production-request";
 import { declinedCopy } from "../../../../../../rust/ad-script/copy";
-import { parseQueryRewrite, recentQueryTurns, resumeQuery, type QueryRewriteInput, type QueryRewriteResult } from "../../../../../../rust/ad-script/query-rewrite";
+import { parseQueryRewrite, recentQueryTurns, resumeQuery, type QueryRewriteInput, type QueryRewriteResult, type TaskCheckpoint } from "../../../../../../rust/ad-script/query-rewrite";
+import { sameProjectCheckpoint } from "../../../../../../rust/ad-script/project-turn";
 import {
 	isIntent,
 	parseIntentRecognition,
@@ -903,9 +904,9 @@ function ProjectChat({
 		});
 	}
 
-	async function handoffProjectStep({ chat, parentId, message, projectId: scope, available, allowed, args, receipts, signal }: {
+	async function handoffProjectStep({ chat, parentId, message, projectId: scope, available, allowed, args, receipts, observedCheckpoints, signal }: {
 		chat: Chat; parentId: string; message: string; projectId: string; available: { id: string; name: string }[];
-		allowed: string[]; args: Record<string, unknown>; receipts: Parameters<ProjectHandoff>[1]; signal: AbortSignal;
+		allowed: string[]; args: Record<string, unknown>; receipts: Parameters<ProjectHandoff>[1]; observedCheckpoints: TaskCheckpoint[]; signal: AbortSignal;
 	}): ReturnType<ProjectHandoff> {
 		const target = typeof args.projectId === "string" ? args.projectId : scope;
 		const request = args.request;
@@ -957,6 +958,21 @@ function ProjectChat({
 			return { status: actual?.status === "applied" ? "completed" : "waiting", value: { decision: actual } };
 		}
 		const checkpoints = (await conversationCheckpoints(chat, available)).filter(c => c.projectId === target);
+		if (args.action === "resume" || args.action === "update_conditions") {
+			const observation = receipts.findLast(r=>r.name === "context_get" && r.status === "completed")?.value;
+			const observed = observation && typeof observation === "object" && "checkpoints" in observation && Array.isArray(observation.checkpoints) ?
+				observation.checkpoints as TaskCheckpoint[] : observedCheckpoints;
+			const belongs = (c: TaskCheckpoint) => c.taskId === args.taskId && c.operationId === args.checkpointId;
+			const first = observedCheckpoints.find(belongs);
+			const latest = checkpoints.find(belongs);
+			if (!first && !observed.some(belongs)) return {status:"unresolved",value:{
+				reason:"所给的标识与读到的暂停任务不符，请直接沿用同一记录的 taskId 与 checkpointId。",
+				checkpoints:observedCheckpoints.map(c=>({taskId:c.taskId,checkpointId:c.operationId})),
+			}};
+			if (!sameProjectCheckpoint(observed.find(belongs),latest) || first && !sameProjectCheckpoint(first,latest))
+				return {status:"expired",value:{code:"checkpoint_changed",taskId:args.taskId,reason:"原检查点已变化；此次恢复保持暂停，请核对当前段及条件。"}};
+
+		}
 		const task = handoffTask(args, message, checkpoints);
 		const explicitProject = target && available.find(p => p.id === target);
 		const dependency = typeof args.dependsOnStepId === "string" ? args.dependsOnStepId : undefined;
@@ -997,9 +1013,16 @@ function ProjectChat({
 				sourceDelivery: priorHandoff.queryTask.task.delivery, result: priorHandoff.queryTask.receipt?.result, detail: priorHandoff.text },
 		};
 		const sourceId = crypto.randomUUID();
+		let active: ChatMessage | undefined;
 		const registered = await save({ chat, edit: state => {
 			const parent = state.messages.find(m => m.id === parentId && m.role === "user");
 			if (!parent || parent.text !== message) throw new Error("任务来源与保存的用户消息不符。");
+			if (task.continuation?.action === "resume") {
+				active = state.messages.find(m=>m.queryTask && m.queryTask.parentId !== parentId &&
+					m.queryTask.task.continuation?.action === "resume" && m.queryTask.task.continuation.operationId === task.continuation!.operationId &&
+					(!m.queryTask.receipt || m.queryTask.receipt.state === "running"));
+				if (active) return state;
+			}
 			const sibling = state.messages.find(m => m.queryTask?.parentId === parentId && m.queryTask.task.query_task_id === task.query_task_id);
 			if (sibling) {
 				if (sibling.queryTask?.task.handoffKey !== key) throw new Error("原步骤已绑定其他委托，请重新核对步骤。");
@@ -1017,6 +1040,8 @@ function ProjectChat({
 						...(explicitProject && { project: explicitProject, implicitProject: !allowed.includes(target) }) } } };
 			return { ...state, messages: [...state.messages.map(m => m.id === parentId ? { ...m, intentRecognition: plan } : m), child] };
 		} });
+		if (active?.queryTask) return {status:"completed",value:{state:"running",stepId:active.queryTask.task.query_task_id,
+			taskId:task.continuation?.taskId, reused:true, detail:"已有恢复请求持有此任务的执行权。"}};
 		// The production may outlive this Pi turn. Persist the child before returning its acceptance.
 		const longRunning = task.intent === "script_generate" || args.action === "after_delivery";
 		if (longRunning || dependency) {
@@ -1246,7 +1271,7 @@ function ProjectChat({
 				const handoff: ProjectHandoff = async (args, receipts) => {
 					const latest = (await projectChats(chat.projectId)).find(c => c.id === chat.id) ?? chat;
 					return handoffProjectStep({ chat: latest, parentId: messageId, message: input, projectId: targetId, available,
-						allowed: explicit, args, receipts, signal });
+						allowed: explicit, args, receipts, observedCheckpoints:checkpoints.filter(c=>c.projectId===targetId && c.taskId===production?.taskId), signal });
 				};
 				const result = await runProjectChat({ editor, chat, message: input, runId: messageId, projectId: targetId,
 					taskId: production?.taskId, productionId: production?.id, projects: available, checkpoints, access, signal,
