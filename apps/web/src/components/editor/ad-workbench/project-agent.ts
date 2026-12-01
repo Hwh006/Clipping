@@ -1,4 +1,4 @@
-import { unresolvedProjectTarget } from "./project-target-guard";
+import { unresolvedProjectTarget } from "../../../../../../rust/ad-script/project-target-guard";
 import { readProjectManuscript } from "./project-manuscript";
 import { asksForExplanation } from "../../../../../../rust/ad-script/chat";
 import { projectChats } from "./chat-store";
@@ -81,8 +81,9 @@ export async function runProjectChat(options: {
 				forAction: args.forAction === "edit" && !asksForExplanation(message) ? "edit" : "read" };
 			return {status:"waiting",value:memory.clarification};
 		}
-		const candidates = unresolvedProjectTarget(name, args, message, observations);
+		const candidates = unresolvedProjectTarget(name, args, message, observations, options.references);
 		if (candidates && !args.continuationId) {
+			if (!candidates.length) return { status: "unresolved", value: { reason: "先用 project_locate(kind=segments) 按用户给出的原话线索、段序或时码定位。仅凭轨道元素或素材回执无法确认目标段。" } };
 			const question = "本轮线索对应多个候选。请列出它们的原文和成片时码，询问用户要处理的范围。";
 			memory.clarification = { id: runId, question, candidates, forAction: asksForExplanation(message) ? "read" : "edit" };
 			return { status: "waiting", value: { ...memory.clarification, reason: "候选范围尚未确定。" } };

@@ -52,7 +52,7 @@ function number(raw: string): number {
 	return /\d/u.test(raw) ? Number(raw) : ordinal.indexOf(raw);
 }
 
-function location(raw: string): SemanticLocation {
+export function segmentLocation(raw: string): SemanticLocation {
 	const time =
 		/(?:成片|位置|时间点|第)?\s*(\d+(?:\.\d+)?)\s*(?:秒|s)(?:钟|处|那个)?/iu.exec(
 			raw,
@@ -131,7 +131,7 @@ export function semanticEditRequest(
 				: latest.test(readTarget) ? "latest" : undefined;
 		return {
 			kind: "sources",
-			target: location(
+			target: segmentLocation(
 				readTarget
 					.replace(/^\s*[VvＶｖ]\s*\d+\s*(?:中|里|的)?\s*/u, "")
 					.replace(view, "")
@@ -157,14 +157,14 @@ export function semanticEditRequest(
 	if (sourceVersion && reference)
 		return {
 			kind: "reference",
-			target: location(reference[1]),
-			source: location(reference[2]),
+			target: segmentLocation(reference[1]),
+			source: segmentLocation(reference[2]),
 			sourceVersion,
 			preview,
 		};
 	const subtitleSegment = /^(?:把|将)?(第\s*[\d一二三四五六七八九十]+\s*段)\s*的?字幕\s*(?:改成|改为|替换成|替换为|换成|换为)\s*(.+)$/u.exec(text);
 	if (subtitleSegment) {
-		const { segmentNumber } = location(subtitleSegment[1]);
+		const { segmentNumber } = segmentLocation(subtitleSegment[1]);
 		const replacement = subtitleSegment[2].replace(/^[「『“‘"'](.*)[」』”’"']$/u, "$1");
 		if (segmentNumber) return { kind: "subtitle", target: { segmentNumber }, replacement, preview };
 	}
@@ -188,7 +188,7 @@ export function semanticEditRequest(
 			text,
 		);
 	if (fill)
-		return { kind: "fill", target: location(fill[1] ?? fill[2]), preview };
+		return { kind: "fill", target: segmentLocation(fill[1] ?? fill[2]), preview };
 	const shorter =
 		/^(?:把|将)?(.+?)缩(?:短)?到\s*(\d+(?:\.\d+)?|[一二三四五六七八九十两])\s*秒$/u.exec(
 			text,
@@ -196,14 +196,14 @@ export function semanticEditRequest(
 	if (shorter && number(shorter[2]) > 0)
 		return {
 			kind: "replace",
-			target: location(shorter[1]),
+			target: segmentLocation(shorter[1]),
 			requestedSeconds: number(shorter[2]),
 			preview,
 		};
 	// Keep a numbered segment separate from the scene the user wants to see.
 	const numberedReplacement = /^(?:把|将)?(第\s*[\d一二三四五六七八九十]+\s*段)(?:的)?(?:视频(?:内容|画面|片段)?|画面|镜头|片段)\s*(?:替换(?:为|成)|换(?:为|成)|改(?:为|成))\s*(?:用)?([^，,。；;！？?]+)$/u.exec(text);
 	if (numberedReplacement && !version.test(numberedReplacement[2])) {
-		const target = location(numberedReplacement[1]);
+		const target = segmentLocation(numberedReplacement[1]);
 		const visual = numberedReplacement[2].trim();
 		if (target.segmentNumber && visual && visual.length <= 200) {
 			return { kind: "replace", target, visual, preview };
@@ -216,7 +216,7 @@ export function semanticEditRequest(
 	if (replace)
 		return {
 			kind: "replace",
-			target: location(replace[1] ?? replace[2]),
+			target: segmentLocation(replace[1] ?? replace[2]),
 			preview,
 		};
 	if (preview && /换片方案/u.test(source))
