@@ -192,14 +192,23 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 		if (condition) await checkCondition(condition, target, source);
 	};
 	if (!prior?.arrangement) await verifyProjectGrant();
+	const selectionOptions = input.receipts.filter(r => r.name === "project_search_assets" && r.status === "completed")
+		.map(r => ({callId:r.callId, selection:verifiedAssetSelection(r.value)}))
+		.filter(r => r.selection?.ref && canonical(r.selection.ref) === canonical(target));
+	const verification = selectionOptions.find(r => r.callId === args.selectionRef)?.selection;
+	if (args.selectionRef !== undefined && !prior && !verification) {
+		const options = selectionOptions.map(r => r.callId).join("、");
+		throw new Error("selectionRef 需要该段 project_search_assets 的回执 callId。" + (options ? "已核对可用的 callId 为 " + options : "请先查证该段候选。"));
+	}
+	if (verification && args.visual !== undefined && args.visual !== verification.visual)
+		throw new Error(`本次 N4 查证对应画面要求「${verification.visual}」。沿用该回执时可省略 visual，修改要求需重新查证。`);
+	const prepareInput = verification?.visual && args.visual === undefined ? { ...input, args: { ...args, visual: verification.visual } } : input;
 	const edit: SemanticRevisionCheckpoint = prior?.edit ?? (proposal?.edit ? {
 		...proposal.edit, proposalId: proposal.operationId, request: { ...proposal.edit.request, preview: false },
-	} : await prepare(input, baseline, target, mode !== "apply"));
+	} : await prepare(prepareInput, baseline, target, mode !== "apply"));
 	edit.projectStep = { messageId: runId, stepId, signature };
 	edit.projectCondition = condition;
 	edit.reviewOnly = mode === "preview";
-	const verification = args.selectionRef === undefined ? undefined : verifiedAssetSelection(input.receipts.find(receipt =>
-		receipt.name === "project_search_assets" && receipt.callId === args.selectionRef && receipt.status === "completed")?.value);
 	let verifiedArrangement = proposal?.arrangement;
 	if (args.selectionRef !== undefined && !prior) {
 		const segment = baseline.arrangement.segments.find(item => item.id === target.segmentId);
