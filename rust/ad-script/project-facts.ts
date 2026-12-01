@@ -93,7 +93,8 @@ export function compareProjectPictures(left: Version, right: Version) {
 			const next = after[index];
 			return row.assetId !== next.assetId || row.sourceFingerprint !== next.sourceFingerprint ||
 				(["sourceIn", "sourceOut", "startSec", "endSec"] as const).some(key => playbackTick(row[key]) !== playbackTick(next[key]));
-		})) changes.push({ segmentId: id, before, after });
+		})) changes.push({ segmentId: id, leftRef: projectVersionRef(left, id),
+			rightRef: projectVersionRef(right, id), before, after });
 	}
 	return { left: projectVersionRef(left), right: projectVersionRef(right), complete: !!ids.length && !unknownSegmentIds.length,
 		coverage: { kind: "all-pictures" as const, comparedSegmentIds, totalSegments: ids.length },

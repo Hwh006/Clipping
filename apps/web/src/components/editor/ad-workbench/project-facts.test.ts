@@ -43,7 +43,8 @@ test("项目引用绑定归属、版号、时码修订和段，不受自然语�
 test("比较实际入轨源区间和位置，已换元素名称不影响画面，对齐缺失的段不能触发条件写入", () => {
 	const a = version(1), b = version(2, ["蓝色", "挂回"]);
 	b.segmentElements[1].pictures[0].elementId = "reallocated";
-	expect(compareProjectPictures(a,b)).toMatchObject({ complete: true, changedSegmentIds: ["seg-0"], unknownSegmentIds: [] });
+	expect(compareProjectPictures(a,b)).toMatchObject({ complete: true, changedSegmentIds: ["seg-0"], unknownSegmentIds: [],
+		changes: [{ leftRef: projectVersionRef(a, "seg-0"), rightRef: projectVersionRef(b, "seg-0") }] });
 	b.segmentElements[1].pictures[0].timeline.startSec += 0.2;
 	expect(compareProjectPictures(a,b).changedSegmentIds).toEqual(["seg-0","seg-1"]);
 	b.segmentElements.pop();
