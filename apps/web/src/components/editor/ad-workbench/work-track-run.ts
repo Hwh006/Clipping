@@ -390,7 +390,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		const { scene, receipt } = correction?.forkPending ? await writeRestoredTrack(run, editor, arrangement, finalOperationId, checkWrite, signal, aligned?.audioTracks) :
 			await writeWorkTrack({ binding, arrangement, operationId: finalOperationId, previous: track.writes.at(-1),
 			verify: checkWrite, signal, final: true, audioTracks: aligned?.audioTracks });
-		const card = await publishSemanticVersion({ run: { ...run, operationId: finalOperationId, arrangement }, sourceVersionNumber: correction?.baselineVersion || undefined, attempt, revision: receipt.revision,
+		const card = await publishSemanticVersion({ sourceOperationId: run.operationId, run: { ...run, operationId: finalOperationId, arrangement }, sourceVersionNumber: correction?.baselineVersion || undefined, attempt, revision: receipt.revision,
 			snapshot: { scene, settings: receipt.generation.settings }, segmentElements: receipt.segmentElements });
 		if (correction) correction.forkPending = false;
 		track.finalizing = false;
@@ -534,7 +534,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		if (scene?.tracks.main.adSemanticGeneration?.operationId === finalOperationId) {
 			const receipt = readSemanticTimeline({ scene, arrangement:run.arrangement, operationId:finalOperationId, assets:editor.media.getAssets() });
 			const identity = { ...run, operationId:finalOperationId, arrangement:run.arrangement };
-			const card = await readSemanticPublication(identity) ?? await publishSemanticVersion({ run:identity, attempt,
+			const card = await readSemanticPublication(identity) ?? await publishSemanticVersion({ run:identity, sourceOperationId: run.operationId, attempt,
 				sourceVersionNumber:correction?.baselineVersion || undefined, revision:receipt.revision,
 				snapshot:{scene, settings:receipt.generation.settings}, segmentElements:receipt.segmentElements });
 			const version = await readSemanticVersion({projectId,taskId,number:card.number});

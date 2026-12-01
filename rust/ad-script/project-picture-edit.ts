@@ -1,0 +1,68 @@
+import {
+	validateSegmentSelection, validateSemanticArrangement, validateDistinctSemanticSources,
+	type ArrangedSegment, type SegmentSelection, type SemanticArrangement, type SemanticSegment,
+} from "./semantic-cut";
+import { playbackTick, samePlaybackInterval } from "./semantic-window.mjs";
+
+/** Replace the picture requirement of the complete text segment; keep its identity and subtitle ranges. */
+export function replacementRequirement(row: ArrangedSegment, visual: string, criteriaRevision: number): SemanticSegment {
+	if (!visual.trim() || criteriaRevision <= row.criteriaRevision) throw new Error("新画面要求或条件修订缺失。");
+	return {
+		id: row.id, text: row.text, range: row.range, meaning: row.meaning,
+		contextSegmentIds: row.contextSegmentIds, estimatedSeconds: row.estimatedSeconds, criteriaRevision,
+		targets: [{ id: row.targets[0].id, level: "must", description: visual.trim(), tags: [] }],
+	};
+}
+
+export function replaceProjectSegment(baseline: SemanticArrangement, requirement: SemanticSegment, selection: SegmentSelection,
+	historical?: ArrangedSegment): SemanticArrangement {
+	const row = baseline.segments.find(item => item.id === requirement.id);
+	if (!row || !row.pictures.length || row.text !== requirement.text)
+		throw new Error("当前版本没有匹配的已入轨画面组。");
+	validateSegmentSelection(selection, baseline, requirement);
+	if (!selection.pictures.length || (!historical && selection.coverage.some(item => item.status !== "covered")))
+		throw new Error("选片回执尚未证实整段所需画面。");
+	let cursor = row.timeline.startSec;
+	const pictures = selection.pictures.map((picture, index) => {
+		if (!historical && row.selection.pictures.some(old => samePlaybackInterval(old.source, picture.source)))
+			throw new Error("候选仍包含原画面，尚未取得整段替换所需素材。");
+		if (selection.pictures.slice(0, index).some(prior => samePlaybackInterval(prior.source, picture.source)))
+			throw new Error("候选重复使用同一原片区间。");
+		const relativeStart = historical
+			? historical.pictures[index].timeline.startSec - historical.timeline.startSec
+			: selection.pictureOffsets?.[index]?.startSec;
+		const startSec = relativeStart === undefined ? cursor : row.timeline.startSec + relativeStart;
+		const endSec = startSec + (picture.source.sourceOut - picture.source.sourceIn);
+		if (playbackTick(startSec) < playbackTick(cursor) || playbackTick(endSec) > playbackTick(row.timeline.endSec) ||
+			(!historical && playbackTick(startSec) !== playbackTick(cursor)))
+			throw new Error("采用区间与原段落时间窗不符，请重新核对选片。");
+		cursor = endSec;
+		return { pictureId: picture.id, timeline: { startSec, endSec } };
+	});
+	if (!historical && playbackTick(cursor) !== playbackTick(row.timeline.endSec))
+		throw new Error("已核验素材无法完整覆盖原段落时长。");
+	const updated = { ...row, ...requirement, selection, pictures };
+	const arrangement = { ...baseline, revision: baseline.revision + 1,
+		segments: baseline.segments.map(item => item.id === row.id ? updated : item),
+		sourceSegments: baseline.sourceSegments?.map(item => item.id === row.id ? requirement : item),
+	};
+	validateSemanticArrangement(arrangement);
+	validateDistinctSemanticSources(arrangement.segments.map(item => item.selection));
+	return arrangement;
+}
+
+export function historicalProjectSegment(baseline: SemanticArrangement, targetId: string, source: SemanticArrangement, sourceId: string) {
+	const row = baseline.segments.find(item => item.id === targetId);
+	const reference = source.segments.find(item => item.id === sourceId);
+	if (!row || !reference || baseline.projectId !== source.projectId || baseline.taskId !== source.taskId ||
+		baseline.copy.skuId !== source.copy.skuId || row.id !== reference.id || row.text !== reference.text ||
+		playbackTick(row.timeline.endSec - row.timeline.startSec) !== playbackTick(reference.timeline.endSec - reference.timeline.startSec))
+		throw new Error("历史段落的文稿、归属或时长不能与当前段对应。");
+	const requirement: SemanticSegment = {
+		id: row.id, text: row.text, range: row.range, meaning: row.meaning,
+		contextSegmentIds: row.contextSegmentIds, estimatedSeconds: row.estimatedSeconds,
+		targets: reference.targets, criteriaRevision: row.criteriaRevision + 1,
+	};
+	const selection = { ...reference.selection, copyRevision: baseline.copy.revision, criteriaRevision: requirement.criteriaRevision };
+	return replaceProjectSegment(baseline, requirement, selection, reference);
+}

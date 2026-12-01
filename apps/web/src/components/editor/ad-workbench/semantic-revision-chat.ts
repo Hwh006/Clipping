@@ -22,6 +22,7 @@ import {
 	readLatestSemanticVersion,
 	readSemanticRun,
 	readSemanticVersion,
+	readSemanticVersionRun,
 	reserveSemanticRun,
 	type SavedSemanticVersion,
 	type SemanticRevisionCheckpoint,
@@ -383,10 +384,7 @@ export async function handleSemanticRevisionChat({
 			return { text: "本次撤销指向的调整记录已改变，请重新核对。" };
 		edition.request = { ...edition.request, operationId: original.operationId };
 	}
-	const baseRun = await readSemanticRun({
-		projectId,
-		operationId: baseline.operationId,
-	});
+	const baseRun = await readSemanticVersionRun(baseline);
 	if (!baseRun) throw new Error("该版本的商品、制作任务或素材范围记录待核实。");
 	signal.throwIfAborted();
 	const run = await reserveSemanticRun({

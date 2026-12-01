@@ -1,0 +1,220 @@
+import type { EditorCore } from "@/core";
+import type { PiWorkbenchReply } from "@/lib/ad-runtime/pi-workbench-contract";
+import { timelineRevision } from "@/lib/ad-timeline/receipt";
+import { compareProjectPictures, isProjectObjectRef, matchesProjectRef, type ProjectObjectRef } from "../../../../../../rust/ad-script/project-facts";
+import { canonical } from "../../../../../../rust/ad-script/tool-registry";
+import { semanticSubtitleText } from "../../../../../../rust/ad-script/semantic-cut";
+import { readSemanticEdits, readSemanticEditChanges } from "./semantic-edit-history";
+import { delivered } from "./semantic-io";
+import {
+	readLatestSemanticVersion, readSemanticPublication, readSemanticRun, readSemanticVersion,
+	readSemanticVersionRun, reserveSemanticRun, type SavedSemanticVersion, type SemanticRevisionCheckpoint, type SemanticRun,
+} from "./semantic-ledger";
+import { verifiedAssetSelection } from "./project-assets";
+import { replacementRequirement, replaceProjectSegment } from "../../../../../../rust/ad-script/project-picture-edit";
+import { executeSemanticRevision } from "./semantic-revision-run";
+
+type Receipt = { name: string; callId: string; status?: string; value: unknown };
+type Mode = "apply" | "propose" | "preview";
+type Input = {
+	editor: EditorCore; projectId: string; taskId?: string; chatId: string; runId: string;
+	message: string; signal: AbortSignal; status: (detail: string) => void;
+	access: Mode; args: Record<string, unknown>; receipts: readonly Receipt[]; proposalId?: string;
+};
+
+function row(value: unknown): Record<string, unknown> {
+	return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+/** Only accept typed references from domain receipts. A user's manuscript may itself contain JSON. */
+function receiptRows(value: unknown) {
+	const data = row(value);
+	return [data, ...(Array.isArray(data.rows) ? data.rows.map(row) : [])];
+}
+function hasReadRef(receipts: readonly Receipt[], ref: ProjectObjectRef) {
+	return receipts.some(({ name, value }) => {
+		if (name === "project_compare") return [row(value).left, row(value).right].some(r => canonical(r) === canonical(ref));
+		return (name === "project_locate" || name === "project_read") &&
+			receiptRows(value).some(item => canonical(item.ref) === canonical(ref));
+	});
+}
+
+async function versionFor(ref: ProjectObjectRef) {
+	const stored = await readSemanticVersion({ projectId: ref.projectId, taskId: ref.taskId, number: ref.version });
+	if (!stored || !matchesProjectRef(stored, ref)) throw new Error("工程引用的版本或段落已变化，请重新读取。");
+	return stored;
+}
+
+type Condition = { left: ProjectObjectRef; right: ProjectObjectRef; onlyChangedSegmentIds: string[]; receiptId: string };
+async function checkCondition(condition: Condition, target: ProjectObjectRef, source?: ProjectObjectRef) {
+	const [left, right] = await Promise.all([versionFor(condition.left), versionFor(condition.right)]);
+	if (![left, right].some(v => matchesProjectRef(v, target)) || (source && ![left, right].some(v => matchesProjectRef(v, source))))
+		throw new Error("比较回执与本次调整所用的版本不一致。");
+	const actual = compareProjectPictures(left, right);
+	const expected = condition.onlyChangedSegmentIds;
+	if (!actual.complete || !expected.length || expected.length !== actual.changedSegmentIds.length ||
+		!expected.every(id => actual.changedSegmentIds.includes(id)) || !target.segmentId || !expected.includes(target.segmentId))
+		throw new Error("实际画面差异未满足指定范围，或有未能核实的段落。");
+}
+
+function comparison(input: Input, target: ProjectObjectRef): Condition | undefined {
+	const { conditionRef, onlyChangedSegmentIds } = input.args;
+	if (!conditionRef && onlyChangedSegmentIds === undefined) {
+		if (/如果|若是|若仅|若只|(?:^|[，,。\s])若|只有|仅当|除非|假如|\bif\b/iu.test(input.message))
+			throw new Error("该回合含执行条件。请取得覆盖该条件的工具回执再提交。");
+		return;
+	}
+	const receipt = input.receipts.find(item => item.name === "project_compare" && item.callId === conditionRef);
+	const { left, right } = row(receipt?.value);
+	if (!receipt || !isProjectObjectRef(left) || !isProjectObjectRef(right) ||
+		left.projectId !== target.projectId || right.projectId !== target.projectId || left.taskId !== target.taskId || right.taskId !== target.taskId ||
+		!Array.isArray(onlyChangedSegmentIds) || !onlyChangedSegmentIds.length || !onlyChangedSegmentIds.every(id => typeof id === "string") ||
+		new Set(onlyChangedSegmentIds).size !== onlyChangedSegmentIds.length)
+		throw new Error("条件所需的比较、前置步骤或段落范围缺失。");
+	return { left, right, onlyChangedSegmentIds, receiptId: receipt.callId };
+}
+
+async function prepare(input: Input, baseline: SavedSemanticVersion, ref: ProjectObjectRef, preview: boolean) {
+	const { args } = input;
+	const segment = baseline.arrangement.segments.find(item => item.id === ref.segmentId);
+	const edit = { baselineRevision: ref.revision, baselineVersion: ref.version, baselineSceneId: ref.sceneId };
+	if (args.action === "undo") {
+		const read = input.receipts.some(r => r.name === "project_read" && receiptRows(r.value).some(item => item.operationId === args.operationId));
+		const record = read && (await readSemanticEdits(ref)).find(item => item.operationId === args.operationId && !item.undoneBy);
+		if (!record) throw new Error("请先读取当前任务中可撤销的实际操作。");
+		return { ...edit, request: { kind: "undo", operationId: record.operationId, ordinal: record.ordinal, preview } } satisfies SemanticRevisionCheckpoint;
+	}
+	if (!segment) throw new Error("该动作需要已定位的文案段引用。");
+	const target = { segmentId: segment.id };
+	if (args.action === "subtitle" || args.action === "copy") {
+		if (typeof args.text !== "string") throw new Error("缺少替换文字。");
+		if (args.action === "copy") {
+			const original = args.original;
+			const start = typeof original === "string" && original.length ? segment.text.indexOf(original) : -1;
+			if (typeof original !== "string" || start < 0 || segment.text.lastIndexOf(original) !== start) throw new Error("采用稿中未能唯一定位待改的实际原文。");
+			return { ...edit, target, range: { start: segment.range.start + start, end: segment.range.start + start + original.length },
+				request: { kind: "copy", original, replacement: args.text, preview } } satisfies SemanticRevisionCheckpoint;
+		}
+		if (typeof args.original === "string" && args.original) {
+			const original = args.original;
+			const matches = segment.subtitles.filter(card => semanticSubtitleText(baseline.arrangement.copy, card).includes(original));
+			if (matches.length !== 1) throw new Error("请先在该段字幕中唯一定位原句。");
+			return { ...edit, target, range: matches[0].range, request: { kind: "subtitle", target: { original }, replacement: args.text, preview } } satisfies SemanticRevisionCheckpoint;
+		}
+		return { ...edit, target, request: { kind: "subtitle", target: { segmentNumber: baseline.arrangement.segments.indexOf(segment) + 1 }, replacement: args.text, preview } } satisfies SemanticRevisionCheckpoint;
+	}
+	const members = baseline.segmentElements.find(item => item.segmentId === segment.id)?.pictures;
+	if (!members?.length) throw new Error("当前段落没有可核实的已入轨画面。");
+	const elementId = args.elementId;
+	if (elementId !== undefined && (typeof elementId !== "string" || !members.some(item => item.elementId === elementId)))
+		throw new Error("所选元素不属于该段的实际画面。");
+	const picture = elementId ? { target: { ...target, elementId } } : { target, segmentPictureIds: members.map(item => item.elementId) };
+	if (args.action === "replace" && typeof args.visual === "string" && args.visual.trim())
+		return { ...edit, ...picture, requestedVisual: args.visual.trim(), request: { kind: "replace", target: {}, preview } } satisfies SemanticRevisionCheckpoint;
+	if (args.action === "reference" && isProjectObjectRef(args.sourceRef) && args.sourceRef.segmentId &&
+		args.sourceRef.projectId === ref.projectId && args.sourceRef.taskId === ref.taskId && args.sourceRef.version !== ref.version &&
+		hasReadRef(input.receipts, args.sourceRef) && !elementId) {
+		await versionFor(args.sourceRef);
+		return { ...edit, ...picture, sourceSegmentId: args.sourceRef.segmentId, request: { kind: "reference", target: {}, source: {}, sourceVersion: args.sourceRef.version, preview } } satisfies SemanticRevisionCheckpoint;
+	}
+	throw new Error("画面动作缺少已读取的历史段落、替换内容或完整作用范围。");
+}
+
+async function editProject(input: Input): Promise<PiWorkbenchReply> {
+	const { args, projectId, chatId, runId, message, signal, editor } = input;
+	const taskId = input.taskId ?? (isProjectObjectRef(args.targetRef) ? args.targetRef.taskId : undefined);
+	signal.throwIfAborted();
+	if (!projectId || !taskId || !chatId || !runId || !message.trim()) throw new Error("请先确定请求所属工程、任务和会话。");
+	const stepId = args.stepId;
+	if (typeof stepId !== "string" || !/^[\p{L}\p{N}_-]{1,64}$/u.test(stepId)) throw new Error("每个调整步骤需要一个稳定且独立的步骤 ID。");
+	if (!["apply","propose","preview"].includes(String(args.mode)) || !["apply","propose","preview"].includes(input.access)) throw new Error("缺少可核验的编辑权限。");
+	const mode = input.access === "preview" || args.mode === "preview" ? "preview" :
+		input.access === "propose" || args.mode === "propose" ? "propose" : "apply";
+	const confirming = args.action === "confirm";
+	if (confirming && (mode !== "apply" || !input.proposalId || args.proposalId !== input.proposalId)) throw new Error("当前回合未绑定可确认的提案。");
+	if (args.actionText !== undefined && (typeof args.actionText !== "string" || !args.actionText.trim() || !message.includes(args.actionText)))
+		throw new Error("本步委托与用户原始消息不一致。");
+
+	const operationId = confirming ? input.proposalId + "/confirmed" : runId + "/edit/" + stepId;
+	const signature = canonical({ args, mode, message, runId, chatId, projectId, taskId });
+	const prior = await readSemanticRun({ projectId, operationId });
+	if (prior && (prior.edit?.projectStep?.signature !== signature || prior.taskId !== taskId || prior.chatId !== chatId))
+		throw new Error("此操作身份已绑定其他输入。请先对账，变化的请求需分配新的步骤 ID。");
+	const result = async (card: NonNullable<Awaited<ReturnType<typeof readSemanticPublication>>>) => {
+		const version = await readSemanticVersion({projectId, taskId, number:card.number});
+		if (!version?.edit || version.operationId !== operationId) throw new Error("该操作的历史影响尚未核对。");
+		return { ...await delivered({projectId,card}), operationId, edit: await readSemanticEditChanges({projectId,taskId},
+			{operationId, version:card.number, baselineVersion:version.edit.baselineVersion}) };
+	};
+	const saved = prior && await readSemanticPublication({ projectId, operationId });
+	if (saved) return { status: "completed", value: await result(saved) };
+
+	const proposal = confirming ? await readSemanticRun({ projectId, operationId: input.proposalId! }) : undefined;
+	if (confirming && (!proposal?.arrangement || proposal.chatId !== chatId || proposal.taskId !== taskId ||
+		!proposal.edit?.projectStep || !proposal.edit.request.preview || proposal.edit.reviewOnly))
+		throw new Error("找不到当前会话中可执行的待确认提案。");
+	const target = confirming && proposal?.edit ? {
+		projectId, taskId, sceneId: proposal.edit.baselineSceneId, revision: proposal.edit.baselineRevision, version: proposal.edit.baselineVersion,
+		...(proposal.edit.target && {segmentId:proposal.edit.target.segmentId}),
+	} : args.targetRef;
+	if (!isProjectObjectRef(target) || target.projectId !== projectId || target.taskId !== taskId ||
+		(!confirming && !prior && !hasReadRef(input.receipts, target))) throw new Error("请先从当前工程的工具回执读取本步目标引用。");
+	const baseline = await versionFor(target);
+	const condition = proposal?.edit?.projectCondition ?? prior?.edit?.projectCondition ?? comparison(input, target);
+	const source = isProjectObjectRef(args.sourceRef) ? args.sourceRef : undefined;
+	const verifyProjectGrant = async () => {
+		signal.throwIfAborted();
+		const active = editor.scenes.getActiveSceneOrNull();
+		if (editor.project.getActiveOrNull()?.metadata.id !== projectId || active?.id !== baseline.sceneId ||
+			timelineRevision(active.tracks) !== target.revision || (await readLatestSemanticVersion({projectId,taskId}))?.number !== target.version)
+			throw new Error("当前可写时间线或修订已改变，请重新打开并核对任务的最新版。");
+		if (condition) await checkCondition(condition, target, source);
+	};
+	if (!prior?.arrangement) await verifyProjectGrant();
+	const edit: SemanticRevisionCheckpoint = prior?.edit ?? (proposal?.edit ? {
+		...proposal.edit, proposalId: proposal.operationId, request: { ...proposal.edit.request, preview: false },
+	} : await prepare(input, baseline, target, mode !== "apply"));
+	edit.projectStep = { messageId: runId, stepId, signature };
+	edit.projectCondition = condition;
+	edit.reviewOnly = mode === "preview";
+	const verification = args.selectionRef === undefined ? undefined : verifiedAssetSelection(input.receipts.find(receipt =>
+		receipt.name === "project_search_assets" && receipt.callId === args.selectionRef && receipt.status === "completed")?.value);
+	let verifiedArrangement = proposal?.arrangement;
+	if (args.selectionRef !== undefined && !prior) {
+		const segment = baseline.arrangement.segments.find(item => item.id === target.segmentId);
+		if (!verification || !segment || args.action !== "replace" || !edit.segmentPictureIds ||
+			canonical(verification.ref) !== canonical(target) || verification.visual !== edit.requestedVisual || !edit.requestedVisual)
+			throw new Error("查证回执与本次画面要求、版本或范围不匹配。");
+		const requirement = replacementRequirement(segment, edit.requestedVisual, segment.criteriaRevision + 1);
+		if (canonical(requirement.targets) !== canonical(verification.segment.targets)) throw new Error("替代素材的查证条件已变化。");
+		verifiedArrangement = replaceProjectSegment(baseline.arrangement, requirement, verification.selection);
+		edit.summary = verification.selection.pictures.map(({source,reason}) =>
+			`${source.sourceName} 原片 ${source.sourceIn}–${source.sourceOut} 秒 · ${reason}`).join("\n");
+	}
+	const origin = prior ?? await readSemanticVersionRun(baseline);
+	if (!origin) throw new Error("当前版本的制作运行或素材范围无法核实。");
+	const seed = {
+		projectId, taskId, chatId, operationId, sceneId: crypto.randomUUID(), instruction: message,
+		sourceUserMessageId: runId, productionId: origin.productionId, productId: origin.productId,
+		skuId: baseline.arrangement.copy.skuId, durationConstraint: origin.durationConstraint,
+		request: { mode: "adopt" as const, copy: baseline.arrangement.copy }, edit, arrangement: verifiedArrangement,
+		...(verification && target.segmentId && { n4SkillVersion: verification.skillVersion, n4SkillFingerprint: verification.skillFingerprint,
+			selectionTraces: { [target.segmentId]: { selection: verification.selection, operationId: verification.operationId } } }),
+	};
+	const run: SemanticRun = prior ?? (mode === "preview" ? { ...seed, copyRevision: baseline.arrangement.copy.revision + 1 } :
+		await reserveSemanticRun(seed, baseline.arrangement.copy.revision));
+	if (run.edit?.projectStep?.signature !== signature) throw new Error("操作身份已被另一项调整占用。");
+	const reply = await executeSemanticRevision({ run, editor, signal, status: input.status, verifyProjectGrant });
+	if ("semanticCard" in reply && reply.semanticCard) return { status: "completed", value: await result(reply.semanticCard) };
+	if (run.workbenchWait?.reason === "footage") return { status: "no-match", value: { ...reply, operationId, evidence: "no-verified-footage", target, visual: run.edit.requestedVisual } };
+	if ("semanticWaiting" in reply && reply.semanticWaiting) return {status:"waiting",value:{...reply,operationId}};
+	return { status: mode === "apply" ? "waiting" : "completed", value: { ...reply, operationId, mode, target, condition } };
+}
+
+export async function executeProjectEdit(input: Input): Promise<PiWorkbenchReply> {
+	try { return await editProject(input); }
+	catch (error) {
+		return { status: input.signal.aborted ? "cancelled" : "expired",
+			value: { detail: error instanceof Error ? error.message : "工程调整未完成。", action: input.args.action } };
+	}
+}

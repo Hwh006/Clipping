@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { replacementRequirement, replaceProjectSegment, historicalProjectSegment } from "./project-picture-edit";
 import { undoSemanticArrangement } from "./semantic-undo";
 import {
 	historicalPictureSelection,
@@ -532,4 +533,23 @@ test("按次撤销保留跳过段的采用稿原文和字幕偏移", () => {
 	expect(result.copy.text).toBe(version.arrangement.copy.text);
 	expect(result.segments[0].range).toEqual(source[1].range);
 	expect(result.segments[0].selection.pictures).toEqual(source[1].selection.pictures);
+});
+
+test("a whole segment keeps captions and adjacent rows and can restore a historical multi-picture placement", () => {
+	const baseline = fixture().arrangement;
+	const row = baseline.segments[0];
+	const requirement = replacementRequirement(row, "显示切开的鸡身", 2);
+	const full = picture({id:"new-cut",targetIds:[requirement.targets[0].id],duration:7});
+	const selection: SegmentSelection = {...row.selection,criteriaRevision:2,pictures:[full],
+		coverage:[{targetId:requirement.targets[0].id,status:"covered",pictureIds:[full.id]}]};
+	const changed = replaceProjectSegment(baseline, requirement, selection);
+	expect(changed.segments[0].pictures.map(p=>p.pictureId)).toEqual(["new-cut"]);
+	expect(changed.segments[0].subtitles).toEqual(row.subtitles);
+	expect(changed.segments[0].timeline).toEqual(row.timeline);
+	expect(changed.segments[1]).toEqual(baseline.segments[1]);
+	const restored=historicalProjectSegment(changed,row.id,baseline,row.id);
+	expect(restored.segments[0].pictures).toEqual(row.pictures);
+	expect(restored.segments[0].selection.pictures).toEqual(row.selection.pictures);
+	expect(restored.segments[1]).toEqual(baseline.segments[1]);
+	expect(()=>replaceProjectSegment(baseline,requirement,{...selection,pictures:[picture({id:"new-cut",targetIds:[requirement.targets[0].id],duration:3})]})).toThrow(/时长/);
 });

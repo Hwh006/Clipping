@@ -55,6 +55,7 @@ type RevisionScope =
 			kind: "picture";
 			segmentId: string;
 			elementId?: string;
+			segmentPictureIds?: string[];
 			expandedEndSec?: number;
 	  }
 	| { kind: "subtitle"; segmentId: string }
@@ -252,6 +253,12 @@ function appliedScope({
 		canonical(prior.subtitles) !== canonical(next.subtitles)
 	)
 		throw new Error("画面调整会修改采用稿或字幕，请先明确调整范围。");
+	if (scope.segmentPictureIds) {
+		const actual = source.segmentElements.find(item => item.segmentId === scope.segmentId)?.pictures.map(item => item.elementId);
+		if (!actual?.length || canonical(actual) !== canonical(scope.segmentPictureIds) || scope.elementId || scope.expandedEndSec)
+			throw new Error("目标文案段的画面成员已经变化，请重新定位。");
+		return;
+	}
 	const target = scope.elementId
 		? source.segmentElements
 				.find(({ segmentId }) => segmentId === scope.segmentId)

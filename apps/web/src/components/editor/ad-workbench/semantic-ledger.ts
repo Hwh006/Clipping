@@ -32,6 +32,12 @@ export interface SemanticRevisionCheckpoint {
 	baselineSceneId: string;
 	baselineRevision: string;
 	target?: { segmentId: string; elementId?: string; targetId?: string };
+	/** Complete browser-verified target membership for a segment-level picture change. */
+	segmentPictureIds?: string[];
+	sourceSegmentId?: string;
+	projectCondition?: { left: import("../../../../../../rust/ad-script/project-facts").ProjectObjectRef;
+		right: import("../../../../../../rust/ad-script/project-facts").ProjectObjectRef; onlyChangedSegmentIds: string[]; receiptId: string };
+	projectStep?: { messageId: string; stepId: string; signature: string };
 	sourceElementId?: string;
 	range?: CopyRange;
 	summary?: string;
@@ -46,6 +52,7 @@ export interface SemanticRevisionCheckpoint {
 }
 
 export interface SemanticRun {
+	upstreamDelivery?: import("../../../../../../rust/ad-script/project-turn").DeliveryRef;
 	manuscriptSource?: { taskId: string; projectId?: string; messageId: string; revision: number };
 	conversationTurns?: import("../../../../../../rust/ad-script/task-continuation").ContinuationTurn[];
 	manuscriptRef?: string;
@@ -94,6 +101,7 @@ export interface SemanticRun {
 }
 
 export type SavedSemanticVersion = SemanticVideoVersion<PublishedTimeline> & {
+	sourceOperationId?: string;
 	roughCut?: { skipped: { segmentId: string; reason: string; userMessageId: string }[] };
 	edit?: SemanticRevisionCheckpoint & { instruction: string };
 };
@@ -140,6 +148,23 @@ export function readSemanticRun(
 	identity: Pick<SemanticRun, "projectId" | "operationId">,
 ) {
 	return read<SemanticRun>(runKey(identity));
+}
+
+/** A corrected work track can publish several versions from the same production run. */
+export async function readSemanticVersionRun(version: SavedSemanticVersion) {
+	const { projectId, taskId } = version.arrangement;
+	const direct = await readSemanticRun({ projectId, operationId: version.sourceOperationId ?? version.operationId });
+	const belongs = (run: SemanticRun | undefined) => run?.projectId === projectId &&
+		run.taskId === taskId && run.skuId === version.arrangement.copy.skuId;
+	if (belongs(direct)) return direct;
+	if (version.sourceOperationId) return;
+	// Older publications only carry the derived ID. Verify it against the original recorded change.
+	const split = /^(.*)\/(manuscript|restore)\/(.+)$/.exec(version.operationId);
+	if (!split) return;
+	const source = await readSemanticRun({ projectId, operationId: split[1] });
+	if (!source || !belongs(source)) return;
+	const changes = split[2] === "manuscript" ? source.track?.manuscriptAdoptions : source.track?.skipRestorations;
+	if (changes?.some(change => change.userMessageId === split[3])) return source;
 }
 
 export function readSemanticVersion(key: {
@@ -269,6 +294,7 @@ export async function publishSemanticVersion({
 	revision,
 	segmentElements,
 	sourceVersionNumber,
+	sourceOperationId,
 	attempt,
 }: {
 	run: SemanticRun & { arrangement: SemanticArrangement };
@@ -276,6 +302,7 @@ export async function publishSemanticVersion({
 	revision: string;
 	segmentElements: SavedSemanticVersion["segmentElements"];
 	sourceVersionNumber?: number;
+	sourceOperationId?: string;
 	attempt?: PiExecutionAttempt;
 }): Promise<SemanticCard> {
 	const { projectId, taskId, operationId, sceneId, arrangement } = run;
@@ -329,6 +356,7 @@ export async function publishSemanticVersion({
 						sceneId,
 						revision,
 						createdAt: Date.now(),
+						sourceOperationId: sourceOperationId ?? operationId,
 						arrangement,
 						snapshot,
 						segmentElements,

@@ -97,6 +97,7 @@ export async function readChangeBaseline(
 			operationId: publicationId,
 		});
 		await publishSemanticVersion({
+			sourceOperationId: run.operationId,
 			run: { ...run, operationId: publicationId, arrangement: run.arrangement },
 			snapshot: { scene: live, settings: marker.settings },
 			revision: receipt.revision,

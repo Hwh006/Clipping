@@ -46,10 +46,16 @@ import { SemanticUndoConflict, undoSemanticArrangement } from "../../../../../..
 import { arrangeSubtitleEdit } from "../../../../../../rust/ad-script/semantic-subtitle-edit";
 import { canonical } from "../../../../../../rust/ad-script/tool-registry";
 import { directSemanticEdit } from "../../../../../../rust/ad-script/pi-edit";
+import { replacementRequirement, replaceProjectSegment, historicalProjectSegment } from "../../../../../../rust/ad-script/project-picture-edit";
 import { visualDispatchCondition } from "../../../../../../rust/ad-script/visual-dispatch-condition";
 
 export const displaySecond = (seconds: number) =>
 	Number(seconds.toFixed(3)).toString();
+
+function saveRevisionCheckpoint(run: SemanticRun) {
+	if (run.edit?.projectStep && run.edit.reviewOnly) return Promise.resolve();
+	return saveSemanticRun(run);
+}
 
 async function scopedSelection({
 	run,
@@ -100,7 +106,7 @@ async function scopedSelection({
 			selection: receipt.selection,
 		},
 	};
-	await saveSemanticRun(run);
+	await saveRevisionCheckpoint(run);
 	return receipt.selection;
 }
 
@@ -261,6 +267,36 @@ async function preparePictureEdit({
 	const command = edit.request;
 	if (command.kind === "restore" || command.kind === "undo" || command.kind === "copy" || command.kind === "subtitle" || !edit.target)
 		throw new Error("缺少已定位的画面或待补项。");
+	if (edit.segmentPictureIds) {
+		const row = baseline.arrangement.segments.find(item => item.id === edit.target!.segmentId);
+		if (!row) throw new Error("原文案段已变化。");
+		if (command.kind === "reference" && reference && edit.sourceSegmentId) {
+			run.arrangement = historicalProjectSegment(baseline.arrangement, row.id, reference.arrangement, edit.sourceSegmentId);
+			edit.summary = `文案段「${row.text.trim()}」的画面已按 V${reference.number} 的实际入轨区间编排。`;
+			return;
+		}
+		if (command.kind !== "replace" || !edit.requestedVisual) throw new Error("整段替换缺少已确认的画面要求。");
+		const segment = replacementRequirement(row, edit.requestedVisual, row.criteriaRevision + 1);
+		status("正在按新画面要求核对整段素材…");
+		const selection = await scopedSelection({ run, segment, manuscript: baseline.arrangement.copy.text,
+			copyRevision: baseline.arrangement.copy.revision, signal,
+			window: { startSec: 0, endSec: row.timeline.endSec - row.timeline.startSec },
+			usedSources: usedSemanticSources(baseline.arrangement.segments.map(item => item.selection), row.id),
+		});
+		const gaps = selection.coverage.filter(item => item.status !== "covered");
+		if (gaps.length || !selection.pictures.length) {
+			const missing = gaps.length > 0 && gaps.every(item => item.status === "missing");
+			const detail = gaps.map(item => "detail" in item ? item.detail : "查证待完成").join("、") || "缺少已核验画面";
+			run.workbenchWait = { reason: missing ? "footage" : "index-or-frames", detail, segments: [row.id] };
+			await saveRevisionCheckpoint(run);
+			return detail;
+		}
+		run.arrangement = replaceProjectSegment(baseline.arrangement, segment, selection);
+		edit.summary = `文案段「${row.text.trim()}」使用 ${selection.pictures.length} 块新画面，保留原时间窗及字幕。
+` +
+			selection.pictures.map(picture => `${picture.source.sourceName} ${displaySecond(picture.source.sourceIn)}–${displaySecond(picture.source.sourceOut)} 秒 · ${picture.reason}`).join("\n");
+		return;
+	}
 	const kind = command.kind === "fill" ? "fill" : "replace";
 	const [target] = locateSemanticPictureEdit({
 		version: baseline,
@@ -347,7 +383,7 @@ async function preparePictureEdit({
 			const missing = cause.code === "NO_CANDIDATE";
 			const detail = `文案段「${segment.text}」，画面目标「${requestedVisual ?? target.description}」：${cause.message}`;
 			run.workbenchWait = { reason: missing ? "footage" : "index-or-frames", detail, segments: [segment.id] };
-			await saveSemanticRun(run);
+			await saveRevisionCheckpoint(run);
 			return detail + (missing ? "。原轨已保留。可补充素材后继续，或指定新的替换条件。" : "。原轨已保留。恢复后可在同一调整里继续核对。");
 		}
 
@@ -409,11 +445,13 @@ async function preparePictureEdit({
 }
 
 export async function executeSemanticRevision({
+	verifyProjectGrant,
 	run,
 	editor,
 	signal,
 	status,
 }: {
+	verifyProjectGrant?: () => Promise<void>;
 	run: SemanticRun;
 	editor: EditorCore;
 	signal: AbortSignal;
@@ -449,6 +487,10 @@ export async function executeSemanticRevision({
 			`该制作任务没有 V${edit.request.sourceVersion} 的保存记录。`,
 		);
 	const checkBaseline = async () => {
+		if (edit.projectStep) {
+			if (!verifyProjectGrant) throw new Error("工程编辑缺少当前回合的范围校验。");
+			await verifyProjectGrant();
+		}
 		if (
 			(await readLatestSemanticVersion({ projectId, taskId }))?.number !==
 			baseline.number
@@ -470,7 +512,7 @@ export async function executeSemanticRevision({
 			throw new Error("原时间线已在编辑器中更新，调整依据已失效。");
 	};
 	let undoSnapshot: SavedSemanticVersion | undefined;
-	if (edit.request.kind === "undo") {
+	if (edit.request.kind === "undo" && (!run.arrangement || !edit.projectStep || !editor.scenes.getScenes().some(scene => scene.id === sceneId))) {
 		const original = selectSemanticEdit(await readSemanticEdits({ projectId, taskId }), edit.request.ordinal, edit.request.filter);
 		if (!original || original.operationId !== edit.request.operationId || original.undoneBy)
 			return { text: "所选调整已撤销或范围已变化，请重新核对记录。" };
@@ -491,7 +533,7 @@ export async function executeSemanticRevision({
 			} catch (error) {
 				if (!(error instanceof SemanticUndoConflict)) throw error;
 				run.workbenchWait = { reason: "authorization", detail: error.message, segments: original.target ? [original.target.segmentId] : [] };
-				await saveSemanticRun(run);
+				await saveRevisionCheckpoint(run);
 				return { semanticWaiting: true, semanticTaskId: taskId, text: error.message };
 			}
 		}
@@ -504,7 +546,7 @@ export async function executeSemanticRevision({
 			}
 		}
 		edit.summary = `已撤销第 ${original.ordinal} 次调整「${original.instruction}」。`;
-		await saveSemanticRun(run);
+		await saveRevisionCheckpoint(run);
 	}
 	if (!run.arrangement) {
 		await checkBaseline();
@@ -536,7 +578,7 @@ export async function executeSemanticRevision({
 				return { text: waiting, semanticWaiting: true, semanticTaskId: taskId };
 			}
 		}
-		await saveSemanticRun(run);
+		await saveRevisionCheckpoint(run);
 	}
 	delete run.workbenchWait;
 	const arrangement = run.arrangement!;
@@ -579,6 +621,8 @@ export async function executeSemanticRevision({
 		baselineVersion: baseline.number,
 		expectedRevision: baseline.revision,
 		...(edit.target && { target: edit.target }),
+		...(edit.projectStep && { projectMessageId: edit.projectStep.messageId, projectStepId: edit.projectStep.stepId,
+			projectStepSignature: edit.projectStep.signature, segmentPictureIds: edit.segmentPictureIds }),
 		...(edit.request.kind === "undo" && { editOrdinal: edit.request.ordinal, originalOperationId: edit.request.operationId }),
 		...(condition && { verifiedVisualCondition: { visual: edit.requestedVisual, shotNumber: condition.shotNumber } }),
 		...(reference && { sourceVersion: reference.number }),
@@ -649,6 +693,7 @@ export async function executeSemanticRevision({
 								kind: edit.request.kind === "subtitle" ? "subtitle" : "picture",
 								segmentId: edit.target.segmentId,
 								elementId: edit.target.elementId,
+								segmentPictureIds: edit.segmentPictureIds,
 								expandedEndSec: edit.expandedEndSec,
 							}
 						: undefined,
@@ -659,7 +704,9 @@ export async function executeSemanticRevision({
 	};
 	const confirmation = issueEditorConfirmation({
 		...identity,
-		source: { kind: "user-message", id: operationId, text: condition ? condition.source : run.instruction },
+		source: edit.projectStep && verifyProjectGrant
+			? { kind: "project-turn", id: edit.projectStep.messageId, text: run.instruction }
+			: { kind: "user-message", id: operationId, text: condition ? condition.source : run.instruction },
 	});
 	let staleReason: string | undefined;
 	const receipt = await runEditorTool({

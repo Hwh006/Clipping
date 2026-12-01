@@ -315,6 +315,11 @@ export function acceptsConfirmation(
 ) {
 	if (!source.id) return false;
 	if (input?.format === SEMANTIC_CUT_FORMAT && semanticRevisionTools.some((entry) => entry === name)) {
+		if (entry === "chat" && source.kind === "project-turn") {
+			return Boolean(source.text?.trim()) && input.projectMessageId === source.id &&
+				typeof input.projectStepId === "string" && Boolean(input.projectStepId) && typeof input.projectStepSignature === "string" &&
+				Boolean(input.projectStepSignature) && input.expandedEndSec === undefined;
+		}
 		if (entry !== "chat" || source.kind !== "user-message") return false;
 		if (input.expandedEndSec !== undefined &&
 			(name !== "timeline_replace_shot" || typeof input.expandedEndSec !== "number" ||
