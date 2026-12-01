@@ -48,7 +48,7 @@ export function projectTools(execute: PiBusinessTool["execute"]): PiBusinessTool
 		tool("asset_get", "读取已定位素材的发布信息和指定页的片段。", { assetId: id, ...paging }),
 		tool("project_search_assets", "委托 N4 按指定保存段或待办目标查找、实帧核验替代素材。只返回新查证结果。待办时使用该任务 operationId、segmentId 和 targetId。",
 			{ ref: Type.Optional(savedRef), continuationId: optId, operationId: optId, segmentId: optId, targetId: optId, visual: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })) }),
-		tool("project_edit", "使用已核对的段、历史来源及比较回执申请调整。每个不同操作用新 stepId，重试复用原身份。条件执行需 conditionRef 和 onlyChangedSegmentIds。undo 引用已查询操作。confirm 引用待确认提案。",
+		tool("project_edit", "reference 把已存版的画面组恢复到指定目标段，sourceRef 和 targetRef 分别从查读回执取得。replace 使用新查证的素材。subtitle 修改字幕，copy 改采用稿文字。actionText 可省略，填时须逐字取自用户委托。每个不同操作用新 stepId，重试复用原身份。条件执行需 conditionRef 和 onlyChangedSegmentIds。undo 引用已查询操作。confirm 引用待确认提案。",
 			{ action: literals(["replace", "reference", "subtitle", "copy", "undo", "confirm"]), targetRef: Type.Optional(savedRef), continuationId: optId, sourceRef: Type.Optional(savedRef),
 				stepId: id, actionText: Type.Optional(Type.String({ maxLength: 22000 })), elementId: optId, selectionRef: optId, mode: literals(["apply", "propose", "preview"]), visual: optId, conditionRef: optId,
 				onlyChangedSegmentIds: Type.Optional(Type.Array(id, { maxItems: 150 })), operationId: optId,
