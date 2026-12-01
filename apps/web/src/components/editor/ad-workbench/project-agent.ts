@@ -7,7 +7,7 @@ import { projectVersionRef } from "../../../../../../rust/ad-script/project-fact
 import type { EditorCore } from "@/core";
 import { runPiWorkbench } from "@/lib/ad-runtime/pi-workbench-client";
 import type { PiWorkbenchReply } from "@/lib/ad-runtime/pi-workbench-contract";
-import { collectProjectRefs, matchesProjectCandidate, type DeliveryRef, type ProjectAccess, type ProjectObjectRef } from "../../../../../../rust/ad-script/project-turn";
+import { collectProjectRefs, matchesProjectCandidate, narrowProjectAccess, scopedTaskDetails, type DeliveryRef, type ProjectAccess, type ProjectObjectRef } from "../../../../../../rust/ad-script/project-turn";
 import type { TaskCheckpoint } from "../../../../../../rust/ad-script/query-rewrite";
 import { executeProjectEdit } from "./project-edits";
 import { readProjectFacts } from "./project-facts";
@@ -36,27 +36,41 @@ export async function runProjectChat(options: {
 	clarification?: ProjectTurnMemory["clarification"];
 	status: (detail: string) => void; persist: (memory: ProjectTurnMemory) => Promise<void>; handoff: ProjectHandoff;
 }) {
-	const { editor, chat, message, runId, projectId, taskId, productionId, signal, access, cards } = options;
+	const { editor, chat, message, runId, projectId, taskId, productionId, signal, cards } = options;
+	let access = options.access;
 	const memory: ProjectTurnMemory = { projectId, taskId, access, references: [], receipts: [] };
 	const observations: ProjectObservation[] = [];
 	const pending = options.clarification;
 	const original = pending && chat.messages.find(m => m.id === pending.id && m.role === "user" && m.projectId === projectId);
 	const readDeliveries = new Set<string>();
-	const visibleProjects = new Set([projectId, ...(options.deliveries ?? []).map(d => d.projectId)]);
-	const history = chat.messages.filter(m => m.state === "done" && visibleProjects.has(m.projectId) && m.text)
+	const inScope = scopedTaskDetails(projectId, taskId, options.deliveries);
+	const ownerOf = (m: Chat["messages"][number]) => m.projectTurn?.taskId ?? m.semanticTaskId ?? m.semanticCard?.taskId ??
+		(m.productionId && chat.productions?.[m.productionId]?.taskId) ?? m.taskId;
+	const sourceTasks = new Map(chat.messages.flatMap(m => {
+		const owner = ownerOf(m);
+		return m.role === "assistant" && owner ? [[m.runId, owner], [m.sourceMessageId ?? m.id, owner]] as [string, string][] : [];
+	}));
+	const references = options.references.filter(inScope);
+	const history = chat.messages.filter(m => m.state === "done" && m.text && m.id !== runId &&
+		inScope({ projectId: m.projectId, taskId: ownerOf(m) ?? sourceTasks.get(m.runId) }))
 		.slice(-12).map(m => ({ role: m.role, text: m.text.slice(0, 1600) }));
 	const active = editor.project.getActiveOrNull();
 	const context = { conversationId: chat.id, runId, ...(projectId && { projectId }), ...(taskId && { taskId }), ...(productionId && { productionId }) };
 	const scope = { selected: projectId || null, open: active?.metadata.id, sceneId: active ? editor.scenes.getActiveSceneOrNull()?.id : undefined,
-		productionId, taskId, access, checkpoints: options.checkpoints.filter(c => visibleProjects.has(c.projectId)).slice(0,12)
+		productionId, taskId, access, checkpoints: options.checkpoints.filter(inScope).slice(0,12)
 			.map(c => ({ projectId:c.projectId,taskId:c.taskId,operationId:c.operationId,stage:c.stage,segmentId:c.segmentId })),
 		pendingClarification: original && pending ? {
 			...pending, original: original.text.slice(0,2000),
 		} : undefined, deliveries: options.deliveries?.map((d,index,list) => ({
 			...d, role: index === list.length - 1 ? "delivered" : "reference",
 		})), pendingProposalId: options.proposalId };
-	const turn = { history, scope: JSON.stringify(scope), constraints: [access], references: options.references };
+	const turn = { history, scope: JSON.stringify(scope), constraints: [access], references };
 	async function execute(name: string, args: Record<string, unknown>): Promise<PiWorkbenchReply> {
+		if (name === "project_constrain") {
+			access = narrowProjectAccess(access, args, message);
+			memory.access = access;
+			return { status:"completed", value:{ access, quote: args.quote } };
+		}
 		if (name === "project_clarify") {
 			const refs = args.candidates ?? [];
 			if (typeof args.question !== "string" || !args.question.trim() || !Array.isArray(refs) ||
@@ -78,10 +92,17 @@ export async function runProjectChat(options: {
 			const current = (await projectChats(chat.projectId)).find(c => c.id === chat.id) ?? chat;
 			const checkpoints = await conversationCheckpoints(current, options.projects);
 			return { status: "completed", value: {
-			...scope, projects: options.projects, references: options.references,
+			...scope, access, projects: options.projects, references,
+			steps: current.messages.filter(m => m.queryTask?.parentId === runId).map(m => ({
+				stepId: m.queryTask!.task.query_task_id, state: m.queryTask!.receipt?.state ?? "accepted",
+				sourceDelivery: m.queryTask!.task.delivery, result: m.queryTask!.receipt?.result,
+			})),
 			productions: Object.values(current.productions ?? {}).map(({ id, projectId, targetProjectId, taskId }) =>
-				({ productionId: id, projectId: targetProjectId ?? projectId, taskId })).slice(-30),
-			checkpoints, pending: current.questionLedger?.questions.filter(q =>
+				({ productionId: id, projectId: targetProjectId ?? projectId, taskId })).filter(inScope).slice(-30),
+			checkpoints: checkpoints.filter(inScope),
+			otherTaskCandidates: checkpoints.filter(c => !inScope(c)).slice(0,20)
+				.map(c => ({ projectId: c.projectId, taskId: c.taskId, stage: c.stage })),
+			pending: current.questionLedger?.questions.filter(q => inScope(q) &&
 				["asked", "queued", "deferred"].includes(q.status)).map(({ id, kind, projectId, taskId, gap, prompt }) =>
 				({ questionId: id, kind, projectId, taskId, gap, prompt: prompt.slice(0, 800) })),
 		} };
@@ -172,6 +193,14 @@ function isCard(value: unknown): value is SemanticCard {
 
 export async function sourceDelivery(receipts: ProjectObservation[], callId: unknown, projectId: string): Promise<DeliveryRef | undefined> {
 	const receipt = receipts.find(r => r.callId === callId && r.status === "completed");
+	if (receipt?.name === "task_handoff" && receipt.value && typeof receipt.value === "object" && "sourceDelivery" in receipt.value) {
+		const source = receipt.value.sourceDelivery;
+		if (isCard(source) && "projectId" in source && source.projectId === projectId) {
+			const delivery = { ...source, projectId };
+			await verifiedDelivery(delivery);
+			return delivery;
+		}
+	}
 	if (receipt && ["project_read", "project_locate"].includes(receipt.name)) {
 		const refs = collectProjectRefs(receipt.value, projectId).filter(ref => "version" in ref);
 		const ids = new Set(refs.map(r => JSON.stringify([r.taskId,r.version,r.sceneId,r.revision])));

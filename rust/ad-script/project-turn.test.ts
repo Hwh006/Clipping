@@ -1,7 +1,24 @@
 import { expect, test } from "bun:test";
-import { collectProjectRefs, handoffTask, matchesProjectCandidate, projectAccess } from "./project-turn";
+import { collectProjectRefs, handoffTask, matchesProjectCandidate, narrowProjectAccess, projectAccess, scopedTaskDetails } from "./project-turn";
 import { intentDispatchGate } from "./multi-intent-dispatch";
 import type { IntentRelation } from "./intent-recognition";
+
+test("Pi can narrow the host grant based only on a verbatim instruction and cannot widen it", () => {
+	const msg = "先把选择列给我，我来决定";
+	expect(narrowProjectAccess("apply",{access:"propose",quote:"我来决定"},msg)).toBe("propose");
+	expect(narrowProjectAccess("preview",{access:"propose",quote:"我来决定"},msg)).toBe("preview");
+	expect(() => narrowProjectAccess("propose",{access:"apply",quote:msg},msg)).toThrow();
+	expect(() => narrowProjectAccess("apply",{access:"preview",quote:"已授权"},msg)).toThrow();
+});
+
+test("context details follow the selected project/task pair and separately verified deliveries", () => {
+	const delivery = { projectId:"B", taskId:"t3", number:2, sceneId:"b", operationId:"saved" };
+	const allowed = scopedTaskDetails("A", "t1", [delivery]);
+	expect([{projectId:"A",taskId:"t1"},delivery].every(allowed)).toBe(true);
+	for (const scope of [{projectId:"C",taskId:"t1"}, {projectId:"A",taskId:"t2"}, {projectId:"A"}, {projectId:"B",taskId:"t1"}])
+		expect(allowed(scope)).toBe(false);
+	expect(scopedTaskDetails("A")({projectId:"A",taskId:"t2"})).toBe(false);
+});
 
 test("plan restrictions survive a follow-up and require an explicit grant", () => {
 	expect(projectAccess("先让我看看方案")).toBe("preview");

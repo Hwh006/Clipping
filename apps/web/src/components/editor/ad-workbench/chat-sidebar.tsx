@@ -658,7 +658,7 @@ function ProjectChat({
 			edit: (saved) => ({
 				...saved,
 				selectedProjectId: nextId,
-				currentProductionId: Object.values(saved.productions ?? {}).find((task) => task.projectId === nextId)?.id,
+				currentProductionId: chooseProduction({ records: Object.values(saved.productions ?? {}), selected: saved.currentProductionId, projectId: nextId })?.id,
 				projectIds: [...new Set([...saved.projectIds, nextId])],
 				bindings: {
 					...saved.bindings,
@@ -955,7 +955,7 @@ function ProjectChat({
 			const actual = latest?.questionLedger?.decisions.find(d => d.operationId === decision?.operationId);
 			return { status: actual?.status === "applied" ? "completed" : "waiting", value: { decision: actual } };
 		}
-		const checkpoints = await conversationCheckpoints(chat, available);
+		const checkpoints = (await conversationCheckpoints(chat, available)).filter(c => c.projectId === target);
 		const task = handoffTask(args, message, checkpoints);
 		const explicitProject = target && available.find(p => p.id === target);
 		const dependency = typeof args.dependsOnStepId === "string" ? args.dependsOnStepId : undefined;
@@ -978,7 +978,7 @@ function ProjectChat({
 			return { status: "waiting", value: "延后查询需绑定实际交付依赖步骤。" };
 		if (args.action === "after_delivery" && args.includeReference === true && !source && !bound)
 			return { status: "waiting", value: "请先定位需要同时查读的参考版本，再提交其 sourceDeliveryCallId。" };
-		if (args.sourceDeliveryCallId && !source && !acceptedDraft) return { status: "unresolved", value: "尚未取得该操作实际保存的成片回执。" };
+		if (args.sourceDeliveryCallId && !source && !acceptedDraft) return { status: "retryable", value: "此调用未返回保存版。sourceDeliveryCallId 应取自 project_locate(kind=versions) 的唯一版本回执；after_delivery 使用 dependsOnStepId 关联新制作，includeReference 可直接沿用原制作使用的保存版。" };
 		if (args.action === "create_video" && !source && !acceptedDraft && !productionRequest(request).copy && /(?:这份|这版|同一份|刚才的|当前的?)(?:原?稿|文案)/u.test(request))
 			return { status: "waiting", value: "请先定位原版本或采用稿。若引用保存版，传入只定位了该版的 sourceDeliveryCallId。" };
 		if (source) await verifiedDelivery(source);
@@ -987,12 +987,13 @@ function ProjectChat({
 		const relation: IntentRelation | undefined = dependency ? args.dependency === "ordered" ?
 			{ type: "ordered", from: dependency, to: task.query_task_id } :
 			{ type: "depends_on", from: dependency, to: task.query_task_id, condition: "前项已交付", use_result: resultType } : undefined;
-		const key = JSON.stringify([args.action, task.user_request, task.continuation, target, dependency, args.dependency, source, acceptedDraft]);
+		const reference = source ?? (args.action === "after_delivery" && args.includeReference === true ? (prior && prior.queryTask?.task.delivery) || bound : undefined);
+		const key = JSON.stringify([args.action, task.user_request, task.continuation, target, dependency, args.dependency, reference, acceptedDraft]);
 		const priorHandoff = chat.messages.find(r => r.queryTask?.parentId === parentId && r.queryTask.task.handoffKey === key);
 		if (priorHandoff?.queryTask && priorHandoff.queryTask.task.query_task_id !== task.query_task_id) return {
-			status: priorHandoff.queryTask.receipt?.state === "succeeded" ? "completed" : "waiting",
+			status: "completed",
 			value: { stepId: priorHandoff.queryTask.task.query_task_id, state: priorHandoff.queryTask.receipt?.state ?? "accepted",
-				result: priorHandoff.queryTask.receipt?.result, detail: priorHandoff.text },
+				sourceDelivery: priorHandoff.queryTask.task.delivery, result: priorHandoff.queryTask.receipt?.result, detail: priorHandoff.text },
 		};
 		const sourceId = crypto.randomUUID();
 		const registered = await save({ chat, edit: state => {
@@ -1011,7 +1012,7 @@ function ProjectChat({
 			const child: ChatMessage = { id: crypto.randomUUID(), sourceMessageId: sourceId, runId: sourceId, projectId: target, projectName: explicitProject ? explicitProject.name : undefined,
 				intent: task.intent, role: "assistant", text: "待执行", state: "done", queryTask: { parentId,
 					task: { ...task, handoffKey: key, delivery: source, manuscriptRef: acceptedDraft,
-						...(args.action === "after_delivery" && { deferredRead: { original: source ?? (args.includeReference === true ? bound : undefined) } }),
+						...(args.action === "after_delivery" && { deferredRead: { original: reference } }),
 						...(explicitProject && { project: explicitProject, implicitProject: !allowed.includes(target) }) } } };
 			return { ...state, messages: [...state.messages.map(m => m.id === parentId ? { ...m, intentRecognition: plan } : m), child] };
 		} });
@@ -1025,9 +1026,9 @@ function ProjectChat({
 		const receipt = row?.queryTask?.receipt;
 		const delivery = receipt?.result?.delivery;
 		if (delivery) await verifiedDelivery(delivery);
-		return { status: receipt?.state === "succeeded" ? "completed" : receipt?.state === "failed" || receipt?.state === "blocked" ? "unresolved" : "waiting",
+		return { status: receipt?.state === "failed" || receipt?.state === "blocked" ? "unresolved" : "completed",
 			value: { stepId: task.query_task_id, state: receipt?.state ?? "accepted", operationId: row?.sourceMessageId,
-				projectId: row?.projectId, taskId: row?.semanticTaskId, result: receipt?.result, detail: row?.text } };
+				projectId: row?.projectId, taskId: row?.semanticTaskId, sourceDelivery: source, result: receipt?.result, detail: row?.text } };
 	}
 
 	async function resumeDispatch(row: ChatMessage, choice?: { id: string; name: string } | "exclusive") {
@@ -1236,7 +1237,7 @@ function ProjectChat({
 				if (targetId && !available.some(p => p.id === targetId)) throw new Error("当前工程已不可访问。");
 				const production = chooseProduction({ records: Object.values(chat.productions ?? {}), projectId: targetId, selected: chat.currentProductionId });
 				const previous = chat.messages.filter(m => m.role === "assistant" && m.projectTurn?.projectId === targetId &&
-					(!production?.taskId || !m.projectTurn.taskId || production.taskId === m.projectTurn.taskId)).map(m => m.projectTurn!);
+					production?.taskId === m.projectTurn.taskId).map(m => m.projectTurn!);
 				const prior = previous.at(-1);
 				const access = projectAccess(input, prior?.access);
 				const references = [...new Map(previous.flatMap(m => m.references).map(ref => [JSON.stringify(ref), ref])).values()].slice(-32);

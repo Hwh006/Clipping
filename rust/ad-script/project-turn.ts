@@ -5,6 +5,12 @@ import { isProjectObjectRef } from "./project-facts";
 
 export type ProjectAccess = "apply" | "propose" | "preview";
 
+export function narrowProjectAccess(current: ProjectAccess, args: Record<string, unknown>, message: string): ProjectAccess {
+	if (typeof args.quote !== "string" || !args.quote.trim() || !message.includes(args.quote) ||
+		(args.access !== "preview" && args.access !== "propose")) throw new Error("约束需要引用本轮的用户原话。");
+	return current === "preview" ? current : args.access;
+}
+
 export function projectAccess(message: string, previous?: ProjectAccess): ProjectAccess {
 	if (/(?:等|待|要|需要)?我(?:先)?(?:确认|同意|批准)(?:后|完|以后|之后|了)?(?:再|才能)|先(?:给我|让我)?确认(?:方案|后再)/u.test(message)) return "propose";
 	if (/(?:只|仅|先)(?:想|要|需|让我|给我)?(?:看|给|列|做|出|展示|讨论|说明)(?:看|一下|个|一份)?(?:方案|预览|计划)|(?:别|不许|请勿|不要|暂不|不用)(?:直接|实际|真的|立刻|马上)?(?:改|动|写入|执行|应用|保存|开始制作|继续制作)|仅预览/u.test(message)) return "preview";
@@ -20,6 +26,13 @@ export interface DeliveryRef {
 	number: number;
 	sceneId: string;
 	operationId: string;
+}
+
+/** Durable bindings decide which task may contribute detailed records to this turn. */
+export function scopedTaskDetails(projectId: string, taskId?: string, deliveries: readonly DeliveryRef[] = []) {
+	return (record: {projectId?: string; taskId?: string}) =>
+		(record.projectId === projectId && record.taskId === taskId) ||
+		deliveries.some(d => d.projectId === record.projectId && d.taskId === record.taskId);
 }
 
 export type ProjectObjectRef = import("./project-facts").ProjectObjectRef | {
