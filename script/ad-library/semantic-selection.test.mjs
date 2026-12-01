@@ -1028,3 +1028,13 @@ test("a playback frame rounded onto the native exclusive end is corrected before
 	assert.match(feedback,/原生播放时码取整/);
 	assert.equal(result.selection.pictures[0].source.sourceOut,3.01);
 });
+
+test("精确成片用分配的交付窗查证新片，通常的估算时长不会覆盖它", async () => {
+	const asset = candidate("exact");
+	const initial = pick(asset, [0, 1]);
+	const result = await replay33({ catalog: publication([asset]), window: {startSec: 7, endSec: 10, basis: "estimated", requireFullCoverage: true},
+		steps: [searchWith("剪刀"), read(asset), cover(initial), cover({...initial, sourceOut: 3.5})] });
+	assert.equal(result.selection.outputWindowSec, 3);
+	assert.equal(result.selection.pictures[0].source.sourceOut, 3.5);
+	assert.ok(result.contexts.some(row => row.feedback?.includes("分配时长为 3 秒")));
+});

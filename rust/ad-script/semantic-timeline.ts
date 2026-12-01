@@ -123,10 +123,12 @@ export function validateContinuousSemanticFootage(arrangement: SemanticArrangeme
 			if (timeline.startSec > cursor + 1e-8) fail(cursor, timeline.startSec);
 			cursor = timeline.endSec;
 		}
-		const estimate = estimateSemanticSegmentSeconds(segment);
+		const estimate = segment.selection.outputWindowSec ?? estimateSemanticSegmentSeconds(segment);
 		if (segment.selection.protocol === "v3.3" && segment.selection.mode === "generate") {
 			if (cursor < segment.timeline.endSec - 1e-8) fail(cursor, segment.timeline.endSec);
 			const adoptedSec = segment.selection.pictures.reduce((sum, { source }) => sum + (source.sourceOut - source.sourceIn), 0);
+			if (segment.selection.outputWindowSec !== undefined && Math.abs(adoptedSec - estimate) > 1 / 120000)
+				throw new SemanticTimelineError("WINDOW_CONFLICT", "采用画面与分配的交付时长不符，请重新核对原片区间。");
 			const issue = roughCutDurationIssue(adoptedSec, estimate);
 			if (issue) throw new SemanticTimelineError(issue.underBySec ? "FOOTAGE_GAP" : "WINDOW_CONFLICT",
 				issue.detail, segment.targets.map(({ id }) => id));
@@ -221,6 +223,10 @@ export function assembleSemanticTimeline(
 		const segmentStart = aligned?.timeline.startSec ?? previousEnd;
 		let offset = segment.range.start;
 		let characters = 0;
+		const outputWindow = !aligned ? selection.outputWindowSec : undefined;
+		const count = countSubtitleCharacters(segment.text);
+		const captionOffset = (position: number) => outputWindow === undefined ? position / 6 :
+			(position === count ? outputWindow : position / count * outputWindow);
 		const subtitles: SubtitlePlacement[] = caption.ranges.map(
 			(range, cardIndex) => {
 				const length = countSubtitleCharacters(
@@ -247,14 +253,14 @@ export function assembleSemanticTimeline(
 						"NARRATION_ALIGNMENT_REQUIRED",
 						`文案段 ${segment.id} 的字幕与配音范围不匹配。`,
 					);
-				const startSec = segmentStart + characters / 6;
+				const startSec = segmentStart + captionOffset(characters);
 				characters += length;
 				offset = range.end;
 				return {
 					range,
 					timeline: timing?.timeline ?? {
 						startSec,
-						endSec: segmentStart + characters / 6,
+						endSec: segmentStart + captionOffset(characters),
 					},
 				};
 			},
@@ -267,7 +273,7 @@ export function assembleSemanticTimeline(
 				"CAPTION_RANGE",
 				`文案段 ${segment.id} 的字幕未连续覆盖原文。`,
 			);
-		const estimatedSeconds = estimateSemanticSegmentSeconds(segment);
+		const estimatedSeconds = outputWindow ?? estimateSemanticSegmentSeconds(segment);
 		const timeline: ArrangedSegment["timeline"] = aligned
 			? { ...aligned.timeline, basis: "audio-aligned" }
 			: {

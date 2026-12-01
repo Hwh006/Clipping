@@ -73,6 +73,8 @@ interface N3QueryRevision {
 }
 
 export interface SegmentSelection {
+	/** Exact production window assigned by the host before this selection. */
+	outputWindowSec?: number;
 	protocol?: "v3.3";
 	productFactsKey?: string;
 	skuId?: string;
@@ -277,6 +279,7 @@ export function validateSegmentSelection(
 	segment: SemanticSegment,
 ) {
 	if (
+		(selection.outputWindowSec !== undefined && (selection.mode !== "generate" || !Number.isFinite(selection.outputWindowSec) || selection.outputWindowSec <= 0)) ||
 		selection.projectId !== context.projectId ||
 		selection.taskId !== context.taskId ||
 		selection.copyRevision !== context.copy.revision ||

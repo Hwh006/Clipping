@@ -288,7 +288,7 @@ export async function selectSemanticSegment({
 	const placementDurationSec = window ? window.endSec - window.startSec : null;
 	const estimated = window?.basis === "estimated";
 	const roughCut = v33 && estimated && scope.mode === "generate";
-	const fixedWindow = scope.mode === "adjust" && window?.requireFullCoverage === true;
+	const fixedWindow = window?.requireFullCoverage === true && (scope.mode === "adjust" || roughCut);
 	const minPlacementDurationSec = fixedWindow ? placementDurationSec : estimated ? (roughCut ? segment.estimatedSeconds ?? placementDurationSec : placementDurationSec) : null;
 	const maxPlacementDurationSec = fixedWindow ? placementDurationSec : estimated ? (v33 ? 2 * minPlacementDurationSec : null) : placementDurationSec;
 	const exceedsPlacement = (seconds) => maxPlacementDurationSec != null && (roughCut
@@ -352,6 +352,7 @@ export async function selectSemanticSegment({
 			!["covered", "partial", "missing"].includes(coverage.get(targetId)?.status));
 		return {
 			...(v33 && { protocol: "v3.3", skuId: scope.skuId, mode: scope.mode, searches: [...searches],
+				...(fixedWindow && roughCut && { outputWindowSec: placementDurationSec }),
 				...(factsKey && { productFactsKey: factsKey }),
 				...(resume.length && { frameRefs: [...frames.values()].map(withoutPixels), ...(placementBaseline && { placementBaseline }) }) }),
 			...(directClip && { frameReads: [...frameReads] }),
@@ -429,7 +430,15 @@ export async function selectSemanticSegment({
 		}
 	};
 	// Only completed semantic checks can enter timing repair. Keep unrelated targets and source evidence.
-	const durationIssue = (items) => roughCut && roughCutDurationIssue(totalPictureSeconds([], items, v33), minPlacementDurationSec);
+	const durationIssue = (items) => {
+		if (!roughCut) return;
+		const durationSec = totalPictureSeconds([], items, v33);
+		if (fixedWindow && playbackTick(durationSec) !== playbackTick(placementDurationSec))
+			return { durationSec, minSec: placementDurationSec, maxSec: placementDurationSec,
+				underBySec: Math.max(0, placementDurationSec - durationSec), overBySec: Math.max(0, durationSec - placementDurationSec),
+				detail: `本段须交付 ${placementDurationSec} 秒，实际采用区间合计 ${durationSec} 秒，请按已核实的原片区间重新提交。` };
+		return roughCutDurationIssue(durationSec, minPlacementDurationSec);
+	};
 	const reopenTiming = () => {
 		if (!pictures.length || !segment.targets.every((target) => {
 			const item = coverage.get(target.id);
@@ -684,7 +693,7 @@ export async function selectSemanticSegment({
 						activeTarget: target,
 						contextSegments,
 						placementDurationSec,
-						...(fixedWindow && { placementConstraint: "整段换片保留原时间窗。采用片段按顺序连续放置，实际原片时长合计须等于 placementDurationSec。可在有实帧支持的原片区间内选择任意起止秒数。", }),
+						...(fixedWindow && { placementConstraint: (roughCut ? "用户指定了成片总时长，本段分配了固定时长。" : "整段换片保留原时间窗。") + "本段所有目标的采用画面连续放置，原片时长合计须等于 placementDurationSec。可在有实帧支持的区间内选择起止秒数。", }),
 						minPlacementDurationSec,
 						usedSources,
 						repair,
@@ -1081,8 +1090,9 @@ export async function selectSemanticSegment({
 						}
 						if (fixedWindow) {
 							const duration = totalPictureSeconds(pictures, selected, v33);
-							if (playbackTick(duration) !== playbackTick(placementDurationSec))
-								throw new Error(`整段原时间窗为 ${placementDurationSec} 秒，已选区间合计 ${duration} 秒。请用已查证的区间调整起止点或补充实帧，保留该段时长。`);
+							const lastTarget = segment.targets.every(t => t.id === target.id || coverage.has(t.id));
+							if ((lastTarget || duration > placementDurationSec) && playbackTick(duration) !== playbackTick(placementDurationSec))
+								throw new Error(`${roughCut ? "本段分配时长为" : "整段原时间窗为"} ${placementDurationSec} 秒，已选区间合计 ${duration} 秒。请用已查证的区间调整起止点或补充实帧，保留该段时长。`);
 							let cursor = window.startSec;
 							for (const item of selected) {
 								const end = cursor + item.source.sourceOut - item.source.sourceIn;

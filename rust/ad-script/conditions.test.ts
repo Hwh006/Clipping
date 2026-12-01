@@ -60,3 +60,12 @@ test("字幕与标签互斥时定位具体标签，并允许无冲突的同镜�
 	expect(captionTagConflicts({subtitle:"不要展示钢印",tags:["细节/钢印"]})).toHaveLength(1);
 	expect(captionTagConflicts({...shot, subtitle:"对比黑白两种颜色"})).toEqual([]);
 });
+
+test("精确交付在未写段之间按权重分配，并接在已有工作轨末尾", async () => {
+	const { remainingOutputWindows } = await import("./duration-constraint");
+	const rows = [{ id: "a", weight: 1 }, { id: "b", weight: 1 }, { id: "c", weight: 1 }];
+	expect([...remainingOutputWindows(rows, 4, 15).values()]).toEqual([
+		{startSec: 4, endSec: 7.667}, {startSec: 7.667, endSec: 11.333}, {startSec: 11.333, endSec: 15},
+	]);
+	expect(remainingOutputWindows(rows, 15, 15).size).toBe(0);
+});

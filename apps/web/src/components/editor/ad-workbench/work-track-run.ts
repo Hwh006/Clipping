@@ -10,7 +10,7 @@ import { resolveSemanticNarration, omitNarrationWindows } from "@/lib/ad-timelin
 import { timelineRevision } from "@/lib/ad-timeline/receipt";
 import { productFactsKey } from "../../../../../../rust/ad-script/semantic-product.mjs";
 import { gapImpact, sameGapImpact, skipGapLabel } from "../../../../../../rust/ad-script/gap-impact";
-import { durationConflict } from "../../../../../../rust/ad-script/duration-constraint";
+import { durationConflict, remainingOutputWindows } from "../../../../../../rust/ad-script/duration-constraint";
 import { activeWorkChange, workPublicationId, eligibleProductionTools, nextTrackSegment, validateGapDecision, type ProductionStage, type ProductionTrack } from "../../../../../../rust/ad-script/production-track";
 import { countSubtitleCharacters, validateDistinctSemanticSources, usedSemanticSources, validateSegmentSelection, verifyRoughCutSegment, type SegmentSelection } from "../../../../../../rust/ad-script/semantic-cut";
 import { assembleSemanticTimeline, estimateSemanticSegmentSeconds, semanticTargetCueWindows, SemanticTimelineError, type SemanticCaptionPlan } from "../../../../../../rust/ad-script/semantic-timeline";
@@ -59,8 +59,22 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		sequence: attempt.sequence, ownerId: attempt.ownerId };
 	const current = () => nextTrackSegment(run.prepared?.segments ?? [], track);
 	const selection = () => run.selections?.find((s) => s.segmentId === current()?.id);
-	const admissionFor = (segment: Prepared["segments"][number], picked: SegmentSelection) =>
-		verifyRoughCutSegment(segment, picked, run.narrationFingerprint ? null : undefined);
+	const exactWindows = () => {
+		if (run.durationConstraint?.kind !== "exact" || requestsExistingNarration(run.instruction)) return;
+		const done = new Set([...track.writes, ...track.skips].map(row => row.segmentId));
+		const remaining = (run.prepared?.segments ?? []).filter(row => !done.has(row.id));
+		return remainingOutputWindows(remaining.map(row => ({ id: row.id, weight: estimateSemanticSegmentSeconds(row) })),
+			track.arrangement?.segments.at(-1)?.timeline.endSec ?? 0, run.durationConstraint.seconds);
+	};
+	const admissionFor = (segment: Prepared["segments"][number], picked: SegmentSelection) => {
+		const window = exactWindows()?.get(segment.id);
+		const seconds = window && window.endSec - window.startSec;
+		const checked = verifyRoughCutSegment(segment, picked, run.narrationFingerprint ? null : seconds);
+		if (checked.kind === "ready" && seconds !== undefined && (picked.outputWindowSec === undefined ||
+			Math.abs(picked.outputWindowSec - seconds) > 1e-5))
+			return { kind: "repair-duration" as const, targetIds: segment.targets.map(t => t.id), detail: "请按当前剩余交付时长重新核对本段画面。" };
+		return checked;
+	};
 	const stage = (): ProductionStage => {
 		if (track.verifiedVersion) return "verify";
 		if (track.decision) return "decision";
@@ -238,8 +252,12 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		});
 		if (matched.taskId !== taskId || matched.targetSkuId !== skuId || matched.status !== "resolved")
 			throw new Error("商品规格与本次查片任务不一致。");
+		const windows = exactWindows();
+		if (windows && !windows.has(segment.id))
+			return wait("duration", "已写入区间与剩余段落无法同时满足指定总时长，请核对当前工作轨及交付要求。");
 		const searchRequest = (row: Prepared["segments"][number], searchSignal: AbortSignal) => {
-			const estimate = estimateSemanticSegmentSeconds(row);
+			const exact = windows?.get(row.id);
+			const estimate = exact ? exact.endSec - exact.startSec : estimateSemanticSegmentSeconds(row);
 			const earlier = new Set(prepared.segments.slice(0, prepared.segments.indexOf(row)).map(s => s.id));
 			const startSec = track.arrangement?.segments.findLast(s => earlier.has(s.id))?.timeline.endSec ?? 0;
 			const audio = aligned?.audioAlignment.find(s => s.segmentId === row.id);
@@ -249,7 +267,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 					manuscript: prepared.copy.text, segment: { ...row, estimatedSeconds: estimate },
 					contextSegments: prepared.segments.filter(s => row.contextSegmentIds?.includes(s.id)),
 					repair: track.repair?.segmentId === row.id ? track.repair : undefined,
-					window: audio ? { ...audio.timeline, basis: "audio-aligned" } : { startSec, endSec: startSec + estimate, basis: "estimated" },
+					window: audio ? { ...audio.timeline, basis: "audio-aligned" } : exact ? { ...exact, basis: "estimated", requireFullCoverage: true } : { startSec, endSec: startSec + estimate, basis: "estimated" },
 					usedSources: usedSemanticSources(track.arrangement?.segments.map(s => s.selection) ?? []) } };
 		};
 		status(`正在核对第 ${index + 1}/${prepared.segments.length} 段画面…`);

@@ -373,6 +373,14 @@ test("V3.3 keeps the original source endpoints and closes the final caption on r
 	const gap = make(6.848);
 	gap.selections[0].pictureOffsets![0].startSec = 0.0003;
 	expect(() => assembleSemanticTimeline(gap)).toThrow("缺少连续画面");
+	const exact = make(5.015);
+	exact.selections[0].outputWindowSec = 3;
+	const [planned] = assembleSemanticTimeline(exact).segments;
+	expect(planned.timeline.endSec).toBeCloseTo(3, 6);
+	expect(planned.subtitles.at(-1)!.timeline.endSec).toBeCloseTo(3, 6);
+	expect(planned.text).toBe(text);
+	exact.selections[0].outputWindowSec = 2.5;
+	expect(() => assembleSemanticTimeline(exact)).toThrow("交付时长");
 	const strictTotal = make(6.848);
 	const total = assembleSemanticTimeline(strictTotal).segments.at(-1)!.timeline.endSec;
 	expect(() => assembleSemanticTimeline({ ...strictTotal, durationConstraint: { kind: "maximum", seconds: total - 0.0003 } })).toThrow("至多");

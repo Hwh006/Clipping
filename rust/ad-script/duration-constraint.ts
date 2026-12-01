@@ -18,6 +18,23 @@ export function readDurationConstraint(text: string): DurationConstraint | undef
 	}
 }
 
+/** Allocate only the unwritten part of an exact delivery. Keep earlier saved timings on resume. */
+export function remainingOutputWindows(rows: {id: string; weight: number}[], startSec: number, totalSec: number) {
+	const windows = new Map<string, {startSec: number; endSec: number}>();
+	const remaining = totalSec - startSec;
+	const totalWeight = rows.reduce((sum, row) => sum + row.weight, 0);
+	if (remaining <= 0 || !Number.isFinite(totalWeight) || !totalWeight) return windows;
+	let cursor = startSec, weight = 0;
+	for (const [index, row] of rows.entries()) {
+		weight += row.weight;
+		const endSec = index === rows.length - 1 ? totalSec : Math.round((startSec + remaining * weight / totalWeight) * 1000) / 1000;
+		if (endSec <= cursor) return new Map<string, {startSec: number; endSec: number}>();
+		windows.set(row.id, { startSec: cursor, endSec });
+		cursor = endSec;
+	}
+	return windows;
+}
+
 export function durationConflict(rows: ReadonlyArray<{ duration: number }>, rule?: DurationConstraint) {
 	if (!rule) return;
 	const total = rows.reduce((sum, row) => sum + row.duration, 0);
