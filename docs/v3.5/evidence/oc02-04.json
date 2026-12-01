@@ -1,0 +1,95 @@
+[
+  {
+    "case": "OC-03",
+    "commit": "b2378be909f9c12419ee95ab8d178a83a1f1846c",
+    "actualProvider": "codex",
+    "actualModel": "gpt-5.6-sol",
+    "chromium": "158.0.8127.37",
+    "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
+    "taskId": "golden-3c4e33d8-47ef-41cf-b635-548f26d4f203",
+    "baseRevision": "ed421e68",
+    "turns": [
+      {
+        "message": "找到讲弹簧助力的地方",
+        "answer": "找到了：当前选中版 V1 的第 1 段，文案是「它在开合结构上做了弹簧助力的」，画面时码约为 00:00–00:03.33。",
+        "runId": "abd09af4-be5b-42f2-9e05-27d51670ddb8",
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "tools": [
+          {
+            "name": "project_locate",
+            "status": "completed",
+            "callId": "504e4d68-0888-4298-87dd-24a62aa28d21",
+            "ms": 8,
+            "bytes": 661,
+            "kind": "segments",
+            "total": 1,
+            "ref": {
+              "version": 1,
+              "revision": "ed421e68"
+            }
+          }
+        ],
+        "elapsedMs": 15773,
+        "unchanged": {
+          "live": true,
+          "saves": true
+        },
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "ed421e68"
+          }
+        ]
+      },
+      {
+        "message": "它用了哪条原片？为什么选这个镜头？",
+        "answer": "当前选中版 V1 第 1 段采用的是原片 `IMG_5073..MP4`，源素材区间为 00:14.000–00:16.333；它在成片中铺在 00:01.000–00:03.333。素材标识为 `clipId: b4d44c98-683a-4add-99d9-059eb6ea5e81:5`。\n\n选择这个镜头，是因为它连续、清楚地展示了剪刀的弹簧助力过程：近景能看到金属双刃、中央转轴、手柄间弹簧和侧边锁扣；握压时刀刃合拢，放松后又在弹簧作用下张开。原片约 14.60–15.21 秒已经形成一次完整的“张开→合拢→重新张开”对照，15.41–16.01 秒又有一次可辨的开合变化，因此与“它在开合结构上做了弹簧助力的”这句文案直接匹配。\n\n依据调用：画面来源 `6325d310-984f-4f0f-984e-fae2d43e85b0`；选镜记录 `47c5d592-9163-445b-ae52-d66b55322a30`。",
+        "runId": "1fd06214-b474-474e-a660-ec13a296debe",
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "tools": [
+          {
+            "name": "project_read",
+            "status": "completed",
+            "callId": "6325d310-984f-4f0f-984e-fae2d43e85b0",
+            "ms": 6,
+            "bytes": 845,
+            "basis": "saved-version",
+            "field": "pictures",
+            "total": 1,
+            "ref": {
+              "version": 1,
+              "segmentId": "seg-1",
+              "revision": "ed421e68"
+            }
+          },
+          {
+            "name": "project_read",
+            "status": "completed",
+            "callId": "47c5d592-9163-445b-ae52-d66b55322a30",
+            "ms": 6,
+            "bytes": 1808,
+            "basis": "saved-version",
+            "field": "decisions",
+            "total": 1,
+            "ref": {
+              "version": 1,
+              "segmentId": "seg-1",
+              "revision": "ed421e68"
+            }
+          }
+        ],
+        "elapsedMs": 25033,
+        "unchanged": {
+          "live": true,
+          "saves": true
+        },
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "ed421e68"
+          }
+        ]
+      }
+    ]
+  }
+]
