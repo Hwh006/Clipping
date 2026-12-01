@@ -3,7 +3,7 @@ import { buildDefaultScene } from "@/timeline/scenes";
 import { buildElementFromMedia } from "@/timeline/element-utils";
 import { timelineRevision } from "@/lib/ad-timeline/receipt";
 import { mediaTime, TICKS_PER_SECOND } from "@/wasm";
-import { savedSegmentTime } from "./project-facts";
+import { readProjectFacts, savedSegmentTime } from "./project-facts";
 import type { SegmentSelection } from "../../../../../../rust/ad-script/semantic-cut";
 import { compareDeliveredPictures, compareProjectPictures, matchesProjectRef, matchesSegmentClues, projectVersionRef } from "../../../../../../rust/ad-script/project-facts";
 import { pictureExecution } from "./project-evidence";
@@ -42,6 +42,11 @@ test("项目引用绑定归属、版号、时码修订和段，不受自然语�
 	expect(matchesSegmentClues(segment, 1, { query: "省力" })).toBe(true);
 	expect(matchesSegmentClues(segment, 1, { atSec: 1 })).toBe(false);
 	expect(matchesSegmentClues(segment, 1, { ordinal: 2 })).toBe(false);
+});
+
+test("查询工作轨时拒绝错传的工程号", async () => {
+	const reply = await readProjectFacts({ name:"project_locate", projectId:"p", args:{kind:"working_track",projectId:"elsewhere"} });
+	expect(reply).toMatchObject({status:"no-match",value:{detail:expect.stringContaining("指定工程")}});
 });
 
 test("带修饰语的线索保留所有共有主题的候选，由 Agent 比较原句并确定范围", () => {

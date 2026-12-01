@@ -158,6 +158,8 @@ function segmentRows(segments: readonly (SemanticSegment & { timeline?: Timeline
 
 async function locate(opts: Options, paging: Page) {
 	const { projectId, taskId, args, editor } = opts;
+	if (args.projectId !== undefined && args.projectId !== projectId)
+		return absent("指定工程与本轮已绑定工程不符。请先核对工程引用。");
 	if (args.taskId !== undefined && (typeof args.taskId !== "string" || taskId && taskId !== args.taskId))
 		return absent("指定任务超出本轮范围。");
 	const requested = taskId ?? (args.taskId as string | undefined);
