@@ -28,7 +28,13 @@ assert.ok(script);
 assert.ok(
 	{
 		"OC-02": ["base", "missing-version"],
-		"OC-03": ["base", "missing-decisions", "material-text", "paraphrase"],
+		"OC-03": [
+			"base",
+			"missing-decisions",
+			"material-text",
+			"paraphrase",
+			"compound-query",
+		],
 		"OC-04": ["base", "middle", "switched-version"],
 	}[testCase].includes(variant),
 );
@@ -37,6 +43,12 @@ if (variant === "paraphrase") {
 	script[0] = "哪一句提到这把剪刀握紧后，放手就会自己弹开？";
 	script[1] = "那处画面来自哪个文件，选它的记录怎么说？";
 }
+if (variant === "compound-query")
+	script.splice(
+		0,
+		script.length,
+		"哪句在讲剪刀握紧后松手会自己弹开？引用这句原话和它实际采用的原片区间，再核对下一句。如果下一句用了别的素材，也告诉我那条素材的文件名。",
+	);
 const { page, context, close } = await openFixtureWorkbench({
 	server,
 	original: origin,
@@ -123,6 +135,7 @@ async function snapshot(chatId) {
 				chats: active,
 				saves: saves.map((v) => ({
 					number: v.number,
+					sceneId: v.sceneId,
 					revision: v.revision,
 					operationId: v.operationId,
 					taskId: v.arrangement.taskId,
@@ -322,33 +335,29 @@ try {
 	for (const [index, message] of script.entries()) {
 		if (index === 0 && process.env.OPENCUT_FACTS_RESUME_SECOND === "1")
 			continue;
-		if (variant === "switched-version" && index === 1) {
+		if (
+			variant === "switched-version" &&
+			index === 1 &&
+			process.env.OPENCUT_FACTS_RESUME_SECOND !== "1"
+		) {
 			await page
 				.getByRole("button", { name: "查看视频 V1", exact: true })
 				.click();
-			const previous = base.live.sceneId;
-			await page.waitForFunction(
-				async ({ name, id }) => {
-					const db = await new Promise((resolve) => {
-						const r = indexedDB.open("video-editor-projects");
-						r.onsuccess = () => resolve(r.result);
-					});
-					try {
-						const p = await new Promise((resolve) => {
-							const r = db
-								.transaction("projects")
-								.objectStore("projects")
-								.get(id);
-							r.onsuccess = () => resolve(r.result);
-						});
-						return p.currentSceneId !== name;
-					} finally {
-						db.close();
-					}
-				},
-				{ name: previous, id: projectId },
-			);
-			base = await snapshot();
+			const previous = base.live.sceneId,
+				expected = base.saves.find((v) => v.number === 1).sceneId;
+			assert.notEqual(previous, expected);
+			await page.getByRole("dialog", { name: /视频 V1/u }).waitFor();
+			await page.keyboard.press("Escape");
+			await page
+				.getByRole("dialog", { name: /视频 V1/u })
+				.waitFor({ state: "hidden" });
+			const deadline = Date.now() + 30000;
+			do {
+				base = await snapshot();
+				if (base.live.sceneId === expected) break;
+				await page.waitForTimeout(250);
+			} while (Date.now() < deadline);
+			assert.equal(base.live.sceneId, expected);
 			await log({
 				case: testCase,
 				phase: "switched-version",
@@ -386,8 +395,11 @@ try {
 				r.postDataJSON().message === message,
 			{ timeout: 90000 },
 		);
-		await page.getByRole("button", { name: "发送消息", exact: true }).click();
-		const identity = (await request).postDataJSON().context;
+		const [posted] = await Promise.all([
+			request,
+			page.getByRole("button", { name: "发送消息", exact: true }).click(),
+		]);
+		const identity = posted.postDataJSON().context;
 		await log({ case: testCase, phase: "sent", message, identity });
 		let after, saved;
 		const deadline = start + 240000;
@@ -441,6 +453,20 @@ try {
 		}
 		if (testCase === "OC-03" && index === 0)
 			assert.ok(answer.includes(copy[0]));
+		if (variant === "compound-query") {
+			for (const s of original.segments.slice(0, 2))
+				assert.ok(s.sources.some((p) => answer.includes(p.name)));
+			const readSegments = new Set(
+				tools
+					.filter(
+						(t) => t.name === "project_read" && t.args.field === "pictures",
+					)
+					.map((t) => t.args.ref?.segmentId),
+			);
+			assert.ok(
+				original.segments.slice(0, 2).every((s) => readSegments.has(s.id)),
+			);
+		}
 		if (testCase === "OC-03" && index === 1) {
 			assert.ok(
 				original.segments[0].sources.some((s) => answer.includes(s.name)) ||
