@@ -1,9 +1,11 @@
 import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { codexModel, localAiSettings, type AiRoute } from "./ai-settings-server";
+import type { ModelLogEvent, ModelTrace } from "./model-log";
 const chatReply = z.object({
 	choices: z.array(z.object({ message: z.object({ content: z.string().optional() }) })),
 });
@@ -75,6 +77,7 @@ export async function runModel({
 	outputSchema,
 	images = [],
 	route,
+	trace,
 }: {
 	prompt: string;
 	systemPrompt?: string;
@@ -82,16 +85,17 @@ export async function runModel({
 	outputSchema: object;
 	images?: ModelImage[];
 	route?: AiRoute;
+	trace?: ModelTrace;
 }) {
 	const cliPrompt = systemPrompt ? systemPrompt + "\n\n" + prompt : prompt;
 	if (route) {
 		if (route.provider === "codex")
-			return runCodex({ prompt: cliPrompt, signal, outputSchema, images });
+			return runCodex({ prompt: cliPrompt, signal, outputSchema, images, trace });
 		const settings = localAiSettings();
 		const { key } = await settings.deepseekCredential(route.credentialRef);
 		if (!key) throw new Error("请在全局设置中添加 DeepSeek 密钥。");
 		return runChat({
-			prompt, systemPrompt, signal, outputSchema, images,
+			prompt, systemPrompt, signal, outputSchema, images, trace,
 			config: { baseUrl: settings.deepseekBase, apiKey: key, model: route.chatModel! },
 			serviceError: settings.deepseekError,
 		});
@@ -103,17 +107,31 @@ export async function runModel({
 		);
 	try {
 		return provider === "chat"
-			? await runChat({ prompt, systemPrompt, signal, outputSchema, images })
-			: await runCodex({ prompt: cliPrompt, signal, outputSchema, images });
+			? await runChat({ prompt, systemPrompt, signal, outputSchema, images, trace })
+			: await runCodex({ prompt: cliPrompt, signal, outputSchema, images, trace });
 	} catch (error) {
 		// Codex 未登录或额度用尽时，只要配了兼容端点就自动接过去，不打断工作台。
 		// 用户主动取消的情况不重试，否则会白跑一次请求。
 		if (provider === "codex" && !signal.aborted && chatConfig()) {
 			console.warn("[ad] Codex 调用失败，改用兼容端点重试", error);
-			return runChat({ prompt, systemPrompt, signal, outputSchema, images });
+			return runChat({ prompt, systemPrompt, signal, outputSchema, images, trace });
 		}
 		throw error;
 	}
+}
+
+function beginModelTrace(trace: ModelTrace | undefined, provider: string, model: string, input: () => object) {
+	if (!trace) return;
+	const callId = crypto.randomUUID();
+	const emit = (phase: ModelLogEvent["phase"], text: string, partial?: boolean) => trace({ callId, phase, text, provider, model, partial });
+	emit("input", JSON.stringify(input()));
+	return emit;
+}
+
+function attachmentMetadata(images: ModelImage[]) {
+	return images.map(({ dataUrl, [toolEvidenceImage]: evidence }, index) => ({
+		number: index + 1, mimeType: dataUrl.slice(5, dataUrl.indexOf(";")), ...(evidence && { toolEvidence: true }),
+	}));
 }
 /** `codex` 走本地 CLI（默认），`chat` 走任意 OpenAI 兼容的 chat/completions 端点。 */
 export function modelProvider(): "codex" | "chat" {
@@ -145,6 +163,7 @@ async function runChat({
 	images,
 	config = chatConfig(),
 	serviceError,
+	trace,
 }: {
 	prompt: string;
 	systemPrompt?: string;
@@ -153,6 +172,7 @@ async function runChat({
 	images: { dataUrl: string }[];
 	config?: ReturnType<typeof chatConfig>;
 	serviceError?: (status: number) => string;
+	trace?: ModelTrace;
 }) {
 	if (!config) throw new Error("兼容端点配置不完整。");
 	// 纯文本模型收到 image_url 会被端点直接拒绝，先给出能照着做的提示。
@@ -170,6 +190,9 @@ async function runChat({
 		content.push({ type: "image_url", image_url: { url: image.dataUrl } });
 	const deadline = AbortSignal.any([signal, AbortSignal.timeout(180000)]);
 	deadline.throwIfAborted();
+	const system = systemPrompt + "\n只输出一个 JSON 对象，不要解释、不要 Markdown 代码块。输出的 JSON 必须严格符合以下 JSON Schema：\n" +
+		JSON.stringify(outputSchema);
+	const emit = beginModelTrace(trace, serviceError ? "deepseek" : "chat", config.model, () => ({ system, prompt, attachments: attachmentMetadata(images) }));
 	const response = await fetch(config.baseUrl + "/chat/completions", {
 		method: "POST",
 		signal: deadline,
@@ -188,40 +211,51 @@ async function runChat({
 			messages: [
 				{
 					role: "system",
-					content:
-						systemPrompt + "\n只输出一个 JSON 对象，不要解释、不要 Markdown 代码块。输出的 JSON 必须严格符合以下 JSON Schema：\n" +
-						JSON.stringify(outputSchema),
+					content: system,
 				},
 				{ role: "user", content },
 			],
 		}),
 	}).catch((error: unknown) => {
+		emit?.("error", signal.aborted ? "模型调用已取消。" : "模型连接失败或超时。");
 		if (serviceError && !signal.aborted) throw new Error("DeepSeek 连接失败或超时，请检查网络后重试。");
 		throw error;
 	});
 	if (!response.ok && serviceError) {
 		await response.body?.cancel().catch(() => {});
+		emit?.("error", serviceError(response.status));
 		throw new Error(serviceError(response.status));
 	}
 	const text = await response.text();
-	if (!response.ok)
+	if (!response.ok) {
+		emit?.("error", "兼容端点返回 " + response.status + "。");
 		throw new Error(
 			"模型端点返回 " + response.status + "：" + text.slice(0, 300),
 		);
+	}
 	let answer: unknown;
 	try {
 		answer = JSON.parse(text);
 	} catch {
+		emit?.("error", "模型端点返回了非 JSON 响应。");
 		throw new Error("模型端点返回了非 JSON 响应。");
 	}
 	const reply = chatReply.safeParse(answer);
-	if (!reply.success) throw new Error("模型端点返回的结构不可用。");
+	if (!reply.success) {
+		emit?.("error", "模型端点返回的结构不可用。");
+		throw new Error("模型端点返回的结构不可用。");
+	}
 	const message = reply.data.choices[0]?.message.content;
-	if (!message?.trim()) throw new Error("模型没有返回内容。");
+	if (!message?.trim()) {
+		emit?.("error", "模型没有返回内容。");
+		throw new Error("模型没有返回内容。");
+	}
+	emit?.("output", message);
 	const body = message.replace(/^\s*```(?:json)?\s*/, "").replace(/```\s*$/, "");
 	try {
 		return JSON.parse(body);
 	} catch {
+		emit?.("error", "模型返回的内容不是有效 JSON。");
 		throw new Error("模型返回的内容不是有效 JSON。");
 	}
 }
@@ -230,11 +264,13 @@ async function runCodex({
 	signal,
 	outputSchema,
 	images = [],
+	trace,
 }: {
 	prompt: string;
 	signal: AbortSignal;
 	outputSchema: object;
 	images?: ModelImage[];
+	trace?: ModelTrace;
 }) {
 	const dir = await mkdtemp(join(tmpdir(), "opencut-storyboard-"));
 	try {
@@ -264,6 +300,7 @@ async function runCodex({
 		])
 			args.push("--disable", feature);
 		args.push("--model", codexModel);
+		if (trace) args.push("--json", "-c", 'model_reasoning_summary="concise"');
 		for (const [i, image] of decodeImages(images).entries()) {
 			const path = join(dir, "frame-" + i + "." + image.ext);
 			await writeFile(path, image.bytes);
@@ -272,35 +309,62 @@ async function runCodex({
 		args.push("--output-schema", schema, "--output-last-message", out, "-");
 		const deadline = AbortSignal.any([signal, AbortSignal.timeout(180000)]);
 		deadline.throwIfAborted();
-		await new Promise<void>((resolve, reject) => {
-			const proc = spawn("codex", args, {
-				cwd: dir,
-				stdio: ["pipe", "ignore", "ignore"],
-				signal: deadline,
-				env: codexEnv(),
-			});
-			proc.once("error", () =>
-				reject(
-					new Error(
-						deadline.aborted
-							? "分镜 Agent 已超时或取消。"
-							: "无法启动 Codex CLI，请检查安装和登录。",
-					),
-				),
-			);
-			proc.once("close", (code) =>
-				code === 0
-					? resolve()
-					: reject(
-							new Error(
-								"Codex 分镜调用失败，请检查登录状态、网络代理与所选模型后重试。",
-							),
+		const emit = beginModelTrace(trace, "codex", codexModel, () => ({ prompt, outputSchema, attachments: attachmentMetadata(images) }));
+		let streamedOutput = "";
+		try {
+			await new Promise<void>((resolve, reject) => {
+				const proc = spawn("codex", args, {
+					cwd: dir,
+					stdio: ["pipe", emit ? "pipe" : "ignore", "ignore"],
+					signal: deadline,
+					env: codexEnv(),
+				});
+				if (emit && proc.stdout) {
+					const snapshots = new Map<string, string>();
+					createInterface({ input: proc.stdout }).on("line", (line) => {
+						try {
+							const { type, item } = JSON.parse(line);
+							if (!["item.updated", "item.completed"].includes(type) || typeof item?.text !== "string" || !item.text.trim() || typeof item.id !== "string") return;
+							if (item.type !== "reasoning" && item.type !== "agent_message") return;
+							const partial = item.type === "agent_message" && type === "item.updated";
+							const key = partial ? item.id + ":partial" : item.id;
+							if (snapshots.get(key) === item.text) return;
+							snapshots.set(key, item.text);
+							if (item.type === "agent_message" && !partial) streamedOutput = item.text;
+							emit(item.type === "reasoning" ? "reasoning" : "output", item.text, partial || undefined);
+						} catch {
+							// CLI diagnostics do not affect the structured output file.
+						}
+					});
+				}
+				proc.once("error", () =>
+					reject(
+						new Error(
+							deadline.aborted
+								? "分镜 Agent 已超时或取消。"
+								: "无法启动 Codex CLI，请检查安装和登录。",
 						),
-			);
-			proc.stdin.on("error", () => {});
-			proc.stdin.end(prompt);
-		});
-		return JSON.parse(await readFile(out, "utf8"));
+					),
+				);
+				proc.once("close", (code) =>
+					code === 0
+						? resolve()
+						: reject(
+								new Error(
+									"Codex 分镜调用失败，请检查登录状态、网络代理与所选模型后重试。",
+								),
+							),
+				);
+				proc.stdin?.on("error", () => {});
+				proc.stdin?.end(prompt);
+			});
+			const output = await readFile(out, "utf8");
+			if (streamedOutput.trim() !== output.trim()) emit?.("output", output);
+			return JSON.parse(output);
+		} catch (error) {
+			emit?.("error", deadline.aborted ? "Codex CLI 调用已取消或超时。" : "Codex CLI 调用失败或结构化结果无效。");
+			throw error;
+		}
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}

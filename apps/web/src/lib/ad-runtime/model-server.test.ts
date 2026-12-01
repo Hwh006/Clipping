@@ -1,6 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { z } from "zod";
 import { modelProvider, runModel, toolEvidenceImage } from "./model-server";
+import type { ModelLogEvent } from "./model-log";
 
 const schema = { type: "object", properties: { rows: { type: "array" } } };
 const original = { ...process.env };
@@ -140,4 +144,46 @@ test("Codex accepts more image bytes only for bounded server-issued tool evidenc
 	await expect(runModel({ ...options, images: Array(33).fill(evidence) })).rejects.toThrow("32 张");
 	await expect(runModel({ ...options, images: [{ ...evidence, dataUrl: "data:image/jpeg;base64,AAAA" }] }))
 		.rejects.toThrow("格式不符");
+});
+
+test("Codex logs provider summary and incomplete output before the structured result completes", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "opencut-model-events-"));
+	const observed: ModelLogEvent[] = [];
+	const started = Promise.withResolvers<void>();
+	try {
+		await writeFile(join(dir, "codex"), `#!/bin/sh
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = "--output-last-message" ]; then shift; output="$1"; fi
+  shift
+done
+cat >/dev/null
+printf '%s\\n' '{"type":"item.completed","item":{"id":"r","type":"reasoning","text":"简要说明"}}'
+printf '%s\\n' '{"type":"item.updated","item":{"id":"o","type":"agent_message","text":"正在输出"}}'
+printf '%s\\n' '{"type":"error","message":"raw provider diagnostics"}'
+while [ ! -f "$OPENCUT_TRACE_TEST_ACK" ]; do sleep 0.02; done
+printf '%s\\n' '{"type":"item.completed","item":{"id":"o","type":"agent_message","text":"{\\"rows\\":[]}"}}'
+printf '%s\\n' '{"rows":[]}' > "$output"
+`, { mode: 0o700 });
+		process.env.PATH = dir + ":" + original.PATH;
+		process.env.OPENCUT_TRACE_TEST_ACK = join(dir, "continue");
+		const signal = AbortSignal.timeout(2_000);
+		const result = runModel({
+			route: { provider: "codex", mediaModel: "fixture", revision: "fixture", legacyMedia: false },
+			prompt: "当前输入", systemPrompt: "当前规则", signal, outputSchema: schema,
+			trace(event) {
+				observed.push(event);
+				if (event.partial) started.resolve();
+			},
+		});
+		await Promise.race([started.promise, result]);
+		expect(observed.map(({ phase }) => phase)).toEqual(["input", "reasoning", "output"]);
+		expect(observed[2].partial).toBe(true);
+		expect(JSON.parse(observed[0].text).prompt).toBe("当前规则\n\n当前输入");
+		await writeFile(process.env.OPENCUT_TRACE_TEST_ACK, "ready");
+		expect(await result).toEqual({ rows: [] });
+		expect(observed.map(({ text }) => text).slice(1)).toEqual(["简要说明", "正在输出", '{"rows":[]}']);
+		expect(new Set(observed.map(({ callId }) => callId)).size).toBe(1);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
 });
