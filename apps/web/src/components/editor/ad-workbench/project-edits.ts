@@ -74,8 +74,9 @@ async function checkCondition(condition: Condition, target: ProjectObjectRef, so
 
 function comparison(input: Input, target: ProjectObjectRef): Condition | undefined {
 	const { conditionRef, onlyChangedSegmentIds } = input.args;
+	const hasCondition = /如果|若是|若仅|若只|(?:^|[，,。\s])若|只有|仅当|除非|假如|要是|的话|\b(?:if|unless)\b/iu.test(input.message);
 	if (input.args.action === "replace" && typeof conditionRef === "string" && conditionRef === input.args.selectionRef &&
-		onlyChangedSegmentIds === undefined && canVerifyFootageCondition(input.message)) {
+		onlyChangedSegmentIds === undefined && (!hasCondition || canVerifyFootageCondition(input.message))) {
 		const receipt = input.receipts.find(r => r.callId === conditionRef && r.name === "project_search_assets" && r.status === "completed");
 		const selected = verifiedAssetSelection(receipt?.value);
 		if (!selected || canonical(selected.ref) !== canonical(target) || !selected.selection.pictures.length)
@@ -83,7 +84,7 @@ function comparison(input: Input, target: ProjectObjectRef): Condition | undefin
 		return;
 	}
 	if (!conditionRef && onlyChangedSegmentIds === undefined) {
-		if (/如果|若是|若仅|若只|(?:^|[，,。\s])若|只有|仅当|除非|假如|\bif\b/iu.test(input.message))
+		if (hasCondition)
 			throw new Error("该回合含执行条件。请取得覆盖该条件的工具回执再提交。");
 		return;
 	}

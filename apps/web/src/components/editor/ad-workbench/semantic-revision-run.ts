@@ -708,7 +708,7 @@ export async function executeSemanticRevision({
 			? { kind: "project-turn", id: edit.projectStep.messageId, text: run.instruction }
 			: { kind: "user-message", id: operationId, text: condition ? condition.source : run.instruction },
 	});
-	let staleReason: string | undefined;
+	let staleReason: Error | undefined;
 	const receipt = await runEditorTool({
 		...identity,
 		traceId: operationId,
@@ -721,8 +721,8 @@ export async function executeSemanticRevision({
 				await checkBaseline();
 				return undefined;
 			} catch (error) {
-				staleReason = signal.aborted ? "本次调整已取消。" :
-					error instanceof Error ? error.message : "调整的时间线修订已改变。";
+				staleReason = signal.aborted ? new Error("本次调整已取消。") :
+					error instanceof Error ? error : new Error("调整的时间线修订已改变。");
 				return { result: "conflict" as const, value: null };
 			}
 		},
@@ -735,7 +735,7 @@ export async function executeSemanticRevision({
 		return { text, semanticWaiting: true, semanticTaskId: taskId };
 	}
 	if (receipt.status !== "completed" || !receipt.value)
-		throw new Error(staleReason ?? receipt.message ?? "视频调整保存结果待核对。");
+		throw staleReason ?? new Error(receipt.message ?? "视频调整保存结果待核对。");
 	const result = await delivered({ projectId, card: receipt.value });
 	return {
 		...result,

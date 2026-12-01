@@ -18,12 +18,26 @@ const { page, close } = await openFixtureWorkbench({
 async function forwardFaultRequest(route, replacement) {
 	const req = route.request();
 	const originalUrl = new URL(req.url());
-	const url = new URL(originalUrl.pathname+originalUrl.search,process.env.OPENCUT_AD_ORIGIN);
+	const url = new URL(
+		originalUrl.pathname + originalUrl.search,
+		process.env.OPENCUT_AD_ORIGIN,
+	);
 	const headers = new Headers(req.headers());
-	for (const key of ["content-length","host","connection","accept-encoding"]) headers.delete(key);
-	headers.set("origin",url.origin);
-	const response = await fetch(url,{ method:req.method(),headers,body:replacement === undefined ? req.postData() : JSON.stringify(replacement),signal:AbortSignal.timeout(300000) });
-	return {status:response.status,contentType:response.headers.get("content-type")??"application/json",body:Buffer.from(await response.arrayBuffer())};
+	for (const key of ["content-length", "host", "connection", "accept-encoding"])
+		headers.delete(key);
+	headers.set("origin", url.origin);
+	const response = await fetch(url, {
+		method: req.method(),
+		headers,
+		body:
+			replacement === undefined ? req.postData() : JSON.stringify(replacement),
+		signal: AbortSignal.timeout(300000),
+	});
+	return {
+		status: response.status,
+		contentType: response.headers.get("content-type") ?? "application/json",
+		body: Buffer.from(await response.arrayBuffer()),
+	};
 }
 const calls = [];
 const fault = process.env.OPENCUT_V35_FAULT;
@@ -274,7 +288,7 @@ try {
 			if (!body.input?.window || body.input.segment.id !== seed.ids[1])
 				return route.continue();
 			body.input.window.endSec = body.input.window.startSec + 1;
-			observed ??= await forwardFaultRequest(route,body);
+			observed ??= await forwardFaultRequest(route, body);
 			await route.fulfill(observed);
 		});
 	}
@@ -288,12 +302,15 @@ try {
 				response = await forwardFaultRequest(route);
 			if (!lost.has(body.requestId)) {
 				assert.equal(response.status, 204);
-				const altered = await forwardFaultRequest(route,{ ...body, value: { detail: "changed receipt" } });
-				assert.equal(altered.status,409);
+				const altered = await forwardFaultRequest(route, {
+					...body,
+					value: { detail: "changed receipt" },
+				});
+				assert.equal(altered.status, 409);
 				lost.add(body.requestId);
 				await route.abort("connectionreset");
 			} else {
-				assert.equal(response.status,204);
+				assert.equal(response.status, 204);
 				duplicateCount++;
 				await log({
 					phase: "replayed-ack",
@@ -342,14 +359,22 @@ try {
 			const v1 = (await versions()).find(
 				(v) => v.taskId === seed.taskId && v.number === 1,
 			);
-			await send(
+			const reply = await send(
 				process.env.OPENCUT_V35_SYNONYM ||
 					"比较当前版和 V1。如果只有开头换过画面，就把开头换回 V1。",
 			);
 			const actual = await current();
-			if (fault === "missing-opening" || fault === "unavailable-source")
+			if (fault === "missing-opening" || fault === "unavailable-source") {
 				assert.deepEqual(actual, before);
-			else if (oc === "OC-05A") {
+				assert.match(reply, /无法|缺少|不可用|不足|未.{0,5}核|不能|缺失/);
+				assert.ok(
+					calls.some((r) =>
+						["expired", "no-match", "unresolved", "retryable"].includes(
+							r.status,
+						),
+					),
+				);
+			} else if (oc === "OC-05A") {
 				assert.equal(actual.number, 3);
 				unchanged(before, actual);
 				assert.deepEqual(actual.segments[0].pictures, v1.segments[0].pictures);
