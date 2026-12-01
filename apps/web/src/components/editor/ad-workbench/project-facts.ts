@@ -2,7 +2,7 @@ import type { EditorCore } from "@/core";
 import type { PiWorkbenchReply } from "@/lib/ad-runtime/pi-workbench-contract";
 import { describeScene } from "@/lib/ad-timeline/receipt";
 import { readSemanticTimeline } from "@/lib/ad-timeline/semantic";
-import { compareProjectPictures, executionRows, isProjectObjectRef, matchesProjectRef, matchingSegmentTerms, matchesSegmentClues, projectVersionRef,
+import { compareDeliveredPictures, compareProjectPictures, executionRows, isProjectObjectRef, matchesProjectRef, matchingSegmentTerms, matchesSegmentClues, projectVersionRef,
 	sameProjectSource, segmentTargetRows, targetExecutionRows, type ProjectObjectRef } from "../../../../../../rust/ad-script/project-facts";
 import { semanticSubtitleText, type SemanticSegment, type TimelineWindow } from "../../../../../../rust/ad-script/semantic-cut";
 import { readSemanticEdits } from "./semantic-edit-history";
@@ -76,6 +76,14 @@ async function getVersion(ref: ProjectObjectRef, opts: Options) {
 function verifiedSnapshot(version: SavedSemanticVersion) {
 	const receipt = readSemanticTimeline({ scene: version.snapshot.scene, arrangement: version.arrangement, operationId: version.operationId });
 	return receipt.revision === version.revision && JSON.stringify(receipt.segmentElements) === JSON.stringify(version.segmentElements);
+}
+
+export function compareVerifiedDeliveries(left: SavedSemanticVersion, right: SavedSemanticVersion): PiWorkbenchReply {
+	try {
+		if (!verifiedSnapshot(left) || !verifiedSnapshot(right)) return expired("保存快照与入轨回执不符，无法核实比较条件。");
+	} catch { return expired("保存快照的实际轨道无法核实，无法确认比较条件。"); }
+	const sameTask = left.arrangement.projectId === right.arrangement.projectId && left.arrangement.taskId === right.arrangement.taskId;
+	return success(sameTask ? compareProjectPictures(left, right) : compareDeliveredPictures(left, right));
 }
 
 interface RunRef { projectId: string; taskId: string; operationId: string; copyRevision: number; segmentId?: string; criteriaRevision?: number }
@@ -300,10 +308,7 @@ export async function readProjectFacts(opts: Options): Promise<PiWorkbenchReply>
 			return invalid("需要同一任务的两个保存版引用，比较覆盖全部段落。");
 		const [a, b] = await Promise.all([getVersion(left, opts), getVersion(right, opts)]);
 		if (!a || !b) return expired("比较所用版本或修订已失效。");
-		try {
-			if (!verifiedSnapshot(a) || !verifiedSnapshot(b)) return expired("保存快照与入轨回执不符，无法核实比较条件。");
-		} catch { return expired("保存快照的实际轨道无法核实，无法确认比较条件。"); }
-		result = success(compareProjectPictures(a, b));
+		result = compareVerifiedDeliveries(a, b);
 	} else return invalid("未登记的工程读取工具。");
 	signal?.throwIfAborted();
 	return result;

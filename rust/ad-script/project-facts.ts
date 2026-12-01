@@ -77,6 +77,14 @@ function completePlacements(version: Version, segmentId: string) {
 	return playback(pictures);
 }
 
+function playbackDiffers(before: ReturnType<typeof playback>, after: ReturnType<typeof playback>) {
+	return before.length !== after.length || before.some((row, index) => {
+		const next = after[index];
+		return row.assetId !== next.assetId || row.sourceFingerprint !== next.sourceFingerprint ||
+			(["sourceIn", "sourceOut", "startSec", "endSec"] as const).some(key => playbackTick(row[key]) !== playbackTick(next[key]));
+	});
+}
+
 /** Compare the published source and placement at editor precision. Reallocated element IDs are expected between saves. */
 export function compareProjectPictures(left: Version, right: Version) {
 	if (left.arrangement.projectId !== right.arrangement.projectId || left.arrangement.taskId !== right.arrangement.taskId)
@@ -100,16 +108,36 @@ export function compareProjectPictures(left: Version, right: Version) {
 			continue;
 		}
 		comparedSegmentIds.push(id);
-		if (before.length !== after.length || before.some((row, index) => {
-			const next = after[index];
-			return row.assetId !== next.assetId || row.sourceFingerprint !== next.sourceFingerprint ||
-				(["sourceIn", "sourceOut", "startSec", "endSec"] as const).some(key => playbackTick(row[key]) !== playbackTick(next[key]));
-		})) changes.push({ segmentId: id, leftRef: projectVersionRef(left, id),
+		if (playbackDiffers(before, after)) changes.push({ segmentId: id, leftRef: projectVersionRef(left, id),
 			rightRef: projectVersionRef(right, id), before, after });
 	}
 	return { left: projectVersionRef(left), right: projectVersionRef(right), complete: !!ids.length && !unknownSegmentIds.length,
 		coverage: { kind: "all-pictures" as const, comparedSegmentIds, totalSegments: ids.length },
 		changedSegmentIds: changes.map(row => row.segmentId), unknownSegmentIds, changes };
+}
+
+/** Independently made cuts can reuse segment IDs. Their comparison is evidence for a read-only delivery query. */
+export function compareDeliveredPictures(left: Version, right: Version) {
+	const sameManuscript = left.arrangement.copy.text === right.arrangement.copy.text;
+	const unmatched = [], changes = [], aligned = [];
+	const rightIds = new Set(right.arrangement.segments.map(s => s.id));
+	for (const s of left.arrangement.segments) {
+		const leftRef = projectVersionRef(left, s.id);
+		const candidates = sameManuscript ? right.arrangement.segments.filter(t => t.text === s.text &&
+			t.range.start === s.range.start && t.range.end === s.range.end) : [];
+		const t = candidates.length === 1 ? candidates[0] : undefined;
+		const before = completePlacements(left, s.id), after = t && completePlacements(right, t.id);
+		if (!before || !after || !t || !rightIds.delete(t.id)) {
+			unmatched.push(leftRef);
+			continue;
+		}
+		const rightRef = projectVersionRef(right, t.id);
+		aligned.push({ leftRef, rightRef });
+		if (playbackDiffers(before, after)) changes.push({ leftRef, rightRef, before, after });
+	}
+	for (const id of rightIds) unmatched.push(projectVersionRef(right, id));
+	return { basis: "cross-task-deliveries", readOnly: true, left: projectVersionRef(left), right: projectVersionRef(right),
+		alignment: "same-manuscript-range", complete: !!aligned.length && !unmatched.length, aligned, changes, unmatched };
 }
 
 export type ExecutionField = "searches" | "frames" | "decisions";

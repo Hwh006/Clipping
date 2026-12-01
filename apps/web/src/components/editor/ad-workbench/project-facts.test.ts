@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { buildDefaultScene } from "@/timeline/scenes";
 import type { SegmentSelection } from "../../../../../../rust/ad-script/semantic-cut";
-import { compareProjectPictures, matchesProjectRef, matchesSegmentClues, projectVersionRef } from "../../../../../../rust/ad-script/project-facts";
+import { compareDeliveredPictures, compareProjectPictures, matchesProjectRef, matchesSegmentClues, projectVersionRef } from "../../../../../../rust/ad-script/project-facts";
 import { pictureExecution } from "./project-evidence";
 import type { SavedSemanticVersion, SemanticRun } from "./semantic-ledger";
 
@@ -61,6 +61,17 @@ test("比较实际入轨源区间和位置，已换元素名称不影响画面�
 	expect(compareProjectPictures(a,b)).toMatchObject({ complete: false, unknownSegmentIds: ["seg-1"] });
 	b.arrangement.copy.revision++;
 	expect(compareProjectPictures(a,b).unknownSegmentIds).toEqual(["seg-0","seg-1"]);
+});
+
+test("授权交付跨任务按同稿范围比较各自真实的段 ID，其他稿件标注未对齐", () => {
+	const a=version(1), b=version(1, ["蓝色","挂回"]);
+	b.arrangement.taskId="other";
+	b.arrangement.segments[0].id=b.segmentElements[0].segmentId="different-id";
+	expect(compareDeliveredPictures(a,b)).toMatchObject({ readOnly:true, complete:true, changes:[{
+		leftRef:projectVersionRef(a,"seg-0"), rightRef:projectVersionRef(b,"different-id"),
+	}] });
+	b.arrangement.copy.text="其他稿";
+	expect(compareDeliveredPictures(a,b)).toMatchObject({ complete:false, aligned:[], changes:[] });
 });
 
 test("调整合并保留旧搜索时从本次运行取新画面的查询，继承画面沿原始发布查证", async () => {
