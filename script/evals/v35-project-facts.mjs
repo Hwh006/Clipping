@@ -235,12 +235,52 @@ try {
 		fetch("/api/ai-settings").then((r) => r.json()),
 	);
 	const stamp = await page.evaluate(() => navigator.userAgent);
+	const applicationPaths = ["apps/web/src", "rust/ad-script"];
+	const changedSource = new Set(
+		[
+			...execFileSync(
+				"git",
+				[
+					"diff",
+					"HEAD",
+					"--name-only",
+					"--diff-filter=ACMRT",
+					"--",
+					...applicationPaths,
+				],
+				{ encoding: "utf8" },
+			)
+				.trim()
+				.split("\n"),
+			...execFileSync(
+				"git",
+				[
+					"ls-files",
+					"--others",
+					"--exclude-standard",
+					"--",
+					...applicationPaths,
+				],
+				{ encoding: "utf8" },
+			)
+				.trim()
+				.split("\n"),
+		].filter(Boolean),
+	);
 	await log({
 		case: testCase,
 		phase: "environment",
 		commit: execFileSync("git", ["rev-parse", "HEAD"], {
 			encoding: "utf8",
 		}).trim(),
+		workingSource: Object.fromEntries(
+			[...changedSource].map((path) => [
+				path,
+				execFileSync("git", ["hash-object", "--", path], {
+					encoding: "utf8",
+				}).trim(),
+			]),
+		),
 		provider: settings.settings?.provider ?? settings.provider,
 		chatModel: settings.settings?.chatModel ?? settings.chatModel,
 		mediaModel: settings.settings?.mediaModel ?? settings.mediaModel,

@@ -1,10 +1,12 @@
 [
   {
+    "trial": "OC-02-final",
     "case": "OC-02",
+    "workingSourceAtStart": null,
     "variant": "base",
     "commit": "6344a5714d7499769f840e0732404243faaca273",
-    "actualProvider": "codex",
-    "actualModel": "gpt-5.6-sol",
+    "configuredProvider": "codex",
+    "configuredModel": "gpt-5.6-sol",
     "chromium": "158.0.8127.37",
     "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
     "taskId": "golden-3c4e33d8-47ef-41cf-b635-548f26d4f203",
@@ -13,6 +15,14 @@
     ],
     "turns": [
       {
+        "savedChange": null,
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
         "measurements": {
           "modelRounds": 7,
           "toolCalls": 6,
@@ -111,17 +121,27 @@
     "result": "passed"
   },
   {
+    "trial": "OC-02-missing-version",
     "case": "OC-02",
+    "workingSourceAtStart": null,
     "variant": "missing-version",
     "commit": "50b54db503866ef00ac34b698087e0b2842674b9",
-    "actualProvider": "codex",
-    "actualModel": "gpt-5.6-sol",
+    "configuredProvider": "codex",
+    "configuredModel": "gpt-5.6-sol",
     "chromium": "158.0.8127.37",
     "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
     "taskId": "golden-7194b490-24be-43b2-b2f4-4e616062ece1",
     "baseRevisions": [],
     "turns": [
       {
+        "savedChange": null,
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
         "measurements": {
           "modelRounds": 5,
           "toolCalls": 4,
@@ -189,11 +209,13 @@
     "result": "passed"
   },
   {
+    "trial": "OC-03-retest",
     "case": "OC-03",
+    "workingSourceAtStart": null,
     "variant": "base",
     "commit": null,
-    "actualProvider": null,
-    "actualModel": null,
+    "configuredProvider": null,
+    "configuredModel": null,
     "chromium": null,
     "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
     "taskId": "golden-3c4e33d8-47ef-41cf-b635-548f26d4f203",
@@ -202,6 +224,14 @@
     ],
     "turns": [
       {
+        "savedChange": null,
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
         "measurements": {
           "modelRounds": 3,
           "toolCalls": 2,
@@ -256,6 +286,14 @@
         ]
       },
       {
+        "savedChange": null,
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
         "measurements": {
           "modelRounds": 3,
           "toolCalls": 2,
@@ -324,11 +362,13 @@
     "detail": "模型没有交付最终答复"
   },
   {
+    "trial": "OC-03-final",
     "case": "OC-03",
+    "workingSourceAtStart": null,
     "variant": "base",
     "commit": "b2378be909f9c12419ee95ab8d178a83a1f1846c",
-    "actualProvider": "codex",
-    "actualModel": "gpt-5.6-sol",
+    "configuredProvider": "codex",
+    "configuredModel": "gpt-5.6-sol",
     "chromium": "158.0.8127.37",
     "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
     "taskId": "golden-3c4e33d8-47ef-41cf-b635-548f26d4f203",
@@ -337,6 +377,14 @@
     ],
     "turns": [
       {
+        "savedChange": null,
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
         "measurements": {
           "modelRounds": 2,
           "toolCalls": 1,
@@ -384,6 +432,14 @@
         ]
       },
       {
+        "savedChange": null,
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
         "measurements": {
           "modelRounds": 3,
           "toolCalls": 2,
@@ -451,11 +507,13 @@
     "result": "passed"
   },
   {
+    "trial": "OC-03-missing-decisions",
     "case": "OC-03",
+    "workingSourceAtStart": null,
     "variant": "missing-decisions",
     "commit": "5fc6eca7f18195e7c8eac759501592f4955b6001",
-    "actualProvider": "codex",
-    "actualModel": "gpt-5.6-sol",
+    "configuredProvider": "codex",
+    "configuredModel": "gpt-5.6-sol",
     "chromium": "158.0.8127.37",
     "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
     "taskId": "golden-6150d97e-06cc-402d-be79-1af310d977f9",
@@ -464,6 +522,14 @@
     ],
     "turns": [
       {
+        "savedChange": null,
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
         "measurements": {
           "modelRounds": 2,
           "toolCalls": 1,
@@ -511,6 +577,14 @@
         ]
       },
       {
+        "savedChange": null,
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
         "measurements": {
           "modelRounds": 3,
           "toolCalls": 2,
@@ -578,11 +652,559 @@
     "result": "passed"
   },
   {
+    "trial": "OC-03-material-text",
+    "case": "OC-03",
+    "workingSourceAtStart": null,
+    "variant": "material-text",
+    "commit": "de11aec2103c014c019e0d59368d00526bedfd1f",
+    "configuredProvider": "codex",
+    "configuredModel": "gpt-5.6-sol",
+    "chromium": "158.0.8127.37",
+    "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
+    "taskId": "golden-10ec49ea-53c3-4bfe-afc0-c31f70e9a35b",
+    "baseRevisions": [
+      "76c8b021"
+    ],
+    "turns": [
+      {
+        "savedChange": null,
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
+        "measurements": {
+          "modelRounds": 2,
+          "toolCalls": 1,
+          "cost": 2,
+          "autoRetries": 0,
+          "elapsedMs": 16181,
+          "receiptBytes": 1085,
+          "tokens": {
+            "input": 13145,
+            "output": 306,
+            "cached": 26112,
+            "total": 39563,
+            "measuredRounds": 2
+          }
+        },
+        "message": "找到讲弹簧助力的地方",
+        "answer": "找到了，在当前保存版第 1 段，成片约 00:00–00:03.33。\n\n原句：「它在开合结构上做了弹簧助力的」\n段意：厨房剪刀开合时的弹簧助力。",
+        "runId": "24aa18bc-5198-4776-bf5b-973918a3ff31",
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "tools": [
+          {
+            "name": "project_locate",
+            "status": "completed",
+            "callId": "ef516861-d392-4736-8886-27aac36e8e83",
+            "ms": 9,
+            "bytes": 1006,
+            "kind": "segments",
+            "total": 1,
+            "ref": {
+              "version": 1,
+              "revision": "76c8b021"
+            }
+          }
+        ],
+        "elapsedMs": 16786,
+        "unchanged": {
+          "live": true,
+          "saves": true
+        },
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "76c8b021"
+          }
+        ]
+      },
+      {
+        "savedChange": null,
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
+        "measurements": {
+          "modelRounds": 3,
+          "toolCalls": 2,
+          "cost": 3,
+          "autoRetries": 0,
+          "elapsedMs": 23409,
+          "receiptBytes": 2839,
+          "tokens": {
+            "input": 21807,
+            "output": 612,
+            "cached": 39168,
+            "total": 61587,
+            "measuredRounds": 3
+          }
+        },
+        "message": "它用了哪条原片？为什么选这个镜头？",
+        "answer": "它采用的是原片 `IMG_5073..MP4` 的 00:14.000–00:16.333，放在成片第 1 段的 00:01.000–00:03.333。\n\n选择这个镜头，是因为它连续、清楚地展示了剪刀的弹簧助力过程：手柄受压时双刃合拢，松开后双刃在弹簧作用下重新张开；画面里弹簧、转轴、刀刃和手柄的关系也始终可见。记录中还确认了 14.60–15.21 秒的一组完整开合，以及 15.41–16.01 秒的再次开合，因此它能直接对应“厨房剪刀开合时弹簧助力”这层段意。",
+        "runId": "99c80bdd-d539-4a12-9e42-f4face5e597c",
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "tools": [
+          {
+            "name": "project_read",
+            "status": "completed",
+            "callId": "206415e7-83fd-45ea-b103-19193ef30468",
+            "ms": 7,
+            "bytes": 845,
+            "basis": "saved-version",
+            "field": "pictures",
+            "total": 1,
+            "ref": {
+              "version": 1,
+              "segmentId": "seg-1",
+              "revision": "76c8b021"
+            }
+          },
+          {
+            "name": "project_read",
+            "status": "completed",
+            "callId": "8296a552-be40-4fc9-b087-19e8fd38d8eb",
+            "ms": 7,
+            "bytes": 1836,
+            "basis": "saved-version",
+            "field": "decisions",
+            "total": 1,
+            "ref": {
+              "version": 1,
+              "segmentId": "seg-1",
+              "revision": "76c8b021"
+            }
+          }
+        ],
+        "elapsedMs": 23873,
+        "unchanged": {
+          "live": true,
+          "saves": true
+        },
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "76c8b021"
+          }
+        ]
+      }
+    ],
+    "result": "passed"
+  },
+  {
+    "trial": "OC-03-paraphrase",
+    "case": "OC-03",
+    "workingSourceAtStart": null,
+    "variant": "paraphrase",
+    "commit": "758bd380e7a49b433ff1dd14229c740174446204",
+    "configuredProvider": "codex",
+    "configuredModel": "gpt-5.6-sol",
+    "chromium": "158.0.8127.37",
+    "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
+    "taskId": "golden-1212b767-7df7-4976-9409-1ccf7775f294",
+    "baseRevisions": [
+      "4f748625"
+    ],
+    "turns": [
+      {
+        "savedChange": null,
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
+        "measurements": {
+          "modelRounds": 4,
+          "toolCalls": 3,
+          "cost": 4,
+          "autoRetries": 0,
+          "elapsedMs": 37730,
+          "receiptBytes": 3697,
+          "tokens": {
+            "input": 43261,
+            "output": 1109,
+            "cached": 59648,
+            "total": 104018,
+            "measuredRounds": 4
+          }
+        },
+        "message": "哪一句提到这把剪刀握紧后，放手就会自己弹开？",
+        "answer": "第 1 句：「它在开合结构上做了弹簧助力的。」\n\n这句对应“握紧后放手会自己弹开”；下一句只是补充说明这样剪食材更省力。\n第 2 段（3.333–6.837 秒）「这样剪食材的时候就轻松多了不用反复使劲捏」",
+        "runId": "01df9738-809b-4ffd-8b21-c3cbde0e78b2",
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "tools": [
+          {
+            "name": "project_locate",
+            "status": "completed",
+            "callId": "4c6901bf-850b-46c0-9305-17592b50a703",
+            "ms": 7,
+            "bytes": 1741,
+            "kind": "segments",
+            "total": 2,
+            "ref": {
+              "version": 1,
+              "revision": "4f748625"
+            }
+          },
+          {
+            "name": "project_clarify",
+            "status": "waiting",
+            "callId": "c50bee93-127a-4260-a3d2-4e361fbd9936",
+            "ms": 0,
+            "bytes": 779
+          },
+          {
+            "name": "context_get",
+            "status": "completed",
+            "callId": "11f80a1c-8234-499a-92d9-e90d45a324fc",
+            "ms": 6,
+            "bytes": 942
+          }
+        ],
+        "elapsedMs": 38297,
+        "unchanged": {
+          "live": true,
+          "saves": true
+        },
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "4f748625"
+          }
+        ]
+      },
+      {
+        "savedChange": null,
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
+        "measurements": {
+          "modelRounds": 3,
+          "toolCalls": 2,
+          "cost": 3,
+          "autoRetries": 0,
+          "elapsedMs": 25759,
+          "receiptBytes": 2811,
+          "tokens": {
+            "input": 23606,
+            "output": 728,
+            "cached": 39168,
+            "total": 63502,
+            "measuredRounds": 3
+          }
+        },
+        "message": "那处画面来自哪个文件，选它的记录怎么说？",
+        "answer": "那处画面来自 `IMG_5073..MP4`，取原片 14.000–16.333 秒，放在成片 1.000–3.333 秒。\n\n保存版中的采用记录说：画面近景展示剪刀的双刃、转轴、弹簧和锁扣；握压时刀刃合拢，放松后在弹簧作用下重新张开。选择它是因为 14.603–15.205 秒清楚形成“张开→合拢→重新张开”的对照，随后 15.405–16.008 秒又出现一次可辨的开合回弹，能同时说明弹簧位置及其与刀刃开合的关系。\n\n记录对应第 1 段，目标是「厨房剪刀开合时弹簧助力」。以上依据版本 1（revision `4f748625`）的已保存记录。",
+        "runId": "723fdb4e-15de-4700-9df2-18140ed6a1ac",
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "tools": [
+          {
+            "name": "project_read",
+            "status": "completed",
+            "callId": "b6813ab3-ac1f-4361-aa52-24c6c2220198",
+            "ms": 6,
+            "bytes": 845,
+            "basis": "saved-version",
+            "field": "pictures",
+            "total": 1,
+            "ref": {
+              "version": 1,
+              "segmentId": "seg-1",
+              "revision": "4f748625"
+            }
+          },
+          {
+            "name": "project_read",
+            "status": "completed",
+            "callId": "20e2316b-1aba-4b28-a54c-d9d99ce02779",
+            "ms": 8,
+            "bytes": 1808,
+            "basis": "saved-version",
+            "field": "decisions",
+            "total": 1,
+            "ref": {
+              "version": 1,
+              "segmentId": "seg-1",
+              "revision": "4f748625"
+            }
+          }
+        ],
+        "elapsedMs": 26390,
+        "unchanged": {
+          "live": true,
+          "saves": true
+        },
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "4f748625"
+          }
+        ]
+      }
+    ],
+    "result": "passed"
+  },
+  {
+    "trial": "OC-03-compound",
+    "case": "OC-03",
+    "workingSourceAtStart": null,
+    "variant": "compound-query",
+    "commit": "db70cf699f4c9411e31567e7b04cef69bed175b2",
+    "configuredProvider": "codex",
+    "configuredModel": "gpt-5.6-sol",
+    "chromium": "158.0.8127.37",
+    "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
+    "taskId": "golden-863b72d9-1b04-4dd2-8a18-fb1112ff7478",
+    "baseRevisions": [
+      "ac3d7e24"
+    ],
+    "turns": [
+      {
+        "savedChange": null,
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
+        "measurements": {
+          "modelRounds": 5,
+          "toolCalls": 4,
+          "cost": 5,
+          "autoRetries": 0,
+          "elapsedMs": 40099,
+          "receiptBytes": 3911,
+          "tokens": {
+            "input": 50316,
+            "output": 986,
+            "cached": 73344,
+            "total": 124646,
+            "measuredRounds": 5
+          }
+        },
+        "message": "哪句在讲剪刀握紧后松手会自己弹开？引用这句原话和它实际采用的原片区间，再核对下一句。如果下一句用了别的素材，也告诉我那条素材的文件名。",
+        "answer": "请确认你指的是哪一句：\n\n1. 第 1 句：“它在开合结构上做了弹簧助力的”\n2. 第 2 句：“这样剪食材的时候就轻松多了不用反复使劲捏”\n\n确认后我会继续引用原话、读取实际采用的原片区间，并核对下一句及其素材文件名。",
+        "runId": "3ea99761-7715-464a-a843-c719e61f5def",
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "tools": [
+          {
+            "name": "project_locate",
+            "status": "no-match",
+            "callId": "56ff4c52-8d28-485f-a0d5-88456aea6312",
+            "ms": 1,
+            "bytes": 85
+          },
+          {
+            "name": "context_get",
+            "status": "completed",
+            "callId": "6b535783-b701-4982-9857-e884c2dc172a",
+            "ms": 7,
+            "bytes": 942
+          },
+          {
+            "name": "project_locate",
+            "status": "completed",
+            "callId": "73f3b043-761f-4f08-9834-153c431b3799",
+            "ms": 6,
+            "bytes": 1729,
+            "kind": "segments",
+            "total": 2,
+            "ref": {
+              "version": 1,
+              "revision": "ac3d7e24"
+            }
+          },
+          {
+            "name": "project_clarify",
+            "status": "waiting",
+            "callId": "f63f0c0a-df34-4a53-9b68-efd6991da30c",
+            "ms": 0,
+            "bytes": 842
+          }
+        ],
+        "elapsedMs": 40417,
+        "unchanged": {
+          "live": true,
+          "saves": true
+        },
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "ac3d7e24"
+          }
+        ]
+      }
+    ],
+    "result": "failed",
+    "detail": "只核对剪刀这一词面命中即追问，未查读实际证据以区别两段。"
+  },
+  {
+    "trial": "OC-03-compound-verified",
+    "case": "OC-03",
+    "workingSourceAtStart": null,
+    "variant": "compound-query",
+    "commit": "d5e3a3fc1e9657b5f0ff6acc0e675aa30800069e",
+    "configuredProvider": "codex",
+    "configuredModel": "gpt-5.6-sol",
+    "chromium": "158.0.8127.37",
+    "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
+    "taskId": "golden-9747254b-9680-49e7-938d-bfe153725ee6",
+    "baseRevisions": [
+      "0406c976"
+    ],
+    "turns": [
+      {
+        "savedChange": null,
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
+        "measurements": {
+          "modelRounds": 8,
+          "toolCalls": 7,
+          "cost": 8,
+          "autoRetries": 0,
+          "elapsedMs": 59788,
+          "receiptBytes": 6757,
+          "tokens": {
+            "input": 67752,
+            "output": 1559,
+            "cached": 104448,
+            "total": 173759,
+            "measuredRounds": 8
+          }
+        },
+        "message": "哪句在讲剪刀握紧后松手会自己弹开？引用这句原话和它实际采用的原片区间，再核对下一句。如果下一句用了别的素材，也告诉我那条素材的文件名。",
+        "answer": "讲这个意思的是第 1 句：\n\n「它在开合结构上做了弹簧助力的」\n\n- 成片位置：0–3.333 秒\n- 实际采用原片：`IMG_5073..MP4`\n- 原片区间：14.000–16.333 秒\n- 该画面在成片中覆盖：1.000–3.333 秒；句首 0–1 秒没有查到对应画面记录\n\n下一句是：\n\n「这样剪食材的时候就轻松多了不用反复使劲捏」\n\n它确实换用了另一条素材：`IMG_3417.MP4`。实际采用的原片区间连续为 8.005–11.508 秒，工程内拆成两段：8.005–10.507 秒、10.507–11.508 秒。\n\n以上依据当前保存版 version 1、revision `0406c976`；画面查读调用为 `7d7615a4-a558-4cbd-aeda-f5b2f9fe81d6` 和 `fd725376-b875-401e-92eb-a558363b580d`。",
+        "runId": "9770a0b3-36ad-4ab6-aafe-9642ee3e3907",
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "tools": [
+          {
+            "name": "project_locate",
+            "status": "no-match",
+            "callId": "41dc4ea6-ee62-49da-a5b8-73254b3b4a3c",
+            "ms": 1,
+            "bytes": 85
+          },
+          {
+            "name": "context_get",
+            "status": "completed",
+            "callId": "dfd2a021-4e30-445a-85ad-54945d4e5bdd",
+            "ms": 9,
+            "bytes": 942
+          },
+          {
+            "name": "project_locate",
+            "status": "completed",
+            "callId": "03f671a8-cce5-426b-be03-b6e2bd531036",
+            "ms": 6,
+            "bytes": 1936,
+            "kind": "segments",
+            "total": 2,
+            "ref": {
+              "version": 1,
+              "revision": "0406c976"
+            }
+          },
+          {
+            "name": "project_read",
+            "status": "completed",
+            "callId": "7d7615a4-a558-4cbd-aeda-f5b2f9fe81d6",
+            "ms": 5,
+            "bytes": 845,
+            "basis": "saved-version",
+            "field": "pictures",
+            "total": 1,
+            "ref": {
+              "version": 1,
+              "segmentId": "seg-1",
+              "revision": "0406c976"
+            }
+          },
+          {
+            "name": "project_read",
+            "status": "completed",
+            "callId": "fd725376-b875-401e-92eb-a558363b580d",
+            "ms": 5,
+            "bytes": 1432,
+            "basis": "saved-version",
+            "field": "pictures",
+            "total": 2,
+            "ref": {
+              "version": 1,
+              "segmentId": "seg-2",
+              "revision": "0406c976"
+            }
+          },
+          {
+            "name": "project_read",
+            "status": "completed",
+            "callId": "6f5dca51-da5f-460c-8ff9-b23f0f6f21cb",
+            "ms": 5,
+            "bytes": 466,
+            "basis": "saved-version",
+            "field": "text",
+            "total": 1,
+            "ref": {
+              "version": 1,
+              "segmentId": "seg-1",
+              "revision": "0406c976"
+            }
+          },
+          {
+            "name": "project_read",
+            "status": "completed",
+            "callId": "02d2f17c-9941-49db-a9d8-632dac9c893b",
+            "ms": 5,
+            "bytes": 499,
+            "basis": "saved-version",
+            "field": "text",
+            "total": 1,
+            "ref": {
+              "version": 1,
+              "segmentId": "seg-2",
+              "revision": "0406c976"
+            }
+          }
+        ],
+        "elapsedMs": 60480,
+        "unchanged": {
+          "live": true,
+          "saves": true
+        },
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "0406c976"
+          }
+        ]
+      }
+    ],
+    "result": "passed"
+  },
+  {
+    "trial": "OC-04-final",
     "case": "OC-04",
+    "workingSourceAtStart": null,
     "variant": "base",
     "commit": "6344a5714d7499769f840e0732404243faaca273",
-    "actualProvider": "codex",
-    "actualModel": "gpt-5.6-sol",
+    "configuredProvider": "codex",
+    "configuredModel": "gpt-5.6-sol",
     "chromium": "158.0.8127.37",
     "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
     "taskId": "golden-4b556c3e-f99f-4fee-89e0-3ad2d367b319",
@@ -591,6 +1213,60 @@
     ],
     "turns": [
       {
+        "savedChange": {
+          "baselineVersion": 1,
+          "producedVersion": 2,
+          "copyPreserved": true,
+          "segmentTimesPreserved": true,
+          "changedSegments": [
+            {
+              "segmentId": "seg-2",
+              "before": [
+                {
+                  "name": "IMG_3417.MP4",
+                  "sourceIn": 8.005,
+                  "sourceOut": 10.506666666666666,
+                  "timeline": {
+                    "startSec": 3.3333333333333335,
+                    "endSec": 5.835
+                  }
+                },
+                {
+                  "name": "IMG_3417.MP4",
+                  "sourceIn": 10.506666666666666,
+                  "sourceOut": 11.508333333333333,
+                  "timeline": {
+                    "startSec": 5.835,
+                    "endSec": 6.836666666666667
+                  }
+                }
+              ],
+              "after": [
+                {
+                  "name": "IMG_5079..MP4",
+                  "sourceIn": 0.995,
+                  "sourceOut": 4.498333333333333,
+                  "timeline": {
+                    "startSec": 3.3333333333333335,
+                    "endSec": 6.836666666666667
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          },
+          {
+            "node": "N4 查片与读帧",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
         "measurements": {
           "modelRounds": 8,
           "toolCalls": 7,
@@ -704,11 +1380,13 @@
     "detail": "首轮只返回选择条件却单方面换掉第 2 段并新增 V2"
   },
   {
+    "trial": "OC-04-resolved",
     "case": "OC-04",
+    "workingSourceAtStart": null,
     "variant": "base",
     "commit": "ebaad9d6f8c7b3605ef5f92a85941f59fcaf9f18",
-    "actualProvider": "codex",
-    "actualModel": "gpt-5.6-sol",
+    "configuredProvider": "codex",
+    "configuredModel": "gpt-5.6-sol",
     "chromium": "158.0.8127.37",
     "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
     "taskId": "golden-cda25cd8-b7fa-494b-9d7a-c3e9e2730b1d",
@@ -717,6 +1395,14 @@
     ],
     "turns": [
       {
+        "savedChange": null,
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
         "measurements": {
           "modelRounds": 3,
           "toolCalls": 2,
@@ -771,6 +1457,51 @@
         ]
       },
       {
+        "savedChange": {
+          "baselineVersion": 1,
+          "producedVersion": 2,
+          "copyPreserved": true,
+          "segmentTimesPreserved": true,
+          "changedSegments": [
+            {
+              "segmentId": "seg-3",
+              "before": [
+                {
+                  "name": "IMG_3443.MP4",
+                  "sourceIn": 16.511666666666667,
+                  "sourceOut": 19.511666666666667,
+                  "timeline": {
+                    "startSec": 6.836666666666667,
+                    "endSec": 9.836666666666666
+                  }
+                }
+              ],
+              "after": [
+                {
+                  "name": "IMG_5079..MP4",
+                  "sourceIn": 0.8033333333333333,
+                  "sourceOut": 3.8033333333333332,
+                  "timeline": {
+                    "startSec": 6.836666666666667,
+                    "endSec": 9.836666666666666
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          },
+          {
+            "node": "N4 查片与读帧",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
         "measurements": {
           "modelRounds": 8,
           "toolCalls": 7,
@@ -868,7 +1599,834 @@
         ]
       }
     ],
-    "result": "partial",
+    "result": "failed",
     "detail": "首轮返回了两个真实时间窗口，第 2 段原句中多了逗号；同会话补答后正确只改第 3 段。"
+  },
+  {
+    "trial": "OC-04-exact",
+    "case": "OC-04",
+    "workingSourceAtStart": null,
+    "variant": "base",
+    "commit": "7e3c14a073a0fdb0f32301f0787526421c73a9c2",
+    "configuredProvider": "codex",
+    "configuredModel": "gpt-5.6-sol",
+    "chromium": "158.0.8127.37",
+    "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
+    "taskId": "golden-e55562dc-33ad-4545-a73f-f365807539e5",
+    "baseRevisions": [
+      "99b7c5b8"
+    ],
+    "turns": [
+      {
+        "savedChange": null,
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
+        "measurements": {
+          "modelRounds": 4,
+          "toolCalls": 3,
+          "cost": 4,
+          "autoRetries": 0,
+          "elapsedMs": 32830,
+          "receiptBytes": 3765,
+          "tokens": {
+            "input": 29933,
+            "output": 811,
+            "cached": 52224,
+            "total": 82968,
+            "measuredRounds": 4
+          }
+        },
+        "message": "把讲剪食材更好用的那段换成产品特写。",
+        "answer": "目前有两处合理命中，需你确认替换范围：\n\n1. 第 2 段：「这样剪食材的时候就轻松多了，不用反复使劲捏」（约 3.33–6.84 秒）\n2. 第 3 段：「处理鸡肉、鱼蟹这些食材也更顺手」（约 6.84–9.84 秒）\n\n请回复“第 2 段”“第 3 段”或“两段都换”。\n第 2 段（3.333–6.837 秒）「这样剪食材的时候就轻松多了不用反复使劲捏」",
+        "runId": "e4455733-4bad-436a-9f80-ebd1e742cd62",
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "tools": [
+          {
+            "name": "project_locate",
+            "status": "completed",
+            "callId": "62eecd5c-222e-4115-8cd6-065c0c80ae8b",
+            "ms": 10,
+            "bytes": 1728,
+            "kind": "segments",
+            "total": 2,
+            "ref": {
+              "version": 1,
+              "revision": "99b7c5b8"
+            }
+          },
+          {
+            "name": "project_clarify",
+            "status": "waiting",
+            "callId": "76f7cd22-8d45-4221-8b69-1f2ef46ff868",
+            "ms": 0,
+            "bytes": 860
+          },
+          {
+            "name": "context_get",
+            "status": "completed",
+            "callId": "e05fdd89-2bf8-4dfa-9bee-1b61356232e2",
+            "ms": 7,
+            "bytes": 942
+          }
+        ],
+        "elapsedMs": 33628,
+        "unchanged": {
+          "live": true,
+          "saves": true
+        },
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "99b7c5b8"
+          }
+        ]
+      },
+      {
+        "savedChange": {
+          "baselineVersion": 1,
+          "producedVersion": 2,
+          "copyPreserved": true,
+          "segmentTimesPreserved": true,
+          "changedSegments": [
+            {
+              "segmentId": "seg-3",
+              "before": [
+                {
+                  "name": "IMG_3443.MP4",
+                  "sourceIn": 16.511666666666667,
+                  "sourceOut": 19.511666666666667,
+                  "timeline": {
+                    "startSec": 6.836666666666667,
+                    "endSec": 9.836666666666666
+                  }
+                }
+              ],
+              "after": [
+                {
+                  "name": "IMG_5079..MP4",
+                  "sourceIn": 0.8,
+                  "sourceOut": 3.8,
+                  "timeline": {
+                    "startSec": 6.836666666666667,
+                    "endSec": 9.836666666666666
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          },
+          {
+            "node": "N4 查片与读帧",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
+        "measurements": {
+          "modelRounds": 7,
+          "toolCalls": 6,
+          "cost": 7,
+          "autoRetries": 0,
+          "elapsedMs": 98765,
+          "receiptBytes": 7339,
+          "tokens": {
+            "input": 65229,
+            "output": 1198,
+            "cached": 91392,
+            "total": 157819,
+            "measuredRounds": 7
+          }
+        },
+        "message": "靠近结尾的那段",
+        "answer": "已按“靠近结尾的那段”处理并保存为视频 V2。\n\n第 3 段（约 6.84–9.84 秒）的画面已替换为三把厨房剪刀的产品特写；文案、字幕和段长保持不变。当前版本已读回确认。\n\n运行记录\n查看视频 V2",
+        "runId": "64ae433c-0bee-427f-a2ec-7a431b6f4269",
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "tools": [
+          {
+            "name": "project_search_assets",
+            "status": "expired",
+            "callId": "8b9a40b8-9338-4771-8236-f58fad8b5206",
+            "ms": 0,
+            "bytes": 65
+          },
+          {
+            "name": "context_get",
+            "status": "completed",
+            "callId": "bfb224e6-f92e-4909-8b24-6a53be2ad421",
+            "ms": 7,
+            "bytes": 2506
+          },
+          {
+            "name": "project_search_assets",
+            "status": "completed",
+            "callId": "c8f01182-6992-4693-b093-95b64b3ee835",
+            "ms": 50021,
+            "bytes": 1932,
+            "ref": {
+              "version": 1,
+              "segmentId": "seg-3",
+              "revision": "99b7c5b8"
+            }
+          },
+          {
+            "name": "project_edit",
+            "status": "expired",
+            "callId": "77f49745-2dbf-4b44-837f-1aab94d2eed1",
+            "ms": 1,
+            "bytes": 109
+          },
+          {
+            "name": "project_edit",
+            "status": "completed",
+            "callId": "a262d215-024c-4f38-812a-a7e766f00d91",
+            "ms": 199,
+            "bytes": 1760
+          },
+          {
+            "name": "project_locate",
+            "status": "completed",
+            "callId": "39db9b83-bae7-415f-8e7d-4de4b493b59a",
+            "ms": 6,
+            "bytes": 486,
+            "kind": "versions",
+            "total": 1
+          }
+        ],
+        "elapsedMs": 99337,
+        "unchanged": {
+          "live": false,
+          "saves": false
+        },
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "99b7c5b8"
+          },
+          {
+            "number": 2,
+            "revision": "ba869c6d"
+          }
+        ]
+      }
+    ],
+    "result": "passed"
+  },
+  {
+    "trial": "OC-04-middle",
+    "case": "OC-04",
+    "workingSourceAtStart": null,
+    "variant": "middle",
+    "commit": "8d11ff38c0ee22f6df4403dbff6372fba8307575",
+    "configuredProvider": "codex",
+    "configuredModel": "gpt-5.6-sol",
+    "chromium": "158.0.8127.37",
+    "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
+    "taskId": "golden-f4455b45-1f44-4cf1-9b12-1ca4f9ce3cb9",
+    "baseRevisions": [
+      "7920b900"
+    ],
+    "turns": [
+      {
+        "savedChange": {
+          "baselineVersion": 1,
+          "producedVersion": 2,
+          "copyPreserved": true,
+          "segmentTimesPreserved": true,
+          "changedSegments": [
+            {
+              "segmentId": "seg-2",
+              "before": [
+                {
+                  "name": "IMG_3417.MP4",
+                  "sourceIn": 8.005,
+                  "sourceOut": 10.506666666666666,
+                  "timeline": {
+                    "startSec": 3.3333333333333335,
+                    "endSec": 5.835
+                  }
+                },
+                {
+                  "name": "IMG_3417.MP4",
+                  "sourceIn": 10.506666666666666,
+                  "sourceOut": 11.508333333333333,
+                  "timeline": {
+                    "startSec": 5.835,
+                    "endSec": 6.836666666666667
+                  }
+                }
+              ],
+              "after": [
+                {
+                  "name": "IMG_5079..MP4",
+                  "sourceIn": 0.995,
+                  "sourceOut": 4.498333333333333,
+                  "timeline": {
+                    "startSec": 3.3333333333333335,
+                    "endSec": 6.836666666666667
+                  }
+                }
+              ]
+            }
+          ],
+          "captionsPreserved": true
+        },
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          },
+          {
+            "node": "N4 查片与读帧",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
+        "measurements": {
+          "modelRounds": 5,
+          "toolCalls": 4,
+          "cost": 5,
+          "autoRetries": 0,
+          "elapsedMs": 111399,
+          "receiptBytes": 8300,
+          "tokens": {
+            "input": 44179,
+            "output": 1139,
+            "cached": 88576,
+            "total": 133894,
+            "measuredRounds": 5
+          }
+        },
+        "message": "把讲剪食材更好用的那段换成产品特写。",
+        "answer": "已完成并保存为视频 V2：\n\n- 将“这样剪食材的时候就轻松多了，不用反复使劲捏”对应的 3.333–6.837 秒画面替换为产品特写\n- 采用原片 `IMG_5079..MP4` 的 0.995–4.498 秒\n- 原文案、字幕、段长及其他元素保持不变\n- 保存版本：V2\n- 修订号：`6788a985`\n- 操作标识：`d2d45da6-4f97-4593-adef-f3cf48b400bd/edit/replace-seg-2-with-product-closeup`\n\n运行记录\n查看视频 V2",
+        "runId": "d2d45da6-4f97-4593-adef-f3cf48b400bd",
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "tools": [
+          {
+            "name": "project_locate",
+            "status": "completed",
+            "callId": "5397c27d-989f-439c-8527-665580e7b888",
+            "ms": 2,
+            "bytes": 2976,
+            "kind": "working_track",
+            "basis": "live-editor",
+            "total": 11
+          },
+          {
+            "name": "project_search_assets",
+            "status": "completed",
+            "callId": "36d403b3-6fd1-49cd-8484-3d17562366ba",
+            "ms": 70074,
+            "bytes": 2221,
+            "ref": {
+              "version": 1,
+              "segmentId": "seg-2",
+              "revision": "7920b900"
+            }
+          },
+          {
+            "name": "project_edit",
+            "status": "completed",
+            "callId": "724a347a-3a1b-4777-a0a4-3face881d00e",
+            "ms": 197,
+            "bytes": 2304
+          },
+          {
+            "name": "project_locate",
+            "status": "completed",
+            "callId": "c529c7a4-f91a-46d6-8f27-74c89c09ec55",
+            "ms": 5,
+            "bytes": 483,
+            "kind": "versions",
+            "total": 1
+          }
+        ],
+        "elapsedMs": 111671,
+        "unchanged": {
+          "live": false,
+          "saves": false
+        },
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "7920b900"
+          },
+          {
+            "number": 2,
+            "revision": "6788a985"
+          }
+        ]
+      }
+    ],
+    "result": "failed",
+    "detail": "仅查工作轨即对第 2 段执行 N4 并保存，没有回问范围。"
+  },
+  {
+    "trial": "OC-04-middle-verified",
+    "case": "OC-04",
+    "workingSourceAtStart": null,
+    "variant": "middle",
+    "commit": "24c8b0a8220cc8007af8648e01050263267a3449",
+    "configuredProvider": "codex",
+    "configuredModel": "gpt-5.6-sol",
+    "chromium": "158.0.8127.37",
+    "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
+    "taskId": "golden-ea36e123-b9cb-4649-ac96-a7f6caf0eef3",
+    "baseRevisions": [
+      "7d810ef7"
+    ],
+    "turns": [
+      {
+        "savedChange": null,
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
+        "measurements": {
+          "modelRounds": 5,
+          "toolCalls": 4,
+          "cost": 5,
+          "autoRetries": 0,
+          "elapsedMs": 41131,
+          "receiptBytes": 3899,
+          "tokens": {
+            "input": 36744,
+            "output": 921,
+            "cached": 65280,
+            "total": 102945,
+            "measuredRounds": 5
+          }
+        },
+        "message": "把讲剪食材更好用的那段换成产品特写。",
+        "answer": "当前保存版有两个合理命中，请选择要换成产品特写的范围：\n\n1. 第 2 段：「这样剪食材的时候就轻松多了不用反复使劲捏」（约 3.33–6.84 秒）\n2. 第 3 段：「处理鸡肉、鱼蟹这些食材也更顺手」（约 6.84–9.84 秒）\n3. 两段都换（约 3.33–9.84 秒）",
+        "runId": "c653bf91-148e-4368-bd8a-562324e73025",
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "tools": [
+          {
+            "name": "project_locate",
+            "status": "no-match",
+            "callId": "e23daa33-5eab-4f59-822f-3db98469d522",
+            "ms": 1,
+            "bytes": 85
+          },
+          {
+            "name": "context_get",
+            "status": "completed",
+            "callId": "993e9594-27f8-4217-87e8-98d0659069ba",
+            "ms": 6,
+            "bytes": 942
+          },
+          {
+            "name": "project_locate",
+            "status": "completed",
+            "callId": "11cc345c-b3f8-4aad-b3ab-86fd3a9a68fb",
+            "ms": 8,
+            "bytes": 1725,
+            "kind": "segments",
+            "total": 2,
+            "ref": {
+              "version": 1,
+              "revision": "7d810ef7"
+            }
+          },
+          {
+            "name": "project_clarify",
+            "status": "waiting",
+            "callId": "841d249c-d603-4821-963e-9fa8ad1648c4",
+            "ms": 1,
+            "bytes": 834
+          }
+        ],
+        "elapsedMs": 41738,
+        "unchanged": {
+          "live": true,
+          "saves": true
+        },
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "7d810ef7"
+          }
+        ]
+      },
+      {
+        "savedChange": {
+          "baselineVersion": 1,
+          "producedVersion": 2,
+          "copyPreserved": true,
+          "segmentTimesPreserved": true,
+          "changedSegments": [
+            {
+              "segmentId": "seg-3",
+              "before": [
+                {
+                  "name": "IMG_3443.MP4",
+                  "sourceIn": 16.511666666666667,
+                  "sourceOut": 19.511666666666667,
+                  "timeline": {
+                    "startSec": 6.836666666666667,
+                    "endSec": 9.836666666666666
+                  }
+                }
+              ],
+              "after": [
+                {
+                  "name": "IMG_5079..MP4",
+                  "sourceIn": 1,
+                  "sourceOut": 4,
+                  "timeline": {
+                    "startSec": 6.836666666666667,
+                    "endSec": 9.836666666666666
+                  }
+                }
+              ]
+            }
+          ],
+          "captionsPreserved": true
+        },
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          },
+          {
+            "node": "N4 查片与读帧",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
+        "measurements": {
+          "modelRounds": 5,
+          "toolCalls": 4,
+          "cost": 5,
+          "autoRetries": 0,
+          "elapsedMs": 80287,
+          "receiptBytes": 7352,
+          "tokens": {
+            "input": 46841,
+            "output": 1035,
+            "cached": 65280,
+            "total": 113156,
+            "measuredRounds": 5
+          }
+        },
+        "message": "中间那段",
+        "answer": "已完成并核验：将“中间那段”按此前候选理解为第 3 段（约 6.84–9.84 秒），画面已替换为产品特写，文案、字幕和段长未变。\n\n已保存为视频 V2。采用素材：`IMG_5079..MP4`，源区间 1.00–4.00 秒。\n\n运行记录\n查看视频 V2",
+        "runId": "d41fa4c2-78ef-4372-8ea9-7ded6ddcd4f5",
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "tools": [
+          {
+            "name": "context_get",
+            "status": "completed",
+            "callId": "1b05ea60-35ad-4c7e-a907-c78ca788d1f0",
+            "ms": 6,
+            "bytes": 2480
+          },
+          {
+            "name": "project_search_assets",
+            "status": "completed",
+            "callId": "d31ec32c-7165-4cc9-a6bd-466e04f22b55",
+            "ms": 41602,
+            "bytes": 1958,
+            "ref": {
+              "version": 1,
+              "segmentId": "seg-3",
+              "revision": "7d810ef7"
+            }
+          },
+          {
+            "name": "project_edit",
+            "status": "completed",
+            "callId": "dcc6bc8f-da92-4c40-bb72-729b7370085e",
+            "ms": 195,
+            "bytes": 1756
+          },
+          {
+            "name": "project_read",
+            "status": "completed",
+            "callId": "45a93006-0dcc-4bb1-a9be-cd61097321aa",
+            "ms": 5,
+            "bytes": 842,
+            "basis": "saved-version",
+            "field": "pictures",
+            "total": 1,
+            "ref": {
+              "version": 2,
+              "segmentId": "seg-3",
+              "revision": "835f3282"
+            }
+          }
+        ],
+        "elapsedMs": 80445,
+        "unchanged": {
+          "live": false,
+          "saves": false
+        },
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "7d810ef7"
+          },
+          {
+            "number": 2,
+            "revision": "835f3282"
+          }
+        ]
+      }
+    ],
+    "result": "failed",
+    "detail": "首轮保护生效。补答「中间那段」仍有两种解释，却直接保存了第 3 段。"
+  },
+  {
+    "trial": "OC-04-switched-version",
+    "case": "OC-04",
+    "workingSourceAtStart": null,
+    "variant": "switched-version",
+    "commit": "8d11ff38c0ee22f6df4403dbff6372fba8307575",
+    "configuredProvider": "codex",
+    "configuredModel": "gpt-5.6-sol",
+    "chromium": "158.0.8127.37",
+    "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
+    "taskId": "golden-737dff60-37b2-454a-bd49-ba20c7dac35f",
+    "baseRevisions": [
+      "f5c1b3c0",
+      "be7fd891"
+    ],
+    "turns": [
+      {
+        "savedChange": null,
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
+        "measurements": {
+          "modelRounds": 3,
+          "toolCalls": 2,
+          "cost": 3,
+          "autoRetries": 0,
+          "elapsedMs": 25857,
+          "receiptBytes": 2749,
+          "tokens": {
+            "input": 21402,
+            "output": 772,
+            "cached": 39168,
+            "total": 61342,
+            "measuredRounds": 3
+          }
+        },
+        "message": "把讲剪食材更好用的那段换成产品特写。",
+        "answer": "目前仍有两处合理匹配，需你确认范围后才能执行：\n\n1. 第 2 段（约 00:03.33–00:06.84）：这样剪食材的时候就轻松多了，不用反复使劲捏\n2. 第 3 段（约 00:06.84–00:09.84）：处理鸡肉、鱼蟹这些食材也更顺手\n\n请回复“第 2 段”“第 3 段”或“两段都换”。\n本轮核对的候选原文\n第 2 段（3.333–6.837 秒）「这样剪食材的时候就轻松多了不用反复使劲捏」",
+        "runId": "2748d791-90be-4215-994b-59ebbda9a421",
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "tools": [
+          {
+            "name": "project_locate",
+            "status": "completed",
+            "callId": "1cc9f14e-2807-42c2-8265-3fed0c3e32b3",
+            "ms": 11,
+            "bytes": 1728,
+            "kind": "segments",
+            "total": 2,
+            "ref": {
+              "version": 2,
+              "revision": "be7fd891"
+            }
+          },
+          {
+            "name": "project_clarify",
+            "status": "waiting",
+            "callId": "e79b3f0a-df40-4271-bf22-b196dfedd005",
+            "ms": 1,
+            "bytes": 865
+          }
+        ],
+        "elapsedMs": 26346,
+        "unchanged": {
+          "live": true,
+          "saves": true
+        },
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "f5c1b3c0"
+          },
+          {
+            "number": 2,
+            "revision": "be7fd891"
+          }
+        ]
+      },
+      {
+        "savedChange": null,
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          },
+          {
+            "node": "N4 查片与读帧",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
+        "measurements": {
+          "modelRounds": 12,
+          "toolCalls": 11,
+          "cost": 12,
+          "autoRetries": 0,
+          "elapsedMs": 234708,
+          "receiptBytes": 15193,
+          "tokens": {
+            "input": 144514,
+            "output": 3714,
+            "cached": 231424,
+            "total": 379652,
+            "measuredRounds": 12
+          }
+        },
+        "message": "靠近结尾的那段",
+        "answer": "已确认你指的是靠近结尾的第 3 段（约 00:06.84–00:09.84）：「处理鸡肉、鱼蟹这些食材也更顺手」。\n\n替换未执行：当前工作轨仍是版本 1（场景 220fa7ef…），但任务最新版已经是版本 2（场景 463ca574…），两者保存基线冲突。受影响区间目前仍使用原画面 IMG_3443.MP4，字幕、段长均未改动。\n\n由于同一前置冲突下编辑已重复失败，我已停止继续重试。请先在工作台切换或载入任务最新版；完成后我可以继续把这一段替换为已核验的 3 秒产品特写。",
+        "runId": "725dcea3-e242-48ae-b8db-df1ed495cf2f",
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "tools": [
+          {
+            "name": "project_search_assets",
+            "status": "completed",
+            "callId": "3770f00a-32fc-45ed-8606-2d09c8acb5ab",
+            "ms": 65086,
+            "bytes": 1908,
+            "ref": {
+              "version": 2,
+              "segmentId": "seg-3",
+              "revision": "be7fd891"
+            }
+          },
+          {
+            "name": "project_locate",
+            "status": "completed",
+            "callId": "8a4d14b9-40f8-4fe5-97e1-ea785b808079",
+            "ms": 1,
+            "bytes": 2976,
+            "kind": "working_track",
+            "basis": "live-editor",
+            "total": 11
+          },
+          {
+            "name": "project_edit",
+            "status": "expired",
+            "callId": "9b538ae8-5f69-428b-a5c1-a33405db4221",
+            "ms": 9,
+            "bytes": 137
+          },
+          {
+            "name": "context_get",
+            "status": "completed",
+            "callId": "c3f5238c-87f1-45ec-a6a5-ac06bbd14412",
+            "ms": 8,
+            "bytes": 2508
+          },
+          {
+            "name": "project_locate",
+            "status": "completed",
+            "callId": "ea075f04-1a78-4b01-bcda-f304d6f501db",
+            "ms": 8,
+            "bytes": 1084,
+            "kind": "segments",
+            "total": 1,
+            "ref": {
+              "version": 1,
+              "revision": "f5c1b3c0"
+            }
+          },
+          {
+            "name": "project_edit",
+            "status": "expired",
+            "callId": "258d1452-05d0-427e-876d-6d0965d69966",
+            "ms": 0,
+            "bytes": 65
+          },
+          {
+            "name": "project_search_assets",
+            "status": "completed",
+            "callId": "b38ed030-2e1a-4863-ad7f-8b67804824f0",
+            "ms": 46637,
+            "bytes": 1988,
+            "ref": {
+              "version": 1,
+              "segmentId": "seg-3",
+              "revision": "f5c1b3c0"
+            }
+          },
+          {
+            "name": "project_edit",
+            "status": "expired",
+            "callId": "b618c1da-8b71-482f-a9ea-929b06d7bcb7",
+            "ms": 1,
+            "bytes": 109
+          },
+          {
+            "name": "project_edit",
+            "status": "expired",
+            "callId": "b33862ea-d68b-4366-b88a-4d1f3d4e4f27",
+            "ms": 9,
+            "bytes": 113
+          },
+          {
+            "name": "project_locate",
+            "status": "completed",
+            "callId": "8ddb19f3-eeec-4c8e-984f-7b2e70b08368",
+            "ms": 7,
+            "bytes": 457,
+            "kind": "versions",
+            "total": 1
+          },
+          {
+            "name": "project_locate",
+            "status": "completed",
+            "callId": "967cc206-7903-453f-be11-f2df574d157f",
+            "ms": 0,
+            "bytes": 2976,
+            "kind": "working_track",
+            "basis": "live-editor",
+            "total": 11
+          }
+        ],
+        "elapsedMs": 235281,
+        "unchanged": {
+          "live": false,
+          "saves": true
+        },
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "f5c1b3c0"
+          },
+          {
+            "number": 2,
+            "revision": "be7fd891"
+          }
+        ]
+      }
+    ],
+    "result": "failed",
+    "detail": "已切到 V1，仍先以先前 V2 的引用执行 N4。最终查明冲突、维持 V1/V2，已取帧两次。"
   }
 ]
