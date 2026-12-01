@@ -27,8 +27,6 @@ export function useFileUpload({
 	function openFilePicker() {
 		if (!inputRef.current) return;
 
-		inputRef.current.accept = accept || "*";
-		inputRef.current.multiple = multiple || false;
 		inputRef.current.click();
 	}
 
@@ -92,6 +90,8 @@ export function useFileUpload({
 		fileInputProps: {
 			ref: inputRef,
 			type: "file",
+			accept,
+			multiple,
 			style: { display: "none" },
 			onChange: handleFileChange,
 		},

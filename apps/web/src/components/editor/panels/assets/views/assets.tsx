@@ -301,7 +301,7 @@ export function MediaView() {
 
 	const { isDragOver, dragProps, openFilePicker, fileInputProps } =
 		useFileUpload({
-			accept: "image/*,video/*,audio/*",
+			accept: ".mp4,video/mp4,image/*,video/*,audio/*",
 			multiple: true,
 			onFilesSelected: (files) => {
 				if (isProcessing) return;
