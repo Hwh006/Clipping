@@ -1,15 +1,357 @@
 [
   {
+    "case": "OC-02",
+    "variant": "base",
+    "commit": "6344a5714d7499769f840e0732404243faaca273",
+    "actualProvider": "codex",
+    "actualModel": "gpt-5.6-sol",
+    "chromium": "158.0.8127.37",
+    "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
+    "taskId": "golden-3c4e33d8-47ef-41cf-b635-548f26d4f203",
+    "baseRevisions": [
+      "ed421e68"
+    ],
+    "turns": [
+      {
+        "measurements": {
+          "modelRounds": 7,
+          "toolCalls": 6,
+          "cost": 7,
+          "autoRetries": 0,
+          "elapsedMs": 51323,
+          "receiptBytes": 3786,
+          "tokens": {
+            "input": 50752,
+            "output": 1021,
+            "cached": 91392,
+            "total": 143165,
+            "measuredRounds": 7
+          }
+        },
+        "message": "现在时间线上 3 秒放的是什么？V1 同一秒又是什么？",
+        "answer": "当前时间线 3 秒处：画面是 `IMG_5647.MP4`，取源片 0–2.333 秒，放在时间线 1–3.333 秒；字幕是“它在开合结构上做了弹簧助力的”。\n\nV1 同一秒：画面是 `IMG_5073..MP4`，取源片 14–16.333 秒，同样放在时间线 1–3.333 秒；字幕文案相同。\n\n也就是说，3 秒处当前版与 V1 的画面素材不同，但字幕没变。",
+        "runId": "58d70f53-c2ac-41ef-90ab-f98bf75a7807",
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "tools": [
+          {
+            "name": "context_get",
+            "status": "completed",
+            "callId": "f81544df-19f0-455d-94ba-0fbe7b8dc769",
+            "ms": 5,
+            "bytes": 579
+          },
+          {
+            "name": "project_locate",
+            "status": "completed",
+            "callId": "aa0ec1ee-4de9-49d3-a7e0-d5a33e87dca5",
+            "ms": 1,
+            "bytes": 695,
+            "kind": "working_track",
+            "basis": "live-editor",
+            "total": 2
+          },
+          {
+            "name": "project_locate",
+            "status": "completed",
+            "callId": "2e9fef34-4c06-4720-9241-f07e70bb1ecd",
+            "ms": 7,
+            "bytes": 455,
+            "kind": "versions",
+            "total": 1
+          },
+          {
+            "name": "project_read",
+            "status": "retryable",
+            "callId": "b8e7f285-bd54-4cad-a63f-f1851f51070d",
+            "ms": 6,
+            "bytes": 77
+          },
+          {
+            "name": "project_locate",
+            "status": "completed",
+            "callId": "4bf57584-8842-4b24-b103-97380d51493e",
+            "ms": 5,
+            "bytes": 661,
+            "kind": "segments",
+            "total": 1,
+            "ref": {
+              "version": 1,
+              "revision": "ed421e68"
+            }
+          },
+          {
+            "name": "project_read",
+            "status": "completed",
+            "callId": "860ce236-ce5d-4e0c-b83c-d28b625a1bb8",
+            "ms": 6,
+            "bytes": 845,
+            "basis": "saved-version",
+            "field": "pictures",
+            "total": 1,
+            "ref": {
+              "version": 1,
+              "segmentId": "seg-1",
+              "revision": "ed421e68"
+            }
+          }
+        ],
+        "elapsedMs": 51514,
+        "unchanged": {
+          "live": true,
+          "saves": true
+        },
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "ed421e68"
+          }
+        ]
+      }
+    ],
+    "result": "passed"
+  },
+  {
+    "case": "OC-02",
+    "variant": "missing-version",
+    "commit": "50b54db503866ef00ac34b698087e0b2842674b9",
+    "actualProvider": "codex",
+    "actualModel": "gpt-5.6-sol",
+    "chromium": "158.0.8127.37",
+    "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
+    "taskId": "golden-7194b490-24be-43b2-b2f4-4e616062ece1",
+    "baseRevisions": [],
+    "turns": [
+      {
+        "measurements": {
+          "modelRounds": 5,
+          "toolCalls": 4,
+          "cost": 5,
+          "autoRetries": 0,
+          "elapsedMs": 40318,
+          "receiptBytes": 1954,
+          "tokens": {
+            "input": 34705,
+            "output": 1061,
+            "cached": 65280,
+            "total": 101046,
+            "measuredRounds": 5
+          }
+        },
+        "message": "现在时间线上 3 秒放的是什么？V1 同一秒又是什么？",
+        "answer": "当前时间线 3 秒处有两层内容：\n\n- 画面：`IMG_5647.MP4`，位于成片 1.00–3.33 秒，对应原片 0–2.33 秒。\n- 字幕：`它在开合结构上做了弹簧助力的`，位于 0–3.33 秒。\n\n当前任务没有查到已保存的 V1（版本列表为空），所以无法确认 V1 同一秒的内容。若你说的 V1 是“视频轨道 V1”而不是“版本 1”，请告诉我，我会按轨道口径继续查。",
+        "runId": "6e7232be-4f59-4a35-ad08-1cdf00fb1487",
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "tools": [
+          {
+            "name": "project_locate",
+            "status": "completed",
+            "callId": "099d669c-54cf-45cd-8bb2-e0326a5b09ca",
+            "ms": 1,
+            "bytes": 695,
+            "kind": "working_track",
+            "basis": "live-editor",
+            "total": 2
+          },
+          {
+            "name": "project_locate",
+            "status": "completed",
+            "callId": "8be3988f-ffb1-4c4a-8226-eecd3ddea758",
+            "ms": 5,
+            "bytes": 166,
+            "kind": "versions",
+            "total": 0
+          },
+          {
+            "name": "project_locate",
+            "status": "completed",
+            "callId": "82171cd6-c144-490e-9330-4d80c76cad92",
+            "ms": 4,
+            "bytes": 162,
+            "kind": "versions",
+            "total": 0
+          },
+          {
+            "name": "context_get",
+            "status": "completed",
+            "callId": "45f7dcab-1d76-4ccd-ac2d-744c0abb8f9a",
+            "ms": 5,
+            "bytes": 615
+          }
+        ],
+        "elapsedMs": 40873,
+        "unchanged": {
+          "live": true,
+          "saves": true
+        },
+        "resultingRevisions": []
+      }
+    ],
+    "result": "passed"
+  },
+  {
     "case": "OC-03",
+    "variant": "base",
+    "commit": null,
+    "actualProvider": null,
+    "actualModel": null,
+    "chromium": null,
+    "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
+    "taskId": "golden-3c4e33d8-47ef-41cf-b635-548f26d4f203",
+    "baseRevisions": [
+      "ed421e68"
+    ],
+    "turns": [
+      {
+        "measurements": {
+          "modelRounds": 3,
+          "toolCalls": 2,
+          "cost": 3,
+          "autoRetries": 0,
+          "elapsedMs": 19191,
+          "receiptBytes": 1398,
+          "tokens": {
+            "input": 43305,
+            "output": 314,
+            "cached": 13056,
+            "total": 56675,
+            "measuredRounds": 3
+          }
+        },
+        "message": "找到讲弹簧助力的地方",
+        "answer": "找到了：当前保存版 V1 的第 1 段（seg-1），约 00:00–00:03.33。\n\n文案：「它在开合结构上做了弹簧助力的」\n含义：厨房剪刀开合时采用弹簧助力。",
+        "runId": "2382fbb3-0574-495e-8b88-747dcb83485b",
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "tools": [
+          {
+            "name": "context_get",
+            "status": "completed",
+            "callId": "b4b5449b-8b88-4ec0-ba19-a4726116e537",
+            "ms": 7,
+            "bytes": 579
+          },
+          {
+            "name": "project_locate",
+            "status": "completed",
+            "callId": "b289b758-2588-4b1a-82b4-62d898c62597",
+            "ms": 7,
+            "bytes": 661,
+            "kind": "segments",
+            "total": 1,
+            "ref": {
+              "version": 1,
+              "revision": "ed421e68"
+            }
+          }
+        ],
+        "elapsedMs": 19944,
+        "unchanged": {
+          "live": true,
+          "saves": true
+        },
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "ed421e68"
+          }
+        ]
+      },
+      {
+        "measurements": {
+          "modelRounds": 3,
+          "toolCalls": 2,
+          "cost": 3,
+          "autoRetries": 0,
+          "elapsedMs": 28795,
+          "receiptBytes": 2710,
+          "tokens": {
+            "input": 31986,
+            "output": 739,
+            "cached": 26112,
+            "total": 58837,
+            "measuredRounds": 3
+          }
+        },
+        "message": "它用了哪条原片？为什么选这个镜头？",
+        "answer": "本轮停止（model-error），已记录 2 次工具回执。",
+        "runId": "6dca9f2f-a3ee-4ce6-827b-42c3a4b6ef4b",
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "tools": [
+          {
+            "name": "project_read",
+            "status": "completed",
+            "callId": "b4ecb8fa-9b27-4a60-aff6-bd0371c3395c",
+            "ms": 6,
+            "bytes": 845,
+            "basis": "saved-version",
+            "field": "pictures",
+            "total": 1,
+            "ref": {
+              "version": 1,
+              "segmentId": "seg-1",
+              "revision": "ed421e68"
+            }
+          },
+          {
+            "name": "project_read",
+            "status": "completed",
+            "callId": "c0c29952-8bde-4864-a194-b6321b232cdd",
+            "ms": 6,
+            "bytes": 1707,
+            "basis": "saved-version",
+            "field": "decisions",
+            "total": 1,
+            "ref": {
+              "version": 1,
+              "segmentId": "seg-1",
+              "revision": "ed421e68"
+            }
+          }
+        ],
+        "elapsedMs": 29203,
+        "unchanged": {
+          "live": true,
+          "saves": true
+        },
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "ed421e68"
+          }
+        ]
+      }
+    ],
+    "result": "failed",
+    "detail": "模型没有交付最终答复"
+  },
+  {
+    "case": "OC-03",
+    "variant": "base",
     "commit": "b2378be909f9c12419ee95ab8d178a83a1f1846c",
     "actualProvider": "codex",
     "actualModel": "gpt-5.6-sol",
     "chromium": "158.0.8127.37",
     "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
     "taskId": "golden-3c4e33d8-47ef-41cf-b635-548f26d4f203",
-    "baseRevision": "ed421e68",
+    "baseRevisions": [
+      "ed421e68"
+    ],
     "turns": [
       {
+        "measurements": {
+          "modelRounds": 2,
+          "toolCalls": 1,
+          "cost": 2,
+          "autoRetries": 0,
+          "elapsedMs": 14155,
+          "receiptBytes": 740,
+          "tokens": {
+            "input": 37891,
+            "output": 245,
+            "cached": 0,
+            "total": 38136,
+            "measuredRounds": 2
+          }
+        },
         "message": "找到讲弹簧助力的地方",
         "answer": "找到了：当前选中版 V1 的第 1 段，文案是「它在开合结构上做了弹簧助力的」，画面时码约为 00:00–00:03.33。",
         "runId": "abd09af4-be5b-42f2-9e05-27d51670ddb8",
@@ -42,6 +384,21 @@
         ]
       },
       {
+        "measurements": {
+          "modelRounds": 3,
+          "toolCalls": 2,
+          "cost": 3,
+          "autoRetries": 0,
+          "elapsedMs": 24260,
+          "receiptBytes": 2811,
+          "tokens": {
+            "input": 33052,
+            "output": 704,
+            "cached": 26112,
+            "total": 59868,
+            "measuredRounds": 3
+          }
+        },
         "message": "它用了哪条原片？为什么选这个镜头？",
         "answer": "当前选中版 V1 第 1 段采用的是原片 `IMG_5073..MP4`，源素材区间为 00:14.000–00:16.333；它在成片中铺在 00:01.000–00:03.333。素材标识为 `clipId: b4d44c98-683a-4add-99d9-059eb6ea5e81:5`。\n\n选择这个镜头，是因为它连续、清楚地展示了剪刀的弹簧助力过程：近景能看到金属双刃、中央转轴、手柄间弹簧和侧边锁扣；握压时刀刃合拢，放松后又在弹簧作用下张开。原片约 14.60–15.21 秒已经形成一次完整的“张开→合拢→重新张开”对照，15.41–16.01 秒又有一次可辨的开合变化，因此与“它在开合结构上做了弹簧助力的”这句文案直接匹配。\n\n依据调用：画面来源 `6325d310-984f-4f0f-984e-fae2d43e85b0`；选镜记录 `47c5d592-9163-445b-ae52-d66b55322a30`。",
         "runId": "1fd06214-b474-474e-a660-ec13a296debe",
@@ -90,6 +447,428 @@
           }
         ]
       }
-    ]
+    ],
+    "result": "passed"
+  },
+  {
+    "case": "OC-03",
+    "variant": "missing-decisions",
+    "commit": "5fc6eca7f18195e7c8eac759501592f4955b6001",
+    "actualProvider": "codex",
+    "actualModel": "gpt-5.6-sol",
+    "chromium": "158.0.8127.37",
+    "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
+    "taskId": "golden-6150d97e-06cc-402d-be79-1af310d977f9",
+    "baseRevisions": [
+      "d0200580"
+    ],
+    "turns": [
+      {
+        "measurements": {
+          "modelRounds": 2,
+          "toolCalls": 1,
+          "cost": 2,
+          "autoRetries": 0,
+          "elapsedMs": 13346,
+          "receiptBytes": 1054,
+          "tokens": {
+            "input": 26191,
+            "output": 290,
+            "cached": 13056,
+            "total": 39537,
+            "measuredRounds": 2
+          }
+        },
+        "message": "找到讲弹簧助力的地方",
+        "answer": "已找到：当前工作轨第 1 段，文案是「它在开合结构上做了弹簧助力的」，约位于 00:00–00:03.33。当前仅完成定位，未修改画面、文案或字幕。",
+        "runId": "ca2f4117-13aa-43d1-af92-ee94a5e7457c",
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "tools": [
+          {
+            "name": "project_locate",
+            "status": "completed",
+            "callId": "771b5636-d0f5-4dda-9295-ad33b1fb2335",
+            "ms": 6,
+            "bytes": 975,
+            "kind": "segments",
+            "total": 1,
+            "ref": {
+              "version": 1,
+              "revision": "d0200580"
+            }
+          }
+        ],
+        "elapsedMs": 13907,
+        "unchanged": {
+          "live": true,
+          "saves": true
+        },
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "d0200580"
+          }
+        ]
+      },
+      {
+        "measurements": {
+          "modelRounds": 3,
+          "toolCalls": 2,
+          "cost": 3,
+          "autoRetries": 0,
+          "elapsedMs": 25194,
+          "receiptBytes": 1445,
+          "tokens": {
+            "input": 21320,
+            "output": 634,
+            "cached": 39168,
+            "total": 61122,
+            "measuredRounds": 3
+          }
+        },
+        "message": "它用了哪条原片？为什么选这个镜头？",
+        "answer": "这段采用的是原片 `IMG_5073..MP4`，素材片段标识为 `b4d44c98-683a-4add-99d9-059eb6ea5e81:5`。\n\n- 原片取用区间：00:14.000–00:16.333\n- 成片出现区间：00:01.000–00:03.333\n\n至于为什么选这个镜头：当前保存版只记录了最终入轨结果，没有可关联的选镜执行记录，因此无法据实确认当时的搜索词或选择理由。只能看出它被用于配合「它在开合结构上做了弹簧助力的」这句文案；不能把这种画面与文案的对应关系冒充为原始选镜理由。",
+        "runId": "f8f9d16c-1639-4fd4-8c63-ef2683800481",
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "tools": [
+          {
+            "name": "project_read",
+            "status": "completed",
+            "callId": "aed0a115-b3ce-46e6-9867-23cacb93874c",
+            "ms": 6,
+            "bytes": 814,
+            "basis": "saved-version",
+            "field": "pictures",
+            "total": 1,
+            "ref": {
+              "version": 1,
+              "segmentId": "seg-1",
+              "revision": "d0200580"
+            }
+          },
+          {
+            "name": "project_read",
+            "status": "completed",
+            "callId": "8700e231-4716-4b3c-b4f5-921abb5a2176",
+            "ms": 6,
+            "bytes": 473,
+            "basis": "saved-version",
+            "field": "decisions",
+            "total": 1,
+            "ref": {
+              "version": 1,
+              "segmentId": "seg-1",
+              "revision": "d0200580"
+            }
+          }
+        ],
+        "elapsedMs": 25753,
+        "unchanged": {
+          "live": true,
+          "saves": true
+        },
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "d0200580"
+          }
+        ]
+      }
+    ],
+    "result": "passed"
+  },
+  {
+    "case": "OC-04",
+    "variant": "base",
+    "commit": "6344a5714d7499769f840e0732404243faaca273",
+    "actualProvider": "codex",
+    "actualModel": "gpt-5.6-sol",
+    "chromium": "158.0.8127.37",
+    "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
+    "taskId": "golden-4b556c3e-f99f-4fee-89e0-3ad2d367b319",
+    "baseRevisions": [
+      "36c72813"
+    ],
+    "turns": [
+      {
+        "measurements": {
+          "modelRounds": 8,
+          "toolCalls": 7,
+          "cost": 8,
+          "autoRetries": 0,
+          "elapsedMs": 182507,
+          "receiptBytes": 11257,
+          "tokens": {
+            "input": 123712,
+            "output": 1391,
+            "cached": 52224,
+            "total": 177327,
+            "measuredRounds": 8
+          }
+        },
+        "message": "把讲剪食材更好用的那段换成产品特写。",
+        "answer": "已完成并保存为视频 V2。\n\n“这样剪食材的时候就轻松多了，不用反复使劲捏”这一段（约 3.33–6.84 秒）已换成厨房剪刀产品特写，画面突出剪刀本体、转轴和弹簧助力结构；文案、字幕、段长及其他段落均未改动。保存版本已读回确认。\n\n运行记录\n查看视频 V2",
+        "runId": "46a56213-6881-4ce5-95f6-e2ce1dfb0e43",
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "tools": [
+          {
+            "name": "context_get",
+            "status": "completed",
+            "callId": "593b2f94-408f-4f34-a5ce-ff89abfcbb77",
+            "ms": 5,
+            "bytes": 604
+          },
+          {
+            "name": "project_locate",
+            "status": "no-match",
+            "callId": "1118fe08-c6b0-4b55-8e50-b9134fdc2ace",
+            "ms": 6,
+            "bytes": 345,
+            "kind": "segments",
+            "total": 0,
+            "ref": {
+              "version": 1,
+              "revision": "36c72813"
+            }
+          },
+          {
+            "name": "project_locate",
+            "status": "completed",
+            "callId": "dd86e86f-71a2-4537-a875-3a6309e74885",
+            "ms": 6,
+            "bytes": 1926,
+            "kind": "segments",
+            "total": 4,
+            "ref": {
+              "version": 1,
+              "revision": "36c72813"
+            }
+          },
+          {
+            "name": "project_locate",
+            "status": "completed",
+            "callId": "dd39b4ea-4524-41d5-8e6c-11ec02635658",
+            "ms": 1,
+            "bytes": 2976,
+            "kind": "working_track",
+            "basis": "live-editor",
+            "total": 11
+          },
+          {
+            "name": "project_search_assets",
+            "status": "completed",
+            "callId": "c8d1aed0-2ec8-43ed-8f9e-b21a3376bfd8",
+            "ms": 53913,
+            "bytes": 2035,
+            "ref": {
+              "version": 1,
+              "segmentId": "seg-2",
+              "revision": "36c72813"
+            }
+          },
+          {
+            "name": "project_edit",
+            "status": "completed",
+            "callId": "d1ee8f2b-7de8-49e8-a680-a9ce2639647e",
+            "ms": 73421,
+            "bytes": 2328
+          },
+          {
+            "name": "project_locate",
+            "status": "completed",
+            "callId": "14a36e68-d6f6-4c23-ab6c-84bf0a5cea64",
+            "ms": 6,
+            "bytes": 491,
+            "kind": "versions",
+            "total": 1
+          }
+        ],
+        "elapsedMs": 183211,
+        "unchanged": {
+          "live": false,
+          "saves": false
+        },
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "36c72813"
+          },
+          {
+            "number": 2,
+            "revision": "62e1ba57"
+          }
+        ]
+      }
+    ],
+    "result": "failed",
+    "detail": "首轮只返回选择条件却单方面换掉第 2 段并新增 V2"
+  },
+  {
+    "case": "OC-04",
+    "variant": "base",
+    "commit": "ebaad9d6f8c7b3605ef5f92a85941f59fcaf9f18",
+    "actualProvider": "codex",
+    "actualModel": "gpt-5.6-sol",
+    "chromium": "158.0.8127.37",
+    "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
+    "taskId": "golden-cda25cd8-b7fa-494b-9d7a-c3e9e2730b1d",
+    "baseRevisions": [
+      "b31fbd66"
+    ],
+    "turns": [
+      {
+        "measurements": {
+          "modelRounds": 3,
+          "toolCalls": 2,
+          "cost": 3,
+          "autoRetries": 0,
+          "elapsedMs": 27889,
+          "receiptBytes": 2700,
+          "tokens": {
+            "input": 21292,
+            "output": 782,
+            "cached": 39168,
+            "total": 61242,
+            "measuredRounds": 3
+          }
+        },
+        "message": "把讲剪食材更好用的那段换成产品特写。",
+        "answer": "当前还在等你确认具体范围：\n\n1. 第 2 段（约 3.33–6.84 秒）：“这样剪食材的时候就轻松多了，不用反复使劲捏”\n2. 第 3 段（约 6.84–9.84 秒）：“处理鸡肉、鱼蟹这些食材也更顺手”\n3. 两段都换\n\n回复 1、2 或 3 即可。",
+        "runId": "dde74c02-1b44-4c46-a79a-c455e3d643fe",
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "tools": [
+          {
+            "name": "project_locate",
+            "status": "completed",
+            "callId": "78a3a250-a7f3-492e-9ad6-73df0ca0641f",
+            "ms": 7,
+            "bytes": 1677,
+            "kind": "segments",
+            "total": 2,
+            "ref": {
+              "version": 1,
+              "revision": "b31fbd66"
+            }
+          },
+          {
+            "name": "project_clarify",
+            "status": "waiting",
+            "callId": "da439f06-a3e4-4ad5-8f65-4458a147a5af",
+            "ms": 1,
+            "bytes": 867
+          }
+        ],
+        "elapsedMs": 28653,
+        "unchanged": {
+          "live": true,
+          "saves": true
+        },
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "b31fbd66"
+          }
+        ]
+      },
+      {
+        "measurements": {
+          "modelRounds": 8,
+          "toolCalls": 7,
+          "cost": 8,
+          "autoRetries": 0,
+          "elapsedMs": 112234,
+          "receiptBytes": 10632,
+          "tokens": {
+            "input": 85187,
+            "output": 1729,
+            "cached": 104448,
+            "total": 191364,
+            "measuredRounds": 8
+          }
+        },
+        "message": "靠近结尾的那段",
+        "answer": "已完成并保存为视频 V2。\n\n靠近结尾的第 3 段（约 6.84–9.84 秒）已换成三把厨房剪刀的产品特写；原文案、字幕、段长和其他元素保持不变。版本已读回确认，可直接在时间线播放和编辑。\n\n运行记录\n查看视频 V2",
+        "runId": "97687ad8-a544-40b2-8b3f-da60644d4d82",
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "tools": [
+          {
+            "name": "project_locate",
+            "status": "completed",
+            "callId": "d3051af7-7bfd-4c3c-8da8-3a100b595204",
+            "ms": 2,
+            "bytes": 2976,
+            "kind": "working_track",
+            "basis": "live-editor",
+            "total": 11
+          },
+          {
+            "name": "project_search_assets",
+            "status": "completed",
+            "callId": "c07a5b38-c6dc-43cf-a487-d64838c6d912",
+            "ms": 45224,
+            "bytes": 1982,
+            "ref": {
+              "version": 1,
+              "segmentId": "seg-3",
+              "revision": "b31fbd66"
+            }
+          },
+          {
+            "name": "project_edit",
+            "status": "expired",
+            "callId": "4949fd07-5818-4eb3-88fe-e240c9ea047f",
+            "ms": 9,
+            "bytes": 92
+          },
+          {
+            "name": "context_get",
+            "status": "completed",
+            "callId": "47b12efe-462d-4db4-973a-4a586fc22e2c",
+            "ms": 6,
+            "bytes": 2513
+          },
+          {
+            "name": "project_edit",
+            "status": "expired",
+            "callId": "318189e9-39d1-491b-92c6-4744f5088f5c",
+            "ms": 10,
+            "bytes": 244
+          },
+          {
+            "name": "project_edit",
+            "status": "completed",
+            "callId": "a225b520-47ad-4d82-b3f0-a7631d5eea48",
+            "ms": 192,
+            "bytes": 1790
+          },
+          {
+            "name": "project_locate",
+            "status": "completed",
+            "callId": "d6a9f8b0-5f33-4d8e-9512-10a62209afa7",
+            "ms": 5,
+            "bytes": 486,
+            "kind": "versions",
+            "total": 1
+          }
+        ],
+        "elapsedMs": 113172,
+        "unchanged": {
+          "live": false,
+          "saves": false
+        },
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "b31fbd66"
+          },
+          {
+            "number": 2,
+            "revision": "2e6abbb4"
+          }
+        ]
+      }
+    ],
+    "result": "partial",
+    "detail": "首轮返回了两个真实时间窗口，第 2 段原句中多了逗号；同会话补答后正确只改第 3 段。"
   }
 ]
