@@ -101,10 +101,16 @@ async function snapshot(chatId) {
 				.sort((a, b) => a.number - b.number);
 			const p = await get("video-editor-projects", "projects", id);
 			const live = p.scenes.find((s) => s.id === p.currentSceneId);
+			const trackBytes = new TextEncoder().encode(JSON.stringify(live?.tracks));
+			const tracksHash = Array.from(
+				new Uint8Array(await crypto.subtle.digest("SHA-256", trackBytes)),
+				(n) => n.toString(16).padStart(2, "0"),
+			).join("");
 			return {
 				projectId: id,
 				live: {
 					sceneId: live?.id,
+					tracksHash,
 					pictures: live?.tracks.main.elements.map((el) => ({
 						id: el.id,
 						name: el.name,
@@ -124,8 +130,11 @@ async function snapshot(chatId) {
 					segments: v.arrangement.segments.map((s) => ({
 						id: s.id,
 						text: s.text,
+						range: s.range,
 						timeline: s.timeline,
 						targets: s.targets,
+						subtitles: v.segmentElements.find((r) => r.segmentId === s.id)
+							?.subtitles,
 						pictures: v.segmentElements.find((r) => r.segmentId === s.id)
 							?.pictures,
 						sources:
@@ -476,6 +485,15 @@ try {
 			assert.equal(after.saves.length, base.saves.length + 1);
 			const last = after.saves.at(-1);
 			const basis = variant === "switched-version" ? base.saves[0] : original;
+			const spokenAndCaptioned = (version) =>
+				version.segments.map(({ text, range, timeline, subtitles }) => ({
+					text,
+					range,
+					timeline,
+					subtitles,
+				}));
+			assert.equal(last.copy, basis.copy);
+			assert.deepEqual(spokenAndCaptioned(last), spokenAndCaptioned(basis));
 			assert.deepEqual(
 				last.segments
 					.filter((_, i) => i !== changedIndex)
