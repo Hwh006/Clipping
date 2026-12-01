@@ -72,12 +72,19 @@ export async function runPiWorkbench({
 					value: error instanceof Error ? error.message : "工作台工具执行失败。",
 				}));
 				signal.throwIfAborted();
-				const acknowledgement = await fetch(endpoint, {
+				const receiptRequest = {
 					method: "PUT",
 					headers: { "Content-Type": "application/json" },
 					body: JSON.stringify({ token: frame.token, requestId: frame.requestId, context: frame.context, ...reply }),
 					signal,
-				});
+				};
+				let acknowledgement: Response;
+				try {
+					acknowledgement = await fetch(endpoint, receiptRequest);
+				} catch (error) {
+					if (signal.aborted || !(error instanceof TypeError)) throw error;
+					acknowledgement = await fetch(endpoint, receiptRequest);
+				}
 				if (!acknowledgement.ok) {
 					const result = await acknowledgement.json().catch(() => null);
 					throw new Error(typeof result?.error === "string" ? result.error : "Pi 未接受当前工作台回执。");

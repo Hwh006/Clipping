@@ -186,9 +186,13 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 	const verifyProjectGrant = async () => {
 		signal.throwIfAborted();
 		const active = editor.scenes.getActiveSceneOrNull();
-		if (editor.project.getActiveOrNull()?.metadata.id !== projectId || active?.id !== baseline.sceneId ||
-			timelineRevision(active.tracks) !== target.revision || (await readLatestSemanticVersion({projectId,taskId}))?.number !== target.version)
-			throw new Error("当前可写时间线或修订已改变，请重新打开并核对任务的最新版。");
+		if (editor.project.getActiveOrNull()?.metadata.id !== projectId || active?.id !== baseline.sceneId)
+			throw new Error("工作台的项目或场景已切换。请读取当前工作轨和目标归属，再核对操作范围。");
+		const liveRevision = timelineRevision(active.tracks);
+		if (liveRevision !== target.revision) throw new Error(
+			`目标 ${target.segmentId ?? "工作轨"} 原先读取的修订为 ${target.revision}，当前手动工作轨已变更为 ${liveRevision}。保留了当前修改，可读取 working_track 核对差异。`);
+		if ((await readLatestSemanticVersion({projectId,taskId}))?.number !== target.version)
+			throw new Error("此任务有新的保存版本，请重新定位最新版并核对操作范围。");
 		if (condition) await checkCondition(condition, target, source);
 	};
 	if (!prior?.arrangement) await verifyProjectGrant();

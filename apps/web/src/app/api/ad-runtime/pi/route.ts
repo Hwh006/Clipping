@@ -1,4 +1,5 @@
 import { Type } from "@earendil-works/pi-ai";
+import { createHash } from "node:crypto";
 import { localAiSettings } from "@/lib/ad-runtime/ai-settings-server";
 import { readJson, rejectsRemoteRequest } from "@/lib/ad-runtime/model-server";
 import { modelTraceForRequest } from "@/lib/ad-runtime/model-log-server";
@@ -32,8 +33,12 @@ type Sessions = {
 	pending: Map<string, Pending>;
 };
 // POST and later PUT requests may load different revisions of a route in the same local server.
-const server = globalThis as typeof globalThis & { openCutPiWorkbenchSessions?: Sessions };
+const server = globalThis as typeof globalThis & {
+	openCutPiWorkbenchSessions?: Sessions;
+	openCutPiAcceptedReplies?: Map<string, { hash: string; expiresAt: number }>;
+};
 const { active, pending }: Sessions = server.openCutPiWorkbenchSessions ??= { active: new Map(), pending: new Map() };
+const accepted = server.openCutPiAcceptedReplies ??= new Map();
 const allowedTransitions: Record<string, readonly string[]> = {
 	adopt: ["analyze"], analyze: ["search"], search: ["write", "decision"],
 	write: ["search", "save"], decision: ["search", "save"], save: ["verify"], verify: ["delivered"],
@@ -62,7 +67,15 @@ export async function PUT(request: Request) {
 	try {
 		const reply = piReplySchema.parse(await readJson(request));
 		const key = reply.token + ":" + reply.requestId;
+		// Covers an identical PUT retransmitted after the browser lost its HTTP response.
+		const hash = createHash("sha256").update(JSON.stringify(reply)).digest("hex");
+		const now = Date.now();
+		for (const [oldKey, entry] of accepted) {
+			if (entry.expiresAt > now) break;
+			accepted.delete(oldKey);
+		}
 		const call = pending.get(key);
+		if (!call && accepted.get(key)?.hash === hash) return new Response(null, { status: 204 });
 		if (!call)
 			return Response.json({ error: "当前 Pi 会话已结束，或已不再等待这条回执。" }, { status: 409 });
 		if (!samePiContext(call.context, reply.context))
@@ -71,6 +84,8 @@ export async function PUT(request: Request) {
 		if (nextStage && nextStage !== call.stage && !allowedTransitions[call.stage]?.includes(nextStage))
 			return Response.json({ error: "工作台回执的阶段变化无效。" }, { status: 409 });
 		pending.delete(key);
+		if (accepted.size >= 256) accepted.delete(accepted.keys().next().value!);
+		accepted.set(key, { hash, expiresAt: now + 10 * 60_000 });
 		call.resolve({ status: reply.status, value: reply.value, nextStage });
 		return new Response(null, { status: 204 });
 	} catch {
