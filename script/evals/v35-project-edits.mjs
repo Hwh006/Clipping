@@ -74,6 +74,8 @@ page.on("request", (req) => {
 			reason: data.value?.detail ?? data.value?.reason,
 			operation: data.value?.operationId,
 			version: data.value?.semanticCard?.number,
+			decisionOrigins: data.value?.field === "decisions"
+				? data.value.rows?.map(row => row.origin?.ref?.version) : undefined,
 		};
 		calls.push(info);
 		writes = writes.then(() =>
@@ -354,7 +356,10 @@ try {
 			}
 			assert.equal(cursor, tick(beforePictures.at(-1).timeline.endSec), "段落结尾应与原保存版一致");
 		};
-		if (oc === "OC-01" && fault === "after-preview") {
+		if (oc === "OC-06" && fault === "undo-order") {
+			const { verifyMixedUndoOrder } = await import("./v35-project-undo-order.mjs");
+			await verifyMixedUndoOrder({ send, current, log });
+		} else if (oc === "OC-01" && fault === "after-preview") {
 			await send("先只看方案。第二段要换成剪鸡的，你会怎么安排？");
 			assert.deepEqual(await current(), before);
 			const reply = await send("好，就照这个方案把第二段换成剪鸡的，保存成新版本。");
@@ -362,6 +367,36 @@ try {
 			assert.equal(actual.number, before.number + 1, reply);
 			unchanged(before, actual);
 			assert.notDeepEqual(actual.segments[1].pictures, before.segments[1].pictures);
+		} else if (oc === "OC-05A" && ["restore-version", "confirm-restore"].includes(fault)) {
+			const v1 = (await versions(seed.taskId)).find(v => v.number === 1);
+			assert.notDeepEqual(v1.segments[0].pictures, before.segments[0].pictures);
+			let restoreReply;
+			if (fault === "confirm-restore") {
+				const startTrack = await liveScene();
+				await send("把整条成片恢复到 V1，包括原稿、字幕和全部画面。请先生成提案，我确认后再执行。");
+				assert.deepEqual(await current(), before);
+				assert.deepEqual(await liveScene(), startTrack);
+				restoreReply = await send("确认执行刚才的整版恢复提案并保存。");
+			} else {
+				restoreReply = await send("把整条成片恢复到 V1，包括所有画面、原稿和字幕，保存新版本。");
+			}
+			const restored = await current();
+			assert.equal(restored.edit, "restore", restoreReply);
+			assert.equal(restored.number, before.number + 1);
+			assert.equal(restored.copy, v1.copy);
+			assert.deepEqual(restored.segments, v1.segments);
+			const undoReply = await send("撤销刚才那次整版恢复，保存结果。");
+			const undone = await current();
+			assert.equal(undone.edit, "undo", undoReply);
+			assert.equal(undone.undoes, restored.operationId);
+			assert.equal(undone.number, restored.number + 1);
+			assert.equal(undone.copy, before.copy);
+			assert.deepEqual(undone.segments, before.segments);
+			const start = calls.length;
+			const explanation = await send("当前版第一段用了哪个原片？请查实际保存的选片理由，并告诉我这条依据来自哪一版。");
+			assert.ok(explanation.includes(before.segments[0].pictures[0].source.sourceName));
+			assert.ok(calls.slice(start).some(call => call.decisionOrigins?.includes(before.number)), explanation);
+			assert.deepEqual(await current(), undone);
 		} else if (oc === "OC-05B" && fault === "independent-subtitle") {
 			const caption = "剪食材更省力";
 			const reply = await send("先把第二段字幕改成「" + caption + "」。另比较 V1 和当前版，如果只有开头换过，就恢复开头。");
