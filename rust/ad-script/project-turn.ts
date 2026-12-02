@@ -33,6 +33,10 @@ export function projectAccess(message: string, previous?: ProjectAccess): Projec
 	return "apply";
 }
 
+function maskProjectQuotes(message: string) {
+	return message.replace(/「[^」]*」|『[^』]*』|“[^”]*”|‘[^’]*’|"[^"\n]*"/gu, text => "~".repeat(text.length));
+}
+
 /** Recover the full sentence containing a verbatim step. A model cannot omit a
  * condition by quoting its consequent, nor detach a sentence from an unfinished guard. */
 export function projectStepInstruction(message: string, quote?: unknown) {
@@ -41,7 +45,7 @@ export function projectStepInstruction(message: string, quote?: unknown) {
 	const rawQuote = quote.trim();
 	const start = message.indexOf(rawQuote);
 	if (start < 0 || start !== message.lastIndexOf(rawQuote)) throw new Error("请逐字引用本轮中可以唯一定位的操作及条件。");
-	const bounds = message.replace(/「[^」]*」|『[^』]*』|“[^”]*”|‘[^’]*’|"[^"\n]*"/gu, text => "~".repeat(text.length));
+	const bounds = maskProjectQuotes(message);
 	const separated = bounds.replace(/[，,](?=\s*(?:另外|另行|此外|然后|接着|再))/gu, "；");
 	const matches = [...separated.matchAll(/[^。；;！？!?\n]+[。；;！？!?\n]*/gu)];
 	const end = start + rawQuote.length;
@@ -67,7 +71,7 @@ export function projectStepInstruction(message: string, quote?: unknown) {
 }
 
 export function hasProjectCondition(text: string) {
-	return /如果|若是|若仅|若只|(?:^|[，,。\s])若|只有|仅当|除非|假如|要是|的话|\b(?:if|unless)\b/iu.test(text);
+	return /如果|若是|若仅|若只|(?:^|[，,。\s])若|只有|仅当|除非|假如|要是|的话|\b(?:if|unless)\b/iu.test(maskProjectQuotes(text));
 }
 
 /** When an exclusive version condition names one segment by position, verify that
@@ -75,7 +79,7 @@ export function hasProjectCondition(text: string) {
 export function namedChangeCondition(instruction: string) {
 	// The conditional comparator already means “only these segments changed”.
 	// Parse the exclusive scope before the action using the ordinary position resolver.
-	const matches = [...instruction.matchAll(/(?:只有|仅当|只|仅|唯[一独])([^，,。；;\n]*?)(?=就|才|则|时[，,]|[，,。；;\n]|$)/gu)];
+	const matches = [...maskProjectQuotes(instruction).matchAll(/(?:只有|仅当|只|仅|唯[一独])([^，,。；;\n]*?)(?=就|才|则|时[，,]|[，,。；;\n]|$)/gu)];
 	const conditions = matches.flatMap(clause => {
 		const description = clause[1];
 		if (/^(?:把|将|做|看|想|读)/u.test(description) || /[与和、或至到]/u.test(description) ||

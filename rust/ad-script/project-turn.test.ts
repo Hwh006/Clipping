@@ -66,6 +66,7 @@ test("independent operations retain their own complete source sentence and condi
 	const first = "先把第二段字幕改成「剪食材更省力」。";
 	const second = "另比较 V1 和当前版，如果只有开头换过，就恢复开头。";
 	const query = first + second;
+	expect(hasProjectCondition("请把第一段字幕改成「如果要试试就今天来」。")).toBe(false);
 	expect(projectStepInstruction(query, "把第二段字幕改成「剪食材更省力」")).toBe(first);
 	expect(hasProjectCondition(projectStepInstruction(query, "恢复开头"))).toBe(true);
 	expect(hasProjectCondition(projectStepInstruction(query.replace("另比较","比较"), "把第二段字幕改成「剪食材更省力」"))).toBe(false);
