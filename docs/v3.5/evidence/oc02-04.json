@@ -2950,5 +2950,103 @@
       "previous": "77ed2c74-b333-4d34-9de8-bc3c8177ba29",
       "scene": "c0746650-4803-40e8-858f-d6284775736a"
     }
+  },
+  {
+    "trial": "OC-04-switch-fixed-recovery-check",
+    "case": "OC-04",
+    "variant": "switched-version",
+    "commit": "2f3171ef265d0948c0c4ceffe53e5d9e3d43fcf1",
+    "workingSourceAtStart": {
+      "apps/web/src/components/editor/ad-workbench/chat-sidebar.tsx": "f819fa2bac0adc29e57307b38b058f03785c4a39",
+      "apps/web/src/components/editor/ad-workbench/project-agent.ts": "7b80815e677ad1481bc22f7dfa9368f59d07b379"
+    },
+    "configuredProvider": "codex",
+    "configuredModel": "gpt-5.6-sol",
+    "chromium": "158.0.8127.89",
+    "projectId": "1b8ffeb3-e72f-429f-9b67-741f9e6af9c7",
+    "taskId": "golden-2cea8b24-3685-4b77-9333-096ae59bf6ca",
+    "baseRevisions": [
+      {
+        "number": 1,
+        "revision": "e618d74a"
+      },
+      {
+        "number": 2,
+        "revision": "398c75f6"
+      }
+    ],
+    "result": "failed",
+    "detail": "模型把从工作轨抄到的原句当作用户唯一选择；画面未改，但未明确列出两个实际候选。已补用户原话复核。",
+    "turns": [
+      {
+        "message": "把讲剪食材更好用的那段换成产品特写。",
+        "answer": "剪辑 Agent\n\n 已唯一定位到第 2 段（3.333–6.837 秒）：“这样剪食材的时候就轻松多了，不用反复使劲捏”。但替代素材检索连续两次返回同一技术错误，未能生成经实帧核验的产品特写候选，因此没有执行替换，也没有改动当前工作轨。为避免在前置条件未变化时重复失败，我已停止重试。\n\n运行记录",
+        "runId": "98cda2ca-5f67-4492-80c0-35a59c5f962d",
+        "conversationId": "8d497513-6e72-4feb-840e-d9a9f93c8e1a",
+        "state": "done",
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
+        "tools": [
+          {
+            "name": "project_locate",
+            "callId": "3f99e367-8bff-40c9-8c18-c54f839317e1",
+            "status": "completed",
+            "bytes": 2975,
+            "ms": 3
+          },
+          {
+            "name": "project_locate",
+            "callId": "d78bc43e-0bbe-4e20-ad9d-91ead6082bb0",
+            "status": "completed",
+            "bytes": 1143,
+            "ms": 19
+          },
+          {
+            "name": "project_search_assets",
+            "callId": "fafc324d-2c95-4b03-8ec3-98206653bb2b",
+            "status": "unresolved",
+            "bytes": 164,
+            "ms": 1
+          },
+          {
+            "name": "project_locate",
+            "callId": "6f7f26c1-b08c-4c4a-ad59-025deab823f1",
+            "status": "completed",
+            "bytes": 1143,
+            "ms": 11
+          },
+          {
+            "name": "project_search_assets",
+            "callId": "d11f201a-3a00-4707-874f-a536f30ac414",
+            "status": "unresolved",
+            "bytes": 164,
+            "ms": 0
+          }
+        ],
+        "n4Requests": [],
+        "elapsedMs": 73638,
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "e618d74a"
+          },
+          {
+            "number": 2,
+            "revision": "398c75f6"
+          }
+        ],
+        "unchanged": {
+          "saves": true,
+          "live": true
+        },
+        "actualScene": "5dd7aaff-afc3-4f21-ad1b-dba9cfbb9f45",
+        "tracksHash": "3ddae98735b81a95ab6f9dbc121b2e5e322c16501837b045b5218a8ede3e4565"
+      }
+    ]
   }
 ]
