@@ -226,10 +226,6 @@ async function state() {
 }
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 try {
-	await page.goto(original + "/editor/" + projectId, {
-		waitUntil: "domcontentloaded",
-	});
-	await field.waitFor();
 	const previous = process.env.OPENCUT_CONTINUE_CASE
 		? (await readFile(process.env.OPENCUT_CONTINUE_CASE, "utf8"))
 				.trim()
@@ -237,6 +233,10 @@ try {
 				.map((line) => JSON.parse(line))
 		: [];
 	const baseline = previous.find((r) => r.event === "baseline");
+	const url = new URL("/editor/" + projectId, original);
+	if (baseline) url.searchParams.set("conversation", baseline.seed.chatId);
+	await page.goto(url.href, {waitUntil: "domcontentloaded"});
+	await field.waitFor();
 	const seed =
 		baseline?.seed ??
 		(await seedProjectCase(page, {
@@ -245,13 +245,12 @@ try {
 			dbPath,
 			variant: "production",
 		}));
-	await page.evaluate(
-		({ chatId, projectId }) =>
-			localStorage.setItem("opencut-ad-chat:" + projectId + ":active", chatId),
-		seed,
-	);
-	await page.reload({ waitUntil: "domcontentloaded" });
-	await field.waitFor();
+	if (!baseline) {
+		await page.evaluate(({ chatId, projectId }) =>
+			localStorage.setItem("opencut-ad-chat:" + projectId + ":active", chatId), seed);
+		await page.reload({ waitUntil: "domcontentloaded" });
+		await field.waitFor();
+	}
 	const before = baseline ?? (await state());
 	await log({
 		event: "baseline",
@@ -379,8 +378,10 @@ try {
 		const dependencies = current.rows.filter((m) => m.q?.task?.deferredRead);
 		assert.equal(dependencies.length, 1);
 		const id = dependencies[0].id;
-		await page.reload({ waitUntil: "domcontentloaded" });
-		await field.waitFor();
+		if (!recorded) {
+			await page.reload({ waitUntil: "domcontentloaded" });
+			await field.waitFor();
+		}
 		let lastState;
 		// The production and the dependent chat each have a separate model budget.
 		const deadline = Date.now() + piProductionTimeoutMs + 8 * 60_000;
