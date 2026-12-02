@@ -377,6 +377,10 @@ export function ChatSidebar(props: ChatSidebarProps) {
 	return <ProjectChat key={props.projectId} {...props} />;
 }
 
+function isProjectProduction(task: IntentDispatchTask) {
+	return Boolean(task.handoffKey && task.intent === "script_generate" && !task.continuation);
+}
+
 function QueueRecovery({
 	sourceId,
 	projectId,
@@ -572,7 +576,7 @@ function ProjectChat({
 	useEffect(() => {
 		if (!loaded || !current || (current.projectId && !projects.length)) return;
 		const parents = new Set(current.messages.flatMap(({ queryTask:q }) => q && (!q.receipt || (q.receipt.state === "waiting" && !q.issued && !q.openProject && !q.task.projectChoices) ||
-			(q.receipt.state === "running" && (q.task.intent === "project_create" || q.task.deferredRead))) ? [q.parentId] : []));
+			(q.receipt.state === "running" && (q.task.intent === "project_create" || q.task.deferredRead || isProjectProduction(q.task)))) ? [q.parentId] : []));
 		for (const parentId of parents) {
 			const fingerprint = JSON.stringify([parentId, current.messages.flatMap(m => m.queryTask?.parentId === parentId
 				? [[m.queryTask.task.query_task_id, m.queryTask.receipt?.state, m.queryTask.receipt?.result]] : [])]);
@@ -581,10 +585,8 @@ function ProjectChat({
 			const controller = new AbortController();
 			controllers.current.set(parentId, {controller, sourceId:parentId, chatId:current.id});
 			// Another tab can still be registering dependent steps in the originating conversation.
-			void navigator.locks.query().then(({ held }) => {
-				if (!held?.some(lock => lock.name === "ad-project-agent-turn:" + parentId))
-					return dispatchQueryTasks(current, parentId, controller.signal, undefined, true);
-			}).catch(e => { if (alive.current) setError(String(e)); }).finally(() => finishRun(parentId));
+			void navigator.locks.request("ad-project-agent-turn:" + parentId, {mode:"shared", signal:controller.signal},
+				() => dispatchQueryTasks(current, parentId, controller.signal, undefined, true)).catch(e => { if (alive.current) setError(String(e)); }).finally(() => finishRun(parentId));
 		}
 	}, [loaded, current, projects]);
 
@@ -760,7 +762,7 @@ function ProjectChat({
 	}
 
 	async function dispatchQueryTasks(chat: Chat, parentId: string, signal: AbortSignal, resumeId?: string, reconnect = false) {
-		await navigator.locks.request("ad-query-dispatch:" + parentId, reconnect ? {ifAvailable:true} : {signal}, async lock => {
+		await navigator.locks.request("ad-query-dispatch:" + parentId, {signal}, async lock => {
 			if (!lock || signal.aborted) return;
 			let saved = (await projectChats(chat.projectId)).find(({ id }) => id === chat.id) ?? chat;
 			const parent = saved.messages.find(({ id }) => id === parentId);
@@ -787,8 +789,19 @@ function ProjectChat({
 					queryTask?.parentId === parentId && queryTask.task.query_task_id === taskId);
 				if (!row?.queryTask) return;
 				const { task, receipt } = row.queryTask;
-				const reconcileCreate = reconnect && receipt?.state === "running" && (task.intent === "project_create" || task.deferredRead);
-				if (receipt && !reconcileCreate && row.id !== resumeId && (receipt.state !== "waiting" || row.queryTask.issued || row.queryTask.openProject)) return;
+				const resumeDispatch = reconnect && receipt?.state === "running";
+				const replaySourceId = resumeDispatch && isProjectProduction(task) ? row.sourceMessageId : undefined;
+				if (replaySourceId) {
+					// Once the workbench owns a checkpoint, its normal resume path handles the operation.
+					const checkpoints = await Promise.all([
+						readSemanticRun({projectId: row.projectId, operationId: replaySourceId}),
+						readDraftCheckpoint(replaySourceId), loadProjectQueue(replaySourceId),
+						editorTurnOperation({projectId: row.projectId, messageId: replaySourceId}), pausedAt(replaySourceId),
+					]);
+					if (checkpoints.some(Boolean)) return;
+				}
+				const reconcileRunning = resumeDispatch && (task.intent === "project_create" || task.deferredRead || replaySourceId);
+				if (receipt && !reconcileRunning && row.id !== resumeId && (receipt.state !== "waiting" || row.queryTask.issued || row.queryTask.openProject)) return;
 				const receipts = Object.fromEntries(snapshot.messages.filter(({ queryTask }) => queryTask?.parentId === parentId)
 					.map(({ queryTask }) => [queryTask!.task.query_task_id, queryTask!.receipt]));
 				const guards = plan.relations.filter((relation): relation is Extract<IntentRelation, { type: "conditional" }> =>
