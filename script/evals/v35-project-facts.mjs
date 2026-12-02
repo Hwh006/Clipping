@@ -1,5 +1,5 @@
 // Run against a disposable workbench profile containing the specified saved test cut.
-// All conversations are sent through the visible composer; no model or tool traffic is intercepted.
+// All questions go through the composer. The optional recovery probe delays acknowledgement of a real receipt.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { openFixtureWorkbench } from "./v35-fixture-browser.mjs";
@@ -35,10 +35,11 @@ assert.ok(
 			"paraphrase",
 			"compound-query",
 		],
-		"OC-04": ["base", "middle", "switched-version"],
+		"OC-04": ["base", "middle", "switched-version", "interrupted-view"],
 	}[testCase].includes(variant),
 );
 if (variant === "middle") script[1] = "中间那段";
+if (variant === "interrupted-view") script.length = 1;
 if (variant === "paraphrase") {
 	script[0] = "哪一句提到这把剪刀握紧后，放手就会自己弹开？";
 	script[1] = "那处画面来自哪个文件，选它的记录怎么说？";
@@ -372,6 +373,35 @@ try {
 			revision: v.revision,
 		})),
 	});
+	let reopenedQuestion, recoveryError;
+	if (variant === "interrupted-view") {
+		assert.equal(testCase, "OC-04");
+		await page.route("**/api/ad-runtime/pi", async (route) => {
+			const request = route.request();
+			if (request.method() !== "PUT") return route.continue();
+			const receipt = request.postDataJSON();
+			if (reopenedQuestion || recoveryError || receipt.status !== "waiting" || !receipt.value?.question || !receipt.value?.candidates?.length)
+				return route.continue();
+			const view = await context.newPage();
+			try {
+				await view.goto(page.url(), {waitUntil: "domcontentloaded"});
+				const row = view.locator(`[data-role="assistant"][data-run-id="${receipt.context.runId}"]`);
+				await row.waitFor({ timeout: 45_000 });
+				const restored = await row.innerText();
+				await log({case: testCase, phase: "reopened-observation", runId: receipt.context.runId,
+					state: await row.getAttribute("data-state"), rendered: restored});
+				assert.equal(await row.getAttribute("data-state"), "running");
+				assert.ok(restored.includes(receipt.value.question));
+				reopenedQuestion = {runId: receipt.context.runId, question: receipt.value.question, rendered: restored};
+				await log({case: testCase, phase: "reopened-pending", ...reopenedQuestion});
+			} catch (err) {
+				recoveryError = err;
+			} finally {
+				await view.close();
+				await route.continue();
+			}
+		});
+	}
 	const field = page.getByLabel("给剪辑 Agent 发消息");
 	for (const [index, message] of script.entries()) {
 		if (index === 0 && process.env.OPENCUT_FACTS_RESUME_SECOND === "1")
@@ -580,6 +610,9 @@ try {
 			);
 		}
 	}
+	if (recoveryError) throw recoveryError;
+	if (variant === "interrupted-view") assert.ok(reopenedQuestion, "须在新打开工作台中看到已持久化的待答问题");
+
 } finally {
 	await close();
 }

@@ -2461,7 +2461,7 @@ function ProjectChat({
 											</small>
 										)}
 										{m.state === "running" || rowWorking ? (
-											<p className="ad-chat-run">
+											<p className={!rowWorking && m.projectTurn && !needsTarget ? "ad-chat-text" : "ad-chat-run"}>
 												{runningId !== undefined ? (
 													<>
 														<LoaderCircle className="animate-spin" size={13} />
