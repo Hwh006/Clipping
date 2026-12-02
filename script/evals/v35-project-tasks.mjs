@@ -1,5 +1,7 @@
 // Real model and tool traffic. Seed only the Page's starting project and pending-task fixtures.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { appendFile, readFile } from "node:fs/promises";
 import { openFixtureWorkbench } from "./v35-fixture-browser.mjs";
 import { seedProjectCase } from "./v35-project-fixture.mjs";
@@ -50,6 +52,7 @@ const log = (value) =>
 	appendFile(evidence, JSON.stringify({ at: Date.now(), ...value }) + "\n");
 const field = page.getByLabel("给剪辑 Agent 发消息");
 const selections = [];
+const selectionRequests = [];
 page.on("pageerror", error => void log({event: "workbench-error", detail: String(error), stack:error.stack}));
 page.context().on("request", (r) => {
 	if (
@@ -58,6 +61,8 @@ page.context().on("request", (r) => {
 	)
 		return;
 	const d = r.postDataJSON();
+	if (new URL(r.url()).pathname === "/api/ad-runtime/pi/segment")
+		selectionRequests.push({taskId: d.input?.taskId, segmentId: d.input?.segment?.id});
 	void log({
 		event: "request",
 		path: new URL(r.url()).pathname,
@@ -509,6 +514,12 @@ try {
 
 async function runPausedCase(seed, previous) {
 	// Prepare two distinct tasks in the disposable browser. Only the first has a two-segment working cut.
+	// The saved-version scenarios can contain deliberate editorial timing. A partially generated
+	// production must use the native writer's caption and picture placements before it can resume.
+	await page.exposeFunction("assembleFixturePrefix", input => JSON.parse(execFileSync("bun", ["-e", `
+		import { assembleSemanticTimeline } from './rust/ad-script/semantic-timeline';
+		process.stdout.write(JSON.stringify(assembleSemanticTimeline(await Bun.stdin.json())));
+	`], { cwd: fileURLToPath(new URL("../../", import.meta.url)), input: JSON.stringify(input), encoding: "utf8" })));
 	const carried = previous.find((e) => e.event === "two-pending");
 	const fixture =
 		carried?.fixture ??
@@ -669,25 +680,33 @@ async function runPausedCase(seed, previous) {
 						const scene = structuredClone(saved.snapshot.scene);
 						scene.id = sceneId;
 						scene.name = label;
-						const prefix = saved.arrangement.segments
-							.slice(0, start)
-							.map((s, i) => ({
-								...s,
-								...prepared.segments[i],
-								selection: picks[i],
-							}));
-						const ids = new Set(
-							saved.segmentElements
-								.slice(0, start)
-								.flatMap((s) =>
-									[...s.pictures, ...s.subtitles].map((e) => e.elementId),
-								),
-						);
-						scene.tracks.main.elements = scene.tracks.main.elements.filter(
-							(e) => ids.has(e.id),
-						);
-						for (const tr of scene.tracks.overlay)
-							tr.elements = tr.elements.filter((e) => ids.has(e.id));
+						const prefix = start ? (await window.assembleFixturePrefix({
+							projectId: seed.projectId, taskId, copy: prepared.copy, revision: prepared.copy.revision,
+							segments: prepared.segments.slice(0, start), sourceSegments: prepared.segments, selections: picks,
+							captions: saved.arrangement.segments.slice(0, start).map(row => ({
+								segmentId: row.id, ranges: row.subtitles.map(card => card.range),
+							})),
+						})).segments : [];
+						const placements = new Map();
+						for (const row of prefix) {
+							const elements = saved.segmentElements.find(e => e.segmentId === row.id);
+							for (const item of row.pictures) {
+								const native = elements.pictures.find(p => p.pictureId === item.pictureId);
+								placements.set(native.elementId, item.timeline);
+							}
+							for (const card of row.subtitles) {
+								const native = elements.subtitles.find(s => s.range.start === card.range.start && s.range.end === card.range.end);
+								placements.set(native.elementId, card.timeline);
+							}
+						}
+						for (const tr of [scene.tracks.main, ...scene.tracks.overlay]) {
+							tr.elements = tr.elements.filter(e => placements.has(e.id));
+							for (const element of tr.elements) {
+								const timeline = placements.get(element.id);
+								element.startTime = Math.round(timeline.startSec * 120000);
+								element.duration = Math.round(timeline.endSec * 120000) - element.startTime;
+							}
+						}
 						const bytes = JSON.stringify(scene.tracks, (k, v) =>
 							[
 								"buffer",
@@ -973,6 +992,9 @@ async function runPausedCase(seed, previous) {
 		) {
 			const continuations = same.turns.filter((t) => t.action === "resume");
 			assert.equal(continuations.length, 1, "同一断点只能有一个有效接续");
+			const requestsForGap = selectionRequests.filter(r => r.taskId === fixture.t1.taskId && r.segmentId === "seg-3");
+			assert.equal(requestsForGap.length, 1, "同一个恢复检查点只应发起一次查证");
+			assert.deepEqual(same.writes.slice(0, 2), checkpoints.writes, "已写入前缀的操作及修订必须保持一致");
 			assert.ok(
 				!selections.some(
 					(s) =>
@@ -989,6 +1011,7 @@ async function runPausedCase(seed, previous) {
 				answer: reply,
 				resumeAnswers: resume.filter(event => event.type === "done").map(event => event.text),
 				priorWrites: checkpoints.writes,
+				requestsForGap: requestsForGap.length,
 				independentUnchanged: true,
 				evidence: accepted,
 				actual: same,
@@ -999,6 +1022,10 @@ async function runPausedCase(seed, previous) {
 			);
 			return;
 		}
+		const paused = after.rows.find(row => row.q?.task.continuation?.taskId === fixture.t1.taskId &&
+			row.q.receipt?.state === "waiting");
+		if (paused && same.wait && !same.writes.some(w => w.segmentId === "seg-3"))
+			throw Error("T1 恢复后仍在等待：" + same.wait.detail);
 		await sleep(2000);
 	}
 	throw Error("T1 的第三段尚未出现可核对的续跑回执");
