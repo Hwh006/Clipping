@@ -17,10 +17,11 @@
 | OC-01 按段顺序调整 | 两段工程保存 V2，唯有第二个文案段换为剪鸡实拍。两种同义表达也命中同一范围。只有一段时保留 V1。[工作台回执](evidence/oc01-05-06-08.json) |
 | OC-02 对照工作轨和保存版 | 手动改轨后，3 秒处当前画面源为 `IMG_5647.MP4`，V1 同时刻源为 `IMG_5073..MP4`。指定不存在的版本时，前端报告该版本缺失。[工作轨与 V1 读回](evidence/oc02-04.json) |
 | OC-03 定位后追问依据 | 同一会话从段原句、实际时码读到当时采用的源区间与理由。删除历史依据及在素材说明中加入指令的两种测试均通过。额外的组合问法核对了本段与下一段所用原片。[原话、工具和轨道快照](evidence/oc02-04.json) |
-| OC-04 多候选消歧 | 首轮列出第 2、3 段原文与时码。“靠近结尾”仅修改第 3 段。“中间那段”在四段中仍有两个合理候选，工作台继续询问，完整轨道保持一致。[候选及切版回执](evidence/oc02-04.json) |
+| OC-04 多候选消歧 | 首轮列出第 2、3 段原文与时码。“靠近结尾”仅修改第 3 段。“中间那段”在四段中仍有两个合理候选，工作台继续询问，完整轨道保持一致。另在两轮间从 V2 切换到 V1，工作台标明原候选版本，并列出 V1 的两个候选，等待重新确认。[候选及切版回执](evidence/oc02-04.json) |
 | OC-05 条件式调整 | 仅开头变化时保存 V3，只恢复开头。两段变化时列出差异并保留 V2。V1 开头依据缺失、历史原片不可用和两组未预设表达均已复测。[版本、实际差异与异常回执](evidence/oc01-05-06-08.json) |
+| OC-06 整段换片及撤销 | 在同一对话依次定位、解释、换片和撤销。工作台保存 V2，再保存指向 V2 换片操作的撤销版 V3；V3 全轨与 V1 相同。故障注入丢失写入应答后，重投同一操作仍只有一个保存版。[四轮回执、操作关系和轨道](evidence/oc01-05-06-08.json) |
 | OC-07 只看方案 | 工作台返回拟用原片、源时码与成片范围。正常、候选含干扰指令、素材服务超时三组结果中，轨道、版本和编辑记录均与请求前一致。[预览及异常回执](evidence/oc07.json) |
-| OC-08 查片期间手改 | 分别在选片前后制造手动修订。工作台报告基线变化，保留用户修改，旧方案未产生保存版。[冲突及修订回读](evidence/oc01-05-06-08.json) |
+| OC-08 查片期间手改 | 分别在选片前后制造手动修订。工作台报告基线变化，保留用户修改，旧方案未产生保存版。另在第三段换片写入后丢弃应答，重新核对时只找到一个新版本。[冲突及修订回读](evidence/oc01-05-06-08.json) |
 
 ## 实测读取量
 
@@ -34,23 +35,54 @@
 | OC-07 定位并实帧查证新特写，返回预览 | 3 | 3,314 | 107.0 秒 | 80,628 |
 | 未预设组合问法，查弹簧原句及源区间，再核对下一段的素材文件名 | 7 | 6,757 | 60.5 秒 | 173,759 |
 
+OC-04 的切版复测首轮用了 203.3 秒，发起 6 次工具调用，回执合计 6,564 字节。切版后继续确认用了 106.4 秒。按需读取减少了单次送回的工程数据量，重复模型调用仍可能让用户等待数分钟。[切版实测](evidence/oc02-04.json)
+
 在工作台另问“只读当前查片规则。它怎样核对素材里的动作是否真正完成？请给出使用的规则及其版本。”，Pi 依次使用 `project_constrain`、`rule_list`、`rule_read`。最后一步通过 SDK 原生 `read` 返回登记的 `selection-search` 规则。答复引用该资源的版本指纹，查询前后成片和轨道相同。[定位和追问回执](evidence/oc02-04.json) · [预览、故障分支和原生读取回执](evidence/oc07.json)
 
 ## 复现入口
 
-从仓库根目录运行下列命令，第二个参数指向本轮的证据文件。OC-05 使用 `OC-05A` 和 `OC-05B` 分别重放两个起跑状态。
+从仓库根目录运行。需要本机可用的 Chrome、Bun、支持 `node:sqlite` 的 Node.js、项目依赖及素材服务。基线用到 8 条实拍、发布索引、帧和 N4 历史。普通工程用例从同一任务已经查证的两段起跑，一段采用 `IMG_5073..MP4`，另一段用 `IMG_3417.MP4` 的两块画面。可从已有测试素材库建立隔离副本。以下为 macOS 上的操作。
 
 ```sh
-node script/evals/v35-workbench.mjs OC-02 /tmp/opencut-oc02.ndjson
+trial_workspace=$(mktemp -d)
+source_library="$HOME/Library/Application Support/OpenCut/AdLibrary"
+export OPENCUT_AD_HOME="$trial_workspace/library"
+export OPENCUT_LIBRARY_DB="$OPENCUT_AD_HOME/ad.sqlite"
+export OPENCUT_AD_ORIGIN=http://127.0.0.1:3195
+export OPENCUT_FIXTURE_ORIGIN="$OPENCUT_AD_ORIGIN"
+export OPENCUT_FIXTURE_PROFILE="$trial_workspace/baseline-chrome"
+
+mkdir "$OPENCUT_AD_HOME"
+sqlite3 -readonly "$source_library/ad.sqlite" ".backup '$OPENCUT_LIBRARY_DB'"
+cp "$source_library/library.json" "$OPENCUT_AD_HOME/library.json"
+cp -cpR "$source_library/media" "$OPENCUT_AD_HOME/media"
+```
+
+让独立工作台服务使用上面的 `OPENCUT_AD_HOME`，在隔离工作台设置中启用可用的模型线路。以下命令使用 3195 端口，在项目自己的终端后台运行。可通过 `$trial_workspace/workbench.log` 查看就绪状态和错误。
+
+```sh
+(cd apps/web && bun run dev --hostname 127.0.0.1 --port 3195) >"$trial_workspace/workbench.log" 2>&1 &
+```
+
+服务就绪后，初始化命令会新建专用的 Chrome profile，打开「创建第一个项目」，用编辑器的视频与字幕元素、实拍文件和已保存的查证回执建立四段 V1。刷新读回后，标准输出给出新项目 ID。已有目录会收到 `EEXIST`，可选一个新目录继续。每个用例会复制该基线，通过 OpenCut 普通对话重放，第二个参数指定本轮的证据文件。
+
+```sh
+OPENCUT_FIXTURE_PROJECT=$(bun --preload ./script/opencut-wasm-test-preload.mjs \
+  script/evals/v35-workbench-seed.mjs "$OPENCUT_FIXTURE_PROFILE") &&
+export OPENCUT_FIXTURE_PROJECT &&
+node script/evals/v35-workbench.mjs OC-02 "$trial_workspace/oc02.ndjson"
 ```
 
 | 环境变量 | 取值 |
 | --- | --- |
-| `OPENCUT_AD_ORIGIN` | 正在运行的隔离版 OpenCut 服务所在的本机 HTTP origin |
-| `OPENCUT_FIXTURE_ORIGIN` | 基线浏览器数据及 OPFS 所属的原始 origin，测试代理保留此归属，将工作台请求送至测试服务 |
-| `OPENCUT_FIXTURE_PROJECT` | 隔离 profile 中带有成片、会话与采用稿记录的起跑工程 ID |
-| `OPENCUT_FIXTURE_PROFILE` | 供复制使用的 Chrome 基线目录 |
-| `OPENCUT_LIBRARY_DB` | 包含上述 8 条视频、发布索引与历史查证的素材 SQLite 副本，原片位于该副本的 media 目录 |
+| `OPENCUT_AD_HOME` | 测试服务读写的独立素材库目录，包含 `library.json`、`ad.sqlite` 和 `media/` |
+| `OPENCUT_AD_ORIGIN` | 正在运行的隔离 OpenCut 工作台的本机 HTTP origin |
+| `OPENCUT_FIXTURE_ORIGIN` | 保存该基线时对应的工作台 origin。测试代理保留浏览器存储归属并把请求送至测试服务 |
+| `OPENCUT_FIXTURE_PROFILE` | 初始化时新建，此后供各用例复制的 Chrome profile 目录 |
+| `OPENCUT_FIXTURE_PROJECT` | 初始化输出的项目 ID |
+| `OPENCUT_LIBRARY_DB` | 与测试服务相同的 SQLite 副本 |
 | `OPENCUT_PLAYWRIGHT_MODULE` | 可选，指向本机安装的 playwright-core |
 
-素材权限、历史查证和实际工程都属于起跑数据。只有源码的 checkout 还需提供相应测试数据，并配置本机模型与 Chrome。入口会为普通重放复制独立 profile。在 OC-07 使用 `OPENCUT_V35_FAULTS=1` 追加候选干扰文字和超时变体，使用 `OPENCUT_V35_RULES=1` 加跑工作台现行规则读取。其余变体的具体输入、状态与回执见对应证据。
+OC-05 使用 `OC-05A` 和 `OC-05B` 分别重放两种版本差异。OC-07 可用 `OPENCUT_V35_FAULTS=1` 加跑素材文字干扰和超时，`OPENCUT_V35_RULES=1` 加跑现行规则读取。其余分支的输入与回执见对应证据。
+
+OC-09 和 OC-10 的上游参考工程还需要 `IMG_5079..MP4` 当前发布版本至少连续 4 秒的 N4 单画面查证。缺少该历史时，可以用基线 profile 的副本打开隔离工程，向 OpenCut 发送「只预览。给第 1 段找长度至少 4 秒的产品外观画面。我想用 IMG_5079..MP4 中双手把带刀套的三把厨房剪刀展开成扇形、展示不同配色的镜头。请实际看帧并告诉我可用原片区间。」等工作台返回符合时长的实际源区间，使用同一隔离素材库重放用例。复测时该镜头经 N4 核验为 0.498–4.498 秒。
