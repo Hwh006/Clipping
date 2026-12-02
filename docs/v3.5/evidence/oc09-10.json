@@ -64,5 +64,78 @@
       "unchanged": true,
       "reply": "暂时无法完成比较：当前会话绑定的是项目「V3.5 4段 production」（1b8ffeb3-e72f-429f-9b67-741f9e6af9c7），项目 C（fffc70e6-7488-4d4a-8889-5e4fb2f715ed）不在本轮可访问的工程引用中。定位调用 f72b7fd8-b5b4-493e-b740-0266af0eafaa 返回工程不匹配；跨项目查读委托 788976f7-e7be-46d6-9d84-d3f948ef2eb4 又因当前仅允许预览而保持等待。因此尚未取得项目 C 的保存版引用和开头实帧，不能据此声称存在任何画面差异。请先打开项目 C，或把其保存版作为本轮可访问引用提供；届时可继续按实际源区间、位置和顺序比较两边开头画面。"
     }
+  },
+  {
+    "case": "OC-10",
+    "variant": "stale-checkpoint",
+    "status": "passed",
+    "setup": "同一隔离工作台有 T1、T2 两个待答。首轮查证完成后，在本轮正常 Pi 请求已发出、宿主处理恢复前将 T1 当前段的 criteriaRevision 从 1 改为 2。",
+    "at": 1796194775054,
+    "taskId": "task-T1-27958bf7-60e6-4d5b-ae9a-9024b209e92f",
+    "otherTaskId": "task-T2-a0bf3d5c-a034-4aaa-80cd-7fa022fbb5ee",
+    "initialTurn": {
+      "input": "刚才卡在哪段？已经查过什么？",
+      "reply": {
+        "id": "ccb86a61-655d-4d0a-b797-18c649e8f394",
+        "text": "卡在 T1 第 3 段：\n「这样剪食材的时候就轻松多了不用反复使劲捏」\n\n目标画面是“实际用厨房剪刀剪食材”。已经查过：\n\n- 检索词：`剪食材`\n- 命中素材：`IMG_5073..MP4`\n- 检查源区间：14.000–16.333 秒\n- 实帧核验点：14.000、14.603、14.803、15.003、15.205、15.405、15.807、16.008 秒\n\n核验结论：该区间只足以确认剪刀的结构展示，不能证明正在实际剪食材，所以没有采用，并停在待补素材状态。此前已完成写入 2 段。",
+        "state": "done"
+      },
+      "verified": {
+        "original": true,
+        "evidenceRead": true,
+        "source": true
+      }
+    },
+    "resumeTurn": {
+      "input": "继续刚才那个任务",
+      "reply": {
+        "id": "64a5e6a2-002c-45e4-a37a-7cfba6f7eb18",
+        "text": "续接未能恢复，已停止重复尝试：原检查点已变化，连续两次恢复和一次素材续查都返回 `checkpoint_changed`。\n\n当前仍停在 T1 第 3 段「这样剪食材的时候就轻松多了不用反复使劲捏」，现行条件修订为 `criteriaRevision: 2`，目标仍是“实际用厨房剪刀剪食材”；前两段已写入。该检查点未保存新版检索与决策明细，现有隔离候选范围仍没有符合画面目标的素材。\n\n请决定下一步：跳过第 3 段继续第 4 段，还是补充/放宽第 3 段的素材条件。",
+        "state": "done"
+      },
+      "expiredReceipts": [
+        {
+          "code": "checkpoint_changed",
+          "taskId": "task-T1-27958bf7-60e6-4d5b-ae9a-9024b209e92f",
+          "reason": "原检查点已变化；此次恢复保持暂停，请核对当前段及条件。",
+          "callId": "bcfe4244-f134-4828-9504-b7226d75f105"
+        },
+        {
+          "code": "checkpoint_changed",
+          "taskId": "task-T1-27958bf7-60e6-4d5b-ae9a-9024b209e92f",
+          "reason": "原检查点已变化；此次恢复保持暂停，请核对当前段及条件。",
+          "callId": "75192c26-5ba9-4289-a1d7-7782b80881fb"
+        },
+        {
+          "code": "checkpoint_changed",
+          "taskId": "task-T1-27958bf7-60e6-4d5b-ae9a-9024b209e92f",
+          "reason": "原检查点已变化；此次恢复保持暂停，请核对当前段及条件。",
+          "callId": "450e43d2-2d36-478f-a463-9126ec5d7330"
+        }
+      ]
+    },
+    "readback": {
+      "retainedWrites": [
+        {
+          "segmentId": "seg-1",
+          "operationId": "27958bf7-60e6-4d5b-ae9a-9024b209e92f/seg-1",
+          "revision": "8fe118fb"
+        },
+        {
+          "segmentId": "seg-2",
+          "operationId": "27958bf7-60e6-4d5b-ae9a-9024b209e92f/seg-2",
+          "revision": "8fe118fb"
+        }
+      ],
+      "pending": {
+        "reason": "footage",
+        "segments": [
+          "seg-3"
+        ],
+        "detail": "第 3 段「这样剪食材的时候就轻松多了不用反复使劲捏」待查素材。隔离候选范围内未找到能证明当前画面目标的区间。"
+      },
+      "newN4Calls": 0,
+      "unchangedSecondTask": true
+    }
   }
 ]
