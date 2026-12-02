@@ -822,6 +822,95 @@
         "observedAt": "2026-12-02T20:04:56.261+08:00",
         "taskId": "semantic-a0d98a7c-859e-41d4-8373-f4d8168ef4d2:88c9ac54-f0d3-4756-bb35-566d81a38916",
         "segmentId": "seg-2"
+      },
+      "outcome": "passed",
+      "n4": [
+        {
+          "segmentId": "seg-2",
+          "coverage": [
+            {
+              "targetId": "seg-2:target:1",
+              "status": "covered",
+              "pictureIds": [
+                "picture-1"
+              ]
+            }
+          ],
+          "searches": [
+            "e37ff431-7a62-4b62-8b64-f32884e06ccd"
+          ]
+        },
+        {
+          "segmentId": "seg-3",
+          "coverage": [
+            {
+              "targetId": "seg-3:target:1",
+              "status": "covered",
+              "pictureIds": [
+                "picture-1"
+              ]
+            }
+          ],
+          "searches": [
+            "c28db590-b870-4c81-b17a-2ce5e0efc1a8"
+          ]
+        }
+      ],
+      "original": {
+        "p": "335bcc91-104b-4c97-a577-51b7073b9aa8",
+        "t": "golden-8a4ac30d-8a17-4507-99dc-06ce208d666d",
+        "number": 1,
+        "sceneId": "30bada10-f49b-4416-8ba4-81557bb36faa",
+        "op": "golden-save-8a4ac30d-8a17-4507-99dc-06ce208d666d",
+        "revision": "0e1df715",
+        "duration": 12.333333,
+        "text": "我觉得所有厨房剪刀都应该和瑞士力康好好学一学\n它在开合结构上做了弹簧助力的\n这样剪食材的时候就轻松多了不用反复使劲捏\n处理鸡肉、鱼蟹这些食材也更顺手",
+        "opening": [
+          "IMG_5079..MP4"
+        ]
+      },
+      "newDelivery": {
+        "p": "ef2bb9ed-d835-4291-a825-7652a8999802",
+        "t": "semantic-a0d98a7c-859e-41d4-8373-f4d8168ef4d2:88c9ac54-f0d3-4756-bb35-566d81a38916",
+        "number": 1,
+        "sceneId": "5c4209fb-9d7c-4e88-9e2a-9f4ca4b1d195",
+        "op": "a0d98a7c-859e-41d4-8373-f4d8168ef4d2",
+        "revision": "1a301dd3",
+        "duration": 14.999999999999998,
+        "text": "我觉得所有厨房剪刀都应该和瑞士力康好好学一学\n它在开合结构上做了弹簧助力的\n这样剪食材的时候就轻松多了不用反复使劲捏\n处理鸡肉、鱼蟹这些食材也更顺手",
+        "opening": [
+          "IMG_5073..MP4"
+        ]
+      },
+      "durationTicksAt120k": 1800000,
+      "actualOpeningReads": [
+        {
+          "projectId": "335bcc91-104b-4c97-a577-51b7073b9aa8",
+          "taskId": "golden-8a4ac30d-8a17-4507-99dc-06ce208d666d",
+          "version": 1,
+          "sceneId": "30bada10-f49b-4416-8ba4-81557bb36faa",
+          "revision": "0e1df715",
+          "segmentId": "seg-1"
+        },
+        {
+          "projectId": "ef2bb9ed-d835-4291-a825-7652a8999802",
+          "taskId": "semantic-a0d98a7c-859e-41d4-8373-f4d8168ef4d2:88c9ac54-f0d3-4756-bb35-566d81a38916",
+          "version": 1,
+          "sceneId": "5c4209fb-9d7c-4e88-9e2a-9f4ca4b1d195",
+          "revision": "1a301dd3",
+          "segmentId": "seg-1"
+        }
+      ],
+      "answer": "短版已经保存。两个保存版本的开头画面分别是：\n\n- 原版 V1：双手把三把带刀套的厨房剪刀举入画面，在中央展开成扇形并扶稳，可看到不同手柄和刀套配色。\n- 15 秒短版 V1：单把剪刀张开陈列，人物翻转拆下的白色刀套，并用手指展示刀套背面的两个黑色圆形部件和中间小孔。\n\n两版开头使用了不同素材：原版来自 `IMG_5079..MP4`，短版来自 `IMG_5073..MP4`。",
+      "comparisonReadbackAt": "2026-12-02T20:11:05.883+08:00",
+      "afterReload": {
+        "comparisonTasks": 1,
+        "unchangedComparisonReceipts": true,
+        "newTaskSavedVersions": 1,
+        "originalTracksBeforeAndAfter": {
+          "versionTracks": "58c6284eeae4b12990ac0474dbdffc8524a0642b39ce6483e7fae4af5b7149a7",
+          "projectTracks": "58c6284eeae4b12990ac0474dbdffc8524a0642b39ce6483e7fae4af5b7149a7"
+        }
       }
     }
   }
