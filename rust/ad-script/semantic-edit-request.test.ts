@@ -17,6 +17,31 @@ test("整版快照校验保留局部动作范围，条件中的段号不限定�
 	expect(versionRestoreConflict("沿用上一个版本的整条成片", 1, 3)).toBeTruthy();
 });
 
+test("整版读取、禁止写入及保留局部内容的原话不能授权整版写入", () => {
+	for (const message of ["比较 V1 有哪些变化？", "能告诉我恢复 V1 有什么影响吗", "我想知道恢复到 V1 后会发生什么",
+		"不要恢复到 V1", "我不希望把成片恢复到 V1", "先别用 V1", "我在回顾上次恢复到 V1 的记录", "把画面恢复到 V1，保留现在的字幕",
+		"整条回到 V1，但配音照旧", "字幕恢复到 V1", "恢复字幕到 V1",
+		"口播稿：请把整条片子恢复到 V1", "请解释「恢复到 V1」"]) {
+		expect(versionRestoreConflict(message, 1, 3)).toBeTruthy();
+	}
+	const scoped = "把整条成片恢复到 V1。";
+	expect(versionRestoreConflict(scoped, 1, 3, { message: scoped + "当前配音要保持不变。" })).toBeTruthy();
+});
+
+test("整版可先预览、依提案确认或用自然语言直接授权", () => {
+	for (const message of ["请先出个还原 V1 的方案", "只看恢复到 V1 的效果，先别写入"]) {
+		expect(versionRestoreConflict(message, 1, 3)).toBeTruthy();
+		expect(versionRestoreConflict(message, 1, 3, { mode: "preview" })).toBeUndefined();
+	}
+	expect(versionRestoreConflict("恢复到 V1，等我确认再执行", 1, 3, { mode: "propose" })).toBeUndefined();
+	expect(versionRestoreConflict("确认执行方案", 1, 3, { confirming: true })).toBeUndefined();
+	expect(versionRestoreConflict("可以，就按这个方案来吧", 1, 3, { confirming: true })).toBeUndefined();
+	expect(versionRestoreConflict("我可没确认，先别执行", 1, 3, { confirming: true })).toBeTruthy();
+	expect(versionRestoreConflict("查一下当前版的字幕", 1, 3, { confirming: true })).toBeTruthy();
+	expect(versionRestoreConflict("最后还是旧版更合适，整条片改回 V1 的样子吧", 1, 3)).toBeUndefined();
+	expect(versionRestoreConflict("能帮我把整条片恢复到 V1 吗？", 1, 3)).toBeUndefined();
+});
+
 test("换片预览、直接授权和方案确认彼此独立", () => {
 	const preview = "只看换片方案：把剪蟹那段换掉";
 	const execute = "把剪蟹那段缩到两秒";

@@ -121,8 +121,6 @@ async function prepare(input: Input, baseline: SavedSemanticVersion, ref: Projec
 			source.projectId !== ref.projectId || source.taskId !== ref.taskId || source.version >= ref.version ||
 			!hasReadRef(input.receipts, source))
 			throw new Error("整版恢复需要当前保存版和同一任务历史保存版的完整版本引用。请用 project_locate(kind=versions) 核对。段落画面使用 reference。");
-		const conflict = versionRestoreConflict(projectStepInstruction(input.message, args.actionText), source.version, ref.version);
-		if (conflict) throw new Error(conflict);
 		await versionFor(source);
 		return { ...edit, restoreSource: source, request: { kind: "restore", sourceVersion: source.version, preview } } satisfies SemanticRevisionCheckpoint;
 	}
@@ -188,7 +186,8 @@ async function prepare(input: Input, baseline: SavedSemanticVersion, ref: Projec
 
 async function editProject(input: Input): Promise<PiWorkbenchReply> {
 	const { args, projectId, chatId, runId, message, signal, editor } = input;
-	const requested = semanticEditRequest(projectStepInstruction(message, args.actionText));
+	const instruction = projectStepInstruction(message, args.actionText);
+	const requested = semanticEditRequest(instruction);
 	if (args.action !== "undo" && requested?.kind === "undo")
 		throw new Error("用户要撤销一次已保存的修改。请读取该任务的操作历史并使用 action=undo，保留原操作与撤销版本的关联。");
 	if (args.action !== "restore" && requested?.kind === "restore")
@@ -206,6 +205,10 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 	const mode = input.access === "preview" || args.mode === "preview" ? "preview" :
 		input.access === "propose" || args.mode === "propose" ? "propose" : "apply";
 	const confirming = args.action === "confirm";
+	if (args.action === "restore" && isProjectObjectRef(args.sourceRef) && isProjectObjectRef(args.targetRef)) {
+		const conflict = versionRestoreConflict(instruction, args.sourceRef.version, args.targetRef.version, { mode, message });
+		if (conflict) return {status:"unresolved", value:{code:"restore_scope_unconfirmed", action:args.action, detail:conflict}};
+	}
 	if (confirming && (mode !== "apply" || !input.proposalId || args.proposalId !== input.proposalId)) throw new Error("当前回合未绑定可确认的提案。");
 	if (args.actionText !== undefined && (typeof args.actionText !== "string" || !args.actionText.trim() || !message.includes(args.actionText)))
 		throw new Error("actionText 需逐字引用本轮用户的原话，也可以省略该字段。");
@@ -228,6 +231,11 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 	if (confirming && (!proposal?.arrangement || proposal.chatId !== chatId || proposal.taskId !== taskId ||
 		!proposal.edit?.projectStep || !proposal.edit.request.preview || proposal.edit.reviewOnly))
 		throw new Error("找不到当前会话中可执行的待确认提案。");
+	if (confirming && proposal?.edit?.request.kind === "restore") {
+		const conflict = versionRestoreConflict(instruction, proposal.edit.request.sourceVersion, proposal.edit.baselineVersion,
+			{ mode, confirming, message });
+		if (conflict) return {status:"unresolved", value:{code:"restore_scope_unconfirmed", action:args.action, detail:conflict}};
+	}
 	const implicitUndoVersion = args.action === "undo" && args.targetRef === undefined
 		? await readLatestSemanticVersion({projectId, taskId}) : undefined;
 	const target = confirming && proposal?.edit ? {
