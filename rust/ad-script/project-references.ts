@@ -1,3 +1,4 @@
+import { productionRequest } from "./production-request";
 import type { ProjectChoice } from "./project-requests";
 
 export type ProjectReference = {
@@ -22,6 +23,81 @@ export function projectReferencesInText(query: string, references: readonly Proj
 export function verifiedProjectReferences(query: string, references: readonly ProjectReference[], projects: readonly ProjectChoice[]) {
 	const ids = new Set(projects.map(({ id }) => id));
 	return projectReferencesInText(query, references).filter(({ projectId }) => ids.has(projectId));
+}
+
+export const scopedProjectAction = "(?:[\\s，,:：]|的|里|内|中|第|先|再|把|将|调整|改|换|替换|删|查|找|恢复|新建|重|剪|做|生成|制作|看|用|$)";
+export const projectLead = /^(?:(?:仅限|只限|只|仅|请|麻烦|帮我|改完|完成后|然后|先|再|继续|恢复|修改|调整|改|对|为|给|把|将|用|在|打开|切换到|查询|查看|查)\s*)*/u;
+const explicitProjectLead = new RegExp(projectLead.source +
+	"(?:@(?:项目|工程)|(?:项目|工程)\\s*(?:[A-Za-z0-9_-]+|[「『“\"][^」』”\"]+[」』”\"]|[^\\s，,。；;：:]+?)(?=" + scopedProjectAction + "))", "u");
+export function hasExplicitProjectLead(instruction: string) {
+	return explicitProjectLead.test(instruction) &&
+		!/^(?:(?:在|用|对|把|将|请|帮我)\s*)*(?:项目|工程)(?:里|内|中|第|的|改名|重命名)/u.test(instruction);
+}
+
+const quotedText = /「[^」]*」|『[^』]*』|“[^”]*”|‘[^’]*’|《[^》]*》|"[^"\n]*"|'[^'\n]*'/gu;
+
+/** One candidate group per explicit mention. Match overlapping labels locally
+ * so an unrelated, longer project name cannot discard another named project. */
+export function projectNameMentions(message: string, projects: readonly ProjectChoice[]): ProjectChoice[][] {
+	const text = productionRequest(message).instruction;
+	const quotes = [...text.matchAll(quotedText)];
+	const hits = projects.flatMap(project => {
+		const label = project.name.trim();
+		if (!label) return [];
+		const matches: { project: ProjectChoice; start: number; end: number }[] = [];
+		for (let start = text.indexOf(label); start !== -1; start = text.indexOf(label, start + label.length)) {
+			const end = start + label.length;
+			const literal = quotes.find(q => start >= q.index! && end <= q.index! + q[0].length);
+			if (literal && literal[0].slice(1, -1) !== label) continue;
+			const before = text.slice(0, literal?.index ?? start);
+			const after = text.slice(literal ? literal.index! + literal[0].length : end);
+			if ((/^[a-z\d_]/iu.test(label) && /[a-z\d_]$/iu.test(before)) ||
+				(/[a-z\d_]$/iu.test(label) && /^[a-z\d_]/iu.test(after))) continue;
+			if (before.endsWith("@")) continue;
+			const boundary = !!literal || /^(?:$|[\s，,；;。？?！!、]|的|里|内|中|下|上|和|与|及|对照|比较|用|做|制作|查|看|改|继续|生成|处理|执行|第)/u.test(after);
+			const qualified = boundary && /(?:项目|工程)\s*$/u.test(before) || /^\s*(?:项目|工程)/u.test(after);
+			const navigation = /(?:切换到?|切到|打开|进入|换到|转到)\s*$/u.test(before);
+			const subject = /^(?:(?:请|帮我|先|把|将|对|为|给|用|在|针对)\s*)*$/u.test(before) ||
+				/(?:查(?:询|看|找)?|核对|读取|在|针对|比较|对比|和|及|与|、)\s*$/u.test(before);
+			if (qualified || navigation && boundary || (!literal && (boundary && /项目|工程/u.test(label) ||
+				subject && /^\s*(?:的|里|中|下|内|第|起草|修改|制作|剪辑|查询|重写|生成|和|与|、)/u.test(after)))) {
+				matches.push({project, start, end});
+			}
+		}
+		return matches;
+	}).sort((a,b) => a.start - b.start || b.end - a.end);
+	const groups: {start: number; end: number; projects: ProjectChoice[]}[] = [];
+	for (const hit of hits) {
+		const last = groups.at(-1);
+		if (last && hit.start < last.end) {
+			if (hit.start === last.start && hit.end === last.end) last.projects.push(hit.project);
+		} else groups.push({start:hit.start, end:hit.end, projects:[hit.project]});
+	}
+	return groups.map(group => group.projects);
+}
+
+export function projectConversationScope(message: string, selected: string, projects: readonly ProjectChoice[], trusted: readonly ProjectReference[]) {
+	let text = message;
+	for (const ref of [...trusted].sort((a,b) => b.start - a.start))
+		text = text.slice(0, ref.start) + " ".repeat(ref.end - ref.start) + text.slice(ref.end);
+	const groups = projectNameMentions(text, projects);
+	const ids = new Set(trusted.map(ref => ref.projectId));
+	const ambiguous = groups.filter(group => group.length > 1).flat();
+	for (const group of groups) if (group.length === 1) ids.add(group[0].id);
+	const instruction = productionRequest(text).instruction.replace(quotedText, "");
+	if (selected && /(?:当前|本|这个)(?:项目|工程)/u.test(instruction)) ids.add(selected);
+	const explicit = [...ids];
+	const unknown = !ids.size && !ambiguous.length &&
+		/(?:在|打开|进入|切换到|换到|转到)\s*(?:项目|工程)|(?:项目|工程)\s*[@「“『"]/u.test(text) &&
+		hasExplicitProjectLead(productionRequest(text).instruction);
+	const projectId = unknown || ambiguous.length || ids.size > 1 ? "" : explicit[0] ?? selected;
+	return {projectId, explicit, ambiguous, ...(unknown && {unknown:true})};
+}
+
+/** A scope suggested by a tool call never extends the projects identified by the host. */
+export function resolveReadProject(selected: string, readable: readonly string[], requested: unknown) {
+	if (requested === undefined) return selected || undefined;
+	return typeof requested === "string" && readable.includes(requested) ? requested : undefined;
 }
 
 function replaceDraft(draft: ProjectMentionDraft, start: number, end: number, replacement: string): ProjectMentionDraft {

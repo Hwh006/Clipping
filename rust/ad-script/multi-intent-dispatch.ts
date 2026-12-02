@@ -2,7 +2,7 @@ import { namedProjects } from "./conversation";
 import type { IntentPlan, IntentRelation, QueryIntentTask } from "./intent-recognition";
 import type { TaskCheckpoint } from "./query-rewrite";
 import { productionRequest } from "./production-request";
-import { projectReferencesInText, type ProjectReference } from "./project-references";
+import { hasExplicitProjectLead, projectLead, scopedProjectAction, projectReferencesInText, type ProjectReference } from "./project-references";
 import type { ProjectChoice } from "./project-requests";
 
 export interface IntentDispatchTask extends QueryIntentTask {
@@ -44,10 +44,7 @@ function projectReferencesForTask(query: string, source: string, references: rea
 	return [...matched.values()];
 }
 
-const scopedAction = "(?:[\\s，,:：]|的|里|内|中|第|先|再|把|将|调整|改|换|替换|删|查|找|恢复|新建|重|剪|做|生成|制作|看|用|$)";
-const projectLead = /^(?:(?:仅限|只限|只|仅|请|麻烦|帮我|改完|完成后|然后|先|再|继续|恢复|修改|调整|改|对|为|给|把|将|用|在|打开|切换到|查询|查看|查)\s*)*/u;
-const explicitProjectLead = new RegExp(projectLead.source +
-	"(?:@(?:项目|工程)|(?:项目|工程)\\s*(?:[A-Za-z0-9_-]+|[「『“\"][^」』”\"]+[」』”\"]|[^\\s，,。；;：:]+?)(?=" + scopedAction + "))", "u");
+
 
 function projectNames(message: string, projects: ProjectChoice[]) {
 	const instruction = productionRequest(message).instruction.trim();
@@ -58,7 +55,7 @@ function projectNames(message: string, projects: ProjectChoice[]) {
 		const alias = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s*");
 		const bare = stem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s*");
 		const variants = bare ? `(?:${alias}|(?:项目|工程)\\s*${bare}|${bare}\\s*(?:项目|工程))` : alias;
-		const pattern = new RegExp(projectLead.source + '[「『“"]?(' + variants + ')[」』”"]?(?=' + scopedAction + ')', "u");
+		const pattern = new RegExp(projectLead.source + '[「『“"]?(' + variants + ')[」』”"]?(?=' + scopedProjectAction + ')', "u");
 		const hit = instruction.match(pattern)?.[1];
 		return hit ? [{ project, length: hit.length, exact: hit === name }] : [];
 	});
@@ -117,8 +114,7 @@ export function planIntentDispatch({ plan, originalQuery, projectReferences, pro
 		const source = task.continuation && plan.tasks.every(t => t.user_request === task.user_request) ? originalQuery : task.user_request;
 		const fromSource = projectNames(source, projects);
 		const sourceInstruction = productionRequest(source).instruction.trim();
-		if (!fromSource.length && explicitProjectLead.test(sourceInstruction) &&
-			!/^(?:(?:在|用|对|把|将|请|帮我)\s*)*(?:项目|工程)(?:里|内|中|第|的|改名|重命名)/u.test(sourceInstruction))
+		if (!fromSource.length && hasExplicitProjectLead(sourceInstruction))
 			return { ...result, projectChoices: [] };
 		if (task.intent === "script_generate" && fromSource.length > 1) {
 			const named = projectNames(task.rewritten_request, fromSource);

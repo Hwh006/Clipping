@@ -53,7 +53,7 @@ import { planPiProjectBatch } from "../../../../../../rust/ad-script/pi-project-
 import { dispatchIndependentTasks, intentDispatchGate, planIntentDispatch, type IntentDispatchReceipt, type IntentDispatchTask } from "../../../../../../rust/ad-script/multi-intent-dispatch";
 import { visualDispatchCondition } from "../../../../../../rust/ad-script/visual-dispatch-condition";
 import { SemanticPictureEditError } from "../../../../../../rust/ad-script/semantic-picture-edit";
-import { projectReferencesInText, verifiedProjectReferences } from "../../../../../../rust/ad-script/project-references";
+import { projectConversationScope, projectReferencesInText, verifiedProjectReferences, type ProjectReference } from "../../../../../../rust/ad-script/project-references";
 import { preserveSuppliedManuscript, semanticCutRequest } from "../../../../../../rust/ad-script/semantic-request";
 import { suppliedCopyReply } from "../../../../../../rust/ad-script/production-request";
 import { declinedCopy } from "../../../../../../rust/ad-script/copy";
@@ -921,9 +921,9 @@ function ProjectChat({
 		});
 	}
 
-	async function handoffProjectStep({ chat, parentId, message, projectId: scope, available, allowed, args, receipts, observedCheckpoints, signal }: {
+	async function handoffProjectStep({ chat, parentId, message, projectId: scope, available, allowed, needsProject, trusted, args, receipts, observedCheckpoints, signal }: {
 		chat: Chat; parentId: string; message: string; projectId: string; available: { id: string; name: string }[];
-		allowed: string[]; args: Record<string, unknown>; receipts: Parameters<ProjectHandoff>[1]; observedCheckpoints: TaskCheckpoint[]; signal: AbortSignal;
+		allowed: string[]; needsProject: boolean; trusted: ProjectReference[]; args: Record<string, unknown>; receipts: Parameters<ProjectHandoff>[1]; observedCheckpoints: TaskCheckpoint[]; signal: AbortSignal;
 	}): ReturnType<ProjectHandoff> {
 		const target = typeof args.projectId === "string" ? args.projectId : scope;
 		const request = args.request;
@@ -932,7 +932,16 @@ function ProjectChat({
 		const createdHere = chat.messages.some(m => m.queryTask?.parentId === parentId && m.queryTask.receipt?.result?.projectId === target);
 		if (target && !createdHere && (!available.some(p => p.id === target) || target !== scope && !allowed.includes(target)))
 			return { status: "waiting", value: "该项目不在本轮已选择或明确指定的范围内。" };
-		const conditional = hasProjectCondition(handoffInstruction(message, request));
+		const step = handoffInstruction(message, request);
+		if (needsProject && args.action !== "create_project" && !createdHere) {
+			const start = message.indexOf(step);
+			const stepMentions = start < 0 ? [] : trusted.flatMap(ref => ref.start >= start && ref.end <= start + step.length
+				? [{...ref, start:ref.start - start, end:ref.end - start}] : []);
+			const binding = projectConversationScope(step, selectedId, available, stepMentions);
+			if (!target || binding.ambiguous.length || binding.explicit.length !== 1 || binding.explicit[0] !== target)
+				return {status:"waiting",value:"请明确此步骤所属的一个项目，引用原话里该项目及要执行的动作。"};
+		}
+		const conditional = hasProjectCondition(step);
 		if (conditional && (args.action !== "apply_pending" || typeof args.noMatchCallId !== "string"))
 			return { status: "waiting", value: "任务推进需要覆盖原条件的宿主查证回执。" };
 		if (args.action === "apply_pending") {
@@ -995,18 +1004,19 @@ function ProjectChat({
 		const dependency = typeof args.dependsOnStepId === "string" ? args.dependsOnStepId : undefined;
 		const prior = dependency && chat.messages.find(m => m.queryTask?.parentId === parentId && m.queryTask.task.query_task_id === dependency);
 		if (dependency && (!prior || dependency === task.query_task_id)) return { status: "waiting", value: "前置步骤尚未登记。" };
-		const opened = editor.project.getActiveOrNull()?.metadata.id === scope ? editor.scenes.getActiveSceneOrNull()?.id : undefined;
-		const baselineCards = chat.messages.filter(m => m.projectId === scope && m.semanticCard).map(m => m.semanticCard!);
+		const sourceProjectId = scope || target;
+		const opened = editor.project.getActiveOrNull()?.metadata.id === sourceProjectId ? editor.scenes.getActiveSceneOrNull()?.id : undefined;
+		const baselineCards = chat.messages.filter(m => m.projectId === sourceProjectId && m.semanticCard).map(m => m.semanticCard!);
 		const baseline = baselineCards.findLast(c => c.sceneId === opened);
-		const bound = baseline && { ...baseline, projectId: scope };
+		const bound = baseline && { ...baseline, projectId: sourceProjectId };
 		const sourceReceipt = receipts.find(r => r.name === "manuscript_get" && r.status === "completed" && r.callId === args.sourceDeliveryCallId);
 		const value = sourceReceipt?.value;
 		const ref = value && typeof value === "object" && "ref" in value ? value.ref : undefined;
 		const manuscriptRef = ref && typeof ref === "object" && "messageId" in ref && typeof ref.messageId === "string" ? ref.messageId : undefined;
-		const draft = manuscriptRef && await readManuscript({ projectId: scope, chatId: chat.id }, `operation/${manuscriptRef}`);
-		const acceptedDraft = draft && draft.projectId === scope && draft.chatId === chat.id && ref && typeof ref === "object" &&
+		const draft = manuscriptRef && await readManuscript({ projectId: sourceProjectId, chatId: chat.id }, `operation/${manuscriptRef}`);
+		const acceptedDraft = draft && draft.projectId === sourceProjectId && draft.chatId === chat.id && ref && typeof ref === "object" &&
 			"revision" in ref && ref.revision === draft.revision ? draft.messageId : undefined;
-		const source = args.sourceDeliveryCallId ? await sourceDelivery(receipts, args.sourceDeliveryCallId, scope) :
+		const source = args.sourceDeliveryCallId ? await sourceDelivery(receipts, args.sourceDeliveryCallId, sourceProjectId) :
 			args.action === "create_video" && !task.manuscriptText && /(?:这份|这版|同一份|刚才的|当前的?)(?:原?稿|文案)/u.test(request) ? bound : undefined;
 		if (args.action === "after_delivery" && (!dependency || args.dependency === "ordered"))
 			return { status: "waiting", value: "延后查询需绑定实际交付依赖步骤。" };
@@ -1277,25 +1287,32 @@ function ProjectChat({
 				const mentions = projectReferencesInText(input, projectReferences);
 				const trusted = verifiedProjectReferences(input, mentions, available);
 				if (trusted.length !== mentions.length) throw new Error("引用的项目已不可访问。");
-				const named = namedProjects(input, available);
-				const explicit = [...new Set(trusted.length ? trusted.map(ref => ref.projectId) : named.map(p => p.id))];
-				targetId = explicit.length === 1 ? explicit[0] : explicit.length > 1 ? "" : selectedId;
+				const binding = projectConversationScope(input, selectedId, available, trusted);
+				const { explicit } = binding;
+				targetId = binding.projectId;
 				if (targetId && !available.some(p => p.id === targetId)) throw new Error("当前工程已不可访问。");
 				const production = chooseProduction({ records: Object.values(chat.productions ?? {}), projectId: targetId, selected: chat.currentProductionId });
-				const previous = chat.messages.filter(m => m.role === "assistant" && m.projectTurn?.projectId === targetId &&
-					production?.taskId === m.projectTurn.taskId).map(m => m.projectTurn!);
+				const previous = chat.messages.flatMap(m => {
+					const turn = m.role === "assistant" && m.projectTurn;
+					if (!turn || turn.projectId !== targetId || turn.taskId !== production?.taskId) return [];
+					if (!targetId && (binding.ambiguous.length || turn.ambiguousProjectIds?.length ||
+						turn.readableProjectIds?.length !== explicit.length || !explicit.every(id => turn.readableProjectIds?.includes(id)))) return [];
+					return [turn];
+				});
 				const prior = previous.at(-1);
-				const access = projectAccess(input, prior?.access);
+				const resumedScope = explicit.includes(targetId) && latestReply?.projectTurn?.ambiguousProjectIds?.includes(targetId)
+					? latestReply.projectTurn : undefined;
+				const access = projectAccess(input, resumedScope?.access ?? prior?.access);
 				const references = [...new Map(previous.flatMap(m => m.references).map(ref => [JSON.stringify(ref), ref])).values()].slice(-32);
 				const checkpoints = await conversationCheckpoints(chat, available);
 				const handoff: ProjectHandoff = async (args, receipts) => {
 					const latest = (await projectChats(chat.projectId)).find(c => c.id === chat.id) ?? chat;
 					return handoffProjectStep({ chat: latest, parentId: messageId, message: input, projectId: targetId, available,
-						allowed: explicit, args, receipts, observedCheckpoints:checkpoints.filter(c=>c.projectId===targetId && c.taskId===production?.taskId), signal });
+						allowed: explicit, needsProject: Boolean(binding.unknown || explicit.length > 1 || binding.ambiguous.length), trusted, args, receipts, observedCheckpoints:checkpoints.filter(c=>c.projectId===targetId && c.taskId===production?.taskId), signal });
 				};
 				const completed = await navigator.locks.request("ad-project-agent-turn:" + messageId, { signal }, async () => {
 					const result = await runProjectChat({ editor, chat, message: input, runId: messageId, projectId: targetId,
-						taskId: production?.taskId, productionId: production?.id, projects: available, checkpoints, access, signal,
+						taskId: production?.taskId, productionId: production?.id, projects: available, binding, checkpoints, access, signal,
 						cards: chat.messages.flatMap(m => m.projectId === targetId && m.semanticCard ? [m.semanticCard] : []),
 						references, clarification: prior?.clarification,
 						proposalId: previous.findLast(m => m.semanticProposal || m.semanticCard)?.semanticProposal,

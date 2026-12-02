@@ -25,29 +25,6 @@ const nestedAction = /(?:顺便|另外|再|并且?|然后|接着)\s*(?:帮我|�
 const writeRequest = /(?:^|项目(?:里|中|内)?|工程(?:里|中|内)?)\s*(?:(?:请|再|先|帮我|直接)\s*)*(?:修改|调整|替换|删掉|删除|恢复|新增|写入|保存|制作|生成|导出)/u;
 const makeVideo = /(?:剪辑|制作|生成|做|剪).{0,48}(?:广告|视频|初剪|粗剪|成片|宣传片)|(?:做|剪|生成|出)(?:一|这|那|新)版/u;
 
-function mentions(instruction: string, projects: ProjectChoice[]) {
-	const candidates = namedProjects(instruction, projects);
-	const escape = (name: string) => name.trim().split(/\s+/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*");
-	const matches = projects.flatMap((project) => {
-		if (!project.name.trim()) return [];
-		const name = escape(project.name);
-		const trailing = "(?![A-Za-z0-9_])";
-		const explicit = /(?:项目|工程)/u.test(project.name)
-			? name + trailing
-			: `(?:(?:项目|工程)\\s*${name}${trailing}|${name}\\s*(?:项目|工程))`;
-		const leading = `(?:^|[,，、;；]|(?:查(?:询|看|找)?|核对|读取|查看|在|给|为|对|把|将|从)\\s*)[「『“"]?(${name})[」』”"]?(?=\\s*(?:的|里|中|内|查询|查找|查看|读取|生成|制作|剪辑|对照))`;
-		const named = new RegExp(`(?:${explicit}|${leading})`, "gu");
-		const hits = [...instruction.matchAll(named)];
-		return hits.map((hit) => ({ project, start: hit.index, end: hit.index + hit[0].length, exact: /(?:项目|工程)/u.test(project.name) }));
-	});
-	// Exact catalog labels take precedence over an alias for the same occurrence.
-	const scoped = matches.filter((hit) => !matches.some((other) => other.project.id !== hit.project.id &&
-		other.start <= hit.start && other.end >= hit.end &&
-		(other.start < hit.start || other.end > hit.end || (other.exact && !hit.exact))));
-	const selected = scoped.length ? scoped.map(({ project }) => project) : candidates;
-	return [...new Map(selected.map((project) => [project.id, project])).values()];
-}
-
 function explicitCopy(text: string) {
 	const marker = copyMarker.exec(text);
 	if (!marker) return undefined;
@@ -89,7 +66,7 @@ export function planPiProjectBatch({ message, intents, projects }: {
 		return {
 			intent, literal, start, end: start + literal.length,
 			unique: start >= 0 && message.indexOf(literal, start + 1) < 0,
-			instruction, choices: mentions(instruction, projects),
+			instruction, choices: namedProjects(instruction, projects),
 		};
 	});
 	const tagged = entries.filter(({ choices, instruction }) => choices.length || /(?:项目|工程)/u.test(instruction.replace(quote, "")));

@@ -9,7 +9,8 @@ import {
 import type { IntentRecognition, RecognizedIntent } from "./intent-recognition";
 import type { PiSemanticEditPlan } from "./pi-edit";
 import { productionRequest, requestsSeparateVideo } from "./production-request";
-import { parseProjectRequests, type ProjectChoice } from "./project-requests";
+import type { ProjectChoice } from "./project-requests";
+import { projectNameMentions } from "./project-references";
 
 export type Intent =
 	/** 起草一份新分镜，或整篇重写 */
@@ -241,34 +242,7 @@ export function isProjectNavigationOnly(
 	);
 }
 export function namedProjects(message: string, projects: ProjectChoice[]) {
-	if (parseProjectRequests(message, projects)) return [];
-	const header = message.split(/改成|改为|换成|设为|文案[：:]|字幕[：:]/, 1)[0];
-	const candidates = projects.filter(({ name }) => {
-		if (!name.trim()) return false;
-		if (
-			header.includes("「" + name + "」") ||
-			header.includes("项目" + name) ||
-			header.includes(name + "项目")
-		)
-			return true;
-		const index = header.indexOf(name);
-		if (index < 0) return false;
-		const before = header.slice(0, index);
-		const after = header.slice(index + name.length);
-		if (
-			/^(?:\s*(?:请|把|将|对|为|在|帮我|给|项目|工程))*\s*$/.test(before) &&
-			/^(?:\s|的|项目|工程|第|起草|修改|查询|重写|生成)/.test(after)
-		)
-			return true;
-		/* 「打开项目2」「切换到项目2」：引导词在名字前面，名字后面可以什么都没有。 */
-		return (
-			new RegExp("^(?:请|帮我|麻烦|我们|咱们)?\\s*" + PROJECT_SWITCH_LEAD + "\\s*$").test(
-				before,
-			) && /^(?:\s|的|下|里|中|上|继续|，|,|。|[」”"]|$)/.test(after)
-		);
-	});
-	const longest = Math.max(0, ...candidates.map((p) => p.name.length));
-	return candidates.filter((p) => p.name.length === longest);
+	return [...new Map(projectNameMentions(message, projects).flat().map(p => [p.id, p])).values()];
 }
 export function resumesSlot(
 	slot: WaitingSlot,

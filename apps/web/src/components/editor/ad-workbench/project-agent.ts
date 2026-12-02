@@ -5,7 +5,8 @@ import { asksForExplanation } from "../../../../../../rust/ad-script/chat";
 import { projectChats } from "./chat-store";
 import { conversationCheckpoints } from "./conversation-checkpoints";
 import { verifiedDelivery } from "./project-delivery";
-import { isProjectObjectRef, projectVersionRef, rebindSegmentCandidates } from "../../../../../../rust/ad-script/project-facts";
+import { isProjectObjectRef, matchesProjectRef, projectVersionRef, rebindSegmentCandidates } from "../../../../../../rust/ad-script/project-facts";
+import { type projectConversationScope, resolveReadProject } from "../../../../../../rust/ad-script/project-references";
 import type { EditorCore } from "@/core";
 import { timelineRevision } from "@/lib/ad-timeline/receipt";
 import { runPiWorkbench } from "@/lib/ad-runtime/pi-workbench-client";
@@ -22,6 +23,8 @@ export type ProjectObservation = { name: string; callId: string; status: PiWorkb
 export interface ProjectTurnMemory {
 	projectId: string;
 	taskId?: string;
+	readableProjectIds?: string[];
+	ambiguousProjectIds?: string[];
 	access: ProjectAccess;
 	references: ProjectObjectRef[];
 	receipts: { name: string; callId: string; status: string; bytes: number; ms: number }[];
@@ -34,14 +37,17 @@ export type ProjectHandoff = (args: Record<string, unknown>, receipts: ProjectOb
 
 export async function runProjectChat(options: {
 	editor: EditorCore; chat: Chat; message: string; runId: string; projectId: string; taskId?: string; productionId?: string;
-	deliveries?: DeliveryRef[]; projects: { id: string; name: string }[]; checkpoints: TaskCheckpoint[]; cards: SemanticCard[];
+	binding?: ReturnType<typeof projectConversationScope>; deliveries?: DeliveryRef[]; projects: { id: string; name: string }[]; checkpoints: TaskCheckpoint[]; cards: SemanticCard[];
 	access: ProjectAccess; signal: AbortSignal; references: ProjectObjectRef[]; proposalId?: string;
 	clarification?: ProjectTurnMemory["clarification"];
 	status: (detail: string) => void; persist: (memory: ProjectTurnMemory) => Promise<void>; handoff: ProjectHandoff;
 }) {
 	const { editor, chat, message, runId, projectId, taskId, productionId, signal, cards } = options;
 	let access = options.access;
-	const memory: ProjectTurnMemory = { projectId, taskId, access, references: [], receipts: [] };
+	const readableProjectIds = projectId ? [projectId] : options.binding?.explicit ?? [];
+	const readableProjects = options.projects.filter(p => readableProjectIds.includes(p.id));
+	const memory: ProjectTurnMemory = { projectId, taskId, access, references: [], receipts: [],
+		...(!projectId && {readableProjectIds, ambiguousProjectIds:options.binding?.ambiguous.map(p => p.id)}) };
 	const observations: ProjectObservation[] = [];
 	const pending = options.clarification;
 	const original = pending && chat.messages.find(m => m.id === (pending.sourceMessageId ?? pending.id) && m.role === "user" && m.projectId === projectId);
@@ -54,9 +60,25 @@ export async function runProjectChat(options: {
 		const owner = ownerOf(m);
 		return m.role === "assistant" && owner ? [[m.runId, owner], [m.sourceMessageId ?? m.id, owner]] as [string, string][] : [];
 	}));
-	const references = options.references.filter(inScope);
+	const references = options.references.filter(ref => inScope(ref) || !projectId && readableProjectIds.includes(ref.projectId));
+	const relatedTurns = new Set<string>();
+	if (!projectId && options.binding && !options.binding.ambiguous.length) {
+		for (const m of chat.messages) {
+			const ids = m.projectTurn?.readableProjectIds;
+			if (m.projectTurn?.projectId === "" && !m.projectTurn.ambiguousProjectIds?.length && ids?.length === readableProjectIds.length &&
+				readableProjectIds.every(id => ids.includes(id))) {
+				relatedTurns.add(m.id);
+				if (m.sourceMessageId) relatedTurns.add(m.sourceMessageId);
+			}
+		}
+	}
+	const lastAnswer = chat.messages.findLast(m => m.role === "assistant" && m.state === "done");
+	if (projectId && options.binding?.explicit.includes(projectId) && lastAnswer?.projectTurn?.ambiguousProjectIds?.includes(projectId)) {
+		relatedTurns.add(lastAnswer.id);
+		if (lastAnswer.sourceMessageId) relatedTurns.add(lastAnswer.sourceMessageId);
+	}
 	const history = chat.messages.filter(m => m.state === "done" && m.text && m.id !== runId &&
-		inScope({ projectId: m.projectId, taskId: ownerOf(m) ?? sourceTasks.get(m.runId) }))
+		(relatedTurns.has(m.id) || projectId && inScope({projectId:m.projectId, taskId:ownerOf(m) ?? sourceTasks.get(m.runId)})))
 		.slice(-12).map(m => ({ role: m.role, text: m.text.slice(0, 1600) }));
 	const active = editor.project.getActiveOrNull();
 	const context = { conversationId: chat.id, runId, ...(projectId && { projectId }), ...(taskId && { taskId }), ...(productionId && { productionId }) };
@@ -66,7 +88,10 @@ export async function runProjectChat(options: {
 	const offeredVersion = first && offered.every(ref => ref.projectId === first.projectId && ref.taskId === first.taskId &&
 		ref.version === first.version && ref.sceneId === first.sceneId && ref.revision === first.revision) ? first : undefined;
 	const scope = { selected: projectId || null, open: active?.metadata.id, sceneId: openingScene,
-		productionId, taskId, access, checkpoints: options.checkpoints.filter(inScope).slice(0,12)
+		productionId, taskId, access, ...(!projectId && {readableProjects,
+			...(options.binding?.ambiguous.length && {ambiguousProjects:options.binding.ambiguous,
+				detail:"存在同名项目，须用工作台的 @ 项目选择明确归属。其他已明确的工程仍可分别读取。"}),
+		}), checkpoints: options.checkpoints.filter(inScope).slice(0,12)
 			.map(c => ({ projectId:c.projectId,taskId:c.taskId,operationId:c.operationId,checkpointId:c.operationId,stage:c.stage,segmentId:c.segmentId })),
 		pendingClarification: original && pending ? {
 			...pending, original: original.text.slice(0,2000),
@@ -274,16 +299,33 @@ export async function runProjectChat(options: {
 			if (name === "project_read" && reply.status === "completed") readDeliveries.add(d.operationId);
 			return reply;
 		}
-		if (!projectId) return { status: "waiting", value: { reason: "本轮尚未定位工程。", projects: options.projects } };
+		if (["manuscript_get", "project_locate", "project_read", "project_compare"].includes(name)) {
+			const reference = name === "project_read" ? args.ref : name === "project_compare" ? args.left : args;
+			const requested = reference && typeof reference === "object" && "projectId" in reference ? reference.projectId : undefined;
+			const owner = resolveReadProject(projectId, readableProjectIds, requested);
+			if (!owner) return { status:"waiting", value:{reason:"请指定本轮已明确的工程 ID。同名项目需要用户用 @ 选择。", readableProjects, ambiguousProjects: options.binding?.ambiguous} };
+			if (name === "manuscript_get") return readProjectManuscript({projectId:owner, chatId:chat.id, args});
+			if (name === "project_compare" && !projectId) {
+				const {left, right} = args;
+				if (!isProjectObjectRef(left) || !isProjectObjectRef(right) || left.segmentId || right.segmentId ||
+					!resolveReadProject(projectId, readableProjectIds, right.projectId))
+					return {status:"unresolved",value:"比较需要本轮已明确工程中的两份完整保存版引用。"};
+				const [first, second] = await Promise.all([left,right].map(ref =>
+					readSemanticVersion({projectId:ref.projectId, taskId:ref.taskId, number:ref.version})));
+				if (!first || !second || !matchesProjectRef(first,left) || !matchesProjectRef(second,right))
+					return {status:"expired",value:"保存版引用已变化，请重新读取。"};
+				return compareVerifiedDeliveries(first,second,message);
+			}
+			const scopedCards = owner === projectId ? cards : chat.messages.flatMap(m => m.projectId === owner && m.semanticCard ? [m.semanticCard] : []);
+			return readProjectFacts({projectId:owner, taskId:owner === projectId ? taskId : undefined, signal, name, args, cards:scopedCards, editor, instruction:message});
+		}
+		if (!projectId) return { status: "waiting", value: { reason: "这个操作需要明确一个目标工程。", readableProjects, ambiguousProjects: options.binding?.ambiguous } };
 		const scoped = { projectId, taskId, signal, name, args };
-		if (name === "manuscript_get") return readProjectManuscript({ projectId, chatId:chat.id, args });
 		if (name === "project_edit") {
 			return executeProjectEdit({ ...scoped, editor, chatId: chat.id, runId, message:source, access, receipts: verifiedPosition ? [...observations,verifiedPosition] : observations,
 				status: options.status, proposalId: options.proposalId });
 		}
 		if (["asset_get", "asset_list", "project_search_assets"].includes(name)) return readProjectAssets({ ...scoped, message:source });
-		if (["project_read", "project_locate", "project_compare"].includes(name))
-			return readProjectFacts({ ...scoped, cards, editor, instruction: message });
 		return { status: "unresolved", value: { reason: "此工程回合未登记该工具。" } };
 	}
 	await options.persist(memory);
@@ -297,7 +339,7 @@ export async function runProjectChat(options: {
 		const value = reply.value;
 		observations.push({ name, callId, status: reply.status, value, args });
 		if (reply.status === "completed") {
-			const refs = collectProjectRefs(value, projectId);
+			const refs = readableProjectIds.flatMap(id => collectProjectRefs(value, id));
 			if (refs.length) memory.references = [...new Map([...memory.references, ...refs]
 				.map(ref => [JSON.stringify(ref), ref])).values()].slice(-32);
 		}
