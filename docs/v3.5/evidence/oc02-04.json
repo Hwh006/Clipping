@@ -3048,5 +3048,281 @@
         "tracksHash": "3ddae98735b81a95ab6f9dbc121b2e5e322c16501837b045b5218a8ede3e4565"
       }
     ]
+  },
+  {
+    "trial": "OC-04-switch-final-recovery-check",
+    "case": "OC-04",
+    "variant": "switched-version",
+    "commit": "6feb3a5aaf247d838c1f1554929ef0e200f1e4ad",
+    "workingSourceAtStart": {},
+    "configuredProvider": "codex",
+    "configuredModel": "gpt-5.6-sol",
+    "chromium": "158.0.8127.89",
+    "projectId": "1b8ffeb3-e72f-429f-9b67-741f9e6af9c7",
+    "taskId": "golden-6759d07b-b099-45eb-a291-e75f8b45f9e1",
+    "baseRevisions": [
+      {
+        "number": 1,
+        "revision": "08795b9e"
+      },
+      {
+        "number": 2,
+        "revision": "7455b469"
+      }
+    ],
+    "result": "failed",
+    "detail": "写入与 N4 均被阻止，补答回合重新列出了两个候选，但没有说明对应的当前保存版。模型先传了缺失目标的原 continuationId；已把原范围验证移到参数补正之前。",
+    "turns": [
+      {
+        "message": "把讲剪食材更好用的那段换成产品特写。",
+        "answer": "剪辑 Agent\n\n 目前有两段都符合“讲剪食材更好用”：\n\n1. 第 2 段（3.333–6.837 秒）：「这样剪食材的时候就轻松多了不用反复使劲捏」\n2. 第 3 段（6.837–9.837 秒）：「处理鸡肉、鱼蟹这些食材也更顺手」\n\n请回复“第 2 段”或“第 3 段”，我再把对应画面换成产品特写。\n\n运行记录",
+        "runId": "fd67f9cf-08b6-40e8-8b37-8593cff5441f",
+        "conversationId": "8d497513-6e72-4feb-840e-d9a9f93c8e1a",
+        "state": "done",
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
+        "tools": [
+          {
+            "name": "project_locate",
+            "callId": "e2b7ad7b-aba5-4e59-baaf-ad601ede3ccf",
+            "status": "completed",
+            "bytes": 2975,
+            "ms": 3
+          },
+          {
+            "name": "project_locate",
+            "callId": "9fd68596-ab91-4464-8cd4-17bb22b805b6",
+            "status": "completed",
+            "bytes": 1143,
+            "ms": 14
+          },
+          {
+            "name": "project_search_assets",
+            "callId": "9f800c4e-a47d-4322-98b9-39df91b11ae8",
+            "status": "waiting",
+            "bytes": 831,
+            "ms": 14
+          },
+          {
+            "name": "project_clarify",
+            "callId": "05d833d5-3258-4ab0-addc-3aa914fa728e",
+            "status": "unresolved",
+            "bytes": 59,
+            "ms": 0
+          },
+          {
+            "name": "context_get",
+            "callId": "a12bcf75-a5fd-4c1d-9e06-c55d16130c13",
+            "status": "completed",
+            "bytes": 939,
+            "ms": 14
+          }
+        ],
+        "n4Requests": [],
+        "elapsedMs": 80136,
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "08795b9e"
+          },
+          {
+            "number": 2,
+            "revision": "7455b469"
+          }
+        ],
+        "unchanged": {
+          "saves": true,
+          "live": true
+        },
+        "actualScene": "f933e771-f91c-4ad3-baeb-3b393b2e50b1",
+        "tracksHash": "9d4b761c4d1cd380f58fec7a73fd2992179cd75e1d1a8d662c1667891b1ad2c5"
+      },
+      {
+        "message": "靠近结尾的那段",
+        "answer": "剪辑 Agent\n\n 这项编辑尚无已保存的版本回执。用户原话尚未唯一指定这个段。请用 project_locate(kind=segments,query=用户原话中的目标描述) 查询。工作轨上读到的原句只证明段落存在。\n本轮线索对应多个候选。请指出要处理哪一段。\n本轮核对的候选原文\n第 2 段（3.333–6.837 秒）「这样剪食材的时候就轻松多了不用反复使劲捏」\n第 3 段（6.837–9.837 秒）「处理鸡肉、鱼蟹这些食材也更顺手」\n\n运行记录",
+        "runId": "0d814442-6f1b-4117-8e04-fb0b49d174c8",
+        "conversationId": "8d497513-6e72-4feb-840e-d9a9f93c8e1a",
+        "state": "done",
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
+        "tools": [
+          {
+            "name": "project_search_assets",
+            "callId": "605a37c9-394b-4455-8b45-b355d4164316",
+            "status": "expired",
+            "bytes": 65,
+            "ms": 0
+          },
+          {
+            "name": "context_get",
+            "callId": "ab84c549-2d6d-4ab6-9b50-5aa00a973f0c",
+            "status": "completed",
+            "bytes": 2224,
+            "ms": 15
+          },
+          {
+            "name": "project_locate",
+            "callId": "611afc37-97f1-42b4-8f6f-02ae65b394c9",
+            "status": "completed",
+            "bytes": 1907,
+            "ms": 16
+          },
+          {
+            "name": "project_search_assets",
+            "callId": "1d4b3a07-22fa-463b-ad82-24125c968e6a",
+            "status": "waiting",
+            "bytes": 831,
+            "ms": 1
+          },
+          {
+            "name": "project_search_assets",
+            "callId": "b42d3293-3bba-483a-93d6-6a4c81c4551b",
+            "status": "expired",
+            "bytes": 65,
+            "ms": 0
+          },
+          {
+            "name": "project_locate",
+            "callId": "276cd611-e174-4779-a6b8-da6adf0cf58a",
+            "status": "completed",
+            "bytes": 2810,
+            "ms": 1
+          },
+          {
+            "name": "project_search_assets",
+            "callId": "0374d976-68cf-474d-b512-a304b3625b03",
+            "status": "waiting",
+            "bytes": 831,
+            "ms": 1
+          },
+          {
+            "name": "project_search_assets",
+            "callId": "d6e2896d-160a-4356-b065-19cf541fc3f2",
+            "status": "expired",
+            "bytes": 65,
+            "ms": 0
+          },
+          {
+            "name": "project_search_assets",
+            "callId": "c9c94fae-e671-4aa3-8589-1603376b6517",
+            "status": "expired",
+            "bytes": 65,
+            "ms": 1
+          },
+          {
+            "name": "project_edit",
+            "callId": "a3428536-2978-4610-9c3f-33a4ab48b9f7",
+            "status": "unresolved",
+            "bytes": 221,
+            "ms": 1
+          },
+          {
+            "name": "project_locate",
+            "callId": "028bb213-3834-4436-a17a-57792c91b361",
+            "status": "no-match",
+            "bytes": 466,
+            "ms": 11
+          }
+        ],
+        "n4Requests": [],
+        "elapsedMs": 196743,
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "08795b9e"
+          },
+          {
+            "number": 2,
+            "revision": "7455b469"
+          }
+        ],
+        "unchanged": {
+          "saves": true
+        },
+        "actualScene": "39e5ce22-f72c-4718-a013-2f7b446589bf",
+        "tracksHash": "aed319cddfe72c6e746931b107f66fb79ed3248a34bf672b924d78ba2fac4180"
+      }
+    ],
+    "sceneSwitch": {
+      "previous": "f933e771-f91c-4ad3-baeb-3b393b2e50b1",
+      "scene": "39e5ce22-f72c-4718-a013-2f7b446589bf"
+    }
+  },
+  {
+    "trial": "OC-04-switch-delivered-recovery-check",
+    "case": "OC-04",
+    "variant": "switched-version",
+    "commit": "368275caa94cf5ca210aadd74273645730b70dcf",
+    "workingSourceAtStart": {},
+    "configuredProvider": "codex",
+    "configuredModel": "gpt-5.6-sol",
+    "chromium": "158.0.8127.89",
+    "projectId": "1b8ffeb3-e72f-429f-9b67-741f9e6af9c7",
+    "taskId": "golden-a438b5b5-f24e-4f4a-b272-94be09a7699a",
+    "baseRevisions": [
+      {
+        "number": 1,
+        "revision": "d03624f9"
+      },
+      {
+        "number": 2,
+        "revision": "392477b4"
+      }
+    ],
+    "result": "blocked",
+    "detail": "测试服务多条 API 请求在同一时间返回 HTTP 500。浏览器工具回传未被接收，助手显示错误，未达到切版验证环节。",
+    "turns": [
+      {
+        "message": "把讲剪食材更好用的那段换成产品特写。",
+        "answer": "剪辑 Agent\n\n Pi 未接受当前工作台回执。\n\n运行记录",
+        "runId": "a77be256-454a-43f7-994b-3bda3c363204",
+        "conversationId": "8d497513-6e72-4feb-840e-d9a9f93c8e1a",
+        "state": "error",
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
+        "tools": [
+          {
+            "name": "project_locate",
+            "callId": "f01e47f1-4c09-43b7-9d79-a9e8b3d8da08",
+            "status": "completed",
+            "bytes": 2975,
+            "ms": 3
+          }
+        ],
+        "n4Requests": [],
+        "elapsedMs": 18342,
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "d03624f9"
+          },
+          {
+            "number": 2,
+            "revision": "392477b4"
+          }
+        ],
+        "unchanged": {
+          "saves": true,
+          "live": true
+        },
+        "actualScene": "05c98ebf-82e4-4009-adc6-4a397634cf1d",
+        "tracksHash": "c125b3af1c1ba09732a3cd9ecb852f472a790ad7a748be68c06012acc322214e"
+      }
+    ]
   }
 ]
