@@ -1,6 +1,6 @@
 import type { EditorCore } from "@/core";
 import type { PiWorkbenchReply } from "@/lib/ad-runtime/pi-workbench-contract";
-import { describeScene, timelineRevision } from "@/lib/ad-timeline/receipt";
+import { readSceneElements, timelineRevision } from "@/lib/ad-timeline/receipt";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { readSemanticTimeline } from "@/lib/ad-timeline/semantic";
 import { compareDeliveredPictures, compareProjectPictures, executionRows, isProjectObjectRef, matchesProjectRef, matchingSegmentTerms, matchesSegmentClues, projectVersionRef,
@@ -179,15 +179,18 @@ async function locate(opts: Options, paging: Page) {
 		if (!scene || !editor) return absent("请先打开该工程以读取实际工作轨。");
 		const owner = scene.tracks.main.adSemanticGeneration?.taskId ?? opts.cards?.find(c => c.sceneId === scene.id)?.taskId;
 		if (requested && owner !== requested) return absent("当前工作场景与指定任务无可复核关联。");
-		const { shots, revision } = describeScene({ scene, assets: editor.media.getAssets() });
+		const { shots, subtitles } = readSceneElements(scene, editor.media.getAssets());
+		const revision = timelineRevision(scene.tracks);
 		const clues = queryClues(args);
 		if (!clues) return invalid("工作轨查询时码无效。");
 		const { atSec } = clues;
-		const rows = shots.flatMap(({ id, segments, gap, gapReason, subtitles, start, duration }) => [
-			...segments.map(({ sourceUrl: _url, ...el }) => ({ type: "picture", segmentId: id, ...el })),
-			...(subtitles ?? []).map(el => ({ type: "subtitle", segmentId: id, ...el })),
-			...(gap ? [{ type: "gap", segmentId: id, start, duration, gapReason }] : []),
-		]);
+		const rows = [
+			...[...shots.values()].flatMap(({ id, segments, gap, gapReason, start, duration }) => [
+				...segments.map(({ sourceUrl: _url, ...el }) => ({ type: "picture", segmentId: id, ...el })),
+				...(gap ? [{ type: "gap", segmentId: id, start, duration, gapReason }] : []),
+			]),
+			...subtitles.map(el => ({ type: "subtitle", ...el })),
+		].sort((left, right) => left.start - right.start);
 		const visible = atSec === undefined ? rows : rows.filter(el => el.start <= atSec && atSec < el.start + el.duration);
 		return success(page(visible, paging, { kind, basis: "live-editor", projectId, taskId: owner, sceneId: scene.id, revision }));
 	}
