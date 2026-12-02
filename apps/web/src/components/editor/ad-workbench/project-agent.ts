@@ -87,12 +87,13 @@ export async function runProjectChat(options: {
 		const resumedTarget = args.targetRef ?? args.ref;
 		if (changedClarification && (name === "project_clarify" ||
 			((name === "project_edit" || name === "project_search_assets") &&
-				(args.continuationId === pending?.id || matchesProjectCandidate(resumedTarget, changedClarification.candidates)))))
-			return {status:"waiting",value:changedClarification};
+				(args.continuationId === pending?.id || args.continuationId === changedClarification.id ||
+				 matchesProjectCandidate(resumedTarget, changedClarification.candidates)))))
+			return {status:"waiting",value:{...changedClarification, reason:"当前范围已变，需要用户在下一轮确认。请交付这个问题，并继续处理其他独立事项。"}};
 		if (name === "project_clarify") {
-			const refs = args.candidates ?? [];
+			const refs = args.candidates ?? memory.clarification?.candidates ?? [];
 			if (typeof args.question !== "string" || !args.question.trim() || !Array.isArray(refs) ||
-				!refs.every(ref => matchesProjectCandidate(ref, memory.references)) || !["edit","read"].includes(String(args.forAction)))
+				!refs.every(ref => matchesProjectCandidate(ref, memory.references) || matchesProjectCandidate(ref, memory.clarification?.candidates ?? [])) || !["edit","read"].includes(String(args.forAction)))
 				return { status:"unresolved", value:"需要实际查到的候选与一个可回答的问题。" };
 			memory.clarification = { id:runId, question:clarificationQuestion(args.question, refs), candidates:refs,
 				forAction: args.forAction === "edit" && !asksForExplanation(message) ? "edit" : "read" };
