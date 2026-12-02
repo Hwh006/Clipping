@@ -99,6 +99,21 @@ export async function runProjectChat(options: {
 				forAction: args.forAction === "edit" && !asksForExplanation(message) ? "edit" : "read" };
 			return {status:"waiting",value:memory.clarification};
 		}
+		if (name === "project_search_assets" || name === "project_edit") {
+			const delegated = observations.findLast(o => o.name === "task_handoff" && o.status === "completed" &&
+				o.args?.action === "resume" && o.value && typeof o.value === "object" && "state" in o.value &&
+				(o.value.state === "accepted" || o.value.state === "running"));
+			const owner = delegated?.args;
+			const belongs = owner && (args.operationId === owner.checkpointId ||
+				resumedTarget && typeof resumedTarget === "object" && "operationId" in resumedTarget &&
+				resumedTarget.operationId === owner.checkpointId);
+			const otherRequest = name === "project_edit" ? args.actionText : args.visual;
+			const independent = typeof otherRequest === "string" && otherRequest.trim() && message.includes(otherRequest) &&
+				typeof owner?.request === "string" && !owner.request.includes(otherRequest);
+			if (belongs && !independent) return { status: "waiting", value: { code: "checkpoint_in_progress",
+				taskId: owner.taskId, checkpointId: owner.checkpointId, handoffCallId: delegated!.callId,
+				reason: "该检查点的查片和写入已由恢复任务接手。请交付受理状态，后续由工作台更新。" } };
+		}
 		const changedCheckpoint = observations.find(r=>r.name === "task_handoff" && r.status === "expired" &&
 			r.value && typeof r.value === "object" && "code" in r.value && r.value.code === "checkpoint_changed");
 		if (changedCheckpoint && (name === "project_search_assets" || name === "project_edit") && taskId &&

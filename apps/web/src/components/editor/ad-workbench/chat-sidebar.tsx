@@ -1072,7 +1072,9 @@ function ProjectChat({
 		if (delivery) await verifiedDelivery(delivery);
 		return { status: receipt?.state === "failed" || receipt?.state === "blocked" ? "unresolved" : "completed",
 			value: { stepId: task.query_task_id, state: receipt?.state ?? "accepted", operationId: row?.sourceMessageId,
-				projectId: row?.projectId, taskId: row?.semanticTaskId, sourceDelivery: source, result: receipt?.result, detail: row?.text } };
+				projectId: row?.projectId, taskId: row?.semanticTaskId ?? task.continuation?.taskId,
+				checkpointId: task.continuation?.operationId, sourceDelivery: source, result: receipt?.result,
+				detail: longRunning && !receipt ? "工作台已登记异步步骤。它负责后续执行并回写结果；当前可以交付受理状态及处理其他委托。" : row?.text } };
 	}
 
 	async function resumeDispatch(row: ChatMessage, choice?: { id: string; name: string } | "exclusive") {

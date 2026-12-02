@@ -43,7 +43,7 @@ await page.addInitScript(() => {
 	localStorage.setItem("hasSeenOnboarding", "true");
 	localStorage.setItem("opencut-storage-persist-dismissed", "true");
 });
-await page.routeWebSocket(/\/_next\/[^?]*hmr/u, () => {});
+await page.context().routeWebSocket(/\/_next\/[^?]*hmr/u, () => {});
 page.setDefaultTimeout(90_000);
 const log = (value) =>
 	appendFile(evidence, JSON.stringify({ at: Date.now(), ...value }) + "\n");
