@@ -51,11 +51,18 @@ export function projectStepInstruction(message: string, quote?: unknown) {
 	const selected = matches.slice(first, last + 1);
 	const before = matches.slice(0, first);
 	const after = matches.slice(last + 1);
-	// A condition in another sentence can govern this one. Split only across an explicit independent instruction.
+	// Preserve a guard which governs the next sentence, including trailing prerequisites.
+	// A complete conditional already names its own consequence within the other step.
 	const independent = /^\s*(?:另(?:外|行)?|独立|同时另|此外|除此之外|还要单独)/u;
-	if (before.some(r => hasProjectCondition(r[0])) && !independent.test(selected[0][0])) return message;
+	const hasOwnAction = (sentence: string) => {
+		const outcome = /(?:就|则|才|那么|\bthen\b)([^。；;！？!?\n]+)/u.exec(sentence)?.[1]?.trim();
+		return !!outcome && !/^(?:不要|不能|不应|别|暂不|不许|禁止|取消|停止|跳过)/u.test(outcome);
+	};
+	if (before.some(r => hasProjectCondition(r[0])) && !independent.test(selected[0][0]) &&
+		!before.filter(r => hasProjectCondition(r[0])).every(r => hasOwnAction(r[0]))) return message;
 	const nextGuard = after.findIndex(r => hasProjectCondition(r[0]));
-	if (nextGuard !== -1 && !after.slice(0,nextGuard+1).some(r => independent.test(r[0]))) return message;
+	if (nextGuard !== -1 && !after.slice(0,nextGuard+1).some(r => independent.test(r[0])) &&
+		!hasOwnAction(after[nextGuard][0])) return message;
 	return message.slice(selected[0].index!, selected.at(-1)!.index! + selected.at(-1)![0].length).trim();
 }
 

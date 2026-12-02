@@ -69,7 +69,8 @@ async function checkCondition(condition: Condition, target: ProjectObjectRef, so
 		throw new Error("比较回执与本次调整所用的版本不一致。");
 	const actual = compareProjectPictures(left, right);
 	const expected = condition.onlyChangedSegmentIds;
-	if (condition.instruction) checkNamedChangeScope(condition.instruction, expected, right.arrangement.segments);
+	if (condition.instruction) checkNamedChangeScope(condition.instruction, expected,
+		(matchesProjectRef(left, target) ? left : right).arrangement.segments);
 	if (!actual.complete || !expected.length || expected.length !== actual.changedSegmentIds.length ||
 		!expected.every(id => actual.changedSegmentIds.includes(id)) || !target.segmentId || !expected.includes(target.segmentId))
 		throw new Error("实际画面差异未满足指定范围，或有未能核实的段落。");

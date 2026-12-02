@@ -68,6 +68,8 @@ test("independent operations retain their own complete source sentence and condi
 	const query = first + second;
 	expect(projectStepInstruction(query, "把第二段字幕改成「剪食材更省力」")).toBe(first);
 	expect(hasProjectCondition(projectStepInstruction(query, "恢复开头"))).toBe(true);
+	expect(hasProjectCondition(projectStepInstruction(query.replace("另比较","比较"), "把第二段字幕改成「剪食材更省力」"))).toBe(false);
+	expect(hasProjectCondition(projectStepInstruction("改第二段字幕。如果仅第一段的画面变化，就不要改字幕。","改第二段字幕"))).toBe(true);
 	expect(hasProjectCondition(projectStepInstruction("如果 V2 不同。恢复开头。","恢复开头"))).toBe(true);
 	expect(hasProjectCondition(projectStepInstruction("保存。前提是如果只有一处改动。","保存"))).toBe(true);
 	expect(() => projectStepInstruction(query, "不存在的指令")).toThrow();
