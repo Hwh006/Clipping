@@ -931,7 +931,8 @@ function ProjectChat({
 			return { status: "unresolved", value: "须引用原话中委托执行的部分。" };
 		const createdHere = chat.messages.some(m => m.queryTask?.parentId === parentId && m.queryTask.receipt?.result?.projectId === target);
 		if (target && !createdHere && (!available.some(p => p.id === target) || target !== scope && !allowed.includes(target)))
-			return { status: "waiting", value: "该项目不在本轮已选择或明确指定的范围内。" };
+			return { status: "retryable", value: {code:"project_scope_mismatch", receivedProjectId:target, selectedProjectId:scope || null,
+				allowedProjectIds:allowed, detail:"projectId 须取自 context_get 的项目 ID。若针对当前已选项目，可省略 projectId 重试；productionId 和 taskId 各自指向制作记录和任务。若实际请求的是范围外的项目，请用户选择该项目。" } };
 		const step = handoffInstruction(message, request);
 		if (needsProject && args.action !== "create_project" && !createdHere) {
 			const start = message.indexOf(step);

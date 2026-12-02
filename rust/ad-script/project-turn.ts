@@ -286,12 +286,16 @@ export function handoffTask(args: Record<string, unknown>, message: string, chec
 		? capability as Intent : typeof action === "string" && Object.hasOwn(actionIntent, action)
 			? actionIntent[action as keyof typeof actionIntent] : undefined;
 	if (!intent) throw new Error("没有对应的任务交接能力。");
+	if (args.dependency !== undefined && !args.dependsOnStepId)
+		throw new Error("dependency 缺少配对的 dependsOnStepId。本步若是独立委托，保留 request、manuscriptText 和 stepId，移除 dependency 后重试。若确实依赖其他步骤，先登记前一步，再填写其真实 stepId 及依赖类型。");
 	const task: IntentDispatchTask = { intent, query_task_id: stepId, user_request: request, rewritten_request: request };
 	if (args.manuscriptText !== undefined) {
 		const text = args.manuscriptText;
-		if (action !== "create_video" || args.sourceDeliveryCallId || args.dependency === "delivery" ||
-			typeof text !== "string" || !text.trim() || text.length > 20000 || !message.includes(text) || text.trim() === message.trim())
-			throw new Error("直接采用的原稿须逐字来自用户本轮提供的正文，并与制作指令和已保存稿件引用分别指定。");
+		if (action !== "create_video") throw new Error("manuscriptText 只适用于直接采用本轮原稿的新制作。");
+		if (args.sourceDeliveryCallId || (args.dependsOnStepId && args.dependency !== "ordered"))
+			throw new Error("manuscriptText 与交付来源同时出现。先核对用户指定的稿源：采用上游交付稿时保留依赖并省略 manuscriptText；采用本轮原稿时保留 manuscriptText。确有步骤顺序仍应登记该顺序。");
+		if (typeof text !== "string" || !text.trim() || text.length > 20000 || !message.includes(text) || text.trim() === message.trim())
+			throw new Error("manuscriptText 须逐字复制本轮提供的正文，保留换行，只传入将要入片的原稿。");
 		task.manuscriptText = text;
 	}
 	if (action === "resume" || action === "update_conditions") {

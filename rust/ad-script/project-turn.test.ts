@@ -115,6 +115,18 @@ test("new production accepts the verbatim inline manuscript separately from the 
 		{...handoff,sourceDeliveryCallId:"earlier"}, {...handoff,action:"resume"}])
 		expect(() => handoffTask(args,message,[])).toThrow();
 });
+test("an unpaired handoff dependency reports the relationship error and preserves the supplied copy on retry", () => {
+	const text = "如果上班太赶，就提前出门。";
+	const message = "采用以下原稿剪一条短片。文案：" + text;
+	const args = {action:"create_video",stepId:"make",request:message,manuscriptText:text};
+	for (const dependency of ["ordered","delivery"])
+		expect(() => handoffTask({...args, dependency},message,[])).toThrow("dependency 缺少配对的 dependsOnStepId");
+	expect(handoffTask(args,message,[]).manuscriptText).toBe(text);
+	expect(handoffTask({...args, dependency:"ordered", dependsOnStepId:"previous"},message,[]).manuscriptText).toBe(text);
+	for (const source of [{dependency:"delivery",dependsOnStepId:"make-copy"},{dependsOnStepId:"make-copy"},{sourceDeliveryCallId:"saved"}])
+		expect(() => handoffTask({...args,...source},message,[])).toThrow("与交付来源同时出现");
+	expect(() => handoffTask({...args, manuscriptText:"另一份稿子"},message,[])).toThrow("须逐字复制");
+});
 test("a clarification can continue only an offered object at the same revision", () => {
 	const ref = { projectId:"p",taskId:"t",version:1,sceneId:"s",revision:"r",segmentId:"second" };
 	expect(matchesProjectCandidate({...ref}, [ref])).toBe(true);
