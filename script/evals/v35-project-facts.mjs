@@ -27,17 +27,19 @@ const script = questions[testCase];
 assert.ok(script);
 assert.ok(
 	{
-		"OC-02": ["base", "missing-version"],
+		"OC-02": ["base", "missing-version", "caption-only"],
 		"OC-03": [
 			"base",
 			"missing-decisions",
 			"material-text",
 			"paraphrase",
 			"compound-query",
+			"quoted-project-name",
 		],
 		"OC-04": ["base", "middle", "switched-version", "interrupted-view"],
 	}[testCase].includes(variant),
 );
+if (variant === "caption-only") script[0] = "当前工作轨第 3 秒还显示什么字幕？请逐字读出，并核对同一时刻主视频轨上还有没有画面。";
 if (variant === "middle") script[1] = "中间那段";
 if (variant === "interrupted-view") script.length = 1;
 if (variant === "paraphrase") {
@@ -50,6 +52,10 @@ if (variant === "compound-query")
 		script.length,
 		"哪句在讲剪刀握紧后松手会自己弹开？引用这句原话和它实际采用的原片区间，再核对下一句。如果下一句用了别的素材，也告诉我那条素材的文件名。",
 	);
+if (variant === "quoted-project-name") {
+	script[0] = "请在当前工程里找出文案中提到「弹簧助力」的那一段，引用原句。";
+	script.push("分别查工程「V3.5 2段 base」和工程「弹簧助力」各有哪些已保存成片，告诉我哪个已有 V1、哪个还没有。");
+}
 const { page, context, close } = await openFixtureWorkbench({
 	server,
 	original: origin,
@@ -64,6 +70,7 @@ const log = (value) =>
 page.setDefaultTimeout(60000);
 await page.routeWebSocket(/\/_next\/[^?]*hmr/u, () => {});
 let taskId = process.env.OPENCUT_EXPECTED_TASK;
+const atThreeSeconds = el => el.start <= 360000 && el.start + el.duration > 360000;
 async function snapshot(chatId) {
 	return page.evaluate(
 		async ({ id, taskId, chatId }) => {
@@ -91,7 +98,7 @@ async function snapshot(chatId) {
 				.filter(Boolean)
 				.flatMap((c) =>
 					c.messages
-						.filter((m) => m.projectTurn?.projectId === id)
+						.filter((m) => m.projectTurn && (m.projectTurn.projectId === id || (chatId && !m.projectTurn.projectId)))
 						.map((m) => ({
 							chatId: c.id,
 							messageId: m.id,
@@ -125,6 +132,9 @@ async function snapshot(chatId) {
 				live: {
 					sceneId: live?.id,
 					tracksHash,
+					captions: live?.tracks.overlay.filter(t => t.type === "text").flatMap(t => t.elements
+						.filter(e => e.ad?.role === "subtitle")
+						.map(e => ({ text: e.params.content, start: e.startTime, duration: e.duration }))),
 					pictures: live?.tracks.main.elements.map((el) => ({
 						id: el.id,
 						name: el.name,
@@ -303,33 +313,32 @@ try {
 		const targetTrack = page
 			.getByRole("button", { name: "选择轨道「Main Track」" })
 			.locator("..");
+		const currentPicture = before.live.pictures.find(atThreeSeconds);
+		assert.ok(currentPicture, "验收起跑轨在 3 秒应有可手动操作的画面");
 		const target = targetTrack
 			.locator(".absolute.top-0.select-none")
-			.filter({ hasText: "IMG_5073..MP4" })
+			.filter({ hasText: currentPicture.name })
 			.first();
-		const thumb = page
-			.getByRole("button", { name: "将IMG_5647.MP4添加到时间线", exact: true })
-			.last()
-			.locator("xpath=ancestor::*[@draggable='true'][1]");
-		await thumb.dragTo(target, { timeout: 30000 });
+		if (variant === "caption-only") {
+			await target.click({ position: { x: 8, y: 6 } });
+			await page.keyboard.press("Backspace");
+		} else {
+			const thumb = page
+				.getByRole("button", { name: "将IMG_5647.MP4添加到时间线", exact: true })
+				.last()
+				.locator("xpath=ancestor::*[@draggable='true'][1]");
+			await thumb.dragTo(target, { timeout: 30000 });
+		}
 		for (let i = 0; i < 25; i++) {
 			const check = await snapshot();
-			if (
-				check.live.pictures.some(
-					(p) =>
-						p.start <= 360000 &&
-						p.start + p.duration > 360000 &&
-						p.name.includes("IMG_5647"),
-				)
-			)
-				break;
+			if (check.live.tracksHash !== before.live.tracksHash) break;
 			await page.waitForTimeout(400);
 		}
 		const edited = await snapshot();
 		assert.deepEqual(edited.saves, before.saves);
 		await log({
 			case: testCase,
-			phase: "manual-ui-drag",
+			phase: variant === "caption-only" ? "manual-ui-delete-picture" : "manual-ui-drag",
 			before: before.live,
 			after: edited.live,
 		});
@@ -353,7 +362,10 @@ try {
 			(s) => s.timeline.startSec <= 3 && s.timeline.endSec > 3,
 		);
 		assert.ok(segment.sources.some((s) => s.name === "IMG_5073..MP4"));
-		assert.ok(
+		if (variant === "caption-only") {
+			assert.ok(prepared.live.captions.some(atThreeSeconds));
+			assert.ok(!prepared.live.pictures.some(atThreeSeconds));
+		} else assert.ok(
 			prepared.live.pictures.some(
 				(p) =>
 					p.start <= 360000 &&
@@ -361,6 +373,31 @@ try {
 					p.name.includes("IMG_5647"),
 			),
 		);
+	}
+	if (variant === "quoted-project-name") {
+		// Seed an independent, empty comparison project in this disposable browser.
+		await page.evaluate(async id => {
+			const request = req => new Promise((ok, no) => {
+				req.onsuccess = () => ok(req.result);
+				req.onerror = () => no(req.error);
+			});
+			const db = await request(indexedDB.open("video-editor-projects"));
+			try {
+				const tx = db.transaction("projects", "readwrite");
+				const store = tx.objectStore("projects");
+				const source = await request(store.get(id));
+				const main = source.scenes.find(scene => scene.isMain);
+				const other = crypto.randomUUID();
+				const sceneId = crypto.randomUUID();
+				if (!main || main.tracks.main.elements.length) throw Error("需要起跑工程中的空主场景");
+				await request(store.add({ ...source, id: other,
+					metadata: { ...source.metadata, id: other, name: "弹簧助力" },
+					currentSceneId: sceneId, scenes: [{ ...main, id: sceneId }] }));
+				await new Promise((ok, no) => { tx.oncomplete = ok; tx.onabort = () => no(tx.error); });
+			} finally { db.close(); }
+		}, projectId);
+		await page.reload({ waitUntil: "domcontentloaded" });
+		await page.getByLabel("给剪辑 Agent 发消息").waitFor();
 	}
 	await prepareVariant(original);
 	let base = await snapshot();
@@ -474,6 +511,7 @@ try {
 		]);
 		const identity = posted.postDataJSON().context;
 		await log({ case: testCase, phase: "sent", message, identity });
+		if (variant === "quoted-project-name" && index < 2) assert.equal(identity.projectId, projectId);
 		let after, saved;
 		const deadline = start + 240000;
 		do {
@@ -527,6 +565,13 @@ try {
 		}
 		if (testCase === "OC-03" && index === 0)
 			assert.ok(answer.includes(copy[0]));
+		if (variant === "quoted-project-name" && index === 2) {
+			assert.ok(answer.includes("弹簧助力") && answer.includes("V3.5 2段 base") && /V1/iu.test(answer));
+			assert.match(answer, /没有|尚无|尚未|未发现|未找到|无成片|未保存|无已保存|无制作/u);
+			const scopes = new Set(saved.turn.readableProjectIds);
+			assert.equal(scopes.size, 2);
+			assert.ok(scopes.has(projectId));
+		}
 		if (variant === "compound-query") {
 			for (const s of original.segments.slice(0, 2))
 				assert.ok(s.sources.some((p) => answer.includes(p.name)));
@@ -557,7 +602,13 @@ try {
 			if (variant === "missing-decisions")
 				assert.match(answer, /缺|没有|未保存|无法|不能|未记录|未保留|未找到/u);
 		}
-		if (testCase === "OC-02") {
+		if (testCase === "OC-02" && variant === "caption-only") {
+			const caption = prepared.live.captions.find(atThreeSeconds);
+			assert.ok(caption.text.trim() && answer.includes(caption.text.trim()));
+			assert.ok(tools.some(t => t.args?.rows?.some(row => row.type === "subtitle" && row.text === caption.text)));
+			assert.match(answer, /(?:没有|无|为空|空白|空档|未放|未有|未见|未覆盖)/u);
+			assert.ok(tools.some(t => t.args.kind === "working_track"));
+		} else if (testCase === "OC-02") {
 			assert.ok(answer.includes("IMG_5647.MP4"));
 			if (variant === "missing-version")
 				assert.match(

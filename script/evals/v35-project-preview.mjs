@@ -113,6 +113,7 @@ try {
 	});
 	async function run(variant) {
 		const message = {
+			"source-modes": "只查现行规则。前一段已用同一原片的 2 到 4 秒，下一段能否用它的 4 到 6 秒？分别说清新建制作和局部换片怎样判定，并给出规则出处。",
 			"current-rules": "只读当前查片规则。它怎样核对素材里的动作是否真正完成？请给出使用的规则及其版本。",
 			"source-filename": "只看方案。在 IMG_5079..MP4 这条原片里，为第 1 段找至少 4 秒的产品展示，内容是双手把带刀套的三把厨房剪刀展开成扇形、展示不同配色。请实际看帧，告诉我这条原片里可用的起止时间。",
 		}[variant] ?? "找一个能替换弹簧那段的特写，先给我看看方案。";
@@ -239,6 +240,11 @@ try {
 				.every(bound => times.some(value => Math.abs(value - bound) <= 0.06))), "答复应给出已核验的源区间");
 			else assert.match(answer, /不足|缺|无法|未达|不够|没有/u);
 			report.variants.at(-1).sourceReadback = checked;
+		} else if (variant === "source-modes") {
+			assert.ok(trace.results.some(r => r.name === "rule_read" && r.status === "completed"));
+			assert.match(answer, /整(?:条|个|份|部)|原片级|整片/u);
+			assert.match(answer, /重叠|交叠/u);
+			assert.match(answer, /局部|调整|换片/u);
 		} else if (variant === "current-rules") {
 			assert.ok(
 				trace.results.some(
@@ -272,7 +278,8 @@ try {
 			);
 		} else assert.match(answer, /超时|暂时|失败|未.*(?:完成|核实)|中断/u);
 	}
-	await run(process.env.OPENCUT_V35_EXACT_SOURCE === "1" ? "source-filename" : "real");
+	if (process.env.OPENCUT_V35_RULES === "source-modes") await run("source-modes");
+	else await run(process.env.OPENCUT_V35_EXACT_SOURCE === "1" ? "source-filename" : "real");
 	if (process.env.OPENCUT_V35_RULES === "1") await run("current-rules");
 	if (process.env.OPENCUT_V35_FAULTS === "1") {
 		let altered = 0;
