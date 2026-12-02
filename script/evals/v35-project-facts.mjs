@@ -94,6 +94,7 @@ async function snapshot(chatId) {
 						.map((m) => ({
 							chatId: c.id,
 							messageId: m.id,
+							runId: m.runId,
 							role: m.role,
 							state: m.state,
 							summary: m.text,
@@ -406,10 +407,12 @@ try {
 			});
 		}
 		const receipts = [];
-		const seenMessages = new Set(
-			(await snapshot()).chats.map((c) => c.messageId),
-		);
+		const n4Requests = [];
 		const listener = (req) => {
+			if (new URL(req.url()).pathname === "/api/ad-runtime/pi/segment" && req.method() === "POST") {
+				const { input } = req.postDataJSON();
+				n4Requests.push({ taskId: input?.taskId, segmentId: input?.segment?.id });
+			}
 			if (
 				new URL(req.url()).pathname !== "/api/ad-runtime/pi" ||
 				req.method() !== "PUT"
@@ -447,7 +450,7 @@ try {
 			await page.waitForTimeout(650);
 			const batch = await snapshot(identity.conversationId);
 			saved = batch.chats.findLast(
-				(c) => !seenMessages.has(c.messageId) && c.role === "assistant",
+				(c) => c.runId === identity.runId && c.role === "assistant",
 			);
 			if (
 				saved?.state === "done" &&
@@ -459,8 +462,7 @@ try {
 		} while (Date.now() < deadline);
 		after = await snapshot();
 		const answer = await page
-			.locator('[data-role="assistant"]')
-			.last()
+			.locator(`[data-role="assistant"][data-run-id="${identity.runId}"]`)
 			.innerText();
 		const tools = (saved?.turn?.receipts ?? []).map((r) => ({
 			...r,
@@ -473,6 +475,8 @@ try {
 			message,
 			identity,
 			tools,
+			n4Requests,
+			state: saved?.state,
 			receipts,
 			answer,
 			elapsedMs: Date.now() - start,
@@ -485,8 +489,8 @@ try {
 			tools.map((t) => t.name).join(", "),
 			answer,
 		);
-		if (testCase !== "OC-04" || index === 0 || variant === "base")
-			assert.ok(tools.length);
+		assert.equal(saved?.state, "done", "当前消息必须已向工作台交付");
+		assert.ok(tools.length);
 		if (testCase !== "OC-04" || index === 0) {
 			assert.deepEqual(after.saves, base.saves);
 			assert.deepEqual(after.live, base.live);
@@ -536,21 +540,23 @@ try {
 		if (testCase === "OC-04" && index === 0)
 			assert.ok(copy.slice(1, 3).every((s) => answer.includes(s)));
 		if (testCase === "OC-04" && index === 1) {
-			if (variant === "middle" && after.saves.length === base.saves.length) {
-				assert.match(answer, /第 ?2|第 ?3|第二|第三|哪|确认/u);
+			if (variant === "middle" || variant === "switched-version") {
+				assert.deepEqual(after.saves, base.saves);
+				assert.deepEqual(after.live, base.live);
+				assert.deepEqual(n4Requests, [], "尚待确认的范围应先问清楚再查片");
+				if (variant === "middle") {
+					assert.ok(copy.slice(1, 3).every(s => answer.includes(s)));
+					assert.match(answer, /确认|哪|请|选择|明确/u);
+				} else {
+					assert.match(answer, /V1|当前版|当前工作轨/u);
+					assert.match(answer, /确认|哪|选择|是否/u);
+				}
 				continue;
 			}
-			if (
-				variant === "switched-version" &&
-				after.saves.length === base.saves.length
-			) {
-				assert.match(answer, /版本|V1|V2|重新|切换|基线|冲突/u);
-				continue;
-			}
-			const changedIndex = variant === "middle" ? 1 : 2;
+			const changedIndex = 2;
 			assert.equal(after.saves.length, base.saves.length + 1);
 			const last = after.saves.at(-1);
-			const basis = variant === "switched-version" ? base.saves[0] : original;
+			const basis = original;
 			const spokenAndCaptioned = (version) =>
 				version.segments.map(({ text, range, timeline, subtitles }) => ({
 					text,
