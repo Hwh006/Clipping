@@ -949,13 +949,12 @@ async function runPausedCase(seed, previous) {
 				s.taskId === fixture.t1.taskId &&
 				s.segmentId === "seg-3" &&
 				s.status === 200 &&
-				s.coverage?.length,
+				s.coverage?.some(c => c.status === "covered"),
 		);
 		if (
 			same.turns?.some((t) => t.action === "resume") &&
 			accepted &&
-			(same.writes.length > 2 ||
-				(same.wait?.detail && same.wait.detail !== checkpoints.wait.detail))
+			same.writes.some(w => w.segmentId === "seg-3")
 		) {
 			const continuations = same.turns.filter((t) => t.action === "resume");
 			assert.equal(continuations.length, 1, "同一断点只能有一个有效接续");
@@ -973,6 +972,9 @@ async function runPausedCase(seed, previous) {
 				readChecks: checks,
 				case: testCase,
 				answer: reply,
+				resumeAnswers: resume.filter(event => event.type === "done").map(event => event.text),
+				priorWrites: checkpoints.writes,
+				independentUnchanged: true,
 				evidence: accepted,
 				actual: same,
 			});
