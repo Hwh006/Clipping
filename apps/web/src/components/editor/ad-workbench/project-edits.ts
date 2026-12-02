@@ -40,8 +40,12 @@ function receiptRows(value: unknown) {
 	const data = row(value);
 	return [data, ...(Array.isArray(data.rows) ? data.rows.map(row) : [])];
 }
-function hasReadRef(receipts: readonly Receipt[], ref: ProjectObjectRef) {
-	return receipts.some(({ name, value }) => {
+export function hasReadRef(receipts: readonly Receipt[], ref: ProjectObjectRef) {
+	return receipts.some(({ name, status, value }) => {
+		if (name === "context_get") {
+			const current = row(row(value).currentVersion).ref;
+			return status === "completed" && isProjectObjectRef(current) && !current.segmentId && canonical(current) === canonical(ref);
+		}
 		if (name === "project_search_assets") {
 			const source = verifiedAssetSelection(value)?.ref;
 			return source !== undefined && canonical(source) === canonical(ref);
@@ -231,7 +235,11 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 		...(proposal.edit.target && {segmentId:proposal.edit.target.segmentId}),
 	} : implicitUndoVersion ? projectVersionRef(implicitUndoVersion) : args.targetRef;
 	if (!isProjectObjectRef(target) || target.projectId !== projectId || target.taskId !== taskId ||
-		(!confirming && !prior && !implicitUndoVersion && !hasReadRef(input.receipts, target))) throw new Error("targetRef 需要工具实际返回的引用。请读取 project_compare 差异项的段引用，或用 project_locate 在指定版本查找对应段。");
+		(!confirming && !prior && !implicitUndoVersion && !hasReadRef(input.receipts, target))) {
+		throw new Error(args.action === "restore"
+			? "整版恢复的 targetRef 需要当前保存版完整引用。请使用 context_get 的 currentVersion.ref，或 project_locate(kind=versions, selector=current) 的 rows[].ref。"
+			: "targetRef 需要工具实际返回的引用。请读取 project_compare 差异项的段引用，或用 project_locate 在指定版本查找对应段。");
+	}
 	const baseline = await versionFor(target);
 	const source = proposal?.edit?.restoreSource ?? prior?.edit?.restoreSource ??
 		(isProjectObjectRef(args.sourceRef) ? args.sourceRef : undefined);
