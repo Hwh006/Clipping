@@ -6,10 +6,10 @@ const dialogueReferences = {
 	storyboard: { files: ["conditions.md"], empty: "查片条件规则为空。" },
 };
 
-/** @typedef {"v3.1" | "v3.2"} DialogueWorkflow */
+/** @typedef {"v3.1" | "v3.2" | "v3.3"} DialogueWorkflow */
 
 function checkWorkflow(workflow) {
-	if (workflow !== "v3.1" && workflow !== "v3.2")
+	if (workflow !== "v3.1" && workflow !== "v3.2" && workflow !== "v3.3")
 		throw new Error(`未登记的 Skill 流程「${workflow}」。`);
 }
 
@@ -17,7 +17,9 @@ function packageRoot(name, workflow) {
 	if (!Object.hasOwn(dialogueReferences, name))
 		throw new Error(`未登记的 Skill「${name}」。`);
 	// Existing callers still send version 3.1 storyboard and per-shot schemas.
-	const directory = workflow === "v3.1" ? "./compat/v3.1/" : "./";
+	// The v3.2 selector and persisted N4 v19 checkpoints use the interval-only package.
+	const frozen = workflow === "v3.1" || (workflow === "v3.2" && name === "clip-selection");
+	const directory = frozen ? "./compat/" + workflow + "/" : "./";
 	return new URL(directory + name + "/", import.meta.url);
 }
 

@@ -166,6 +166,7 @@ export function targetExecutionRows(field: "searches" | "frames", selection: Seg
 		if (!targetIds.includes(search.targetId)) continue;
 		const { targetId, queryId, terms, tags, publishRevision, n3Revision } = search;
 		headers.push({ tool: "clip_search", targetId, queryId, terms, tags, publishRevision, n3Revision,
+			...(selection.mode && { selectionMode: selection.mode }),
 			candidateCount: search.candidates.length, excludedCount: search.excluded?.length ?? 0 });
 		for (const { assetId, publishedRunId, ranges } of search.candidates) {
 			for (const { rangeId, sourceIn, sourceOut, description } of ranges)

@@ -215,7 +215,9 @@ export async function POST(request: Request) {
 		input.selections.forEach((selection, index) =>
 			validateSegmentSelection(selection, input, input.segments[index]),
 		);
-		const skill = readPiSegmentSkill();
+		// Pre-Pi selections carry no fingerprint. Their captions still use the v3.2 selection package.
+		const workflow = input.selections.some(selection => selection.protocol === "v3.3") ? "v3.3" : "v3.2";
+		const skill = readPiSegmentSkill(input.skillFingerprint, workflow);
 		if (input.skillFingerprint && input.skillFingerprint !== skill.fingerprint)
 			return Response.json({ error: "查片与字幕使用的 N4 规则正文或参考已改变，请重新核对证据。" }, { status: 409 });
 		const result = await planSemanticCaptions({

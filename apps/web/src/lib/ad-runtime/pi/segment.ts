@@ -253,8 +253,8 @@ export async function selectPiSegment({ request, body, projectId, signal = reque
 	});
 	if (ready.status !== "ready")
 		throw Object.assign(problem("PI_MODEL_UNAVAILABLE", ready.reason), { status: 409 });
-	const skill = readPiSegmentSkill();
-	const resources = readPiResources("segment");
+	const skill = readPiSegmentSkill(expectedSkillFingerprint);
+	const resources = readPiResources("segment", skill);
 	if (expectedSkillFingerprint && expectedSkillFingerprint !== skill.fingerprint)
 		throw Object.assign(problem("PI_SKILL_CHANGED", "N4 规则已更新，请重新核对本轮查片。"), { status: 409 });
 	const nodeModule = process.getBuiltinModule("node:module") as typeof Module;

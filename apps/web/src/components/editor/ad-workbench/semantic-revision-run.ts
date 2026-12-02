@@ -226,6 +226,7 @@ async function prepareCopyEdit({
 		}>({
 			input: {
 				action: "captions",
+				skillFingerprint: run.n4SkillFingerprint,
 				projectId: run.projectId,
 				taskId: run.taskId,
 				revision: baseline.arrangement.revision + 1,

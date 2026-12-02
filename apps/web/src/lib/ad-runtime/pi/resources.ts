@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
+import type { readPiSegmentSkill } from "./segment-skill";
 import { skillRegistry } from "../skills-server";
 
 const skillNames = {
@@ -14,14 +15,14 @@ const skillNames = {
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /** Only repository-owned resources selected by the host can enter a Pi session. */
-export function readPiResources(kind: keyof typeof skillNames) {
+export function readPiResources(kind: keyof typeof skillNames, pinnedSelection?: ReturnType<typeof readPiSegmentSkill>) {
 	const registry = skillRegistry();
 	const requireLocal = createRequire(resolve(process.cwd(), "package.json"));
 	const root = dirname(requireLocal.resolve("../../skills/registry.mjs"));
 	const indexPath = "docs/v3.2/pi-agent-sdk/Agent.md";
 	const index = readFileSync(resolve(root, "..", indexPath), "utf8");
 	const skills = skillNames[kind].map((name) => {
-		const skill = registry.activateDialogueSkill(name, "v3.2");
+		const skill = name === "clip-selection" && pinnedSelection ? pinnedSelection : registry.activateDialogueSkill(name, "v3.3");
 		return { ...skill, fingerprint: digest(skill.body), path: "skills/" + name + "/SKILL.md" };
 	});
 	const agentsFiles = [

@@ -707,6 +707,7 @@ export async function selectSemanticSegment({
 						product: index?.productFacts,
 						searched,
 						...(v33 && {
+							selectionMode: scope.mode,
 							queryId: queries.at(-1)?.queryId,
 							searchTerms: queries.map(({ terms }) => terms),
 							rechecked: rechecked(target.id),

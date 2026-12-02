@@ -1,7 +1,7 @@
 ---
 name: clip-selection
 description: 当采用稿已有语义段，需要为短视频文案配画面、做初剪，或为成片中的具体画面换片、补片时使用。
-version: 19
+version: 20
 ---
 
 # N4 文案配画面与初剪编排

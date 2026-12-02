@@ -781,6 +781,13 @@ test("AC33-01/07 enforce target-local search, explicit rewording for a required 
 	assert.equal(blocked.selection.searches[0].excluded[0].code, "SOURCE_ALREADY_USED");
 	assert.equal(blocked.trace.some((event) => event.tool === "get_frames"), false);
 	assert.equal(blocked.selection.pictures.length, 0);
+	const adjusted = await replay33({ catalog, scope: { ...v33Scope, mode: "adjust" }, usedSources: used, steps: [
+		searchWith("剪刀"), read(asset), cover(pick(asset, [0, 1])),
+	] });
+	assert.equal(blocked.contexts[0].selectionMode, "generate");
+	assert.equal(adjusted.contexts[0].selectionMode, "adjust");
+	assert.equal(adjusted.selection.pictures[0].source.sourceOut, used[0].sourceIn);
+	assert.equal(adjusted.selection.coverage[0].status, "covered");
 });
 
 test("AC33-03 durable target search and available frame bytes survive a fresh run; changed publications recheck", async () => {

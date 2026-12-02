@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -52,6 +53,15 @@ test("copy and storyboard select their own packages for each workflow", () => {
 		assert.equal(load("v3.2"), modelSkillPrompt(semantic));
 		assert.equal(listSkills("v3.2").find((entry) => entry.name === name).description, semantic.description);
 	}
+});
+
+test("the Pi selection package explains both modes and the previous N4 checkpoint fingerprint can still resume", () => {
+	const current = activateDialogueSkill("clip-selection", "v3.3");
+	assert.match(current.body, /新建制作（`generate`）按整条原片去重/);
+	assert.match(current.body, /局部调整（`adjust`）按实际源区间去重/);
+	const { name, version, description, body } = activateDialogueSkill("clip-selection", "v3.2");
+	assert.equal(createHash("sha256").update(JSON.stringify([name, version, description, body])).digest("hex"),
+		"124d6cd2d67feb7ccd2714aafe2c40918f1e83842235bc6b877c8f20ba41e428");
 });
 
 test("clip-selection activation carries the search and boundary rules beside the flow", () => {
