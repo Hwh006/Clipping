@@ -1,4 +1,5 @@
 import { semanticSubtitleText } from "../../../../../../rust/ad-script/semantic-cut";
+import { semanticEditRequest } from "../../../../../../rust/ad-script/semantic-edit-request";
 import { readLatestSemanticVersion, readSemanticVersion, type SavedSemanticVersion } from "./semantic-ledger";
 
 export type SemanticEditRecord = {
@@ -18,6 +19,15 @@ export type SemanticEditRecord = {
 	undoneBy?: string;
 };
 
+export function historyEditKind(edit: Pick<NonNullable<SavedSemanticVersion["edit"]>, "request" | "instruction" | "projectStep">) {
+	const { request } = edit;
+	if (request.kind !== "copy" || edit.projectStep) return request.kind;
+	// Older clients submitted an explicit caption substitution through the copy tool.
+	const legacy = semanticEditRequest(edit.instruction);
+	return legacy?.kind === "subtitle" && "original" in legacy.target &&
+		legacy.target.original === request.original && legacy.replacement === request.replacement ? "subtitle" : "copy";
+}
+
 export async function readSemanticEdits(scope: { projectId: string; taskId: string }) {
 	const latest = await readLatestSemanticVersion(scope);
 	const records: SemanticEditRecord[] = [];
@@ -35,7 +45,7 @@ export async function readSemanticEdits(scope: { projectId: string; taskId: stri
 			if (original) original.undoneBy = version.operationId;
 			continue;
 		}
-		records.push({ ordinal: records.length + 1, kind: edit.request.kind, range: edit.range, summary: edit.summary,
+		records.push({ ordinal: records.length + 1, kind: historyEditKind(edit), range: edit.range, summary: edit.summary,
 			before: {version: edit.baselineVersion, sceneId: edit.baselineSceneId, revision: edit.baselineRevision},
 			after: {version: version.number, sceneId: version.sceneId, revision: version.revision}, operationId: version.operationId, version: version.number,
 			baselineVersion: edit.baselineVersion, revision: version.revision, sceneId: version.sceneId,
@@ -48,11 +58,9 @@ export function selectSemanticEdit(records: SemanticEditRecord[], ordinal: numbe
 	const matches = (row: SemanticEditRecord) => {
 		if (!filter) return true;
 		if (filter === "picture") return ["fill", "replace", "reference"].includes(row.kind);
-		// Older saved versions used the copy route for explicit subtitle edits.
-		const subtitle = row.kind === "subtitle" || (row.kind === "copy" && /字幕/u.test(row.instruction));
-		return filter === "subtitle" ? subtitle : row.kind === "copy" && !subtitle;
+		return row.kind === filter;
 	};
-	return ordinal === "last" ? records.findLast((item) => !item.undoneBy && matches(item)) : records.find((item) => item.ordinal === ordinal);
+	return ordinal === "last" ? records.findLast((item) => !item.undoneBy && matches(item)) : records.find((item) => item.ordinal === ordinal && matches(item));
 }
 
 type SavedElement = SavedSemanticVersion["segmentElements"][number];
