@@ -580,8 +580,11 @@ function ProjectChat({
 			checkedDispatches.current.add(fingerprint);
 			const controller = new AbortController();
 			controllers.current.set(parentId, {controller, sourceId:parentId, chatId:current.id});
-			void dispatchQueryTasks(current, parentId, controller.signal, undefined, true)
-				.catch(e => { if (alive.current) setError(String(e)); }).finally(() => finishRun(parentId));
+			// Another tab can still be registering dependent steps in the originating conversation.
+			void navigator.locks.query().then(({ held }) => {
+				if (!held?.some(lock => lock.name === "ad-project-agent-turn:" + parentId))
+					return dispatchQueryTasks(current, parentId, controller.signal, undefined, true);
+			}).catch(e => { if (alive.current) setError(String(e)); }).finally(() => finishRun(parentId));
 		}
 	}, [loaded, current, projects]);
 
@@ -1045,9 +1048,10 @@ function ProjectChat({
 			taskId:task.continuation?.taskId, reused:true, detail:"已有恢复请求持有此任务的执行权。"}};
 		// The production may outlive this Pi turn. Persist the child before returning its acceptance.
 		const longRunning = task.intent === "script_generate" || args.action === "after_delivery";
-		if (longRunning || dependency) {
-			void dispatchQueryTasks(registered, parentId, signal).catch(err => { if (alive.current) setError(String(err)); });
-		} else await dispatchQueryTasks(registered, parentId, signal);
+		// Opening a new project disposes this editor and its Pi stream. Deliver the parent reply before dispatching.
+		const pendingProduction = registered.messages.some(m => m.queryTask?.parentId === parentId &&
+			m.queryTask.task.handoffKey && m.queryTask.task.intent === "script_generate" && !m.queryTask.receipt);
+		if (!longRunning && !dependency && !pendingProduction) await dispatchQueryTasks(registered, parentId, signal);
 		const latest = (await projectChats(chat.projectId)).find(c => c.id === chat.id);
 		const row = latest?.messages.find(m => m.queryTask?.parentId === parentId && m.queryTask.task.query_task_id === task.query_task_id);
 		const receipt = row?.queryTask?.receipt;
@@ -1274,18 +1278,22 @@ function ProjectChat({
 					return handoffProjectStep({ chat: latest, parentId: messageId, message: input, projectId: targetId, available,
 						allowed: explicit, args, receipts, observedCheckpoints:checkpoints.filter(c=>c.projectId===targetId && c.taskId===production?.taskId), signal });
 				};
-				const result = await runProjectChat({ editor, chat, message: input, runId: messageId, projectId: targetId,
-					taskId: production?.taskId, productionId: production?.id, projects: available, checkpoints, access, signal,
-					cards: chat.messages.flatMap(m => m.projectId === targetId && m.semanticCard ? [m.semanticCard] : []),
-					references, clarification: prior?.clarification,
-					proposalId: previous.findLast(m => m.semanticProposal || m.semanticCard)?.semanticProposal,
-					status: detail => reportStatus(pendingId, detail), handoff, persist: async projectTurn => {
-						await save({ chat, edit: c => ({ ...c, messages: c.messages.map(m => m.id === pendingId ?
-							{ ...m, projectId: targetId, productionId: production?.id, projectTurn } : m) }) });
-					} });
-				await save({ chat, edit: c => ({ ...c, messages: c.messages.map(m => m.id === pendingId ?
-					{ ...m, ...result, projectId: targetId, state: "done", productionId: production?.id } :
-					m.id === messageId ? { ...m, projectId: targetId, productionId: production?.id } : m) }) });
+				const completed = await navigator.locks.request("ad-project-agent-turn:" + messageId, { signal }, async () => {
+					const result = await runProjectChat({ editor, chat, message: input, runId: messageId, projectId: targetId,
+						taskId: production?.taskId, productionId: production?.id, projects: available, checkpoints, access, signal,
+						cards: chat.messages.flatMap(m => m.projectId === targetId && m.semanticCard ? [m.semanticCard] : []),
+						references, clarification: prior?.clarification,
+						proposalId: previous.findLast(m => m.semanticProposal || m.semanticCard)?.semanticProposal,
+						status: detail => reportStatus(pendingId, detail), handoff, persist: async projectTurn => {
+							await save({ chat, edit: c => ({ ...c, messages: c.messages.map(m => m.id === pendingId ?
+								{ ...m, projectId: targetId, productionId: production?.id, projectTurn } : m) }) });
+						} });
+					return save({ chat, edit: c => ({ ...c, messages: c.messages.map(m => m.id === pendingId ?
+						{ ...m, ...result, projectId: targetId, state: "done", productionId: production?.id } :
+						m.id === messageId ? { ...m, projectId: targetId, productionId: production?.id } : m) }) });
+				});
+				if (completed.messages.some(m => m.queryTask?.parentId === messageId && !m.queryTask.receipt))
+					void dispatchQueryTasks(completed, messageId, signal).catch(err => { if (alive.current) setError(String(err)); });
 				return;
 			}
 			const previousRewrite = retryRewrite || dispatched ? undefined : latestReply?.queryTurn;
