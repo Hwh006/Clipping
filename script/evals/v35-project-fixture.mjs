@@ -405,12 +405,17 @@ export async function seedProjectCase(
 									},
 								],
 							};
-					const desc = [
+					const desc = (variant === "production" ? [
+						"看清瑞士力康厨房剪刀的产品外观",
+						"剪刀开合时的弹簧结构",
+						"实际使用厨房剪刀连续剪食材",
+						"厨房剪刀处理鸡肉或鱼蟹",
+					] : [
 						"厨房剪刀开合时弹簧助力",
 						"用厨房剪刀省力剪食材",
 						"剪切不同食材的操作",
 						"自磨刃与剪刀结构",
-					][i];
+					])[i];
 					const group = {
 						id,
 						text,
