@@ -463,5 +463,131 @@
       "writeReceiptObservedAt": "2026-12-02T15:26:24.935+08:00"
     },
     "timeBasis": "requestObservedAt 为工作台发出本轮 Pi 请求的观测时间，replyReadbackAt 为会话答复已落盘并被读回的时间，writeReceiptObservedAt 为浏览器回传第三段实际写轨结果的时间。"
+  },
+  {
+    "case": "OC-09",
+    "variant": "original-input-during-production-reload",
+    "status": "passed-waiting-branch",
+    "input": "用这份稿另做一条 15 秒的短版，保存后告诉我两个版本的开头用了什么画面。",
+    "reference": {
+      "p": "335bcc91-104b-4c97-a577-51b7073b9aa8",
+      "t": "golden-b4fa2fb6-fe68-48d6-af07-782e1e60eead",
+      "number": 1,
+      "sceneId": "f0203e82-6c14-48bb-921d-b49d27224c0c",
+      "op": "golden-save-b4fa2fb6-fe68-48d6-af07-782e1e60eead",
+      "revision": "b02f9204",
+      "duration": 12.333333,
+      "text": "我觉得所有厨房剪刀都应该和瑞士力康好好学一学\n它在开合结构上做了弹簧助力的\n这样剪食材的时候就轻松多了不用反复使劲捏\n处理鸡肉、鱼蟹这些食材也更顺手",
+      "opening": [
+        "IMG_5079..MP4"
+      ]
+    },
+    "parentReply": {
+      "id": "40a02016-d42e-4eed-a5e0-ce6e1883ee39",
+      "text": "15 秒短版已受理制作，完成保存后会继续查读，并告诉你原版和短版开头各自使用的画面。目前任务仍在异步处理中。",
+      "state": "done"
+    },
+    "handoffs": [
+      {
+        "action": "create_video",
+        "stepId": "create-15s-short-v1",
+        "dependency": null
+      },
+      {
+        "action": "after_delivery",
+        "stepId": "read-two-version-openings-after-15s-delivery-v1",
+        "dependency": "create-15s-short-v1"
+      }
+    ],
+    "workbenchCheckpoints": [
+      {
+        "at": 1796195952277,
+        "operationId": "9c599964-694c-474a-b2ab-5b7152e741e2/segment/seg-1/1",
+        "revision": "fe0774f8",
+        "segmentId": "seg-1"
+      },
+      {
+        "at": 1796196081867,
+        "operationId": "9c599964-694c-474a-b2ab-5b7152e741e2/segment/seg-2/1",
+        "revision": "f0b5d56e",
+        "segmentId": "seg-2"
+      }
+    ],
+    "selectionService": [
+      {
+        "segment": "seg-1",
+        "status": 200,
+        "coverage": [
+          {
+            "targetId": "seg-1:target:1",
+            "status": "covered"
+          }
+        ]
+      },
+      {
+        "segment": "seg-2",
+        "status": 200,
+        "coverage": [
+          {
+            "targetId": "seg-2:target:1",
+            "status": "covered"
+          }
+        ]
+      },
+      {
+        "segment": "seg-3",
+        "status": 200,
+        "coverage": [
+          {
+            "targetId": "seg-3:target:1",
+            "status": "covered"
+          },
+          {
+            "targetId": "seg-3:target:2",
+            "status": "missing"
+          },
+          {
+            "targetId": "seg-3:target:3",
+            "status": "covered"
+          }
+        ]
+      },
+      {
+        "segment": "seg-3",
+        "status": 200,
+        "coverage": [
+          {
+            "targetId": "seg-3:target:1",
+            "status": "covered"
+          },
+          {
+            "targetId": "seg-3:target:2",
+            "status": "missing"
+          },
+          {
+            "targetId": "seg-3:target:3",
+            "status": "blocked"
+          }
+        ]
+      }
+    ],
+    "finalWorkState": {
+      "at": 1796197092203,
+      "event": "dependency-state",
+      "child": "已写入 2 段。第 3 段「这样剪食材的时候就轻松多了不用反复使劲捏\n处理鸡肉、鱼蟹这些食材也更顺手」查证暂停：Pi 查片未收到最终宿主回执（timeout）。。可从本目标继续。",
+      "status": "waiting",
+      "waiting": "index-or-frames",
+      "approval": false,
+      "deferred": "waiting",
+      "buttons": [],
+      "childProject": "978966fd-41ec-4139-8754-8ae9695eeeb1",
+      "childTask": "semantic-9c599964-694c-474a-b2ab-5b7152e741e2:88c9ac54-f0d3-4756-bb35-566d81a38916"
+    },
+    "dependencyReadback": {
+      "state": "waiting",
+      "stepId": "read-two-version-openings-after-15s-delivery-v1",
+      "readToolsBeforeDelivery": 0
+    },
+    "recovery": "首次测试观察期限先于产品的制作期限结束。当时 V1 和两段写入已有工程记录。重新打开这份隔离工程的副本，工作台以相同制作操作及序号 2 接续第三段；最终回读到查证超时，原版保留、依赖仍待交付。此条仅判定等待分支。"
   }
 ]
