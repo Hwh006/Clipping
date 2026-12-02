@@ -74,6 +74,32 @@ export function hasProjectCondition(text: string) {
 	return /如果|若是|若仅|若只|(?:^|[，,。\s])若|只有|仅当|除非|假如|要是|的话|\b(?:if|unless)\b/iu.test(maskProjectQuotes(text));
 }
 
+/** A version's picture comparison proves change in placement or source. Other
+ * prerequisites, including combinations of two facts, require their own proof. */
+export function canVerifyPictureChange(instruction: string) {
+	const text = maskProjectQuotes(instruction);
+	const guard = /(?:如果|假如|要是|若是?|只要|只有|仅当|除非|\bif\b)\s*([^，,。；;\n]*?)(?=就|才|则|[，,。；;\n]|$)/giu;
+	const conditions = [...text.matchAll(guard)];
+	if (conditions.length > 1 || /(?:并且|而且|同时还|还要|且|以及|\band\b)/iu.test(conditions[0]?.[0] ?? text) ||
+		/[，,]\s*(?:并且|而且|同时还|还要|且|以及|\band\b)/iu.test(text)) return false;
+	const predicate = conditions[0]?.[1] ?? text.match(/([^，,。；;\n]+?)(?:的话|就|才)/u)?.[1];
+	if (!predicate || !/(?:换|改|变|动过|差异|不同|不一样|changed?|differ)/iu.test(predicate)) return false;
+	// With an explicit field, check which field actually changed. Source, playback interval
+	// and ordered pictures are present in the comparison. A segment ordinal alone is a location.
+	if (/(?:证据|检索|查证|字幕|文案|稿件|配音|声音|音轨|备注|标题|审核|待办)/u.test(predicate)) return false;
+	const field = "(?:画面|镜头|实际原片|源区间|picture|footage)";
+	const change = "(?:发生(?:了)?变化|有(?:所)?变(?:化|更)|被(?:替换|更换|改动)|换[过了]|改[过了]|动过|变[过了化更]|不(?:同|一样)|changed?|differ(?:ent)?)";
+	const fieldChanged = new RegExp(field + "(?:都|只|仅|确实|已经|实际|的内容|\\s)*" + change +
+		"(?=[过了的\\s]*$)|" + change + "(?:了|它的|该段的|的|\\s)*" + field + "(?=[了的\\s]*$)", "iu");
+	if (fieldChanged.test(predicate)) return true;
+	// Users often omit “画面” after asking for a cut comparison. Accept the unqualified
+	// positional change only if the rest of the condition describes change, not another fact.
+	if (segmentLocation(predicate).segmentNumber === undefined) return false;
+	const remainder = predicate.replace(/第\s*[\d一二三四五六七八九十]+\s*(?:个)?段(?:落)?|开头|开场/gu,"")
+		.replace(/发生|变化|变更|不一样|不同|整条片|当前版|镜头|(?:只|仅|有|是|换|动|改|变|过|了|的|才|段|被|它|在|处|一|\s)/gu,"");
+	return !remainder;
+}
+
 /** When an exclusive version condition names one segment by position, verify that
  * position from the cut itself. A list copied from the comparison is not user scope. */
 export function namedChangeCondition(instruction: string) {

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { checkNamedChangeScope, projectStepInstruction, hasProjectCondition, clarificationText, collectProjectRefs, creationApproval, handoffTask, matchesProjectCandidate, narrowProjectAccess, projectAccess, persistedProjectFeedback, projectConflictFeedback, sameProjectCheckpoint, scopedTaskDetails } from "./project-turn";
+import { canVerifyPictureChange, checkNamedChangeScope, projectStepInstruction, hasProjectCondition, clarificationText, collectProjectRefs, creationApproval, handoffTask, matchesProjectCandidate, narrowProjectAccess, projectAccess, persistedProjectFeedback, projectConflictFeedback, sameProjectCheckpoint, scopedTaskDetails } from "./project-turn";
 import { intentDispatchGate } from "./multi-intent-dispatch";
 import type { IntentRelation } from "./intent-recognition";
 
@@ -81,6 +81,15 @@ test("independent operations retain their own complete source sentence and condi
 	expect(() => checkNamedChangeScope(second,["first","second"],rows)).toThrow();
 	expect(() => checkNamedChangeScope("如果仅第二段变化才改。",["first"],rows)).toThrow();
 	expect(() => checkNamedChangeScope(second,["first"],rows)).not.toThrow();
+});
+
+test("a picture comparison only proves a condition about actual picture changes", () => {
+	for (const text of ["比较当前版和 V1。如果只有开头换过画面，就把开头换回 V1。",
+		"整条片只动过第一个段落的话，就照老版还原这一段。","如果只有开头换过，就恢复开头。"])
+		expect(canVerifyPictureChange(text)).toBe(true);
+	for (const text of ["如果有三条实帧证据，就恢复开头。","如果第二段字幕改过，就恢复开头。","如果画面中有三次换刀动作，就恢复开头。",
+		"如果开头镜头换过，而且有三条实帧证据，就恢复开头。","如果只有开头换过并且已经审核，就恢复开头。"])
+		expect(canVerifyPictureChange(text)).toBe(false);
 });
 
 test("stored references retain source scope, revision and segment but omit large projections", () => {

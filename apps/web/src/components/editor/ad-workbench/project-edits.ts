@@ -13,7 +13,7 @@ import {
 } from "./semantic-ledger";
 import { verifiedAssetSelection } from "./project-assets";
 import { canVerifyFootageCondition, replacementRequirement, replaceProjectSegment } from "../../../../../../rust/ad-script/project-picture-edit";
-import { checkNamedChangeScope, hasProjectCondition, projectStepInstruction } from "../../../../../../rust/ad-script/project-turn";
+import { canVerifyPictureChange, checkNamedChangeScope, hasProjectCondition, projectStepInstruction } from "../../../../../../rust/ad-script/project-turn";
 import { semanticEditRequest } from "../../../../../../rust/ad-script/semantic-edit-request";
 import { executeSemanticRevision } from "./semantic-revision-run";
 
@@ -94,6 +94,8 @@ function comparison(input: Input, target: ProjectObjectRef): Condition | undefin
 			throw new Error("此步骤包含执行条件，请先取得覆盖该条件的工具回执。对于独立事项，用 actionText 提交该事项的完整原句。");
 		return;
 	}
+	if (hasCondition && !canVerifyPictureChange(instruction))
+		throw new Error("版本比较只能核对各段实际画面、顺序与原片区间的变化。当前条件仍需要与它相符的工程证据。");
 	const receipt = input.receipts.find(item => item.name === "project_compare" && item.callId === conditionRef);
 	const { left, right } = row(receipt?.value);
 	if (!receipt || !isProjectObjectRef(left) || !isProjectObjectRef(right) ||

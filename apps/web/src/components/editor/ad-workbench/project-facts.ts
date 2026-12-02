@@ -6,7 +6,7 @@ import { readSemanticTimeline } from "@/lib/ad-timeline/semantic";
 import { compareDeliveredPictures, compareProjectPictures, executionRows, isProjectObjectRef, matchesProjectRef, matchingSegmentTerms, matchesSegmentClues, projectVersionRef,
 	sameProjectSource, segmentTargetRows, targetExecutionRows, type ProjectObjectRef } from "../../../../../../rust/ad-script/project-facts";
 import { semanticSubtitleText, type SemanticSegment, type TimelineWindow } from "../../../../../../rust/ad-script/semantic-cut";
-import { namedChangeCondition } from "../../../../../../rust/ad-script/project-turn";
+import { canVerifyPictureChange, namedChangeCondition } from "../../../../../../rust/ad-script/project-turn";
 import { readSemanticEdits } from "./semantic-edit-history";
 import { readSemanticRun, readSemanticVersion, readSemanticVersionRun, type SavedSemanticVersion, type SemanticCard, type SemanticRun } from "./semantic-ledger";
 import { storyboardDatabase } from "./task-store";
@@ -124,7 +124,7 @@ export function compareVerifiedDeliveries(left: SavedSemanticVersion, right: Sav
 	const sameTask = left.arrangement.projectId === right.arrangement.projectId && left.arrangement.taskId === right.arrangement.taskId;
 	if (!sameTask) return success(compareDeliveredPictures(left, right));
 	const diff = compareProjectPictures(left, right);
-	const condition = instruction && namedChangeCondition(instruction);
+	const condition = instruction && canVerifyPictureChange(instruction) && namedChangeCondition(instruction);
 	const segments = right.arrangement.segments;
 	if (!condition || !diff.complete || !segments[condition.ordinal - 1]) return success(diff);
 	const matched = diff.changedSegmentIds.length === 1 && diff.changedSegmentIds[0] === segments[condition.ordinal - 1].id;
