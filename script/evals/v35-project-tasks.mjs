@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { appendFile, readFile } from "node:fs/promises";
 import { openFixtureWorkbench } from "./v35-fixture-browser.mjs";
 import { seedProjectCase } from "./v35-project-fixture.mjs";
+import { piProductionTimeoutMs } from "../../apps/web/src/lib/ad-runtime/pi-workbench-contract.ts";
 
 const {
 	OPENCUT_AD_ORIGIN: server,
@@ -376,7 +377,9 @@ try {
 		await page.reload({ waitUntil: "domcontentloaded" });
 		await field.waitFor();
 		let lastState;
-		for (let i = 0; i < 420; i++) {
+		// The production and the dependent chat each have a separate model budget.
+		const deadline = Date.now() + piProductionTimeoutMs + 8 * 60_000;
+		while (true) {
 			current = await state();
 			const check = current.rows.find((m) => m.id === id),
 				sibling = current.rows.find(
@@ -431,9 +434,19 @@ try {
 				);
 				assert.equal(fresh.text.trim(), lines.join("\n"));
 				assert.equal(current.saves.filter(v => v.t === fresh.t).length, 1);
+				assert.ok(check.turn?.receipts.some(r => r.status === "completed" &&
+					(r.name === "project_read" || r.name === "project_compare")), "比较答复须有实际的工程读取回执");
+				await page.reload({ waitUntil: "domcontentloaded" });
+				await field.waitFor();
+				const reloaded = await state();
+				const dependent = reloaded.rows.filter(r => r.q?.parentId === check.q.parentId && r.q.task.deferredRead);
+				assert.equal(dependent.length, 1);
+				assert.deepEqual(dependent[0].turn?.receipts, check.turn.receipts);
+				assert.deepEqual(reloaded.saves, current.saves);
 				await log({
 					event: "passed",
 					case: testCase,
+					reloaded: true,
 					original,
 					fresh,
 					answer: check.text,
@@ -475,7 +488,7 @@ try {
 				0,
 				"已明确创建并保存的制作不应再次要求授权",
 			);
-			if (i === 419) throw Error("等待上游交付或明确的业务阻塞超时");
+			if (Date.now() >= deadline) throw Error("等待上游交付或明确的业务阻塞超时");
 			await sleep(2000);
 		}
 	} else {
