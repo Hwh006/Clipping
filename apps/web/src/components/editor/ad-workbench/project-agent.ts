@@ -105,6 +105,11 @@ export async function runProjectChat(options: {
 			typeof changedCheckpoint.value === "object" && changedCheckpoint.value && "taskId" in changedCheckpoint.value && changedCheckpoint.value.taskId === taskId)
 			return {status:"expired",value:changedCheckpoint.value};
 		let candidates = unresolvedProjectTarget(name, args, message, observations, options.references);
+		const currentScene = editor.scenes.getActiveSceneOrNull();
+		const staleFollowup = candidates && !args.continuationId && pending && offeredVersion && isProjectObjectRef(resumedTarget) &&
+			offered.some(ref => ref.segmentId === resumedTarget.segmentId && ref.taskId === resumedTarget.taskId && ref.projectId === resumedTarget.projectId) &&
+			(currentScene?.id !== offeredVersion.sceneId || timelineRevision(currentScene.tracks) !== offeredVersion.revision);
+		if (staleFollowup) args = {...args, continuationId:pending.id};
 		if (candidates && !args.continuationId) {
 			let sourceRows: unknown;
 			// An exact quote copied from the track can conceal other matches for the user's description.
