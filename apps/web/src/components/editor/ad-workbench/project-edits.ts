@@ -1,3 +1,4 @@
+import { mayNameSourceFile } from "../../../../../../rust/ad-script/project-source-scope";
 import type { EditorCore } from "@/core";
 import type { PiWorkbenchReply } from "@/lib/ad-runtime/pi-workbench-contract";
 import { timelineRevision } from "@/lib/ad-timeline/receipt";
@@ -133,13 +134,22 @@ async function prepare(input: Input, baseline: SavedSemanticVersion, ref: Projec
 			return { ...edit, target, range: { start: segment.range.start + start, end: segment.range.start + start + original.length },
 				request: { kind: "copy", original, replacement: args.text, preview } } satisfies SemanticRevisionCheckpoint;
 		}
-		if (typeof args.original === "string" && args.original) {
+		const segmentNumber = baseline.arrangement.segments.indexOf(segment) + 1;
+		const source = projectStepInstruction(input.message,args.actionText);
+		const stated = semanticEditRequest(source);
+		const wholeSegment = stated?.kind === "subtitle" && "segmentNumber" in stated.target &&
+			stated.target.segmentNumber === segmentNumber && stated.replacement === args.text;
+		if (!wholeSegment && typeof args.original === "string" && args.original) {
 			const original = args.original;
-			const matches = segment.subtitles.filter(card => semanticSubtitleText(baseline.arrangement.copy, card).includes(original));
-			if (matches.length !== 1) throw new Error("请先在该段字幕中唯一定位原句。");
-			return { ...edit, target, range: matches[0].range, request: { kind: "subtitle", target: { original }, replacement: args.text, preview } } satisfies SemanticRevisionCheckpoint;
+			const displayed = segment.subtitles.map(card => semanticSubtitleText(baseline.arrangement.copy,card));
+			// The full existing caption may span several timeline elements.
+			if (original.trim() !== displayed.join("").trim()) {
+				const matches = segment.subtitles.filter((_, i) => displayed[i].includes(original));
+				if (matches.length !== 1) throw new Error("局部替换需先在本段唯一定位原句。若用户指定替换整段字幕，传该段 targetRef 和 text，并省略 original。");
+				return { ...edit, target, range: matches[0].range, request: { kind: "subtitle", target: { original }, replacement: args.text, preview } } satisfies SemanticRevisionCheckpoint;
+			}
 		}
-		return { ...edit, target, request: { kind: "subtitle", target: { segmentNumber: baseline.arrangement.segments.indexOf(segment) + 1 }, replacement: args.text, preview } } satisfies SemanticRevisionCheckpoint;
+		return { ...edit, target, request: { kind: "subtitle", target: { segmentNumber }, replacement: args.text, preview } } satisfies SemanticRevisionCheckpoint;
 	}
 	const members = baseline.segmentElements.find(item => item.segmentId === segment.id)?.pictures;
 	if (!members?.length) throw new Error("当前段落没有可核实的已入轨画面。");
@@ -228,6 +238,8 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 		.map(r => ({callId:r.callId, selection:verifiedAssetSelection(r.value)}))
 		.filter(r => r.selection?.ref && canonical(r.selection.ref) === canonical(target));
 	const verification = selectionOptions.find(r => r.callId === args.selectionRef)?.selection;
+	if (args.action === "replace" && !prior && !verification && mayNameSourceFile(input.message))
+		throw new Error("本轮提及原片名。先用 project_search_assets 核对本次替换与该文件的关系，并在整段查证后沿用 selectionRef。");
 	if (args.selectionRef !== undefined && !prior && !verification) {
 		const options = selectionOptions.map(r => r.callId).join("、");
 		throw new Error("selectionRef 需要该段 project_search_assets 的回执 callId。" + (options ? "已核对可用的 callId 为 " + options : "请先查证该段候选。"));
