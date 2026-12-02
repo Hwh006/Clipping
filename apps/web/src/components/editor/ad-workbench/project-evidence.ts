@@ -64,8 +64,10 @@ export async function pictureExecution(
 			if (edit.request.kind === "reference") sourceElementId = edit.sourceElementId;
 		} else if (edit.request.kind === "undo") {
 			const original = (await sources.edits(scope)).find(row => row.operationId === (edit.request.kind === "undo" && edit.request.operationId));
-			// Only the reversed operation's affected picture can come from its pre-edit version.
-			if (original?.target?.segmentId === id && (!original.target.elementId || original.target.elementId === actual.elementId))
+			if (!original) break;
+			// Undoing a whole restore takes every picture from the pre-restore snapshot.
+			if (original.kind === "restore" && original.version !== edit.baselineVersion) break;
+			if (original.kind === "restore" || (original.target?.segmentId === id && (!original.target.elementId || original.target.elementId === actual.elementId)))
 				parent = original.baselineVersion;
 		} else if (affectsElement && ["replace", "fill"].includes(edit.request.kind)) {
 			// A new choice needs its own trace, even when the published element reuses the previous ID.

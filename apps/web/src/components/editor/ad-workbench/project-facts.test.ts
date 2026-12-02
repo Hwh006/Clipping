@@ -125,6 +125,28 @@ test("引用历史画面只归因于原选片，不把历史版的查证当成�
 		record: expect.objectContaining({ queryId: "query-红色" }) }));
 });
 
+test("整版恢复及其撤销沿实际快照分别返回原选片证据", async () => {
+	const a = version(1), b = version(2, ["蓝色", "挂回"]), restored = version(3), undone = version(4, ["蓝色", "挂回"]);
+	a.arrangement.segments[0].selection.pictures[0].reason = "原始版采用依据";
+	b.arrangement.segments[0].selection.pictures[0].reason = "第二版采用依据";
+	const identity = (v: SavedSemanticVersion) => ({ version: v.number, revision: v.revision, sceneId: v.sceneId });
+	restored.edit = { baselineVersion: b.number, baselineSceneId: b.sceneId, baselineRevision: b.revision,
+		instruction: "恢复到 V1", request: { kind: "restore", sourceVersion: 1, preview: false } };
+	undone.edit = { baselineVersion: restored.number, baselineSceneId: restored.sceneId, baselineRevision: restored.revision,
+		instruction: "撤销上次操作", request: { kind: "undo", ordinal: 1, operationId: restored.operationId, preview: false } };
+	const record = { kind:"restore" as const, ordinal:1, instruction:restored.edit.instruction, before:identity(b),
+		after:identity(restored), ...identity(restored), operationId:restored.operationId, baselineVersion:b.number };
+	const versions = [a, b, restored, undone];
+	const sources = { run: async () => undefined, version: async ({number}: {number:number}) => versions[number - 1], edits: async () => [record] };
+	for (const [saved, expected] of [[restored, a], [undone, b]]) {
+		const rows = await pictureExecution(saved, "seg-0", saved.segmentElements[0].pictures[0], "decisions", undefined, sources);
+		expect(rows).toContainEqual(expect.objectContaining({
+			origin: expect.objectContaining({ ref: projectVersionRef(expected, "seg-0") }),
+			record: expect.objectContaining({ reason: expected.arrangement.segments[0].selection.pictures[0].reason }),
+		}));
+	}
+});
+
 test("旧版延用已采用实帧，只对可回读的取帧字段作答", async () => {
 	const v = version(1), row = v.arrangement.segments[0];
 	row.selection.pictures[0].evidence.push({ id:3, assetId:"红色", publishedRunId:"published",
