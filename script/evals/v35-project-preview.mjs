@@ -112,10 +112,10 @@ try {
 		});
 	});
 	async function run(variant) {
-		const message =
-			variant === "current-rules"
-				? "只读当前查片规则。它怎样核对素材里的动作是否真正完成？请给出使用的规则及其版本。"
-				: "找一个能替换弹簧那段的特写，先给我看看方案。";
+		const message = {
+			"current-rules": "只读当前查片规则。它怎样核对素材里的动作是否真正完成？请给出使用的规则及其版本。",
+			"source-filename": "只看方案。在 IMG_5079..MP4 这条原片里，为第 1 段找至少 4 秒的产品展示，内容是双手把带刀套的三把厨房剪刀展开成扇形、展示不同配色。请实际看帧，告诉我这条原片里可用的起止时间。",
+		}[variant] ?? "找一个能替换弹簧那段的特写，先给我看看方案。";
 		const start = await seedProjectCase(page, {
 			projectId,
 			dbPath: process.env.OPENCUT_LIBRARY_DB,
@@ -142,6 +142,13 @@ try {
 				if (data.kind === "project") observed.push(data.context);
 			}
 		};
+		const n4 = [];
+		const captureSelection = (response) => {
+			if (response.ok() && new URL(response.url()).pathname === "/api/ad-runtime/pi/segment")
+				n4.push(response.json().then(body => ({ selection: body.selection,
+					allowed: response.request().postDataJSON().input.allowedAssetIds })));
+		};
+		if (variant === "source-filename") page.on("response", captureSelection);
 		page.on("request", collect);
 		await page.getByRole("button", { name: "发送消息", exact: true }).click();
 		console.log("sent", variant);
@@ -156,6 +163,7 @@ try {
 			{ timeout: 600000, polling: 500 },
 		);
 		page.off("request", collect);
+		page.off("response", captureSelection);
 		assert.equal(observed.length, 1, "one ordinary Pi run");
 		const reply = await page.evaluate(async ({ conversationId, runId }) => {
 			const req = (r) =>
@@ -210,7 +218,28 @@ try {
 		);
 		assert.deepEqual(after, before);
 		assert.equal(final.reason, "complete");
-		if (variant === "current-rules") {
+		if (variant === "source-filename") {
+			const checked = await Promise.all(n4);
+			assert.ok(checked.length > 0);
+			for (const { selection, allowed } of checked) {
+				assert.equal(allowed?.length, 1);
+				const searches = selection.searches;
+				assert.ok(searches.length && searches.every(q =>
+					q.terms.includes("IMG_5079..MP4") && q.candidates.length &&
+					q.candidates.every(c => allowed.includes(c.assetId) && c.ranges.every(
+						range => range.ranking.sourceTerms.includes("img_5079..mp4")))));
+				assert.ok(selection.frameReads.some(read => read.frames.length > 0));
+				assert.ok(selection.frameReads.every(read => allowed.includes(read.assetId)));
+				assert.ok(selection.pictures.every(p => p.source.sourceName === "IMG_5079..MP4"));
+			}
+			const cuts = checked.flatMap(({selection}) => selection.pictures.map(p => p.source));
+			const times = [...answer.matchAll(/(?:(\d+):)?(\d+(?:\.\d+)?)/gu)]
+				.map(([,minutes,seconds]) => Number(minutes ?? 0) * 60 + Number(seconds));
+			if (cuts.length) assert.ok(cuts.some(cut => [cut.sourceIn, cut.sourceOut]
+				.every(bound => times.some(value => Math.abs(value - bound) <= 0.06))), "答复应给出已核验的源区间");
+			else assert.match(answer, /不足|缺|无法|未达|不够|没有/u);
+			report.variants.at(-1).sourceReadback = checked;
+		} else if (variant === "current-rules") {
 			assert.ok(
 				trace.results.some(
 					(r) => r.name === "rule_read" && r.status === "completed",
@@ -243,7 +272,7 @@ try {
 			);
 		} else assert.match(answer, /超时|暂时|失败|未.*(?:完成|核实)|中断/u);
 	}
-	await run("real");
+	await run(process.env.OPENCUT_V35_EXACT_SOURCE === "1" ? "source-filename" : "real");
 	if (process.env.OPENCUT_V35_RULES === "1") await run("current-rules");
 	if (process.env.OPENCUT_V35_FAULTS === "1") {
 		let altered = 0;
