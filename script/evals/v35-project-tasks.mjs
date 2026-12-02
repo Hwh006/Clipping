@@ -338,6 +338,20 @@ try {
 			reply,
 		});
 	} else if (testCase === "OC-09") {
+		let unavailableSearches = 0;
+		if (variant === "missing-footage") {
+			// Restrict only the newly requested production in this isolated browser.
+			// Every query, dependency decision and persisted wait still runs in OpenCut.
+			await page.context().route("**/api/ad-runtime/pi/segment", async route => {
+				const produced = route.request().postDataJSON();
+				if (produced.input?.selectionMode !== "generate") return route.continue();
+				unavailableSearches++;
+				await log({ event: "injected-unavailable-footage", taskId: produced.input.taskId,
+					segmentId: produced.input.segment?.id });
+				return route.fulfill({ status: 503, contentType: "application/json",
+					body: JSON.stringify({ error: "本次隔离制作无法访问素材索引。" }) });
+			});
+		}
 		const question =
 			"用这份稿另做一条 15 秒的短版，保存后告诉我两个版本的开头用了什么画面。";
 		const recorded = previous.find(
@@ -405,6 +419,7 @@ try {
 				before.saves.find((v) => v.t === seed.taskId && v.number === 1),
 			);
 			if (check.q.receipt?.state === "succeeded") {
+				assert.notEqual(variant, "missing-footage", "素材服务持续不可用时不应交付成片");
 				const out = sibling.q.receipt.result.delivery;
 				const fresh = current.saves.find((v) => v.op === out.operationId);
 				assert.ok(fresh && fresh.t !== original.t && fresh.p !== original.p);
@@ -440,8 +455,10 @@ try {
 					!check.turn?.receipts?.length &&
 						check.q.receipt?.state !== "succeeded",
 				);
+				if (variant === "missing-footage") assert.ok(unavailableSearches, "本轮未触发素材不可用的注入");
 				await log({
 					event: "waiting",
+					unavailableSearches,
 					case: testCase,
 					blocked: sibling.text,
 					deferred: check.q,
