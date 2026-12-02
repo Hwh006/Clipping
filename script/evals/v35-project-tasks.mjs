@@ -200,7 +200,7 @@ async function state() {
 					})),
 				})),
 			saves: ledger
-				.filter((v) => v?.format === "semantic-cut-v1" && v.arrangement)
+				.filter((v) => v?.format === "semantic-cut-v1" && Number.isInteger(v.number) && v.arrangement?.segments?.length)
 				.map((v) => ({
 					p: v.arrangement.projectId,
 					t: v.arrangement.taskId,
