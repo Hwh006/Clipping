@@ -758,6 +758,39 @@
           "e37ff431-7a62-4b62-8b64-f32884e06ccd"
         ]
       }
-    ]
+    ],
+    "sameProfileResume": {
+      "request": "继续刚才因超时停在第 2 段的 15 秒短版，沿用已采用的四行原稿和画面要求，从这个检查点继续制作到保存。",
+      "reply": {
+        "id": "795aae19-e356-4677-aa76-02247c00b66d",
+        "text": "未能从第 2 段继续制作，也尚未保存短版。\n\n工作台两次恢复均返回：任务标识与暂停记录不符，且没有返回可用的 checkpointId。当前会话只绑定到原版保存记录，找不到短版超时点对应的暂停检查点；在前置条件未变化的情况下继续重试不会产生结果，所以已停止重复操作。\n\n请在工作台打开那条停在第 2 段的短版任务，或提供其暂停记录中的 taskId 和 checkpointId。拿到同一记录的两个标识后即可续做至保存。",
+        "state": "done"
+      },
+      "at": "2026-12-02T16:13:53.490+08:00",
+      "scope": {
+        "selectedProjectId": "335bcc91-104b-4c97-a577-51b7073b9aa8",
+        "openedProjectId": "ef2bb9ed-d835-4291-a825-7652a8999802",
+        "selectedTaskId": "golden-8a4ac30d-8a17-4507-99dc-06ce208d666d",
+        "otherPausedTask": {
+          "projectId": "ef2bb9ed-d835-4291-a825-7652a8999802",
+          "taskId": "semantic-a0d98a7c-859e-41d4-8373-f4d8168ef4d2:88c9ac54-f0d3-4756-bb35-566d81a38916",
+          "stage": "index-or-frames"
+        }
+      },
+      "checkpointReceipts": [
+        "3ab5a09e-dd74-411a-a279-365acb080bb7",
+        "308a6ab9-c3fb-4204-85ff-3f722549cac9"
+      ],
+      "writes": [
+        {
+          "operationId": "a0d98a7c-859e-41d4-8373-f4d8168ef4d2/segment/seg-1/1",
+          "segmentId": "seg-1",
+          "revision": "13217f94"
+        }
+      ],
+      "waitReason": "index-or-frames",
+      "savedShortVersions": 0,
+      "deferredComparison": "waiting"
+    }
   }
 ]

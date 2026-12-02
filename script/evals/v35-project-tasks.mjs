@@ -408,6 +408,8 @@ try {
 			await field.waitFor();
 		}
 		let lastState;
+		let retryTurn;
+		const retryTechnicalWait = recorded && process.env.OPENCUT_RETRY_TECHNICAL_WAIT === "1";
 		// The production and the dependent chat each have a separate model budget.
 		const deadline = Date.now() + piProductionTimeoutMs + 8 * 60_000;
 		while (true) {
@@ -501,6 +503,40 @@ try {
 					!check.turn?.receipts?.length &&
 						check.q.receipt?.state !== "succeeded",
 				);
+				if (retryTechnicalWait && !retryTurn && /timeout|超时/iu.test(sibling.text)) {
+					const target = new URL("/editor/" + sibling.projectId, page.url());
+					target.searchParams.set("conversation", seed.chatId);
+					await page.goto(target.href, {waitUntil:"domcontentloaded"});
+					await field.waitFor();
+					const request = "继续刚才因超时停在第 2 段的 15 秒短版，沿用已采用的四行原稿和画面要求，从这个检查点继续制作到保存。";
+					const wire = await send(request);
+					const afterRequest = await state();
+					const child = afterRequest.rows.find(r => r.q?.task.continuation?.action === "resume" &&
+						r.q.task.continuation.taskId === (owner?.taskId ?? sibling.taskId));
+					retryTurn = wire.find(c => c.type === "tool" && c.name === "task_handoff" && c.args.action === "resume" &&
+						child && c.args.taskId === child.q.task.continuation.taskId);
+					if (!retryTurn) {
+						await log({event:"technical-resume-unresolved", request, projectId:sibling.projectId, taskId:owner?.taskId ?? sibling.taskId,
+							answer:wire.find(c => c.type === "done")?.text, unchangedWrites: owner?.writes});
+						throw Error("工作台没有登记原任务的恢复步骤。");
+					}
+					assert.equal(retryTurn.args.taskId, owner?.taskId ?? sibling.taskId);
+					await log({event:"technical-resume", request, projectId:sibling.projectId, taskId:retryTurn.args.taskId, checkpointId:retryTurn.args.checkpointId});
+					continue;
+				}
+				if (retryTurn) {
+					const continuation = current.rows.find(m => m.q?.task.continuation?.taskId === retryTurn.args.taskId && m.q.task.continuation.action === "resume");
+					if (!continuation?.q.receipt || ["running", "accepted"].includes(continuation.q.receipt.state)) {
+						if (Date.now() > deadline) throw Error("等待已受理的原任务续跑超时。");
+						await sleep(2000);
+						continue;
+					}
+					if (continuation.q.receipt.state === "succeeded") {
+						if (Date.now() > deadline) throw Error("恢复已交付，原依赖仍未读回。");
+						await sleep(2000);
+						continue;
+					}
+				}
 				if (variant === "missing-footage") assert.ok(unavailableSearches, "本轮未触发素材不可用的注入");
 				await log({
 					event: "waiting",
