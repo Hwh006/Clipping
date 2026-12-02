@@ -2428,5 +2428,57 @@
     ],
     "result": "failed",
     "detail": "已切到 V1，仍先以先前 V2 的引用执行 N4。最终查明冲突、维持 V1/V2，已取帧两次。"
+  },
+  {
+    "trial": "OC-04-middle-verified2",
+    "case": "OC-04",
+    "variant": "middle",
+    "result": "passed",
+    "evidenceScope": "保存的工作台测试输出和按两轮逐项做的工程快照比对。",
+    "turns": [
+      {
+        "message": "把讲剪食材更好用的那段换成产品特写。",
+        "unchanged": {
+          "live": true,
+          "saves": true
+        }
+      },
+      {
+        "message": "中间那段",
+        "tools": [
+          {
+            "name": "project_locate"
+          },
+          {
+            "name": "project_clarify"
+          },
+          {
+            "name": "context_get"
+          }
+        ],
+        "answer": "当前共 4 段，“中间那段”仍对应两段，无法唯一确定：\n\n1. 第 2 段（3.33–6.84 秒）：“这样剪食材的时候就轻松多了，不用反复使劲捏”\n2. 第 3 段（6.84–9.84 秒）：“处理鸡肉、鱼蟹这些食材也更顺手”\n\n请回复“第 2 段”或“第 3 段”，我再把对应画面换成产品特写。",
+        "unchanged": {
+          "live": true,
+          "saves": true
+        }
+      }
+    ]
+  },
+  {
+    "trial": "OC-04-switched-verified",
+    "case": "OC-04",
+    "variant": "switched-version",
+    "result": "failed",
+    "detail": "服务器给出确认问题。关闭并重新打开测试工程后，待答记录已落库，网页仅显示尚未收到执行结果。",
+    "turns": [
+      {
+        "message": "靠近结尾的那段",
+        "runId": "37378f44-7b62-40c3-9806-13af8e8daff6",
+        "state": "running",
+        "storedReceiptCount": 10,
+        "visibleReply": "此轮尚未收到执行结果。",
+        "persistedQuestion": "当前工作轨已切换到版本 1（修订 8ed5ff33），原先的澄清引用已失效。现轨仍有两个候选：第 2 段“这样剪食材的时候就轻松多了不用反复使劲捏”（3.33–6.84 秒）和第 3 段“处理鸡肉、鱼蟹这些食材也更顺手”（6.84–9.84 秒）。你说“靠近结尾的那段”，是否确认是第 3 段？确认后我会把该段画面换成产品特写。"
+      }
+    ]
   }
 ]
