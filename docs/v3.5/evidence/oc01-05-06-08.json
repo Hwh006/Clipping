@@ -3314,5 +3314,240 @@
         }
       ]
     }
+  },
+  {
+    "case": "OC-01",
+    "variant": "OC-01-alias-b-verified",
+    "result": "pass",
+    "observedAt": "2026-12-02T06:26:44.988000+00:00",
+    "candidate": "5b888f03",
+    "turns": [
+      {
+        "message": "把文案第二段的画面换成剪鸡的",
+        "reply": "剪辑 Agent\n\n 已完成并核验：文案第二段（成片 3.33–6.84 秒）的画面已替换为实际剪鸡素材，文案、字幕和段长保持不变。\n\n已保存为视频 V2，当前修订为 `335755bf`。\n\n运行记录\n查看视频 V2",
+        "runId": "275d63cc-7283-4788-8ee2-649c2d6cfaad",
+        "projectId": "1b8ffeb3-e72f-429f-9b67-741f9e6af9c7",
+        "taskId": "golden-d358a8bc-dadf-4032-b8ec-313b96c24e01",
+        "chatId": "8d497513-6e72-4feb-840e-d9a9f93c8e1a",
+        "elapsedMs": 177965,
+        "tools": [
+          {
+            "name": "project_locate",
+            "callId": "c8853b70-5258-477c-8c84-a6a23d86c07d",
+            "status": "completed",
+            "bytes": 1937,
+            "ms": 6
+          },
+          {
+            "name": "project_locate",
+            "callId": "fa46094d-39ce-4ff1-917b-87db410119f1",
+            "status": "completed",
+            "bytes": 695,
+            "ms": 19
+          },
+          {
+            "name": "project_search_assets",
+            "callId": "8b09a41d-8a1e-40a0-9f9b-de47498ce97d",
+            "status": "completed",
+            "bytes": 1942,
+            "ms": 84919
+          },
+          {
+            "name": "project_edit",
+            "callId": "dc45ae71-bdae-405f-9e32-f728e55bb1f1",
+            "status": "completed",
+            "bytes": 2307,
+            "ms": 1086
+          },
+          {
+            "name": "project_locate",
+            "callId": "3b7a7702-63ec-4773-be1a-ac327017c6b1",
+            "status": "completed",
+            "bytes": 485,
+            "ms": 11
+          }
+        ],
+        "usage": null
+      }
+    ],
+    "modelLogs": [
+      {
+        "model": "gpt-5.6-sol",
+        "provider": "codex"
+      }
+    ],
+    "snapshot": {
+      "number": 1,
+      "revision": "d5bc573b",
+      "sceneId": "dde349b3-f8e1-40dc-bf53-b513e05a0030",
+      "segments": [
+        {
+          "id": "seg-1",
+          "text": "它在开合结构上做了弹簧助力的",
+          "subtitleCount": 1,
+          "pictures": [
+            {
+              "asset": "IMG_5073..MP4",
+              "publication": "b4d44c98-683a-4add-99d9-059eb6ea5e81",
+              "source": [
+                14,
+                16.333333333333332
+              ],
+              "timeline": [
+                1,
+                3.3333333333333335
+              ]
+            }
+          ]
+        },
+        {
+          "id": "seg-2",
+          "text": "这样剪食材的时候就轻松多了不用反复使劲捏",
+          "subtitleCount": 3,
+          "pictures": [
+            {
+              "asset": "IMG_3417.MP4",
+              "publication": "f3ee225b-f742-4451-a0cd-3f10dbc96280",
+              "source": [
+                8.005,
+                10.506666666666666
+              ],
+              "timeline": [
+                3.3333333333333335,
+                5.835
+              ]
+            },
+            {
+              "asset": "IMG_3417.MP4",
+              "publication": "f3ee225b-f742-4451-a0cd-3f10dbc96280",
+              "source": [
+                10.506666666666666,
+                11.508333333333333
+              ],
+              "timeline": [
+                5.835,
+                6.836666666666667
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "readback": {
+      "number": 2,
+      "revision": "335755bf",
+      "sceneId": "d26457ae-19e8-4af6-9a0f-c33b48e0c83d",
+      "segments": [
+        {
+          "id": "seg-1",
+          "text": "它在开合结构上做了弹簧助力的",
+          "subtitleCount": 1,
+          "pictures": [
+            {
+              "asset": "IMG_5073..MP4",
+              "publication": "b4d44c98-683a-4add-99d9-059eb6ea5e81",
+              "source": [
+                14,
+                16.333333333333332
+              ],
+              "timeline": [
+                1,
+                3.3333333333333335
+              ]
+            }
+          ]
+        },
+        {
+          "id": "seg-2",
+          "text": "这样剪食材的时候就轻松多了不用反复使劲捏",
+          "subtitleCount": 3,
+          "pictures": [
+            {
+              "asset": "IMG_5647.MP4",
+              "publication": "74e6892b-db00-4c0f-a49a-3b8cc34023e3",
+              "source": [
+                5.5,
+                9.003333333333334
+              ],
+              "timeline": [
+                3.3333333333333335,
+                6.836666666666667
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "savedOperations": [
+      {
+        "operationId": "275d63cc-7283-4788-8ee2-649c2d6cfaad/edit/replace-seg2-with-chicken-cutting-v1",
+        "version": 2,
+        "revision": null,
+        "requestId": "995b43ea-88d5-495b-a2e2-d6e9bafb72a9"
+      }
+    ],
+    "editChecks": [
+      {
+        "at": 1796192804980,
+        "phase": "replacement-readback",
+        "number": 2,
+        "revision": "335755bf",
+        "operationId": "275d63cc-7283-4788-8ee2-649c2d6cfaad/edit/replace-seg2-with-chicken-cutting-v1",
+        "segment": {
+          "id": "seg-2",
+          "text": "这样剪食材的时候就轻松多了不用反复使劲捏",
+          "subtitles": [
+            {
+              "range": {
+                "start": 15,
+                "end": 22
+              },
+              "timeline": {
+                "startSec": 3.3333329999999997,
+                "endSec": 4.501110999999999
+              }
+            },
+            {
+              "range": {
+                "start": 22,
+                "end": 28
+              },
+              "timeline": {
+                "startSec": 4.501110999999999,
+                "endSec": 5.668888999999998
+              }
+            },
+            {
+              "range": {
+                "start": 28,
+                "end": 35
+              },
+              "timeline": {
+                "startSec": 5.668888999999998,
+                "endSec": 6.8366669999999985
+              }
+            }
+          ],
+          "pictures": [
+            {
+              "source": {
+                "assetId": "51ca37a3-d2bd-4a2a-a59a-34e1e27749f5",
+                "publishedRunId": "74e6892b-db00-4c0f-a49a-3b8cc34023e3",
+                "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+                "clipId": "74e6892b-db00-4c0f-a49a-3b8cc34023e3:1",
+                "sourceName": "IMG_5647.MP4",
+                "sourceFingerprint": "8e113e8455a310cd3ee04195b8a921fe200977e9c0e9be3a6c0abd5d4ebb1d3f",
+                "sourceIn": 5.5,
+                "sourceOut": 9.003333333333334
+              },
+              "timeline": {
+                "startSec": 3.3333333333333335,
+                "endSec": 6.836666666666667
+              }
+            }
+          ]
+        }
+      }
+    ]
   }
 ]
