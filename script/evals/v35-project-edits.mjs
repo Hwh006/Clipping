@@ -340,6 +340,16 @@ try {
 				a.segments.filter((_, i) => i !== affected),
 				b.segments.filter((_, i) => i !== affected),
 			);
+			const beforePictures = a.segments[affected].pictures;
+			const afterPictures = b.segments[affected].pictures;
+			assert.ok(beforePictures.length && afterPictures.length);
+			const tick = (second) => Math.round(second * 120000);
+			let cursor = tick(beforePictures[0].timeline.startSec);
+			for (const p of afterPictures) {
+				assert.equal(tick(p.timeline.startSec), cursor, "新画面必须连续覆盖原段");
+				cursor = tick(p.timeline.endSec);
+			}
+			assert.equal(cursor, tick(beforePictures.at(-1).timeline.endSec), "段落结尾应与原保存版一致");
 		};
 		if (["one-segment", "short-footage"].includes(fault)) {
 			const reply = await send("将第二段换成剪鸡的");
