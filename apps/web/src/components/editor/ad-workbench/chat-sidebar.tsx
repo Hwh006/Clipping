@@ -48,7 +48,7 @@ import { allocateVideoProject, createChatProject } from "./video-project";
 import { bindTaskContinuation, type ContinuationTurn } from "../../../../../../rust/ad-script/task-continuation";
 import { chatDb, projectChats, upgradeChat } from "./chat-store";
 import type { PendingProjectChoice, ProjectReply } from "./project-chat";
-import { chooseProduction, productionTarget, type ProductionBinding } from "../../../../../../rust/ad-script/production";
+import { chooseProduction, productionTarget, projectForProductionView, type ProductionBinding } from "../../../../../../rust/ad-script/production";
 import { planPiProjectBatch } from "../../../../../../rust/ad-script/pi-project-batch";
 import { dispatchIndependentTasks, intentDispatchGate, planIntentDispatch, type IntentDispatchReceipt, type IntentDispatchTask } from "../../../../../../rust/ad-script/multi-intent-dispatch";
 import { visualDispatchCondition } from "../../../../../../rust/ad-script/visual-dispatch-condition";
@@ -591,7 +591,7 @@ function ProjectChat({
 	}, [loaded, current, projects]);
 
 	const latestTurnId = current?.messages.findLast((item) => item.role === "user")?.id;
-	const selectedId = current?.selectedProjectId ?? projectId;
+	const selectedId = projectForProductionView(current, projectId);
 	async function openTaskProject({ chatId, targetId, automatic = false, card }: {
 		chatId: string; targetId: string; automatic?: boolean; card?: SemanticCard;
 	}) {
@@ -1155,7 +1155,7 @@ function ProjectChat({
 			setError("该问题已被处理，请核对最新任务。"); return;
 		}
 		if (!replyTo && distinct.length > 1) { setError("多个任务都在等这个答复，请在对应问题下选择。"); return; }
-		const selectedId = dispatched?.targetProjectId ?? distinct[0]?.projectId ?? activeChat?.selectedProjectId ?? projectId;
+		const selectedId = dispatched?.targetProjectId ?? distinct[0]?.projectId ?? projectForProductionView(activeChat, projectId);
 		const latestReply = activeChat?.messages.at(-1);
 		const dispatch = dispatched?.row.queryTask;
 		const parentMessage = dispatch && activeChat?.messages.find(m => m.id === dispatch.parentId && m.role === "user");
@@ -2364,7 +2364,7 @@ function ProjectChat({
 									void save({ chat: current, edit: (saved) => {
 										const task = saved.productions?.[id];
 										if (!task) return saved;
-										return { ...saved, currentProductionId: id, selectedProjectId: task.projectId ?? saved.projectId };
+										return { ...saved, currentProductionId: id, selectedProjectId: productionTarget(task) ?? saved.projectId };
 									} }).catch((e) => setError(String(e)));
 								}}
 								className="min-w-0 max-w-36 truncate bg-transparent text-xs">

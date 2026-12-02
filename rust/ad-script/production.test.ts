@@ -3,6 +3,7 @@ import {
 	bindCreatedProduction,
 	chooseProduction,
 	productionTarget,
+	projectForProductionView,
 	productionMaterialAvailability,
 	resolveProductionManuscript,
 	semanticTaskIdentity,
@@ -44,4 +45,17 @@ test("N1 latest failure and searchable earlier publication are independent facts
 	expect(productionMaterialAvailability({ publishedRunId: null, status: "failed" })).toBe("parse_failed");
 	expect(productionMaterialAvailability({ publishedRunId: null, status: "queued" })).toBe("unpublished");
 	expect(productionMaterialAvailability({ ...previousIndex, indexSegments: [], status: "completed" })).toBe("published_empty");
+});
+
+
+test("an opened child production follows its verified target and preserves an explicit project or task switch", () => {
+	const source = {id:"original", taskId:"t1", sourceMessageId:"u1", originProjectId:"A", targetProjectId:"A"};
+	const child = {id:"short", taskId:"t2", sourceMessageId:"u2", originProjectId:"A", targetProjectId:"B"};
+	const chat = {selectedProjectId:"A", projectIds:["A", "B", "C"], currentProductionId:"short", productions:{original:source, short:child}};
+	expect(projectForProductionView(chat, "B")).toBe("B");
+	expect(projectForProductionView(chat, "C")).toBe("A");
+	expect(projectForProductionView({...chat, selectedProjectId:"C"}, "B")).toBe("C");
+	expect(projectForProductionView({...chat, currentProductionId:"original"}, "B")).toBe("A");
+	expect(projectForProductionView({...chat, currentProductionId:undefined}, "B")).toBe("A");
+	expect(projectForProductionView({...chat, projectIds:["A"]}, "B")).toBe("A");
 });
