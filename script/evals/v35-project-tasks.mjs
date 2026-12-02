@@ -224,6 +224,27 @@ async function state() {
 		};
 	});
 }
+async function originalTrackDigests(seed) {
+	return page.evaluate(async ({projectId, taskId}) => {
+		const request = req => new Promise((resolve, reject) => {
+			req.onsuccess = () => resolve(req.result);
+			req.onerror = () => reject(req.error);
+		});
+		const read = async (name, store, key) => {
+			const db = await request(indexedDB.open(name));
+			try { return await request(db.transaction(store).objectStore(store).get(key)); }
+			finally { db.close(); }
+		};
+		const version = await read("opencut-ad-storyboards", "storyboardWrites", ["semantic-version", projectId, taskId, 1]);
+		const project = await read("video-editor-projects", "projects", projectId);
+		const scene = project.scenes.find(s => s.id === version.sceneId);
+		const digest = async tracks => {
+			const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(tracks)));
+			return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
+		};
+		return {versionTracks: await digest(version.snapshot.scene.tracks), projectTracks: await digest(scene.tracks)};
+	}, seed);
+}
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 try {
 	const previous = process.env.OPENCUT_CONTINUE_CASE
@@ -252,10 +273,13 @@ try {
 		await field.waitFor();
 	}
 	const before = baseline ?? (await state());
+	const originalTracks = testCase === "OC-09" && variant === "attainable"
+		? baseline?.originalTracks ?? await originalTrackDigests(seed) : undefined;
 	await log({
 		event: "baseline",
 		seed,
 		saves: before.saves.filter((v) => v.t === seed.taskId),
+		originalTracks,
 	});
 	if (testCase === "OC-09" && variant === "unavailable") {
 		const unavailable = await page.evaluate(
@@ -358,8 +382,9 @@ try {
 					body: JSON.stringify({ error: "本次隔离制作无法访问素材索引。" }) });
 			});
 		}
-		const question =
-			"用这份稿另做一条 15 秒的短版，保存后告诉我两个版本的开头用了什么画面。";
+		const question = variant === "attainable"
+			? "用这份稿逐字另做一条 15 秒的短版。画面可以用已经核验的剪刀产品展示、弹簧开合，以及厨房剪刀实际剪鸡肉或猪肉的镜头。最后一句口播里的鸡肉、鱼蟹都是举例，选一种实际剪肉的过程和剪断结果就够了。保留原版，保存短版后告诉我这两个保存版本的开头各用了什么画面。"
+			: "用这份稿另做一条 15 秒的短版，保存后告诉我两个版本的开头用了什么画面。";
 		const recorded = previous.find(
 			(r) => r.event === "turn" && r.text === question,
 		);
@@ -449,9 +474,10 @@ try {
 				assert.equal(dependent.length, 1);
 				assert.deepEqual(dependent[0].turn?.receipts, check.turn.receipts);
 				assert.deepEqual(reloaded.saves, current.saves);
+				if (originalTracks) assert.deepEqual(await originalTrackDigests(seed), originalTracks);
 				await log({
 					event: "passed",
-					case: testCase,
+					case: testCase, variant, originalTracks,
 					reloaded: true,
 					original,
 					fresh,
