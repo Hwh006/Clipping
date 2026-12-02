@@ -389,7 +389,7 @@ try {
 				assert.equal(actual.number, 2);
 				assert.equal(actual.revision, before.revision);
 			}
-		} else if (oc === "OC-01" || oc === "OC-06") {
+		} else if (oc === "OC-01" || oc === "OC-06" || (oc === "OC-08" && fault === "lost-ack")) {
 			if (oc === "OC-06" && followReference) {
 				const target = before.segments[1];
 				const located = await send("找一下说不用反复使劲捏的那段，给我原话和成片时码。");
@@ -402,18 +402,18 @@ try {
 			}
 			const msg = (oc === "OC-06" && followReference ? "把刚才那段画面换成剪鸡的，口播照旧。" : undefined) ||
 				process.env.OPENCUT_V35_SYNONYM ||
-				(oc === "OC-01"
+				(oc === "OC-08" ? "把讲处理鸡肉、鱼蟹的那段换成剪鸡的。" : oc === "OC-01"
 					? "将第二段换成剪鸡的"
 					: "第二段画面换成剪鸡的，口播照旧");
 			await send(msg);
 			const changed = await current();
 			await log({ phase: "replacement-readback", number: changed.number, revision: changed.revision,
-				operationId: changed.operationId, segment: changed.segments[1] });
+				operationId: changed.operationId, segment: changed.segments[affected] });
 			assert.equal(changed.number, 2);
 			unchanged(before, changed);
 			assert.ok(
-				changed.segments[1].pictures.length &&
-					changed.segments[1].pictures.every(
+				changed.segments[affected].pictures.length &&
+					changed.segments[affected].pictures.every(
 						(p) => p.source.sourceName === "IMG_5647.MP4",
 					),
 			);
@@ -506,7 +506,7 @@ try {
 			assert.equal((await current()).number, before.number);
 			assert.match(reply, /冲突|变[化更]|过期|修订|手动|手改|改动/);
 		}
-		if (fault === "lost-ack") assert.equal(duplicateCount, 2);
+		if (fault === "lost-ack") assert.equal(duplicateCount, oc === "OC-06" ? 2 : 1);
 		await log({
 			phase: "verified",
 			case: oc,
