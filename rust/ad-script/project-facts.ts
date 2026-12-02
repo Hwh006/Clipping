@@ -36,6 +36,19 @@ export function matchesProjectRef(version: Version, ref: ProjectObjectRef) {
 		(ref.segmentId === undefined || version.arrangement.segments.some(({ id }) => id === ref.segmentId));
 }
 
+/** Only manuscript ranges of the previously offered segments are eligible for renewed confirmation. */
+export function rebindSegmentCandidates(before: Version, current: Version, candidates: readonly ProjectObjectRef[]) {
+	const sameCopy = before.arrangement.projectId === current.arrangement.projectId &&
+		before.arrangement.taskId === current.arrangement.taskId &&
+		before.arrangement.copy.text === current.arrangement.copy.text;
+	if (!sameCopy) return [];
+	const ids = new Set(candidates.filter(ref => matchesProjectRef(before, ref)).map(ref => ref.segmentId));
+	const offered = before.arrangement.segments.filter(s => ids.has(s.id));
+	return current.arrangement.segments.flatMap((s, i) =>
+		offered.some(prior => prior.range.start === s.range.start && prior.range.end === s.range.end && prior.text === s.text)
+			? [{ref:projectVersionRef(current, s.id), segmentId:s.id, ordinal:i+1, text:s.text}] : []);
+}
+
 type SegmentClues = Pick<SemanticSegment, "text" | "meaning" | "targets"> & { timeline?: TimelineWindow };
 const words = new Intl.Segmenter(undefined, { granularity: "word" });
 

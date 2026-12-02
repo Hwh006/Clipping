@@ -4,7 +4,7 @@ import { asksForExplanation } from "../../../../../../rust/ad-script/chat";
 import { projectChats } from "./chat-store";
 import { conversationCheckpoints } from "./conversation-checkpoints";
 import { verifiedDelivery } from "./project-delivery";
-import { isProjectObjectRef, projectVersionRef } from "../../../../../../rust/ad-script/project-facts";
+import { isProjectObjectRef, projectVersionRef, rebindSegmentCandidates } from "../../../../../../rust/ad-script/project-facts";
 import type { EditorCore } from "@/core";
 import { timelineRevision } from "@/lib/ad-timeline/receipt";
 import { runPiWorkbench } from "@/lib/ad-runtime/pi-workbench-client";
@@ -12,7 +12,7 @@ import type { PiWorkbenchReply } from "@/lib/ad-runtime/pi-workbench-contract";
 import { clarificationText, collectProjectRefs, matchesProjectCandidate, narrowProjectAccess, projectConflictFeedback, scopedTaskDetails, type DeliveryRef, type ProjectAccess, type ProjectObjectRef } from "../../../../../../rust/ad-script/project-turn";
 import type { TaskCheckpoint } from "../../../../../../rust/ad-script/query-rewrite";
 import { executeProjectEdit } from "./project-edits";
-import { compareVerifiedDeliveries, readProjectFacts } from "./project-facts";
+import { compareVerifiedDeliveries, readProjectFacts, savedSegmentTime } from "./project-facts";
 import { readProjectAssets } from "./project-assets";
 import { readSemanticVersion, type SemanticCard } from "./semantic-ledger";
 import type { Chat } from "./chat-sidebar";
@@ -27,7 +27,7 @@ export interface ProjectTurnMemory {
 	trace?: { used: unknown; reason: string; error?: string; tools: string[]; results: { name: string; status: string; callId: string }[] };
 	semanticProposal?: string;
 	semanticCard?: SemanticCard;
-	clarification?: { id: string; question: string; forAction: "read" | "edit"; candidates: ProjectObjectRef[] };
+	clarification?: { id: string; sourceMessageId?: string; question: string; forAction: "read" | "edit"; candidates: ProjectObjectRef[] };
 }
 export type ProjectHandoff = (args: Record<string, unknown>, receipts: ProjectObservation[]) => Promise<PiWorkbenchReply>;
 
@@ -43,7 +43,8 @@ export async function runProjectChat(options: {
 	const memory: ProjectTurnMemory = { projectId, taskId, access, references: [], receipts: [] };
 	const observations: ProjectObservation[] = [];
 	const pending = options.clarification;
-	const original = pending && chat.messages.find(m => m.id === pending.id && m.role === "user" && m.projectId === projectId);
+	const original = pending && chat.messages.find(m => m.id === (pending.sourceMessageId ?? pending.id) && m.role === "user" && m.projectId === projectId);
+	let changedClarification: ProjectTurnMemory["clarification"];
 	const readDeliveries = new Set<string>();
 	const inScope = scopedTaskDetails(projectId, taskId, options.deliveries);
 	const ownerOf = (m: Chat["messages"][number]) => m.projectTurn?.taskId ?? m.semanticTaskId ?? m.semanticCard?.taskId ??
@@ -77,6 +78,11 @@ export async function runProjectChat(options: {
 			memory.access = access;
 			return { status:"completed", value:{ access, quote: args.quote } };
 		}
+		const resumedTarget = args.targetRef ?? args.ref;
+		if (changedClarification && (name === "project_clarify" ||
+			((name === "project_edit" || name === "project_search_assets") &&
+				(args.continuationId === pending?.id || matchesProjectCandidate(resumedTarget, changedClarification.candidates)))))
+			return {status:"waiting",value:changedClarification};
 		if (name === "project_clarify") {
 			const refs = args.candidates ?? [];
 			if (typeof args.question !== "string" || !args.question.trim() || !Array.isArray(refs) ||
@@ -106,10 +112,24 @@ export async function runProjectChat(options: {
 				return { status:"expired", value:"补答、原委托或候选范围不匹配，请重新定位。" };
 			const scene = editor.scenes.getActiveSceneOrNull();
 			const liveRevision = scene ? timelineRevision(scene.tracks) : undefined;
-			if (!isProjectObjectRef(target) || target.projectId !== editor.project.getActiveOrNull()?.metadata.id ||
-				target.sceneId !== scene?.id || target.revision !== liveRevision)
-				return {status:"expired",value:{code:"clarification_target_changed",detail:"当前工作轨与之前澄清的版本或修订不符，请按当前工程重新定位。",
+			if (!isProjectObjectRef(target)) return {status:"expired",value:"之前的候选引用缺少可核对的保存版。"};
+			if (target.projectId !== editor.project.getActiveOrNull()?.metadata.id ||
+				target.sceneId !== scene?.id || target.revision !== liveRevision) {
+				const card = cards.findLast(c => c.sceneId === scene?.id && c.taskId === taskId);
+				const current = card && await readSemanticVersion({projectId, taskId:card.taskId, number:card.number});
+				const old = await readSemanticVersion({projectId, taskId:target.taskId, number:target.version});
+				const verifiedCurrent = current?.sceneId === scene?.id && current?.revision === liveRevision ? current : undefined;
+				const rows = verifiedCurrent && old?.revision === target.revision && old.sceneId === target.sceneId
+					? rebindSegmentCandidates(old, verifiedCurrent, pending.candidates.filter(isProjectObjectRef)).map(row =>
+						({...row, timeline:savedSegmentTime(verifiedCurrent, row.segmentId)}))
+					: [];
+				const candidates = rows.map(row => row.ref);
+				const destination = verifiedCurrent ? `当前打开的是 V${verifiedCurrent.number}` : "当前工作轨修订已变化";
+				const question = clarificationText([{rows}], candidates, `上次的候选来自 V${target.version}，${destination}。请确认要在哪个版本、哪一段继续原来的调整。`);
+				changedClarification = memory.clarification = {id:runId, sourceMessageId:original.id, forAction:"edit", candidates, question};
+				return {status:"expired",value:{code:"clarification_target_changed",detail:question, candidates,
 					targetRef:target, currentSceneId:scene?.id, actualRevision:liveRevision}};
+			}
 			const saved = await readSemanticVersion({projectId:target.projectId,taskId:target.taskId,number:target.version});
 			if (!saved || saved.sceneId !== target.sceneId || saved.revision !== target.revision)
 				return {status:"expired",value:"之前澄清的保存版已变化，请重新定位候选。"};
@@ -236,7 +256,7 @@ export async function runProjectChat(options: {
 	const expected = new Set((options.deliveries ?? []).map(d => d.operationId)).size;
 	const complete = result.reason === "complete" && readDeliveries.size >= expected;
 	const pendingEdit = projectConflictFeedback(observations);
-	const answer = pendingEdit && memory.clarification ? pendingEdit + "\n" + memory.clarification.question : pendingEdit ?? result.text.trim();
+	const answer = changedClarification ? [pendingEdit, changedClarification.question].filter(Boolean).join("\n") : pendingEdit && memory.clarification ? pendingEdit + "\n" + memory.clarification.question : pendingEdit ?? result.text.trim();
 	const grounded = memory.clarification ? clarificationQuestion(answer, memory.clarification.candidates) : answer;
 	return { complete, text: [readDeliveries.size < expected ? "已保存交付版本，原查询尚未读齐所需工程事实。" : grounded, ...(result.reason === "complete" ? [] :
 		["本轮停止（" + result.reason + "），已记录 " + memory.receipts.length + " 次工具回执。"])].filter(Boolean).join("\n") || "本轮没有取得答复。",

@@ -5,7 +5,7 @@ import { timelineRevision } from "@/lib/ad-timeline/receipt";
 import { mediaTime, TICKS_PER_SECOND } from "@/wasm";
 import { readProjectFacts, savedSegmentTime } from "./project-facts";
 import type { SegmentSelection } from "../../../../../../rust/ad-script/semantic-cut";
-import { compareDeliveredPictures, compareProjectPictures, matchesProjectRef, matchesSegmentClues, projectVersionRef } from "../../../../../../rust/ad-script/project-facts";
+import { compareDeliveredPictures, compareProjectPictures, matchesProjectRef, matchesSegmentClues, projectVersionRef, rebindSegmentCandidates } from "../../../../../../rust/ad-script/project-facts";
 import { pictureExecution } from "./project-evidence";
 import type { SavedSemanticVersion, SemanticRun } from "./semantic-ledger";
 
@@ -155,4 +155,14 @@ test("同段重复使用同一原片区间时按入轨画面身份读取理由",
 		expect.objectContaining({ record:expect.objectContaining({reason:"第二次采用记录"}) }));
 	expect(await pictureExecution(v,"seg-0",{...placed,pictureId:"lost"},"decisions",undefined,source)).toContainEqual(
 		expect.objectContaining({ missing:"decisions" }));
+});
+
+test("切版重新确认只沿已询问候选及同稿范围映射，允许段落 ID 变化", () => {
+	const before = version(1), current = version(2);
+	const ref = projectVersionRef(before, "seg-0");
+	current.arrangement.segments[0].id = "renamed";
+	expect(rebindSegmentCandidates(before,current,[ref]).map(row => row.ref)).toEqual([projectVersionRef(current,"renamed")]);
+	expect(rebindSegmentCandidates(before,current,[{...ref,revision:"obsolete"}])).toEqual([]);
+	current.arrangement.copy.text += "新稿";
+	expect(rebindSegmentCandidates(before,current,[ref])).toEqual([]);
 });
