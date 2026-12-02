@@ -68,6 +68,15 @@ test("handoff consumes a source span and a verified checkpoint", () => {
 	for (const capability of ["script_adjust","fallback"])
 		expect(() => handoffTask({...args,action:"legacy_operation",capability},args.request,[])).toThrow();
 });
+test("new production accepts the verbatim inline manuscript separately from the user instruction", () => {
+	const text = "镜头在手里打开。\n饭后再把它挂好。";
+	const message = "请采用「" + text + "」，用已有实拍剪一条。";
+	const handoff = { action:"create_video",stepId:"produce",request:"用已有实拍剪一条。",manuscriptText:text };
+	expect(handoffTask(handoff,message,[]).manuscriptText).toBe(text);
+	for (const args of [{...handoff,manuscriptText:"镜头打开"}, {...handoff,manuscriptText:message},
+		{...handoff,sourceDeliveryCallId:"earlier"}, {...handoff,action:"resume"}])
+		expect(() => handoffTask(args,message,[])).toThrow();
+});
 test("a clarification can continue only an offered object at the same revision", () => {
 	const ref = { projectId:"p",taskId:"t",version:1,sceneId:"s",revision:"r",segmentId:"second" };
 	expect(matchesProjectCandidate({...ref}, [ref])).toBe(true);

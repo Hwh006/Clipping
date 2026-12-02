@@ -991,13 +991,13 @@ function ProjectChat({
 		const acceptedDraft = draft && draft.projectId === scope && draft.chatId === chat.id && ref && typeof ref === "object" &&
 			"revision" in ref && ref.revision === draft.revision ? draft.messageId : undefined;
 		const source = args.sourceDeliveryCallId ? await sourceDelivery(receipts, args.sourceDeliveryCallId, scope) :
-			args.action === "create_video" && /(?:这份|这版|同一份|刚才的|当前的?)(?:原?稿|文案)/u.test(request) ? bound : undefined;
+			args.action === "create_video" && !task.manuscriptText && /(?:这份|这版|同一份|刚才的|当前的?)(?:原?稿|文案)/u.test(request) ? bound : undefined;
 		if (args.action === "after_delivery" && (!dependency || args.dependency === "ordered"))
 			return { status: "waiting", value: "延后查询需绑定实际交付依赖步骤。" };
 		if (args.action === "after_delivery" && args.includeReference === true && !source && !bound)
 			return { status: "waiting", value: "请先定位需要同时查读的参考版本，再提交其 sourceDeliveryCallId。" };
 		if (args.sourceDeliveryCallId && !source && !acceptedDraft) return { status: "retryable", value: "此调用未返回保存版。sourceDeliveryCallId 应取自 project_locate(kind=versions) 的唯一版本回执；after_delivery 使用 dependsOnStepId 关联新制作，includeReference 可直接沿用原制作使用的保存版。" };
-		if (args.action === "create_video" && !source && !acceptedDraft && !productionRequest(request).copy && /(?:这份|这版|同一份|刚才的|当前的?)(?:原?稿|文案)/u.test(request))
+		if (args.action === "create_video" && !task.manuscriptText && !source && !acceptedDraft && !productionRequest(request).copy && /(?:这份|这版|同一份|刚才的|当前的?)(?:原?稿|文案)/u.test(request))
 			return { status: "waiting", value: "请先定位原版本或采用稿。若引用保存版，传入只定位了该版的 sourceDeliveryCallId。" };
 		if (source) await verifiedDelivery(source);
 		const resultType = prior && prior.queryTask?.task.intent === "project_create" ? "projectId" :
@@ -1006,7 +1006,7 @@ function ProjectChat({
 			{ type: "ordered", from: dependency, to: task.query_task_id } :
 			{ type: "depends_on", from: dependency, to: task.query_task_id, condition: "前项已交付", use_result: resultType } : undefined;
 		const reference = source ?? (args.action === "after_delivery" && args.includeReference === true ? (prior && prior.queryTask?.task.delivery) || bound : undefined);
-		const key = JSON.stringify([args.action, task.user_request, task.continuation, target, dependency, args.dependency, reference, acceptedDraft]);
+		const key = JSON.stringify([args.action, task.user_request, task.continuation, target, dependency, args.dependency, reference, acceptedDraft, ...(task.manuscriptText ? [task.manuscriptText] : [])]);
 		const priorHandoff = chat.messages.find(r => r.queryTask?.parentId === parentId && r.queryTask.task.handoffKey === key);
 		if (priorHandoff?.queryTask && priorHandoff.queryTask.task.query_task_id !== task.query_task_id) return {
 			status: "completed",
@@ -1811,7 +1811,7 @@ function ProjectChat({
 			if (intent === "script_adjust" && !immediate) reportStatus(pendingId, "正在定位要调整的视频版本…");
 			const createGrant = dispatch?.task.handoffKey && dispatch.task.intent === "script_generate" && !dispatch.task.continuation && productionId &&
 				parentMessage?.text.includes(dispatch.task.user_request) ? { chatId:chat.id,projectId:targetId,productionId,parentId:parentMessage.id,
-					stepId:dispatch.task.query_task_id, request:dispatch.task.user_request } : undefined;
+					stepId:dispatch.task.query_task_id, request:dispatch.task.user_request, manuscriptText:dispatch.task.manuscriptText } : undefined;
 			const result: Reply =
 				immediate ?? resource ??
 				(await navigator.locks.request("ad-chat-turn:" + messageId, () => onSend({

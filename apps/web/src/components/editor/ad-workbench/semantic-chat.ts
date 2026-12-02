@@ -70,9 +70,12 @@ export async function handleSemanticChat({
 		targetProjectId,
 		images,
 	} = turn;
-	const parsed = semanticCutRequest(message);
+	const grant = generate ? turn.pendingBrief?.projectGenerationGrant : undefined;
+	const parsed = grant?.manuscriptText !== undefined
+		? { instruction: grant.request, copy: grant.manuscriptText }
+		: semanticCutRequest(message);
 	const startsWithCopy = generate && parsed.copy !== undefined;
-	const drafting = copyIntent ? "draft-only" : semanticDraftIntent(parsed.instruction);
+	const drafting = grant?.manuscriptText ? undefined : copyIntent ? "draft-only" : semanticDraftIntent(parsed.instruction);
 	const adoptionOnly = /^(?:请|确认|就)?(?:采用|选定|用)(?:这版|这段|这份|刚写的|(?:文案|稿件|口播稿)\s*[Vv]?\s*\d+)(?:稿件|文案|口播稿|稿)?[。！!]?$/u.test(parsed.instruction.trim());
 	const pending = turn.pendingBrief?.semanticCut && !startsWithCopy
 		? turn.pendingBrief
@@ -136,7 +139,7 @@ export async function handleSemanticChat({
 		text: ownRecord.copy, source: "user" as const, retain: retainedLines(parsed.instruction),
 	} : undefined);
 	const instruction = pending?.query ?? parsed.instruction;
-	const delegated = drafting ?? semanticDraftIntent(instruction);
+	const delegated = grant?.manuscriptText ? undefined : drafting ?? semanticDraftIntent(instruction);
 	const draftOnly = (delegated === "draft-only" || delegated === "draft-and-cut") &&
 		(!pending?.awaitingCopy || semanticDraftIntent(pending.query) === "draft-only");
 	const supplied =
@@ -169,7 +172,7 @@ export async function handleSemanticChat({
 		return {
 			text: "此入口使用采用稿和已发布的素材。请按文案明确画面要求后再生成。",
 		};
-	const optimizing = copyIntent === "copy_adjust" || asksCopyOptimization(instruction);
+	const optimizing = !grant?.manuscriptText && (copyIntent === "copy_adjust" || asksCopyOptimization(instruction));
 	const wantsNewCopy = delegated && !optimizing &&
 		(supplied === undefined && !pending?.copy);
 	let request: CopySource | undefined =

@@ -8,6 +8,7 @@ import type { ProjectChoice } from "./project-requests";
 export interface IntentDispatchTask extends QueryIntentTask {
 	delivery?: import("./project-turn").DeliveryRef;
 	handoffKey?: string;
+	manuscriptText?: string;
 	manuscriptRef?: string;
 	deferredRead?: { original?: import("./project-turn").DeliveryRef };
 	project?: ProjectChoice;

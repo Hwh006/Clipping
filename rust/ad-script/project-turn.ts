@@ -1,5 +1,5 @@
 import type { Intent } from "./conversation";
-import type { QueryIntentTask } from "./intent-recognition";
+import type { IntentDispatchTask } from "./multi-intent-dispatch";
 import type { TaskCheckpoint } from "./query-rewrite";
 import { isProjectObjectRef } from "./project-facts";
 
@@ -40,7 +40,7 @@ export interface DeliveryRef {
 }
 
 export interface ProjectGenerationGrant {
-	chatId:string; projectId:string; productionId:string; parentId:string; stepId:string; request:string;
+	chatId:string; projectId:string; productionId:string; parentId:string; stepId:string; request:string; manuscriptText?:string;
 }
 
 export function creationApproval(grant:ProjectGenerationGrant | undefined, run:{chatId:string;projectId:string;productionId?:string;sceneId:string;copyRevision:number;instruction:string}) {
@@ -181,7 +181,14 @@ export function handoffTask(args: Record<string, unknown>, message: string, chec
 		? capability as Intent : typeof action === "string" && Object.hasOwn(actionIntent, action)
 			? actionIntent[action as keyof typeof actionIntent] : undefined;
 	if (!intent) throw new Error("没有对应的任务交接能力。");
-	const task: QueryIntentTask = { intent, query_task_id: stepId, user_request: request, rewritten_request: request };
+	const task: IntentDispatchTask = { intent, query_task_id: stepId, user_request: request, rewritten_request: request };
+	if (args.manuscriptText !== undefined) {
+		const text = args.manuscriptText;
+		if (action !== "create_video" || args.sourceDeliveryCallId || args.dependency === "delivery" ||
+			typeof text !== "string" || !text.trim() || text.length > 20000 || !message.includes(text) || text.trim() === message.trim())
+			throw new Error("直接采用的原稿须逐字来自用户本轮提供的正文，并与制作指令和已保存稿件引用分别指定。");
+		task.manuscriptText = text;
+	}
 	if (action === "resume" || action === "update_conditions") {
 		const checkpoint = checkpoints.find(c => c.taskId === args.taskId && c.operationId === args.checkpointId);
 		if (!checkpoint) throw new Error("请按当前检查点指定任务和操作。");
