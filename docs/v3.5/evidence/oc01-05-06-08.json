@@ -5616,5 +5616,156 @@
       ],
       "previewSavedStateIdentical": true
     }
+  },
+  {
+    "case": "OC-05B",
+    "variant": "independent-subtitle",
+    "result": "pass",
+    "entry": "OpenCut ordinary chat composer, isolated browser and saved project readback",
+    "turns": [
+      {
+        "message": "先把第二段字幕改成「剪食材更省力」。另比较 V1 和当前版，如果只有开头换过，就恢复开头。",
+        "reply": "已完成：第二段字幕已改为「剪食材更省力」，并保存为 V3。\n\n未恢复开头。全范围比较 V1 与 V3 后发现第 1、3 段画面都发生了变化，不符合“只有开头换过”的条件，因此按约定跳过恢复。\n\n字幕修改回执：`aa1dfe94-0c3f-4cd5-a836-7e28a074427a`\n版本比较回执：`82796e5f-c4d9-4bc0-9230-d9465c9447d4`",
+        "runId": "29e82c79-9da8-465a-b6ce-cb04a67e5dcf",
+        "chatId": "4e1c1ad2-82f3-4929-985e-a44e3074f585",
+        "taskId": "golden-397046af-67de-4eb2-8afb-e4a669c3e307",
+        "projectId": "335bcc91-104b-4c97-a577-51b7073b9aa8",
+        "elapsedMs": 97003,
+        "access": "apply",
+        "tools": [
+          {
+            "name": "project_locate",
+            "callId": "82a31a12-9ab4-472b-810a-a029391d9f53",
+            "status": "completed",
+            "bytes": 2974,
+            "ms": 4
+          },
+          {
+            "name": "project_locate",
+            "callId": "de66d2af-92cd-42b6-972e-67fc0dbe0c00",
+            "status": "completed",
+            "bytes": 458,
+            "ms": 15
+          },
+          {
+            "name": "project_edit",
+            "callId": "aa1dfe94-0c3f-4cd5-a836-7e28a074427a",
+            "status": "completed",
+            "bytes": 1599,
+            "ms": 397
+          },
+          {
+            "name": "project_locate",
+            "callId": "ca5d5e2f-7732-4b62-bba6-0759cc1ae808",
+            "status": "completed",
+            "bytes": 455,
+            "ms": 11
+          },
+          {
+            "name": "project_compare",
+            "callId": "82796e5f-c4d9-4bc0-9230-d9465c9447d4",
+            "status": "completed",
+            "bytes": 2774,
+            "ms": 11
+          }
+        ],
+        "usage": {
+          "modelRounds": 6,
+          "toolCalls": 5,
+          "cost": 6,
+          "autoRetries": 0,
+          "elapsedMs": 96546,
+          "receiptBytes": 8655,
+          "tokens": {
+            "input": 53377,
+            "output": 1176,
+            "cached": 100608,
+            "total": 155161,
+            "measuredRounds": 6
+          }
+        }
+      }
+    ],
+    "readback": {
+      "before": {
+        "number": 2,
+        "sceneId": "505fc5f2-3ae7-490f-8776-388a9757bc30",
+        "revision": "2c9de559",
+        "operationId": "golden-save-397046af-67de-4eb2-8afb-e4a669c3e307/v2",
+        "edit": null
+      },
+      "after": {
+        "number": 3,
+        "sceneId": "f9bb3c68-be64-4e4d-9826-0a3418a705fc",
+        "revision": "5164f88c",
+        "operationId": "29e82c79-9da8-465a-b6ce-cb04a67e5dcf/edit/change-seg2-subtitle-20261202",
+        "edit": "subtitle"
+      },
+      "copyIdentical": true,
+      "changedSegments": {
+        "text": [],
+        "subtitles": [
+          "seg-2"
+        ],
+        "pictures": []
+      },
+      "beforeSecondSegment": [
+        {
+          "range": {
+            "start": 15,
+            "end": 22
+          },
+          "timeline": {
+            "startSec": 3.3333329999999997,
+            "endSec": 4.501110999999999
+          }
+        },
+        {
+          "range": {
+            "start": 22,
+            "end": 29
+          },
+          "timeline": {
+            "startSec": 4.501110999999999,
+            "endSec": 5.668888999999998
+          }
+        },
+        {
+          "range": {
+            "start": 29,
+            "end": 36
+          },
+          "timeline": {
+            "startSec": 5.668888999999998,
+            "endSec": 6.8366669999999985
+          }
+        }
+      ],
+      "afterSecondSegment": [
+        {
+          "range": {
+            "start": 15,
+            "end": 36
+          },
+          "text": "剪食材更省力",
+          "timeline": {
+            "startSec": 3.3333329999999997,
+            "endSec": 6.8366669999999985
+          }
+        }
+      ],
+      "comparisonConditions": [
+        {
+          "quote": "只有开头换过",
+          "matched": false,
+          "expectedOrdinal": 1,
+          "changed": [
+            1,
+            3
+          ],
+          "detail": "比较 V1 与 V3 的全部画面，第 1、3 段发生变化。用户限定只变更第 1 段的条件未成立，对应调整应跳过。"
+        }
+      ]
+    }
   }
 ]
