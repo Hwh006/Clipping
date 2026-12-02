@@ -1,0 +1,44 @@
+[
+  {
+    "case": "OC-09",
+    "variant": "upstream-media-write-failed",
+    "status": "passed-waiting-branch",
+    "source": "OpenCut 工作台的工程读取。测试在发送原话后刷新页面。",
+    "message": "用这份稿另做一条 15 秒的短版，保存后告诉我两个版本的开头用了什么画面。",
+    "firstSegmentWrite": {
+      "operationId": "fdd1aa0d-95b2-4a5d-a48f-0816c708dbdc/segment/seg-1/1",
+      "revision": "cbc3bb2f"
+    },
+    "readback": {
+      "at": 1796156069411,
+      "event": "dependency-state",
+      "child": "正在核对是否写入。未能将「IMG_3417.MP4」保存到项目素材库。",
+      "status": "waiting",
+      "waiting": "index-or-frames",
+      "approval": false,
+      "deferred": "waiting",
+      "buttons": [
+        "继续制作"
+      ],
+      "childProject": "faa8e5e3-bca5-47b1-bbeb-359418ae739c",
+      "childTask": "semantic-fdd1aa0d-95b2-4a5d-a48f-0816c708dbdc:88c9ac54-f0d3-4756-bb35-566d81a38916"
+    }
+  },
+  {
+    "case": "OC-10",
+    "variant": "duplicate-prior-fixture",
+    "status": "failed-at-track-write",
+    "source": "隔离工作台双标签同一待答投递，初次基线的第一条字幕卡超过 18 字。",
+    "taskId": "task-T1-8b4d5bfc-846b-4c63-b76a-31273131238f",
+    "operationId": "8b4d5bfc-846b-4c63-b76a-31273131238f",
+    "n4CallsForSegmentThree": 1,
+    "n4ResponseStatus": 200,
+    "writeError": "文案段 seg-1 的字幕须按顺序逐字覆盖，每卡 4–18 个计数字符。",
+    "checkpointAfter": {
+      "written": 2,
+      "segment": "seg-3",
+      "reason": "index-or-frames"
+    },
+    "fixtureCorrection": "按现有字幕卡约束重新分卡，保留逐字覆盖，主链及重复续跑需用修订后基线复测。"
+  }
+]
