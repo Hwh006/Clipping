@@ -59,11 +59,17 @@ export async function runProjectChat(options: {
 		.slice(-12).map(m => ({ role: m.role, text: m.text.slice(0, 1600) }));
 	const active = editor.project.getActiveOrNull();
 	const context = { conversationId: chat.id, runId, ...(projectId && { projectId }), ...(taskId && { taskId }), ...(productionId && { productionId }) };
-	const scope = { selected: projectId || null, open: active?.metadata.id, sceneId: active ? editor.scenes.getActiveSceneOrNull()?.id : undefined,
+	const openingScene = active ? editor.scenes.getActiveSceneOrNull()?.id : undefined;
+	const offered = pending?.candidates.filter(isProjectObjectRef) ?? [];
+	const first = offered[0];
+	const offeredVersion = first && offered.every(ref => ref.projectId === first.projectId && ref.taskId === first.taskId &&
+		ref.version === first.version && ref.sceneId === first.sceneId && ref.revision === first.revision) ? first : undefined;
+	const scope = { selected: projectId || null, open: active?.metadata.id, sceneId: openingScene,
 		productionId, taskId, access, checkpoints: options.checkpoints.filter(inScope).slice(0,12)
 			.map(c => ({ projectId:c.projectId,taskId:c.taskId,operationId:c.operationId,checkpointId:c.operationId,stage:c.stage,segmentId:c.segmentId })),
 		pendingClarification: original && pending ? {
 			...pending, original: original.text.slice(0,2000),
+			...(offeredVersion && offeredVersion.sceneId !== openingScene && {bindingStatus:"scene-changed", detail:"候选所属版本与当前工作轨不同。继续原委托时，使用原 continuationId 核对当前范围并取得确认。"}),
 		} : undefined, deliveries: options.deliveries?.map((d,index,list) => ({
 			...d, role: index === list.length - 1 ? "delivered" : "reference",
 		})), pendingProposalId: options.proposalId };
@@ -124,29 +130,30 @@ export async function runProjectChat(options: {
 		let source = message;
 		if (args.continuationId !== undefined) {
 			const target = args.targetRef ?? args.ref;
-			if (!pending || !original || args.continuationId !== pending.id || pending.forAction !== "edit" ||
-				!matchesProjectCandidate(target,pending.candidates) || asksForExplanation(message))
-				return { status:"expired", value:"补答、原委托或候选范围不匹配，请重新定位。" };
+			if (!pending || !original || args.continuationId !== pending.id || pending.forAction !== "edit" || asksForExplanation(message))
+				return { status:"expired", value:"补答或原委托不匹配，请重新定位。" };
+			const validTarget = isProjectObjectRef(target) && matchesProjectCandidate(target,pending.candidates);
+			const baseline = validTarget ? target : offeredVersion;
 			const scene = editor.scenes.getActiveSceneOrNull();
 			const liveRevision = scene ? timelineRevision(scene.tracks) : undefined;
-			if (!isProjectObjectRef(target)) return {status:"expired",value:"之前的候选引用缺少可核对的保存版。"};
-			if (target.projectId !== editor.project.getActiveOrNull()?.metadata.id ||
-				target.sceneId !== scene?.id || target.revision !== liveRevision) {
+			if (baseline && (baseline.projectId !== editor.project.getActiveOrNull()?.metadata.id ||
+				baseline.sceneId !== scene?.id || baseline.revision !== liveRevision)) {
 				const card = cards.findLast(c => c.sceneId === scene?.id && c.taskId === taskId);
 				const current = card && await readSemanticVersion({projectId, taskId:card.taskId, number:card.number});
-				const old = await readSemanticVersion({projectId, taskId:target.taskId, number:target.version});
+				const old = await readSemanticVersion({projectId, taskId:baseline.taskId, number:baseline.version});
 				const verifiedCurrent = current?.sceneId === scene?.id && current?.revision === liveRevision ? current : undefined;
-				const rows = verifiedCurrent && old?.revision === target.revision && old.sceneId === target.sceneId
+				const rows = verifiedCurrent && old?.revision === baseline.revision && old.sceneId === baseline.sceneId
 					? rebindSegmentCandidates(old, verifiedCurrent, pending.candidates.filter(isProjectObjectRef)).map(row =>
 						({...row, timeline:savedSegmentTime(verifiedCurrent, row.segmentId)}))
 					: [];
 				const candidates = rows.map(row => row.ref);
 				const destination = verifiedCurrent ? `当前打开的是 V${verifiedCurrent.number}` : "当前工作轨修订已变化";
-				const question = clarificationText([{rows}], candidates, `上次的候选来自 V${target.version}，${destination}。请确认要在哪个版本、哪一段继续原来的调整。`);
+				const question = clarificationText([{rows}], candidates, `上次的候选来自 V${baseline.version}，${destination}。请确认要在哪个版本、哪一段继续原来的调整。`);
 				changedClarification = memory.clarification = {id:runId, sourceMessageId:original.id, forAction:"edit", candidates, question};
 				return {status:"expired",value:{code:"clarification_target_changed",detail:question, candidates,
-					targetRef:target, currentSceneId:scene?.id, actualRevision:liveRevision}};
+					targetRef:baseline, currentSceneId:scene?.id, actualRevision:liveRevision}};
 			}
+			if (!validTarget) return {status:"unresolved",value:{reason:"请在原候选中明确目标，并带上该段的完整引用。", candidates:pending.candidates}};
 			const saved = await readSemanticVersion({projectId:target.projectId,taskId:target.taskId,number:target.version});
 			if (!saved || saved.sceneId !== target.sceneId || saved.revision !== target.revision)
 				return {status:"expired",value:"之前澄清的保存版已变化，请重新定位候选。"};
