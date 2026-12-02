@@ -50,7 +50,14 @@ export const semanticCopySchema = {
 	},
 };
 
+export interface StoryboardProductionRequest {
+	taskId: string;
+	sourceMessageId: string;
+	text: string;
+}
+
 export interface SemanticCopyInput {
+	productionRequest?: StoryboardProductionRequest;
 	copy: SemanticCopy;
 	criteriaRevision: number;
 	catalogTags: string[];

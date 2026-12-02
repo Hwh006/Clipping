@@ -23,7 +23,7 @@ import { readManuscript } from "./manuscript-store";
 import type { Asset } from "../ad-library/types";
 import { fetchCatalog } from "./projection";
 import { delivered, isSemanticCreationEnabled, semanticCall } from "./semantic-io";
-import { publishSemanticVersion, readSemanticPublication, readSemanticVersion, saveSemanticRun, type SemanticCard, type SemanticRun } from "./semantic-ledger";
+import { storyboardRequestForRun, publishSemanticVersion, readSemanticPublication, readSemanticVersion, saveSemanticRun, type SemanticCard, type SemanticRun } from "./semantic-ledger";
 import type { RunOptions } from "./semantic-run";
 
 import { independentSegments } from "../../../../../../rust/ad-script/independent-segment";
@@ -492,7 +492,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 				await persist(); return { revision: run.copyRevision, manuscriptRef: run.manuscriptRef ?? operationId };
 			}
 			case "analyze_manuscript": {
-				const value = await semanticCall<Prepared>({ input: { ...common(), action: "analyze", copy: run.manuscript!.copy }, signal });
+				const value = await semanticCall<Prepared>({ input: { ...common(), taskId: run.taskId, action: "analyze", copy: run.manuscript!.copy, productionRequest: storyboardRequestForRun(run) }, signal });
 				run.prepared = { ...value, skills: [...run.manuscript!.skills, ...value.skills] };
 				await persist(); return { skills: value.skills, segments: value.segments.map(({ id, text, targets }) => ({ id, text, targets })) };
 			}

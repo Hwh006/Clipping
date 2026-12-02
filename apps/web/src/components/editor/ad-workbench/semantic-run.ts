@@ -32,6 +32,7 @@ import { readProductionContext } from "./production-context";
 import { assertPiAttemptActive, claimPiAttempt, finishPiAttempt, pausePiAttempt, type PiExecutionAttempt } from "./pi-recovery";
 import { runPiProduction, type ProductionGate } from "./pi-production-driver";
 import {
+	storyboardRequestForRun,
 	publishSemanticVersion,
 	readSemanticPublication,
 	saveSemanticRun,
@@ -248,7 +249,7 @@ async function runSemanticSteps({
 	}
 	if (!run.prepared) {
 		const preparationInput = {
-			projectId,
+			projectId, taskId, productionRequest: storyboardRequestForRun(run),
 			productId: run.productId,
 			skuId,
 			copyRevision: run.copyRevision,

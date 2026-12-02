@@ -58,13 +58,15 @@ test("三种排版进入同一文案分析契约，原文范围保留换行和�
 				{ line: texts[1].trim(), requirement: "松手后手柄回弹", clipId: "" },
 			],
 		};
+		const productionRequest = {taskId: "task-a", sourceMessageId: "user-a", text: "结尾的举例可选其中一种实拍。"};
 		const result = await analyzeSemanticCopy({
-			input: { copy, criteriaRevision: 1, catalogTags: [], shotRequests: [] },
+			input: { copy, criteriaRevision: 1, catalogTags: [], shotRequests: [], productionRequest },
 			product,
 			skill,
 			signal: new AbortController().signal,
 			model: async ({ prompt, outputSchema }) => {
 				expect(prompt).toContain(JSON.stringify(copy.text));
+				expect(prompt).toContain(JSON.stringify(productionRequest));
 				expect(prompt).toContain("版本 fixture");
 				expect(outputSchema).toHaveProperty("properties.segments");
 				return {

@@ -87,6 +87,7 @@ type PrepareCopyInput = {
 	criteriaRevision: number;
 	trialClipIds?: readonly string[];
 	excludedAssetIds?: readonly string[];
+	productionRequest?: SemanticCopyInput["productionRequest"];
 	shotRequests?: SemanticCopyInput["shotRequests"];
 	signal: AbortSignal;
 	model: SemanticCopyModel;
@@ -165,7 +166,7 @@ export async function prepareSemanticManuscript({
 
 export async function analyzeAdoptedManuscript({
 	copy, catalog, productId, skuId, criteriaRevision, excludedAssetIds,
-	shotRequests = [], signal, model, registry = skillRegistry(), edit,
+	productionRequest, shotRequests = [], signal, model, registry = skillRegistry(), edit,
 	repairInvalidOutput,
 }: Omit<PrepareCopyInput, "request" | "copyRevision" | "trialClipIds"> & { copy: SemanticCopy; repairInvalidOutput?: boolean }) {
 	signal.throwIfAborted();
@@ -199,6 +200,7 @@ export async function analyzeAdoptedManuscript({
 			copy,
 			criteriaRevision,
 			catalogTags: [...new Set([...catalogTags, ...reusedTags])],
+			productionRequest,
 			shotRequests: [...shotRequests, ...explicitRequirements],
 		},
 		product: {

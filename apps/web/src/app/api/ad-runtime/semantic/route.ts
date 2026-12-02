@@ -89,6 +89,7 @@ const prepare = z.object({
 			priorVisualNeeds: copyData.shape.visualNeeds,
 		}),
 	]),
+	productionRequest: z.object({ taskId: id, sourceMessageId: id, text: z.string().min(1).max(22000) }).optional(),
 	shotRequests: z
 		.array(z.object({ description: text, range: range.optional() }))
 		.max(100)
@@ -163,6 +164,8 @@ export async function POST(request: Request) {
 			return Response.json({ error: semanticCreationClosed }, { status: 409 });
 		const route = await localAiSettings().aiRouteForRequest(request);
 		const signal = request.signal;
+		if ("productionRequest" in input && input.productionRequest && input.taskId !== input.productionRequest.taskId)
+			throw new Error("制作画面委托与当前任务不符。");
 		if (input.action === "reanalyze") {
 			validateSemanticArrangement(input.baseline);
 			if (

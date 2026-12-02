@@ -7,7 +7,7 @@ import {
 import { manuscriptSource, readManuscript } from "./manuscript-store";
 import type { PiExecutionAttempt } from "./pi-recovery";
 import { semanticCall } from "./semantic-io";
-import { saveSemanticRun, type SemanticRun } from "./semantic-ledger";
+import { storyboardRequestForRun, saveSemanticRun, type SemanticRun } from "./semantic-ledger";
 import { readChangeBaseline } from "./skip-restoration";
 
 export async function adoptTaskManuscript(
@@ -80,6 +80,7 @@ export async function adoptTaskManuscript(
 	const next = await semanticCall<NonNullable<SemanticRun["prepared"]>>({
 		input: {
 			action: "analyze",
+			productionRequest: storyboardRequestForRun(run),
 			projectId: run.projectId,
 			productId: run.productId,
 			taskId: run.taskId,

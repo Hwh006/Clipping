@@ -80,6 +80,7 @@ export interface SemanticRun {
 	instruction: string;
 	originalMessage?: string;
 	sourceUserMessageId?: string;
+	storyboardRequest?: import("../../../../../../rust/ad-script/semantic-copy").StoryboardProductionRequest;
 	sceneId: string;
 	productId: string;
 	skuId: string;
@@ -222,6 +223,12 @@ export async function saveSemanticRun(run: SemanticRun, attempt?: PiExecutionAtt
 	});
 }
 
+export function storyboardRequestForRun(run: SemanticRun) {
+	if (run.storyboardRequest?.taskId === run.taskId) return run.storyboardRequest;
+	if (run.sourceUserMessageId && run.instruction.trim() && run.originalMessage?.includes(run.instruction))
+		return {taskId: run.taskId, sourceMessageId: run.sourceUserMessageId, text: run.instruction};
+}
+
 export async function reserveSemanticRun(
 	input: Omit<SemanticRun, "copyRevision">,
 	afterRevision = 0,
@@ -244,7 +251,10 @@ export async function reserveSemanticRun(
 				const copyRevision = Math.max(counter.result ?? 0, afterRevision) + 1;
 				run = { ...input, copyRevision };
 				const approved = creationApproval(creationGrant, run);
-				if (approved) run.generationApproval = approved;
+				if (approved && creationGrant) {
+					run.generationApproval = approved;
+					run.storyboardRequest = {taskId: run.taskId, sourceMessageId: creationGrant.parentId, text: creationGrant.request};
+				}
 				store.add(run, runKey(run));
 				store.put(copyRevision, key);
 			};
