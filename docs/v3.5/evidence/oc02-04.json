@@ -3324,5 +3324,236 @@
         "tracksHash": "c125b3af1c1ba09732a3cd9ecb852f472a790ad7a748be68c06012acc322214e"
       }
     ]
+  },
+  {
+    "trial": "OC-04-switch-stable-recovery-check",
+    "case": "OC-04",
+    "variant": "switched-version",
+    "commit": "9fa453c0567ef061b3fe934f4caadb2f5d65157f",
+    "workingSourceAtStart": {},
+    "configuredProvider": "codex",
+    "configuredModel": "gpt-5.6-sol",
+    "chromium": "158.0.8127.89",
+    "projectId": "1b8ffeb3-e72f-429f-9b67-741f9e6af9c7",
+    "taskId": "golden-3f9afdb3-c019-4afe-bc5f-78e678ba3df8",
+    "baseRevisions": [
+      {
+        "number": 1,
+        "revision": "686f8461"
+      },
+      {
+        "number": 2,
+        "revision": "756e598f"
+      }
+    ],
+    "result": "passed",
+    "detail": "工作台从 V2 切到 V1 后，补答收到重新确认的问题和当前版的两条候选。两轮均未请求 N4，切版后的整个轨道与两个保存版均通过逐项一致断言。",
+    "turns": [
+      {
+        "message": "把讲剪食材更好用的那段换成产品特写。",
+        "answer": "剪辑 Agent\n\n 需要你先确定替换范围：\n\n1. 第 2 段（3.33–6.84 秒）：“这样剪食材的时候就轻松多了不用反复使劲捏”\n2. 第 3 段（6.84–9.84 秒）：“处理鸡肉、鱼蟹这些食材也更顺手”\n3. 两段都换\n\n请回复 1、2 或 3。\n\n运行记录",
+        "runId": "5d7deef3-62f1-4313-99fb-93b5942da530",
+        "conversationId": "8d497513-6e72-4feb-840e-d9a9f93c8e1a",
+        "state": "done",
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
+        "tools": [
+          {
+            "name": "project_locate",
+            "callId": "461631c5-1310-49e2-bc9b-213c7e32b92e",
+            "status": "completed",
+            "bytes": 1883,
+            "ms": 14
+          },
+          {
+            "name": "project_read",
+            "callId": "bace7e80-7370-41a1-8f64-3d3a75d6cf43",
+            "status": "completed",
+            "bytes": 470,
+            "ms": 10
+          },
+          {
+            "name": "project_read",
+            "callId": "ab4dcffb-92d8-4a51-99c7-29300974b1e3",
+            "status": "completed",
+            "bytes": 464,
+            "ms": 12
+          },
+          {
+            "name": "project_read",
+            "callId": "39fa6a80-eabf-4027-9e2d-ed349e53925e",
+            "status": "completed",
+            "bytes": 1432,
+            "ms": 13
+          },
+          {
+            "name": "project_read",
+            "callId": "4af815f3-e8dc-415f-b764-4f44e06b4b6a",
+            "status": "completed",
+            "bytes": 874,
+            "ms": 19
+          },
+          {
+            "name": "project_clarify",
+            "callId": "b8a31d06-dd46-477f-a569-c15708c7000c",
+            "status": "waiting",
+            "bytes": 969,
+            "ms": 4
+          }
+        ],
+        "n4Requests": [],
+        "elapsedMs": 203301,
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "686f8461"
+          },
+          {
+            "number": 2,
+            "revision": "756e598f"
+          }
+        ],
+        "unchanged": {
+          "saves": true,
+          "live": true
+        },
+        "actualScene": "ae46660e-45cd-4302-bda9-78ac8086c167",
+        "tracksHash": "d4083bba644b520d296c461f6324b6c0bf5dbfbf85a53dc250f80c073e91587a",
+        "measurements": {
+          "toolCalls": 6,
+          "receiptBytes": 6092,
+          "traceBudget": {
+            "modelRounds": 7,
+            "toolCalls": 6,
+            "cost": 7,
+            "autoRetries": 0,
+            "elapsedMs": 202892,
+            "receiptBytes": 6564,
+            "tokens": {
+              "input": 59091,
+              "output": 1608,
+              "cached": 112512,
+              "total": 173211,
+              "measuredRounds": 7
+            }
+          }
+        },
+        "clarification": {
+          "id": "5d7deef3-62f1-4313-99fb-93b5942da530",
+          "sourceMessageId": "5d7deef3-62f1-4313-99fb-93b5942da530",
+          "candidates": [
+            {
+              "version": 2,
+              "segmentId": "seg-2",
+              "revision": "756e598f"
+            },
+            {
+              "version": 2,
+              "segmentId": "seg-3",
+              "revision": "756e598f"
+            }
+          ]
+        }
+      },
+      {
+        "message": "靠近结尾的那段",
+        "answer": "剪辑 Agent\n\n 上次的候选来自 V2，当前打开的是 V1。请确认要在哪个版本、哪一段继续原来的调整。\n本轮核对的候选原文\n第 2 段（3.333–6.837 秒）「这样剪食材的时候就轻松多了不用反复使劲捏」\n第 3 段（6.837–9.837 秒）「处理鸡肉、鱼蟹这些食材也更顺手」\n\n运行记录",
+        "runId": "52591e15-835c-4799-9b21-8431861e0341",
+        "conversationId": "8d497513-6e72-4feb-840e-d9a9f93c8e1a",
+        "state": "done",
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
+        "tools": [
+          {
+            "name": "project_locate",
+            "callId": "eaaedefe-9063-4177-a705-fd63272c15d4",
+            "status": "completed",
+            "bytes": 2976,
+            "ms": 1
+          },
+          {
+            "name": "project_search_assets",
+            "callId": "8f59b4aa-be50-442b-bd1c-c731706e13c0",
+            "status": "expired",
+            "bytes": 1123,
+            "ms": 15
+          },
+          {
+            "name": "project_clarify",
+            "callId": "c81ed444-77fa-4a0d-8176-a26eceec49a0",
+            "status": "waiting",
+            "bytes": 1026,
+            "ms": 0
+          }
+        ],
+        "n4Requests": [],
+        "elapsedMs": 106365,
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "686f8461"
+          },
+          {
+            "number": 2,
+            "revision": "756e598f"
+          }
+        ],
+        "unchanged": {
+          "saves": true,
+          "live": true
+        },
+        "actualScene": "9ef49cb6-c7d6-4050-aefa-9d3a23651c36",
+        "tracksHash": "7d9685cced405e450ec67694e7e5087abf00114a5562de58b4d6db5e85e336a7",
+        "measurements": {
+          "toolCalls": 3,
+          "receiptBytes": 5125,
+          "traceBudget": {
+            "modelRounds": 4,
+            "toolCalls": 3,
+            "cost": 4,
+            "autoRetries": 0,
+            "elapsedMs": 105884,
+            "receiptBytes": 5358,
+            "tokens": {
+              "input": 35945,
+              "output": 838,
+              "cached": 52224,
+              "total": 89007,
+              "measuredRounds": 4
+            }
+          }
+        },
+        "clarification": {
+          "id": "52591e15-835c-4799-9b21-8431861e0341",
+          "sourceMessageId": "5d7deef3-62f1-4313-99fb-93b5942da530",
+          "candidates": [
+            {
+              "version": 1,
+              "segmentId": "seg-2",
+              "revision": "686f8461"
+            },
+            {
+              "version": 1,
+              "segmentId": "seg-3",
+              "revision": "686f8461"
+            }
+          ]
+        }
+      }
+    ],
+    "sceneSwitch": {
+      "previous": "ae46660e-45cd-4302-bda9-78ac8086c167",
+      "scene": "9ef49cb6-c7d6-4050-aefa-9d3a23651c36"
+    }
   }
 ]
