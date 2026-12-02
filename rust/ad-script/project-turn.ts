@@ -90,6 +90,20 @@ export function clarificationText(values: unknown[], candidates: readonly Projec
 	return [answer, ...(lines.size ? ["本轮核对的候选原文", ...lines] : [])].join("\n");
 }
 
+/** A newly opened workbench may only have persisted observations from a turn that another tab owns. */
+export function persistedProjectFeedback(turn?: {
+	semanticCard?: { number: number };
+	clarification?: { question: string };
+	receipts: readonly unknown[];
+}, text = "") {
+	if (!turn) return text;
+	const saved = turn.semanticCard ? `已保存视频 V${turn.semanticCard.number}。` : undefined;
+	const confirmed = [saved, turn.clarification?.question.trim()].filter(Boolean).join("\n");
+	if (confirmed) return [text, confirmed].filter(Boolean).join("\n");
+	if (text || !turn.receipts.length) return text;
+	return `本轮已保存 ${turn.receipts.length} 条工具回执，尚未收到最终答复。`;
+}
+
 export function projectConflictFeedback(receipts: readonly {name:string; status:string; value:unknown; args?:Record<string,unknown>}[]) {
 	const unresolved = new Map<string,string>();
 	const revisionConflicts = new Set<string>();

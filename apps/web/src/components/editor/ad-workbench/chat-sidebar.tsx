@@ -1,9 +1,9 @@
 "use client";
 import { projectVersionRef } from "../../../../../../rust/ad-script/project-facts";
-import { persistedProjectFeedback, runProjectChat, sourceDelivery, type ProjectHandoff, type ProjectTurnMemory } from "./project-agent";
+import { runProjectChat, sourceDelivery, type ProjectHandoff, type ProjectTurnMemory } from "./project-agent";
 import { isCurrentProjectNoMatch } from "./project-assets";
 import { UnavailableDeliveryProject, verifiedDelivery } from "./project-delivery";
-import { handoffTask, projectAccess } from "../../../../../../rust/ad-script/project-turn";
+import { handoffTask, persistedProjectFeedback, projectAccess } from "../../../../../../rust/ad-script/project-turn";
 
 
 import { IndependentSearchStatus } from "./independent-search-status";
@@ -2474,7 +2474,7 @@ function ProjectChat({
 										) : (
 											<p className="ad-chat-text">
 												{m.state === "error" && <CircleAlert size={13} />}{" "}
-												{hideQuestion && question ? ({queued:"待提问", deferred:"问题已暂缓", answered:"已受理答复", invalid:"原问题已失效", asked:"待回答"}[question.status]) : m.text}
+												{hideQuestion && question ? ({queued:"待提问", deferred:"问题已暂缓", answered:"已受理答复", invalid:"原问题已失效", asked:"待回答"}[question.status]) : (m.state === "error" || m.state === "stopped") ? persistedProjectFeedback(m.projectTurn, m.text) : m.text}
 											</p>
 										)}
 										{m.role === "user" && current.questionLedger?.decisions.filter(d => d.messageId === m.id).map(d =>

@@ -67,6 +67,10 @@ export async function runProjectChat(options: {
 			...d, role: index === list.length - 1 ? "delivered" : "reference",
 		})), pendingProposalId: options.proposalId };
 	const turn = { history, scope: JSON.stringify(scope), constraints: [access], references };
+	function clarificationQuestion(question: string, candidates: ProjectObjectRef[]) {
+		return clarificationText(observations.filter(o => o.name === "project_locate" && o.status === "completed")
+			.map(o => o.value), candidates, question);
+	}
 	async function execute(name: string, args: Record<string, unknown>): Promise<PiWorkbenchReply> {
 		if (name === "project_constrain") {
 			access = narrowProjectAccess(access, args, message);
@@ -78,7 +82,7 @@ export async function runProjectChat(options: {
 			if (typeof args.question !== "string" || !args.question.trim() || !Array.isArray(refs) ||
 				!refs.every(ref => matchesProjectCandidate(ref, memory.references)) || !["edit","read"].includes(String(args.forAction)))
 				return { status:"unresolved", value:"需要实际查到的候选与一个可回答的问题。" };
-			memory.clarification = { id:runId, question:args.question, candidates:refs,
+			memory.clarification = { id:runId, question:clarificationQuestion(args.question, refs), candidates:refs,
 				forAction: args.forAction === "edit" && !asksForExplanation(message) ? "edit" : "read" };
 			return {status:"waiting",value:memory.clarification};
 		}
@@ -90,7 +94,7 @@ export async function runProjectChat(options: {
 		const candidates = unresolvedProjectTarget(name, args, message, observations, options.references);
 		if (candidates && !args.continuationId) {
 			if (!candidates.length) return { status: "unresolved", value: { reason: "先用 project_locate(kind=segments) 按用户给出的原话线索、段序或时码定位。仅凭轨道元素或素材回执无法确认目标段。" } };
-			const question = "本轮线索对应多个候选。请列出它们的原文和成片时码，询问用户要处理的范围。";
+			const question = clarificationQuestion("本轮线索对应多个候选。请指出要处理哪一段。", candidates);
 			memory.clarification = { id: runId, question, candidates, forAction: asksForExplanation(message) ? "read" : "edit" };
 			return { status: "waiting", value: { ...memory.clarification, reason: "候选范围尚未确定。" } };
 		}
@@ -233,8 +237,7 @@ export async function runProjectChat(options: {
 	const complete = result.reason === "complete" && readDeliveries.size >= expected;
 	const pendingEdit = projectConflictFeedback(observations);
 	const answer = pendingEdit && memory.clarification ? pendingEdit + "\n" + memory.clarification.question : pendingEdit ?? result.text.trim();
-	const grounded = memory.clarification ? clarificationText(observations.filter(o => o.name === "project_locate" && o.status === "completed")
-		.map(o => o.value), memory.clarification.candidates, answer) : answer;
+	const grounded = memory.clarification ? clarificationQuestion(answer, memory.clarification.candidates) : answer;
 	return { complete, text: [readDeliveries.size < expected ? "已保存交付版本，原查询尚未读齐所需工程事实。" : grounded, ...(result.reason === "complete" ? [] :
 		["本轮停止（" + result.reason + "），已记录 " + memory.receipts.length + " 次工具回执。"])].filter(Boolean).join("\n") || "本轮没有取得答复。",
 		projectTurn: memory, semanticCard: memory.semanticCard, semanticProposal: memory.semanticProposal };

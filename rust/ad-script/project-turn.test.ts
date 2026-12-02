@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { clarificationText, collectProjectRefs, creationApproval, handoffTask, matchesProjectCandidate, narrowProjectAccess, projectAccess, projectConflictFeedback, sameProjectCheckpoint, scopedTaskDetails } from "./project-turn";
+import { clarificationText, collectProjectRefs, creationApproval, handoffTask, matchesProjectCandidate, narrowProjectAccess, projectAccess, persistedProjectFeedback, projectConflictFeedback, sameProjectCheckpoint, scopedTaskDetails } from "./project-turn";
 import { intentDispatchGate } from "./multi-intent-dispatch";
 import type { IntentRelation } from "./intent-recognition";
 
@@ -85,4 +85,15 @@ test("a delivered film dependency requires a real saved version; ordered may pro
 		expect(intentDispatchGate({taskId:"b",relations:after,receipts:{a:{state,result:{projectId:"p"}}}}).state).toBe("waiting");
 	expect(intentDispatchGate({taskId:"b",relations:after,receipts:{a:{state:"succeeded",result:{delivery}}}})).toEqual({state:"ready",delivery});
 	expect(intentDispatchGate({taskId:"b",relations:[{type:"ordered",from:"a",to:"b"}],receipts:{a:{state:"waiting"}}}).state).toBe("ready");
+});
+
+
+test("a reopened or interrupted chat displays confirmed writes and the persisted clarification", () => {
+	const clarification = { question: "当前已切换到 V1，确认选择此版第 3 段吗？" };
+	const turn = { receipts: [{ status: "waiting" }], clarification };
+	expect(persistedProjectFeedback(turn)).toBe(clarification.question);
+	expect(persistedProjectFeedback({ ...turn, semanticCard: { number: 3 } })).toBe("已保存视频 V3。\n" + clarification.question);
+	expect(persistedProjectFeedback(turn, "连接已中断。")).toBe("连接已中断。\n" + clarification.question);
+	expect(persistedProjectFeedback({ receipts: turn.receipts })).toContain("尚未收到最终答复");
+	expect(persistedProjectFeedback({ receipts: [] })).toBe("");
 });
