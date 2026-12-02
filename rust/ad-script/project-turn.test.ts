@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { handoffInstruction, canVerifyPictureChange, checkNamedChangeScope, projectStepInstruction, hasProjectCondition, clarificationText, collectProjectRefs, creationApproval, handoffTask, matchesProjectCandidate, narrowProjectAccess, projectAccess, persistedProjectFeedback, projectConflictFeedback, sameProjectCheckpoint, scopedTaskDetails } from "./project-turn";
+import { clarifiedProjectStep, handoffInstruction, canVerifyPictureChange, checkNamedChangeScope, projectStepInstruction, hasProjectCondition, clarificationText, collectProjectRefs, creationApproval, handoffTask, matchesProjectCandidate, narrowProjectAccess, projectAccess, persistedProjectFeedback, projectConflictFeedback, sameProjectCheckpoint, scopedTaskDetails } from "./project-turn";
 import { intentDispatchGate } from "./multi-intent-dispatch";
 import type { IntentRelation } from "./intent-recognition";
 
@@ -81,6 +81,22 @@ test("independent operations retain their own complete source sentence and condi
 	expect(() => checkNamedChangeScope(second,["first","second"],rows)).toThrow();
 	expect(() => checkNamedChangeScope("如果仅第二段变化才改。",["first"],rows)).toThrow();
 	expect(() => checkNamedChangeScope(second,["first"],rows)).not.toThrow();
+});
+
+test("a clarified target keeps both turns' conditions when search and edit quote different messages", () => {
+	const original = "把讲剪食材更好用的那段换成产品特写。";
+	const answer = "靠近结尾的那段";
+	const expected = original + "\n用户补充：" + answer;
+	for (const quote of [undefined, answer, original, expected, original + answer, original + "\n" + answer])
+		expect(clarifiedProjectStep(original, answer, quote)).toBe(expected);
+
+	const guarded = "如果只改了第一段，才把目标段换回。";
+	const conditionalAnswer = "靠近结尾的那段，如果时长不够先别动。";
+	for (const quote of [answer, "把目标段换回", guarded + conditionalAnswer])
+		expect(clarifiedProjectStep(guarded, conditionalAnswer, quote)).toBe(guarded + "\n用户补充：" + conditionalAnswer);
+	const multi = "查询素材来源。另把指定段换成特写。";
+	expect(clarifiedProjectStep(multi, answer, "换成特写")).toBe("另把指定段换成特写。\n用户补充：" + answer);
+	expect(() => clarifiedProjectStep(original, answer, "把整版恢复到 V1")).toThrow();
 });
 
 test("a picture comparison only proves a condition about actual picture changes", () => {

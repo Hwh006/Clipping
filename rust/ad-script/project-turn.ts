@@ -71,6 +71,24 @@ export function projectStepInstruction(message: string, quote?: unknown) {
 	return message.slice(selected[0].index!, selected.at(-1)!.index! + selected.at(-1)![0].length).trim();
 }
 
+/** Bind a clarified edit to the original step and the user's complete answer.
+ * Quoting only the answer may identify an object, but cannot discard the original conditions. */
+export function clarifiedProjectStep(original: string, answer: string, quote?: unknown) {
+	const reply = answer.trim();
+	const joined = (step: string) => step + "\n用户补充：" + answer;
+	if (quote === undefined) return joined(original);
+	if (typeof quote !== "string" || !quote.trim()) throw new Error("续接步骤需要原委托的原话。");
+	const text = quote.trim();
+	if (reply.includes(text)) return joined(original);
+	// The model may copy the two separate messages together, with or without a separator.
+	let step = text;
+	if (!original.includes(text) && reply && text.endsWith(reply)) {
+		step = text.slice(0, -reply.length).trimEnd();
+		if (!original.includes(step)) step = step.replace(/用户补充：$/u, "").trimEnd();
+	}
+	return joined(projectStepInstruction(original, step));
+}
+
 export function hasProjectCondition(text: string) {
 	return /如果|假如|倘若|找不到|实在没有|没有.{0,10}(?:才|再|就)|若是|若仅|若只|(?:^|[，,。\s])若|只有|仅当|除非|要是|的话|\b(?:if|unless)\b/iu.test(maskProjectQuotes(text));
 }

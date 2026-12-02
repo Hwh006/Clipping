@@ -11,7 +11,7 @@ import type { EditorCore } from "@/core";
 import { timelineRevision } from "@/lib/ad-timeline/receipt";
 import { runPiWorkbench } from "@/lib/ad-runtime/pi-workbench-client";
 import type { PiWorkbenchReply } from "@/lib/ad-runtime/pi-workbench-contract";
-import { clarificationText, collectProjectRefs, matchesProjectCandidate, narrowProjectAccess, projectConflictFeedback, projectStepInstruction, scopedTaskDetails, type DeliveryRef, type ProjectAccess, type ProjectObjectRef } from "../../../../../../rust/ad-script/project-turn";
+import { clarifiedProjectStep, clarificationText, collectProjectRefs, matchesProjectCandidate, narrowProjectAccess, projectConflictFeedback, projectStepInstruction, scopedTaskDetails, type DeliveryRef, type ProjectAccess, type ProjectObjectRef } from "../../../../../../rust/ad-script/project-turn";
 import type { TaskCheckpoint } from "../../../../../../rust/ad-script/query-rewrite";
 import { executeProjectEdit } from "./project-edits";
 import { compareVerifiedDeliveries, readProjectFacts, savedSegmentTime } from "./project-facts";
@@ -104,6 +104,16 @@ export async function runProjectChat(options: {
 		return clarificationText(observations.filter(o => o.name === "project_locate" && o.status === "completed")
 			.map(o => o.value), candidates, question);
 	}
+	function failedComparison(instruction: string): PiWorkbenchReply | undefined {
+		for (let i = observations.length - 1; i >= 0; i--) {
+			const observation = observations[i];
+			if (observation.name !== "project_compare" || observation.status !== "completed" ||
+				!observation.value || typeof observation.value !== "object" || !("changeCondition" in observation.value)) continue;
+			const condition = observation.value.changeCondition as { matched: boolean; quote: string; detail: string };
+			if (!condition.matched && instruction.includes(condition.quote))
+				return {status:"no-match", value:{code:"condition_false", detail:condition.detail, proofCallId:observation.callId}};
+		}
+	}
 	async function execute(name: string, args: Record<string, unknown>): Promise<PiWorkbenchReply> {
 		if (name === "project_constrain") {
 			access = narrowProjectAccess(access, args, message);
@@ -146,15 +156,9 @@ export async function runProjectChat(options: {
 			typeof changedCheckpoint.value === "object" && changedCheckpoint.value && "taskId" in changedCheckpoint.value && changedCheckpoint.value.taskId === taskId)
 			return {status:"expired",value:changedCheckpoint.value};
 		const scopedAction = name === "project_edit" || name === "project_search_assets";
-		const stepInstruction = scopedAction && !args.continuationId ? projectStepInstruction(message, args.actionText) : message;
-		if (scopedAction) {
-			const failed = observations.flatMap(o => {
-				if (o.name !== "project_compare" || o.status !== "completed" || !o.value || typeof o.value !== "object" || !("changeCondition" in o.value)) return [];
-				const condition = o.value.changeCondition as { matched: boolean; quote: string; detail: string };
-				return !condition.matched && stepInstruction.includes(condition.quote) ? [{condition, callId:o.callId}] : [];
-			}).at(-1);
-			if (failed) return {status:"no-match",value:{code:"condition_false",detail:failed.condition.detail, proofCallId:failed.callId}};
-		}
+		let stepInstruction = scopedAction && !args.continuationId ? projectStepInstruction(message, args.actionText) : message;
+		const failed = scopedAction && !args.continuationId && failedComparison(stepInstruction);
+		if (failed) return failed;
 		let candidates = unresolvedProjectTarget(name, args, stepInstruction, observations, options.references);
 		const currentScene = editor.scenes.getActiveSceneOrNull();
 		const staleFollowup = candidates && !args.continuationId && pending && offeredVersion && isProjectObjectRef(resumedTarget) &&
@@ -236,6 +240,14 @@ export async function runProjectChat(options: {
 				return {status:"waiting",value:{...pending,reason:"补答的位置仍不能确定这个候选，请按原句或段序明确。",ordered}};
 			}
 			source = original.text + "\n用户补充：" + message;
+			try {
+				stepInstruction = clarifiedProjectStep(original.text, message, args.actionText);
+			} catch {
+				return { status: "retryable", value: { code: "clarification_step_mismatch",
+					detail: "宿主已绑定原委托和完整补答。单项委托可省略 actionText，多项委托请逐字引用原委托中的相应步骤。", continuationId: pending.id } };
+			}
+			const failed = scopedAction && failedComparison(stepInstruction);
+			if (failed) return failed;
 		}
 		if (name === "context_get") {
 			const current = (await projectChats(chat.projectId)).find(c => c.id === chat.id) ?? chat;
@@ -323,7 +335,7 @@ export async function runProjectChat(options: {
 		if (!projectId) return { status: "waiting", value: { reason: "这个操作需要明确一个目标工程。", readableProjects, ambiguousProjects: options.binding?.ambiguous } };
 		const scoped = { projectId, taskId, signal, name, args };
 		if (name === "project_edit") {
-			return executeProjectEdit({ ...scoped, editor, chatId: chat.id, runId, message:source, access, receipts: verifiedPosition ? [...observations,verifiedPosition] : observations,
+			return executeProjectEdit({ ...scoped, editor, chatId: chat.id, runId, message:source, instruction:stepInstruction, access, receipts: verifiedPosition ? [...observations,verifiedPosition] : observations,
 				status: options.status, proposalId: options.proposalId });
 		}
 		if (["asset_get", "asset_list", "project_search_assets"].includes(name)) return readProjectAssets({ ...scoped, message:source });

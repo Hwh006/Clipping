@@ -21,7 +21,7 @@ type Receipt = { name: string; callId: string; status?: string; value: unknown }
 type Mode = "apply" | "propose" | "preview";
 type Input = {
 	editor: EditorCore; projectId: string; taskId?: string; chatId: string; runId: string;
-	message: string; signal: AbortSignal; status: (detail: string) => void;
+	message: string; instruction?: string; signal: AbortSignal; status: (detail: string) => void;
 	access: Mode; args: Record<string, unknown>; receipts: readonly Receipt[]; proposalId?: string;
 };
 
@@ -121,9 +121,8 @@ async function checkCondition(condition: Condition, target: ProjectObjectRef, so
 		throw new Error("实际画面差异未满足指定范围，或有未能核实的段落。");
 }
 
-function comparison(input: Input, target: ProjectObjectRef): Condition | undefined {
+function comparison(input: Input, target: ProjectObjectRef, instruction: string): Condition | undefined {
 	const { conditionRef, onlyChangedSegmentIds } = input.args;
-	const instruction = projectStepInstruction(input.message, input.args.actionText);
 	const hasCondition = hasProjectCondition(instruction);
 	if (input.args.action === "replace" && typeof conditionRef === "string" && conditionRef === input.args.selectionRef &&
 		onlyChangedSegmentIds === undefined && (!hasCondition || canVerifyFootageCondition(instruction))) {
@@ -150,7 +149,7 @@ function comparison(input: Input, target: ProjectObjectRef): Condition | undefin
 	return { left, right, onlyChangedSegmentIds, receiptId: receipt.callId, instruction };
 }
 
-async function prepare(input: Input, baseline: SavedSemanticVersion, ref: ProjectObjectRef, preview: boolean) {
+async function prepare(input: Input, baseline: SavedSemanticVersion, ref: ProjectObjectRef, preview: boolean, instruction: string) {
 	const { args } = input;
 	const segment = baseline.arrangement.segments.find(item => item.id === ref.segmentId);
 	const edit = { baselineRevision: ref.revision, baselineVersion: ref.version, baselineSceneId: ref.sceneId };
@@ -165,7 +164,7 @@ async function prepare(input: Input, baseline: SavedSemanticVersion, ref: Projec
 	}
 	if (args.action === "undo") {
 		const records = await readSemanticEdits(ref);
-		const record = bindProjectUndo(records, ref, input.receipts, projectStepInstruction(input.message, args.actionText), args);
+		const record = bindProjectUndo(records, ref, input.receipts, instruction, args);
 		return { ...edit, request: { kind: "undo", operationId: record.operationId, ordinal: record.ordinal, preview } } satisfies SemanticRevisionCheckpoint;
 	}
 	if (!segment) throw new Error("该动作需要已定位的文案段引用。");
@@ -180,8 +179,7 @@ async function prepare(input: Input, baseline: SavedSemanticVersion, ref: Projec
 				request: { kind: "copy", original, replacement: args.text, preview } } satisfies SemanticRevisionCheckpoint;
 		}
 		const segmentNumber = baseline.arrangement.segments.indexOf(segment) + 1;
-		const source = projectStepInstruction(input.message,args.actionText);
-		const stated = semanticEditRequest(source);
+		const stated = semanticEditRequest(instruction);
 		const wholeSegment = stated?.kind === "subtitle" && "segmentNumber" in stated.target &&
 			stated.target.segmentNumber === segmentNumber && stated.replacement === args.text;
 		if (!wholeSegment && typeof args.original === "string" && args.original) {
@@ -215,7 +213,7 @@ async function prepare(input: Input, baseline: SavedSemanticVersion, ref: Projec
 
 async function editProject(input: Input): Promise<PiWorkbenchReply> {
 	const { args, projectId, chatId, runId, message, signal, editor } = input;
-	const instruction = projectStepInstruction(message, args.actionText);
+	const instruction = input.instruction ?? projectStepInstruction(message, args.actionText);
 	const requested = semanticEditRequest(instruction);
 	if (args.action !== "undo" && requested?.kind === "undo")
 		throw new Error("用户要撤销一次已保存的修改。请读取该任务的操作历史并使用 action=undo，保留原操作与撤销版本的关联。");
@@ -239,8 +237,6 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 		if (conflict) return {status:"unresolved", value:{code:"restore_scope_unconfirmed", action:args.action, detail:conflict}};
 	}
 	if (confirming && (mode !== "apply" || !input.proposalId || args.proposalId !== input.proposalId)) throw new Error("当前回合未绑定可确认的提案。");
-	if (args.actionText !== undefined && (typeof args.actionText !== "string" || !args.actionText.trim() || !message.includes(args.actionText)))
-		throw new Error("actionText 需逐字引用本轮用户的原话，也可以省略该字段。");
 
 	const operationId = confirming ? input.proposalId + "/confirmed" : runId + "/edit/" + stepId;
 	const signature = canonical({ args, mode, message, runId, chatId, projectId, taskId });
@@ -292,7 +288,7 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 			throw new Error("此任务有新的保存版本，请重新定位最新版并核对操作范围。");
 	};
 	if (!prior?.arrangement) await verifyLiveRevision();
-	const condition = proposal?.edit?.projectCondition ?? prior?.edit?.projectCondition ?? comparison(input, target);
+	const condition = proposal?.edit?.projectCondition ?? prior?.edit?.projectCondition ?? comparison(input, target, instruction);
 	if (!prior?.arrangement && condition) await checkCondition(condition, target, source, restoring);
 	const verifyProjectGrant = async () => {
 		await verifyLiveRevision();
@@ -314,7 +310,7 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 	const prepareInput = verification?.visual && args.visual === undefined ? { ...input, args: { ...args, visual: verification.visual } } : input;
 	const edit: SemanticRevisionCheckpoint = prior?.edit ?? (proposal?.edit ? {
 		...proposal.edit, proposalId: proposal.operationId, request: { ...proposal.edit.request, preview: false },
-	} : await prepare(prepareInput, baseline, target, mode !== "apply"));
+	} : await prepare(prepareInput, baseline, target, mode !== "apply", instruction));
 	edit.projectStep = { messageId: runId, stepId, signature };
 	edit.projectCondition = condition;
 	edit.reviewOnly = mode === "preview";
