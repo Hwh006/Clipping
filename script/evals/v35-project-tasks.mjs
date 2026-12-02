@@ -154,7 +154,7 @@ async function send(text, tab = page) {
 	return wire.map(event => event === done ? { ...event, text: delivered.text } : event);
 }
 async function state() {
-	return page.evaluate(async () => {
+	return page.evaluate(async (includeSavedCaptions) => {
 		const records = async (name, store) => {
 			const db = await new Promise((ok, no) => {
 				const q = indexedDB.open(name);
@@ -217,12 +217,17 @@ async function state() {
 					revision: v.revision,
 					duration: v.arrangement.segments.at(-1)?.timeline.endSec,
 					text: v.arrangement.copy.text,
+					...(includeSavedCaptions && { captions: v.snapshot.scene.tracks.overlay
+						.filter(track => track.type === "text")
+						.flatMap(track => track.elements.map(element => ({
+							text: element.params.content, start: element.startTime, duration: element.duration,
+						}))).sort((a, b) => a.start - b.start) }),
 					opening: v.segmentElements[0]?.pictures.map(
 						(p) => p.source.sourceName,
 					),
 				})),
 		};
-	});
+	}, variant === "condition-in-copy");
 }
 async function originalTrackDigests(seed) {
 	return page.evaluate(async ({projectId, taskId}) => {
@@ -264,7 +269,7 @@ try {
 			projectId,
 			lines,
 			dbPath,
-			variant: "production",
+			variant: variant === "condition-in-copy" ? "base" : "production",
 		}));
 	if (!baseline) {
 		await page.evaluate(({ chatId, projectId }) =>
@@ -367,6 +372,34 @@ try {
 			unchanged: true,
 			reply,
 		});
+	} else if (testCase === "OC-09" && variant === "condition-in-copy") {
+		const originalTracks = await originalTrackDigests(seed);
+		const copy = "如果握紧剪刀，松手便会弹开。";
+		const question = "用下面的原稿另做一条 4 秒无配音成片。原稿逐字作字幕，画面可选任何同规格厨房剪刀开合实拍。独立保存这条新片，保留原版。文案：" + copy;
+		const wire = await send(question);
+		assert.ok(wire.some(event => event.name === "task_handoff" && event.args.action === "create_video"));
+		const created = (await state()).rows.find(row => row.q?.task?.intent === "script_generate" && row.q.task.manuscriptText === copy);
+		assert.ok(created, "工作台应已保存逐字采用原稿的新制作步骤");
+		const deadline = Date.now() + piProductionTimeoutMs;
+		while (true) {
+			const current = await state();
+			const step = current.rows.find(row => row.id === created.id);
+			const result = current.saves.find(s => s.t !== seed.taskId && s.text === copy);
+			if (result && step?.q?.receipt?.state === "succeeded") {
+				assert.notEqual(result.p, seed.projectId);
+				assert.equal(result.duration, 4);
+				assert.equal(result.captions.map(card => card.text).join(""), copy);
+				assert.deepEqual(await originalTrackDigests(seed), originalTracks);
+				assert.ok(result.opening?.length);
+				assert.deepEqual(current.saves.filter(s => s.t === seed.taskId), before.saves.filter(s => s.t === seed.taskId));
+				await log({event: "conditional-copy-delivered", source: seed.taskId, originalTracks, result, receipt: step.q.receipt});
+				break;
+			}
+			if (["failed","blocked","waiting"].includes(step?.q?.receipt?.state))
+				throw Error("制作停在：" + JSON.stringify(step.q.receipt).slice(0,900));
+			if (Date.now() >= deadline) throw Error("未收到逐字采用该原稿的成片回执");
+			await sleep(1500);
+		}
 	} else if (testCase === "OC-09") {
 		let unavailableSearches = 0;
 		if (variant === "missing-footage") {
