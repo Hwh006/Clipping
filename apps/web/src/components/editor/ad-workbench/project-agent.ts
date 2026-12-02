@@ -97,10 +97,27 @@ export async function runProjectChat(options: {
 		if (changedCheckpoint && (name === "project_search_assets" || name === "project_edit") && taskId &&
 			typeof changedCheckpoint.value === "object" && changedCheckpoint.value && "taskId" in changedCheckpoint.value && changedCheckpoint.value.taskId === taskId)
 			return {status:"expired",value:changedCheckpoint.value};
-		const candidates = unresolvedProjectTarget(name, args, message, observations, options.references);
+		let candidates = unresolvedProjectTarget(name, args, message, observations, options.references);
 		if (candidates && !args.continuationId) {
-			if (!candidates.length) return { status: "unresolved", value: { reason: "先用 project_locate(kind=segments) 按用户给出的原话线索、段序或时码定位。仅凭轨道元素或素材回执无法确认目标段。" } };
-			const question = clarificationQuestion("本轮线索对应多个候选。请指出要处理哪一段。", candidates);
+			let sourceRows: unknown;
+			// An exact quote copied from the track can conceal other matches for the user's description.
+			if (!candidates.length && isProjectObjectRef(resumedTarget) && resumedTarget.projectId === projectId &&
+				resumedTarget.taskId === taskId && !pending) {
+				const located = await readProjectFacts({name:"project_locate", projectId, taskId, cards, editor, signal,
+					args:{kind:"segments",selector:"version",version:resumedTarget.version,query:message,limit:100}});
+				if (located.status === "completed" && located.value && typeof located.value === "object" && "rows" in located.value &&
+					Array.isArray(located.value.rows) && "total" in located.value && located.value.total === located.value.rows.length) {
+					const refs = located.value.rows.map(row => row.ref).filter(isProjectObjectRef);
+					if (refs.length > 1 && matchesProjectCandidate(resumedTarget, refs)) {
+						candidates = refs;
+						sourceRows = located.value;
+					}
+				}
+			}
+			if (!candidates.length) return {status:"unresolved",value:{code:"user_target_unresolved",
+				reason:"用户原话尚未唯一指定这个段。请用 project_locate(kind=segments,query=用户原话中的目标描述) 查询。工作轨上读到的原句只证明段落存在。"}};
+			const prompt = "本轮线索对应多个候选。请指出要处理哪一段。";
+			const question = sourceRows ? clarificationText([sourceRows], candidates, prompt) : clarificationQuestion(prompt, candidates);
 			memory.clarification = { id: runId, question, candidates, forAction: asksForExplanation(message) ? "read" : "edit" };
 			return { status: "waiting", value: { ...memory.clarification, reason: "候选范围尚未确定。" } };
 		}
@@ -257,7 +274,11 @@ export async function runProjectChat(options: {
 	const complete = result.reason === "complete" && readDeliveries.size >= expected;
 	const pendingEdit = projectConflictFeedback(observations);
 	const answer = changedClarification ? [pendingEdit, changedClarification.question].filter(Boolean).join("\n") : pendingEdit && memory.clarification ? pendingEdit + "\n" + memory.clarification.question : pendingEdit ?? result.text.trim();
-	const grounded = memory.clarification ? clarificationQuestion(answer, memory.clarification.candidates) : answer;
+	const finalQuestion = memory.clarification;
+	const lastHostResolution = observations.findLast(o => o.name === "project_search_assets" || o.name === "project_edit" || o.name === "project_clarify");
+	const grounded = finalQuestion && lastHostResolution?.status === "waiting" && lastHostResolution.name !== "project_clarify" &&
+		!observations.some(o => o.name === "project_edit" && o.status === "completed") ? finalQuestion.question :
+		finalQuestion ? clarificationQuestion(answer, finalQuestion.candidates) : answer;
 	return { complete, text: [readDeliveries.size < expected ? "已保存交付版本，原查询尚未读齐所需工程事实。" : grounded, ...(result.reason === "complete" ? [] :
 		["本轮停止（" + result.reason + "），已记录 " + memory.receipts.length + " 次工具回执。"])].filter(Boolean).join("\n") || "本轮没有取得答复。",
 		projectTurn: memory, semanticCard: memory.semanticCard, semanticProposal: memory.semanticProposal };
