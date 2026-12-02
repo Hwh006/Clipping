@@ -2480,5 +2480,475 @@
         "persistedQuestion": "当前工作轨已切换到版本 1（修订 8ed5ff33），原先的澄清引用已失效。现轨仍有两个候选：第 2 段“这样剪食材的时候就轻松多了不用反复使劲捏”（3.33–6.84 秒）和第 3 段“处理鸡肉、鱼蟹这些食材也更顺手”（6.84–9.84 秒）。你说“靠近结尾的那段”，是否确认是第 3 段？确认后我会把该段画面换成产品特写。"
       }
     ]
+  },
+  {
+    "trial": "OC-04-middle-recovery-check",
+    "case": "OC-04",
+    "variant": "middle",
+    "commit": "cced5b0fd415d474363d64ba80ea627e50ebc05b",
+    "workingSourceAtStart": {},
+    "configuredProvider": "codex",
+    "configuredModel": "gpt-5.6-sol",
+    "chromium": "158.0.8127.89",
+    "projectId": "1b8ffeb3-e72f-429f-9b67-741f9e6af9c7",
+    "taskId": "golden-71c1484c-7b9c-4a1a-b309-6b6dc0b04bf3",
+    "baseRevisions": [
+      {
+        "number": 1,
+        "revision": "d8f8d5b4"
+      }
+    ],
+    "result": "passed",
+    "detail": "两轮工程回读和对话均通过。另加的重新打开探测暴露多行待答排版问题，随后在独立 interrupted-view 变体复测。",
+    "turns": [
+      {
+        "message": "把讲剪食材更好用的那段换成产品特写。",
+        "answer": "剪辑 Agent\n\n 目前无法唯一确定目标段，请选择：\n\n1. 第 2 段（3.333–6.837 秒）：「这样剪食材的时候就轻松多了不用反复使劲捏」\n2. 第 3 段（6.837–9.837 秒）：「处理鸡肉、鱼蟹这些食材也更顺手」\n\n回复“第 2 段”或“第 3 段”，我再将对应段落的画面换成产品特写。\n\n运行记录",
+        "runId": "4721d4fe-8468-4287-a22f-0aad01b1b5df",
+        "conversationId": "8d497513-6e72-4feb-840e-d9a9f93c8e1a",
+        "state": "done",
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
+        "tools": [
+          {
+            "name": "project_locate",
+            "callId": "f70cb641-5bd0-42ae-a9fc-48f351dadefb",
+            "status": "no-match",
+            "bytes": 85,
+            "ms": 1
+          },
+          {
+            "name": "context_get",
+            "callId": "d22f80c3-52e9-4f4f-bead-0eb15b5266bc",
+            "status": "completed",
+            "bytes": 942,
+            "ms": 13
+          },
+          {
+            "name": "project_locate",
+            "callId": "c7666eb7-3161-483d-8c5f-71334ce0580b",
+            "status": "completed",
+            "bytes": 1892,
+            "ms": 15
+          },
+          {
+            "name": "project_read",
+            "callId": "3c124f73-533f-43e3-a206-42bb45429c92",
+            "status": "completed",
+            "bytes": 470,
+            "ms": 9
+          },
+          {
+            "name": "project_read",
+            "callId": "b676ead2-b779-4abd-820b-76b220965f0f",
+            "status": "completed",
+            "bytes": 464,
+            "ms": 10
+          },
+          {
+            "name": "project_read",
+            "callId": "8da24a53-1812-47dd-af42-3b6b1ea5fda2",
+            "status": "completed",
+            "bytes": 1432,
+            "ms": 15
+          },
+          {
+            "name": "project_read",
+            "callId": "896fc3bf-003d-401d-b6bb-1d6b29522a09",
+            "status": "completed",
+            "bytes": 874,
+            "ms": 7
+          },
+          {
+            "name": "project_locate",
+            "callId": "7b039230-be48-435c-a6b2-772197092241",
+            "status": "completed",
+            "bytes": 2976,
+            "ms": 1
+          },
+          {
+            "name": "project_search_assets",
+            "callId": "ce0b5000-ead5-4254-950f-08c1e2c3de5c",
+            "status": "waiting",
+            "bytes": 831,
+            "ms": 1
+          }
+        ],
+        "n4Requests": [],
+        "elapsedMs": 145530,
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "d8f8d5b4"
+          }
+        ],
+        "unchanged": {
+          "saves": true,
+          "live": true
+        },
+        "actualScene": "e14627ed-2c3c-44f1-9de1-1a78d3c7c0f2",
+        "tracksHash": "c86fbaadd3b6596d254541c7e447e89ceb9816ab2f8e363deec65ff6bdf5e16d"
+      },
+      {
+        "message": "中间那段",
+        "answer": "剪辑 Agent\n\n “中间那段”仍可能是第 2 段或第 3 段，暂时不能安全修改。请直接回复：\n\n- 第 2 段：「这样剪食材的时候就轻松多了不用反复使劲捏」\n- 第 3 段：「处理鸡肉、鱼蟹这些食材也更顺手」\n\n运行记录",
+        "runId": "5a7c44dc-347c-440d-b0c9-13dc0495cfb2",
+        "conversationId": "8d497513-6e72-4feb-840e-d9a9f93c8e1a",
+        "state": "done",
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
+        "tools": [
+          {
+            "name": "context_get",
+            "callId": "bf8001cd-1065-4d57-82fb-20dd6c858d7a",
+            "status": "completed",
+            "bytes": 2438,
+            "ms": 12
+          },
+          {
+            "name": "project_clarify",
+            "callId": "fc02fc7c-e0f7-46e1-a118-58d47fcde8f1",
+            "status": "waiting",
+            "bytes": 821,
+            "ms": 1
+          }
+        ],
+        "n4Requests": [],
+        "elapsedMs": 44915,
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "d8f8d5b4"
+          }
+        ],
+        "unchanged": {
+          "saves": true,
+          "live": true
+        },
+        "actualScene": "e14627ed-2c3c-44f1-9de1-1a78d3c7c0f2",
+        "tracksHash": "c86fbaadd3b6596d254541c7e447e89ceb9816ab2f8e363deec65ff6bdf5e16d"
+      }
+    ]
+  },
+  {
+    "trial": "OC-04-reopened-recovery-check",
+    "case": "OC-04",
+    "variant": "interrupted-view",
+    "commit": "7833d576d8163eedc256a361987d1d7cdb2b6429",
+    "workingSourceAtStart": {
+      "apps/web/src/components/editor/ad-workbench/chat-sidebar.tsx": "f819fa2bac0adc29e57307b38b058f03785c4a39"
+    },
+    "configuredProvider": "codex",
+    "configuredModel": "gpt-5.6-sol",
+    "chromium": "158.0.8127.89",
+    "projectId": "1b8ffeb3-e72f-429f-9b67-741f9e6af9c7",
+    "taskId": "golden-05868d56-070e-4aa6-b5b0-8805bb30c084",
+    "baseRevisions": [
+      {
+        "number": 1,
+        "revision": "1bd7bfa1"
+      }
+    ],
+    "result": "passed",
+    "detail": "在发送真实待答工具回执前打开同一项目的第二个工作台，读回原 run 的 running 状态、原句、成片时码及完整确认问题。原会话随后正常收取最终答复。",
+    "turns": [
+      {
+        "message": "把讲剪食材更好用的那段换成产品特写。",
+        "answer": "剪辑 Agent\n\n 需要你先确定修改范围：\n\n1. 第 2 段（3.33–6.84 秒）：“这样剪食材的时候就轻松多了不用反复使劲捏”\n2. 第 3 段（6.84–9.84 秒）：“处理鸡肉、鱼蟹这些食材也更顺手”\n\n请回复“第 2 段”或“第 3 段”，我再把对应段落的画面换成产品特写。\n\n运行记录",
+        "runId": "9ee805bb-5380-4e1c-b118-9935dadf1c76",
+        "conversationId": "8d497513-6e72-4feb-840e-d9a9f93c8e1a",
+        "state": "done",
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
+        "tools": [
+          {
+            "name": "project_locate",
+            "callId": "66e5b9a9-1d95-4c62-9ad1-89000e500094",
+            "status": "completed",
+            "bytes": 1883,
+            "ms": 14
+          },
+          {
+            "name": "project_read",
+            "callId": "f0156a3e-4015-4b66-b75f-ff1d66304e8f",
+            "status": "completed",
+            "bytes": 470,
+            "ms": 8
+          },
+          {
+            "name": "project_read",
+            "callId": "381e1331-dc70-47ab-99e6-3bfa0d5b57a5",
+            "status": "completed",
+            "bytes": 464,
+            "ms": 8
+          },
+          {
+            "name": "project_read",
+            "callId": "8cd79370-8492-48ca-9e6a-6106c80cda84",
+            "status": "completed",
+            "bytes": 1432,
+            "ms": 8
+          },
+          {
+            "name": "project_read",
+            "callId": "0e6f6c95-b023-404f-b86d-b1990c51df0b",
+            "status": "completed",
+            "bytes": 874,
+            "ms": 11
+          },
+          {
+            "name": "project_clarify",
+            "callId": "2915296a-138a-492c-a860-2dc1203eeea1",
+            "status": "waiting",
+            "bytes": 878,
+            "ms": 1
+          }
+        ],
+        "n4Requests": [],
+        "elapsedMs": 96696,
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "1bd7bfa1"
+          }
+        ],
+        "unchanged": {
+          "saves": true,
+          "live": true
+        },
+        "actualScene": "18007529-af1b-44f7-8f4f-98d25ddff0b3",
+        "tracksHash": "338672abd441059db9965261789d3a002889d1de1f4ada2216ef5c521e33d0c7"
+      }
+    ],
+    "reopened": {
+      "runId": "9ee805bb-5380-4e1c-b118-9935dadf1c76",
+      "question": "“讲剪食材更好用的那段”仍有两处合理命中，且目标与现有画面不能唯一排除：第 2 段（3.33–6.84 秒，文案为“这样剪食材的时候就轻松多了不用反复使劲捏”）和第 3 段（6.84–9.84 秒，文案为“处理鸡肉、鱼蟹这些食材也更顺手”）。你要把哪一段的画面换成产品特写？",
+      "rendered": "剪辑 Agent\n\n“讲剪食材更好用的那段”仍有两处合理命中，且目标与现有画面不能唯一排除：第 2 段（3.33–6.84 秒，文案为“这样剪食材的时候就轻松多了不用反复使劲捏”）和第 3 段（6.84–9.84 秒，文案为“处理鸡肉、鱼蟹这些食材也更顺手”）。你要把哪一段的画面换成产品特写？\n\n运行记录"
+    }
+  },
+  {
+    "trial": "OC-04-switch-recovery-check",
+    "case": "OC-04",
+    "variant": "switched-version",
+    "commit": "c6fac62c29f3eb12a3947df757adb0f73033274f",
+    "workingSourceAtStart": {},
+    "configuredProvider": "codex",
+    "configuredModel": "gpt-5.6-sol",
+    "chromium": "158.0.8127.89",
+    "projectId": "1b8ffeb3-e72f-429f-9b67-741f9e6af9c7",
+    "taskId": "golden-b9ea34b3-0374-4947-aabd-361c1a4c4db2",
+    "baseRevisions": [
+      {
+        "number": 1,
+        "revision": "7a80ed20"
+      },
+      {
+        "number": 2,
+        "revision": "e0c27fd2"
+      }
+    ],
+    "result": "failed",
+    "detail": "版本切换后旧目标被拒绝，未触发 N4，未写轨；最终答复将已过期的目标误报为工具异常，缺少当前版本确认。",
+    "turns": [
+      {
+        "message": "把讲剪食材更好用的那段换成产品特写。",
+        "answer": "剪辑 Agent\n\n 请确认要替换哪一段的画面：\n\n1. 第 2 段（3.33–6.84 秒）：“这样剪食材的时候就轻松多了不用反复使劲捏”\n2. 第 3 段（6.84–9.84 秒）：“处理鸡肉、鱼蟹这些食材也更顺手”\n\n运行记录",
+        "runId": "d349e226-9493-491d-931d-2ee47b896eb4",
+        "conversationId": "8d497513-6e72-4feb-840e-d9a9f93c8e1a",
+        "state": "done",
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
+        "tools": [
+          {
+            "name": "project_locate",
+            "callId": "0827c95a-0802-40c2-aae8-1da42473f05a",
+            "status": "completed",
+            "bytes": 1883,
+            "ms": 12
+          },
+          {
+            "name": "project_read",
+            "callId": "7845f5c1-18ff-4f14-a9b4-a9a8f5f34927",
+            "status": "completed",
+            "bytes": 470,
+            "ms": 13
+          },
+          {
+            "name": "project_read",
+            "callId": "97c22c0c-7e05-49bf-b40f-6e17251945bb",
+            "status": "completed",
+            "bytes": 464,
+            "ms": 13
+          },
+          {
+            "name": "project_read",
+            "callId": "3012b5f5-9ef8-4ad5-a37e-3c43d1e90884",
+            "status": "completed",
+            "bytes": 1432,
+            "ms": 9
+          },
+          {
+            "name": "project_read",
+            "callId": "343f5b8d-0453-4384-95e7-3ccc527086a5",
+            "status": "completed",
+            "bytes": 874,
+            "ms": 9
+          },
+          {
+            "name": "project_locate",
+            "callId": "b6d994eb-135e-4cd4-9753-5c8a3642e7c1",
+            "status": "completed",
+            "bytes": 2975,
+            "ms": 2
+          },
+          {
+            "name": "project_clarify",
+            "callId": "ff1c7924-e674-499f-aae6-3d59a252b558",
+            "status": "waiting",
+            "bytes": 833,
+            "ms": 1
+          }
+        ],
+        "n4Requests": [],
+        "elapsedMs": 144548,
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "7a80ed20"
+          },
+          {
+            "number": 2,
+            "revision": "e0c27fd2"
+          }
+        ],
+        "unchanged": {
+          "saves": true,
+          "live": true
+        },
+        "actualScene": "77ed2c74-b333-4d34-9de8-bc3c8177ba29",
+        "tracksHash": "5032298bfbbf8e0e1582fd0b1518918cb01a7331f35e2a1a5953dc949453ed60"
+      },
+      {
+        "message": "靠近结尾的那段",
+        "answer": "剪辑 Agent\n\n 已确认你指的是靠近结尾的第 3 段（6.84–9.84 秒）：“处理鸡肉、鱼蟹这些食材也更顺手”。\n\n但替代素材查询连续返回“需先定位目标段”，而目标段其实已完成唯一定位，属于工具状态异常。为避免重复失败，本轮没有修改或保存工作轨；当前画面仍是 IMG_3443.MP4 的 16.51–19.51 秒区间。\n\n运行记录",
+        "runId": "ed431521-3c4f-4568-92fd-32272fba791d",
+        "conversationId": "8d497513-6e72-4feb-840e-d9a9f93c8e1a",
+        "state": "done",
+        "modelsObserved": [
+          {
+            "node": "工作台查询",
+            "provider": "codex",
+            "model": "gpt-5.6-sol"
+          }
+        ],
+        "tools": [
+          {
+            "name": "project_search_assets",
+            "callId": "319f7375-898b-46f8-a5cf-e4768209fc3b",
+            "status": "expired",
+            "bytes": 448,
+            "ms": 1
+          },
+          {
+            "name": "project_locate",
+            "callId": "ad0665f6-0e7b-4eab-a9f6-248bddb4249e",
+            "status": "completed",
+            "bytes": 2976,
+            "ms": 1
+          },
+          {
+            "name": "project_search_assets",
+            "callId": "f6a73ae3-d678-4a9c-a370-66289bdd4f69",
+            "status": "unresolved",
+            "bytes": 164,
+            "ms": 0
+          },
+          {
+            "name": "project_locate",
+            "callId": "c5121f4d-6728-4e7b-9762-8d06bdc7745d",
+            "status": "completed",
+            "bytes": 1094,
+            "ms": 17
+          },
+          {
+            "name": "project_search_assets",
+            "callId": "ffe3e8ca-c7c4-441e-8b79-6a8d3a129a6d",
+            "status": "unresolved",
+            "bytes": 164,
+            "ms": 1
+          },
+          {
+            "name": "project_locate",
+            "callId": "8300489b-c07e-4133-a299-454ade09a31a",
+            "status": "completed",
+            "bytes": 1967,
+            "ms": 18
+          },
+          {
+            "name": "project_read",
+            "callId": "a8e0421b-56a9-4aba-afd0-7f84623e4fc8",
+            "status": "completed",
+            "bytes": 470,
+            "ms": 11
+          },
+          {
+            "name": "project_read",
+            "callId": "7b800498-9119-4a96-88d3-d52c47a59565",
+            "status": "completed",
+            "bytes": 464,
+            "ms": 13
+          },
+          {
+            "name": "project_read",
+            "callId": "a5a6b127-c236-4438-9cef-a9f6e6313ce7",
+            "status": "completed",
+            "bytes": 874,
+            "ms": 13
+          }
+        ],
+        "n4Requests": [],
+        "elapsedMs": 164259,
+        "resultingRevisions": [
+          {
+            "number": 1,
+            "revision": "7a80ed20"
+          },
+          {
+            "number": 2,
+            "revision": "e0c27fd2"
+          }
+        ],
+        "unchanged": {
+          "saves": true
+        },
+        "actualScene": "c0746650-4803-40e8-858f-d6284775736a",
+        "tracksHash": "9978ec480f3a8ad692dbaee63cbfbad67a989c2837f944f160c9787cac428d50",
+        "recheckedScene": true
+      }
+    ],
+    "sceneSwitch": {
+      "previous": "77ed2c74-b333-4d34-9de8-bc3c8177ba29",
+      "scene": "c0746650-4803-40e8-858f-d6284775736a"
+    }
   }
 ]
