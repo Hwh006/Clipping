@@ -143,7 +143,7 @@ export async function runProjectChat(options: {
 			if (segmentNumber !== undefined || atSec !== undefined) {
 				const selector = {kind:"segments",selector:"version",version:resumedTarget.version,ordinal:segmentNumber,atSec};
 				const located = await readProjectFacts({name:"project_locate",projectId,taskId:resumedTarget.taskId,args:selector,cards,editor,signal});
-				const refs = collectProjectRefs(located.value,projectId).filter(isProjectObjectRef);
+				const refs = collectProjectRefs(located.value,projectId).filter(isProjectObjectRef).filter(ref => ref.segmentId !== undefined);
 				if (located.status !== "completed" || refs.length !== 1 || !matchesProjectCandidate(resumedTarget,refs))
 					return {status:"unresolved",value:{code:"position_mismatch",reason:"所给引用与用户指定的位置不符。按此位置读取实际段落再继续。", selector, candidates:refs}};
 				verifiedPosition = {name:"project_locate", callId:runId+"/verify-position", status:located.status, value:located.value};
