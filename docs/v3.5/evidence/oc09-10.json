@@ -589,5 +589,175 @@
       "readToolsBeforeDelivery": 0
     },
     "recovery": "首次测试观察期限先于产品的制作期限结束。当时 V1 和两段写入已有工程记录。重新打开这份隔离工程的副本，工作台以相同制作操作及序号 2 接续第三段；最终回读到查证超时，原版保留、依赖仍待交付。此条仅判定等待分支。"
+  },
+  {
+    "case": "OC-09",
+    "variant": "attainable",
+    "status": "passed",
+    "build": "补充画面授权转入 N3 前",
+    "source": "在独立复制的工作台 profile 发送相同补充授权。工作台自行制作、取帧并保存；测试读取会话和成片记录。",
+    "input": "用这份稿逐字另做一条 15 秒的短版。画面可以用已经核验的剪刀产品展示、弹簧开合，以及厨房剪刀实际剪鸡肉或猪肉的镜头。最后一句口播里的鸡肉、鱼蟹都是举例，选一种实际剪肉的过程和剪断结果就够了。保留原版，保存短版后告诉我这两个保存版本的开头各用了什么画面。",
+    "parentReply": {
+      "id": "cde8b736-3b99-4d5f-8c6f-0463911dd623",
+      "text": "15 秒短版已受理制作，原版会保留。短版保存完成后，工作台会继续查读原版和短版的开头画面并回传对比结果。目前两项步骤均已登记，正在等待实际成片交付。",
+      "state": "done"
+    },
+    "parentReplyObservedAt": "2026-12-02T15:37:51.236+08:00",
+    "n3": {
+      "taskId": "semantic-f359f075-414c-4892-bdbd-0a79442d065c:88c9ac54-f0d3-4756-bb35-566d81a38916",
+      "projectId": "ffd3d953-ac22-43e0-9f5b-51b845898170",
+      "productionRunId": "f359f075-414c-4892-bdbd-0a79442d065c",
+      "callId": "e24c94f3-5372-4993-821c-927545c34ebc",
+      "inputTime": "2026-12-02T15:40:06.969+08:00",
+      "resultTime": "2026-12-02T15:40:31.176+08:00",
+      "receivedScopedProductionRequest": false,
+      "lastSegmentGoals": [
+        "看见瑞士力康厨房剪刀实际剪切鸡肉、鱼或蟹等食材，剪刀完成连续开合并使食材被剪开；轻松顺手的使用感受由口播表达。"
+      ]
+    },
+    "dependencyStates": [
+      {
+        "observedAt": "2026-12-02T15:37:53.020+08:00",
+        "production": "running",
+        "comparison": "registered"
+      },
+      {
+        "observedAt": "2026-12-02T15:51:09.524+08:00",
+        "production": "succeeded",
+        "comparison": "running"
+      },
+      {
+        "observedAt": "2026-12-02T15:54:15.565+08:00",
+        "production": "succeeded",
+        "comparison": "succeeded"
+      }
+    ],
+    "original": {
+      "p": "335bcc91-104b-4c97-a577-51b7073b9aa8",
+      "t": "golden-eadb9a54-b8f6-4b3d-ad1d-76ac4be69677",
+      "number": 1,
+      "sceneId": "56549193-6f0e-40ac-8b40-eda1ec7992b6",
+      "op": "golden-save-eadb9a54-b8f6-4b3d-ad1d-76ac4be69677",
+      "revision": "055f66dc",
+      "duration": 12.333333,
+      "text": "我觉得所有厨房剪刀都应该和瑞士力康好好学一学\n它在开合结构上做了弹簧助力的\n这样剪食材的时候就轻松多了不用反复使劲捏\n处理鸡肉、鱼蟹这些食材也更顺手",
+      "opening": [
+        "IMG_5079..MP4"
+      ]
+    },
+    "newDelivery": {
+      "p": "ffd3d953-ac22-43e0-9f5b-51b845898170",
+      "t": "semantic-f359f075-414c-4892-bdbd-0a79442d065c:88c9ac54-f0d3-4756-bb35-566d81a38916",
+      "number": 1,
+      "sceneId": "9ec98b2a-a733-4c0b-a536-4df6f180bc79",
+      "op": "f359f075-414c-4892-bdbd-0a79442d065c",
+      "revision": "98b2909f",
+      "duration": 15,
+      "text": "我觉得所有厨房剪刀都应该和瑞士力康好好学一学\n它在开合结构上做了弹簧助力的\n这样剪食材的时候就轻松多了不用反复使劲捏\n处理鸡肉、鱼蟹这些食材也更顺手",
+      "opening": [
+        "IMG_5753.MP4"
+      ]
+    },
+    "actualOpeningReads": [
+      {
+        "projectId": "335bcc91-104b-4c97-a577-51b7073b9aa8",
+        "taskId": "golden-eadb9a54-b8f6-4b3d-ad1d-76ac4be69677",
+        "version": 1,
+        "sceneId": "56549193-6f0e-40ac-8b40-eda1ec7992b6",
+        "revision": "055f66dc",
+        "segmentId": "seg-1"
+      },
+      {
+        "projectId": "ffd3d953-ac22-43e0-9f5b-51b845898170",
+        "taskId": "semantic-f359f075-414c-4892-bdbd-0a79442d065c:88c9ac54-f0d3-4756-bb35-566d81a38916",
+        "version": 1,
+        "sceneId": "9ec98b2a-a733-4c0b-a536-4df6f180bc79",
+        "revision": "98b2909f",
+        "segmentId": "seg-1"
+      }
+    ],
+    "comparisonObservedAt": "2026-12-02T15:54:16.847+08:00",
+    "answer": "短版已保存。两个保存版本的开头画面分别是：\n\n- 原版 V1：双手把三把带刀套的厨房剪刀举入画面，在中央展开成扇形，展示不同手柄和刀套配色（素材 `IMG_5079..MP4`，采用约 0.50–4.50 秒）。\n- 15 秒短版 V1：从冰箱门取下黑柄、紫色刀套的剪刀，移到镜头前并抽出剪刀，展示刀套、金属双刃和中央弹簧（素材 `IMG_5753.MP4`，采用约 9.80–14.52 秒）。\n\n两版都以产品展示开场，但原版先展示三把剪刀的整体阵列，短版先展示单把剪刀从刀套中取出的过程。",
+    "afterReload": {
+      "comparisonTasks": 1,
+      "sameReadReceipts": true,
+      "savedVersionCountForNewTask": 1,
+      "originalTracksBeforeAndAfter": {
+        "versionTracks": "bf53d86ac067bd52476d26b5ec79847866a7e86f8f4474e31f407c91cd6b3d59",
+        "projectTracks": "bf53d86ac067bd52476d26b5ec79847866a7e86f8f4474e31f407c91cd6b3d59"
+      }
+    }
+  },
+  {
+    "case": "OC-09",
+    "variant": "attainable",
+    "status": "waiting",
+    "build": "7f986cd8 及 fb650be6，制作步骤原话连同来源传给 N3",
+    "source": "在独立复制的工作台 profile 发送相同补充授权。工作台自行制作、取帧并保存；测试读取会话和成片记录。",
+    "input": "用这份稿逐字另做一条 15 秒的短版。画面可以用已经核验的剪刀产品展示、弹簧开合，以及厨房剪刀实际剪鸡肉或猪肉的镜头。最后一句口播里的鸡肉、鱼蟹都是举例，选一种实际剪肉的过程和剪断结果就够了。保留原版，保存短版后告诉我这两个保存版本的开头各用了什么画面。",
+    "parentReply": {
+      "id": "2b2545a4-51a2-477f-9b46-99e1141f5b24",
+      "text": "15 秒短版已受理制作，原版会保留；制作操作 ID：a0d98a7c-859e-41d4-8373-f4d8168ef4d2。\n\n短版保存后，工作台会继续核对原版与短版各自的开头画面；该后续步骤也已登记，操作 ID：95c89d7f-7740-42b9-bcec-8a8622fc739c。目前尚未交付成片，因此还不能准确报告两个版本的开头画面。",
+      "state": "done"
+    },
+    "parentReplyObservedAt": "2026-12-02T15:47:38.539+08:00",
+    "n3": {
+      "taskId": "semantic-a0d98a7c-859e-41d4-8373-f4d8168ef4d2:88c9ac54-f0d3-4756-bb35-566d81a38916",
+      "projectId": "ef2bb9ed-d835-4291-a825-7652a8999802",
+      "productionRunId": "a0d98a7c-859e-41d4-8373-f4d8168ef4d2",
+      "callId": "ab6c4c87-1489-408e-b09c-d0e39b7e2d34",
+      "inputTime": "2026-12-02T15:49:04.270+08:00",
+      "resultTime": "2026-12-02T15:49:34.043+08:00",
+      "receivedScopedProductionRequest": true,
+      "lastSegmentGoals": [
+        "展示厨房剪刀实际剪鸡肉或猪肉的过程，并看到肉被剪断分离；任选其中一种食材即可。"
+      ]
+    },
+    "dependencyStates": [
+      {
+        "observedAt": "2026-12-02T15:47:41.150+08:00",
+        "production": "running",
+        "comparison": "registered"
+      },
+      {
+        "observedAt": "2026-12-02T16:02:10.334+08:00",
+        "production": "waiting",
+        "comparison": "waiting"
+      }
+    ],
+    "stoppedAt": "2026-12-02T16:02:10.335+08:00",
+    "reason": "已写入 1 段。第 2 段「它在开合结构上做了弹簧助力的」查证暂停：Pi 查片未收到最终宿主回执（timeout）。。可从本目标继续。",
+    "deferredState": "waiting",
+    "n4": [
+      {
+        "segmentId": "seg-1",
+        "coverage": [
+          {
+            "targetId": "seg-1:target:1",
+            "status": "covered",
+            "pictureIds": [
+              "picture-1"
+            ]
+          }
+        ],
+        "searches": [
+          "3af53d25-9a32-4bd5-8a1e-5b4c45e753af"
+        ]
+      },
+      {
+        "segmentId": "seg-2",
+        "coverage": [
+          {
+            "targetId": "seg-2:target:1",
+            "status": "blocked",
+            "code": "PI_SELECTION_INTERRUPTED",
+            "detail": "Pi 查片未收到最终宿主回执（timeout）。"
+          }
+        ],
+        "searches": [
+          "e37ff431-7a62-4b62-8b64-f32884e06ccd"
+        ]
+      }
+    ]
   }
 ]
