@@ -13,7 +13,14 @@ export const goldenLines = [
 ];
 export async function seedProjectCase(
 	page,
-	{ projectId, dbPath, lines = goldenLines, variant = "base", fault },
+	{
+		projectId,
+		dbPath,
+		lines = goldenLines,
+		variant = "base",
+		fault,
+		editorDefaults,
+	},
 ) {
 	const library = new DatabaseSync(dbPath, { readOnly: true });
 	let selections, frames, originalFiles;
@@ -24,6 +31,11 @@ export async function seedProjectCase(
 			)
 			.all()
 			.map((r) => JSON.parse(r.receipt));
+		originalFiles = library
+			.prepare(
+				"select assetId,filename,mediaRef,publishedRunId from ad_asset where publishedRunId is not null",
+			)
+			.all();
 		const second = receipts.find(
 			(r) =>
 				r.pictures?.length === 2 &&
@@ -40,24 +52,20 @@ export async function seedProjectCase(
 			"The real two-line material receipt is required.",
 		);
 		if (variant === "production") {
-			const display = receipts.find(
-				(r) =>
-					r.protocol === "v3.3" &&
-					r.pictures?.length === 1 &&
-					r.pictures[0].source.sourceName === "IMG_5079..MP4" &&
-					r.pictures[0].evidence?.length,
-			);
+			const display = receipts.find((r) => {
+				if (r.protocol !== "v3.3" || r.pictures?.length !== 1) return false;
+				const { source, evidence } = r.pictures[0];
+				return source.sourceName === "IMG_5079..MP4" &&
+					Math.round((source.sourceOut - source.sourceIn) * 120000) >= 4 * 120000 &&
+					evidence?.length && originalFiles.some(file =>
+						file.assetId === source.assetId && file.publishedRunId === source.publishedRunId);
+			});
 			assert.ok(
 				display,
-				"The production baseline requires a checked product-display source.",
+				"缺少 IMG_5079..MP4 当前发布版本连续 4 秒的 N4 单画面查证，请按验收文档「复现入口」在隔离工作台查证。",
 			);
 			selections = [display, first];
 		} else selections = [first, second];
-		originalFiles = library
-			.prepare(
-				"select assetId,filename,mediaRef from ad_asset where publishedRunId is not null",
-			)
-			.all();
 		frames = library
 			.prepare(
 				"select runId,atSec,ref from ad_frame where runId in (select publishedRunId from ad_asset where publishedRunId is not null)",
@@ -114,7 +122,15 @@ export async function seedProjectCase(
 	if (pending.size)
 		throw Error("Cannot bind real published media in the isolated fixture.");
 	const result = await page.evaluate(
-		async ({ projectId, lines, selections, frames, variant, fault }) => {
+		async ({
+			projectId,
+			lines,
+			selections,
+			frames,
+			variant,
+			fault,
+			editorDefaults,
+		}) => {
 			const req = (r) =>
 				new Promise((resolve, reject) => {
 					r.onsuccess = () => resolve(r.result);
@@ -156,21 +172,38 @@ export async function seedProjectCase(
 					r.format === "semantic-cut-v1" &&
 					r.arrangement?.projectId === projectId,
 			);
-			const chat = (await getAll(chats, "chats")).find(
-				(c) =>
-					c.projectId === projectId && c.messages.some((m) => m.semanticCard),
-			);
-			if (!template || !chat || !project)
+			const existingChats = await getAll(chats, "chats");
+			const chat =
+				existingChats.find(
+					(c) =>
+						c.projectId === projectId && c.messages.some((m) => m.semanticCard),
+				) ??
+				(editorDefaults &&
+					(existingChats.find((c) => c.projectId === projectId) ?? {
+						id: crypto.randomUUID(),
+						title: "隔离验收基线",
+						updated: Date.now(),
+						projectId,
+						projectIds: [projectId],
+						selectedProjectId: projectId,
+						bindings: {},
+						messages: [],
+					}));
+			if (!project || !chat || (!template && !editorDefaults))
 				throw Error(
-					"Fixture requires an isolated donor workbench with a saved version and chat.",
+					"缺少工作台基线。请先用 v35-workbench-seed.mjs 创建新的隔离工程。",
 				);
-
-			const donorRun = records.find(
-				(r) =>
-					r.projectId === projectId &&
-					r.taskId === template.arrangement.taskId &&
-					r.prepared,
-			);
+			const donorRun =
+				template &&
+				records.find(
+					(r) =>
+						r.projectId === projectId &&
+						r.taskId === template.arrangement.taskId &&
+						r.prepared,
+				);
+			const productionId =
+				donorRun?.productionId ?? (editorDefaults && crypto.randomUUID());
+			if (!productionId) throw Error("基线缺少制作任务归属。");
 			const catalog = await fetch(
 				"/api/ad-library/catalog?projectId=" + projectId,
 			).then((r) => r.json());
@@ -256,7 +289,9 @@ export async function seedProjectCase(
 			if (!binding.ok)
 				throw Error("Could not bind real SKU: " + (await binding.text()));
 			const copy = {
-				...template.arrangement.copy,
+				...template?.arrangement.copy,
+				skuId,
+				productId,
 				revision: 1,
 				text: lines.join("\n"),
 				source: "user",
@@ -282,14 +317,19 @@ export async function seedProjectCase(
 					h = Math.imul(h ^ data.charCodeAt(i), 16777619);
 				return (h >>> 0).toString(16).padStart(8, "0");
 			};
-			const sourceScene = template.snapshot.scene,
-				templatePicture = sourceScene.tracks.main.elements.find(
-					(e) => e.type === "video",
-				);
-			const templateTrack = sourceScene.tracks.overlay.find(
-					(e) => e.type === "text",
-				),
-				templateCard = templateTrack.elements.find((e) => e.type === "text");
+			const sourceScene =
+				template?.snapshot.scene ?? project.scenes.find((s) => s.isMain);
+			const templatePicture =
+				editorDefaults?.picture ??
+				sourceScene.tracks.main.elements.find((e) => e.type === "video");
+			const templateTrack =
+				editorDefaults?.track ??
+				sourceScene.tracks.overlay.find((e) => e.type === "text");
+			const templateCard =
+				editorDefaults?.caption ??
+				templateTrack?.elements.find((e) => e.type === "text");
+			if (!templatePicture || !templateTrack || !templateCard)
+				throw Error("基线缺少编辑器的视频或字幕元素。");
 			const tick = (s) => Math.round(s * 120000),
 				durationSec = (p) => p.source.sourceOut - p.source.sourceIn;
 			const byPublished = (file, ordinal, id, targetId, duration) => {
@@ -629,7 +669,7 @@ export async function seedProjectCase(
 				request: { mode: "adopt", copy },
 				copyRevision: 1,
 				arrangement: first.arrangement,
-				productionId: donorRun.productionId,
+				productionId,
 				prepared: {
 					copy,
 					segments: rows.map(
@@ -649,7 +689,7 @@ export async function seedProjectCase(
 				role: "assistant",
 				state: "done",
 				intent: "fallback",
-				productionId: donorRun.productionId,
+				productionId,
 				id: crypto.randomUUID(),
 				runId: operationId,
 				taskId,
@@ -665,10 +705,21 @@ export async function seedProjectCase(
 				decisions: [],
 				messages: [],
 			};
-			for (const prod of Object.values(chat.productions ?? {})) {
-				prod.taskId = taskId;
-				delete prod.pending;
-			}
+			const messageIds = chat.messages.map((m) => m.id);
+			chat.productions = {
+				[productionId]: {
+					id: productionId,
+					originProjectId: projectId,
+					targetProjectId: projectId,
+					taskId,
+					sourceMessageId: messageIds[0],
+					request: run.instruction,
+					copy: copy.text,
+					messages: messageIds,
+					lastTurn: messageIds.at(-1),
+				},
+			};
+			chat.currentProductionId = productionId;
 			chat.selectedProjectId = projectId;
 			await put(chats, "chats", [[null, chat]]);
 			return {
@@ -681,7 +732,7 @@ export async function seedProjectCase(
 				materialNames: [...names],
 			};
 		},
-		{ projectId, lines, selections, frames, variant, fault },
+		{ projectId, lines, selections, frames, variant, fault, editorDefaults },
 	);
 	await page.reload({ waitUntil: "domcontentloaded" });
 	await page.getByLabel("给剪辑 Agent 发消息").waitFor({ timeout: 90000 });
