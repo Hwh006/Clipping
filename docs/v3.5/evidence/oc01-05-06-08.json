@@ -2693,5 +2693,122 @@
       }
     ],
     "error": "Expected values to be strictly equal:\n\n1 !== 2\n"
+  },
+  {
+    "case": "OC-06",
+    "variant": "AC35-02-four-turn",
+    "result": "verified-edit-and-undo",
+    "observedAt": "2026-12-02T04:35:27+08:00",
+    "evidenceSource": "工作台浏览器回放的标准输出，隔离会话运行于 2026-12-02 04:31–04:35。重新核对保存的回放输出及版本断言。",
+    "scope": {
+      "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
+      "taskId": "golden-af0ad665-4015-4dc9-aabd-fc879d6bbbc4",
+      "chatId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+      "segmentId": "seg-2"
+    },
+    "turns": [
+      {
+        "message": "找一下说不用反复使劲捏的那段，给我原话和成片时码。",
+        "observed": {
+          "quote": "这样剪食材的时候就轻松多了不用反复使劲捏",
+          "startSec": 3.333,
+          "endSec": 6.837,
+          "callId": "8db584f4-d0d5-4770-bc5e-77ced29d0595",
+          "sourceLabelIssue": "答复给出保存版 V1 的正确时窗，另将它称为估算时码。后续修订 b1b90a62 调整字段说明。"
+        }
+      },
+      {
+        "message": "为什么给这段配了这两块画面？给我原片区间和当时记录的依据。",
+        "observed": {
+          "fields": [
+            "pictures",
+            "decisions"
+          ],
+          "callIds": [
+            "0241dc67-5ee1-4ab4-b2c3-0a8521cbfa58",
+            "f1050abd-e36f-4cd0-a3e3-bf4e6d518147"
+          ],
+          "sourceName": "IMG_3417.MP4",
+          "sourceIntervals": [
+            [
+              8.005,
+              10.507
+            ],
+            [
+              10.507,
+              11.508
+            ]
+          ],
+          "decisionSummary": [
+            "剪切进行到肉块分离落盘",
+            "剩余肉块的切面与分离结果"
+          ]
+        }
+      },
+      {
+        "message": "把刚才那段画面换成剪鸡的，口播照旧。",
+        "observed": {
+          "operationId": "ea2a6312-e5aa-4d12-a8ce-d022f6236716/edit/replace-seg-2-with-chicken-cutting-v1",
+          "version": 2,
+          "sourceName": "IMG_5647.MP4",
+          "intervalInAnswer": [
+            7.005,
+            10.508
+          ]
+        }
+      },
+      {
+        "message": "撤回刚才的换片",
+        "observed": {
+          "operationId": "79076852-5459-461e-a356-04b0425407fe/edit/undo-replace-seg-2-chicken-v1",
+          "version": 3,
+          "revision": "487b41aa",
+          "sourceName": "IMG_3417.MP4"
+        }
+      }
+    ],
+    "readback": {
+      "initialVersion": 1,
+      "finalVersion": 3,
+      "receipts": 13,
+      "assertions": [
+        "两次查询后保存版本和各段相同",
+        "修改后四行采用稿、字幕和其余三段相同",
+        "V3 的每段原文、各张字幕、各块画面原片身份、源区间及位置均与 V1 相同"
+      ]
+    }
+  },
+  {
+    "case": "OC-06",
+    "variant": "OC-06-final-lost-ack-before-final-ui-readback",
+    "result": "partial",
+    "observedAt": "2026-12-02T04:37:05+08:00",
+    "evidenceSource": "上轮工作台浏览器标准输出和故障工具回执。最后一次界面读取尚未完成。",
+    "turns": [
+      {
+        "message": "第二段画面换成剪鸡的，口播照旧",
+        "observed": {
+          "version": 2,
+          "revision": "b0de8090",
+          "sourceName": "IMG_5647.MP4",
+          "sourceInterval": [
+            6.505,
+            10.008
+          ]
+        }
+      },
+      {
+        "message": "撤回刚才的换片",
+        "observed": {
+          "readField": "history",
+          "operationId": "ef80f6a4-e2db-44b2-bcf4-b5d175a6c3f6/edit/undo-replace-seg2-chicken-cutting-v1",
+          "identicalSavedVersionReceipts": [
+            3,
+            3
+          ]
+        }
+      }
+    ],
+    "unverified": "未保留该次回放最终助手答复及 V3 轨道比对断言。"
   }
 ]
