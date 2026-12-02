@@ -611,7 +611,7 @@ export async function executeSemanticRevision({
 		const scope = edit.piProposal && edit.request.kind === "copy"
 			? `原文「${edit.request.original}」${edit.request.replacement ? `拟改为「${edit.request.replacement}」` : "拟删除"}。\n`
 			: "";
-		const detail = edit.piProposal && edit.request.kind === "restore"
+		const detail = edit.request.kind === "restore"
 			? `拟恢复 V${edit.request.sourceVersion} 已保存的画面、字幕和原文。`
 			: edit.summary ?? "已定位实际范围。";
 		const summary = `V${baseline.number} 的调整方案\n${scope}${detail}`;

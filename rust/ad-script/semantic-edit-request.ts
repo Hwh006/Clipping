@@ -83,6 +83,27 @@ export function segmentLocation(raw: string): SemanticLocation {
 	};
 }
 
+function hasPartialRestoreTarget(action: string) {
+	const { atSec, segmentNumber } = segmentLocation(action);
+	return atSec !== undefined || segmentNumber !== undefined ||
+		/(?:那|这|该|一|某)段|片段|片尾|结尾|(?:只|仅)(?:恢复|还原|改|换|用).{0,8}(?:字幕|镜头|画面|文案)/u.test(action);
+}
+
+/** The Agent supplies the snapshot refs. Reject a whole-snapshot write when the instruction
+ * names a narrower edit or identifies a different source version. */
+export function versionRestoreConflict(instruction: string, sourceVersion: number, currentVersion: number) {
+	const text = instruction.replace(quote, "…");
+	const stated = semanticEditRequest(text);
+	const action = text.split(/(?:的话[，,]?|[，,]\s*(?:就|才|则|那么)|(?:如果|只有|假如|要是|仅当)[^，,。；;]*?(?:就|才|则))/u).at(-1) ?? text;
+	if (hasPartialRestoreTarget(action) || (stated && stated.kind !== "restore"))
+		return "本步骤限定了局部对象，请按对应段落和字段操作。";
+	const versions = [...new Set([...action.matchAll(/[VvＶｖ]\s*(\d+)/gu)].map(match => Number(match[1])))];
+	if ((stated?.kind === "restore" && stated.sourceVersion !== sourceVersion) ||
+		(versions.length === 1 && versions[0] !== sourceVersion) ||
+		(!versions.length && /上一(?:个)?版/u.test(action) && sourceVersion !== currentVersion - 1))
+		return "整版恢复所用的历史快照与用户指定的来源版本不符。";
+}
+
 export function semanticEditRequest(
 	message: string,
 ): SemanticEditRequest | undefined {
@@ -148,7 +169,7 @@ export function semanticEditRequest(
 		...(["换片", "补片"].includes(undo[3]) ? { filter: "picture" as const } :
 			undo[3] === "改字幕" ? { filter: "subtitle" as const } : undo[3] === "改稿" ? { filter: "copy" as const } : {}) };
 	if (
-		sourceVersion &&
+		sourceVersion && !hasPartialRestoreTarget(text.replace(quote, "…")) &&
 		/^(?:回到|恢复到?|还原到?|退回到?|回退到?|用).{0,12}[VvＶｖ]\s*\d+(?:\s*重新生成|的版本|版)?$/u.test(
 			text,
 		)

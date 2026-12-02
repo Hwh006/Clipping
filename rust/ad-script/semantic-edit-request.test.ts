@@ -2,9 +2,20 @@ import { expect, test } from "bun:test";
 import {
 	confirmsSemanticEdit,
 	semanticEditRequest,
+	versionRestoreConflict,
 } from "./semantic-edit-request";
 import { acceptsConfirmation } from "./tool-registry";
 import { SEMANTIC_CUT_FORMAT } from "./semantic-cut";
+
+test("整版快照校验保留局部动作范围，条件中的段号不限定其后整版操作", () => {
+	expect(versionRestoreConflict("恢复到 V1", 1, 3)).toBeUndefined();
+	expect(versionRestoreConflict("我想沿用上一版整条成片", 2, 3)).toBeUndefined();
+	expect(versionRestoreConflict("如果只有开头变了，就把整片还原到 V1", 1, 3)).toBeUndefined();
+	expect(versionRestoreConflict("如果只有开头变了，就把开头还原到 V1", 1, 3)).toBeTruthy();
+	expect(versionRestoreConflict("恢复第2段到 V1", 1, 3)).toBeTruthy();
+	expect(versionRestoreConflict("用 V2 的完整成片", 1, 3)).toBeTruthy();
+	expect(versionRestoreConflict("沿用上一个版本的整条成片", 1, 3)).toBeTruthy();
+});
 
 test("换片预览、直接授权和方案确认彼此独立", () => {
 	const preview = "只看换片方案：把剪蟹那段换掉";

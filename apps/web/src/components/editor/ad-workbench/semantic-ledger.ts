@@ -36,6 +36,8 @@ export interface SemanticRevisionCheckpoint {
 	/** Complete browser-verified target membership for a segment-level picture change. */
 	segmentPictureIds?: string[];
 	sourceSegmentId?: string;
+	/** Exact historical snapshot selected for a version-scoped project edit. */
+	restoreSource?: import("../../../../../../rust/ad-script/project-facts").ProjectObjectRef;
 	projectCondition?: { left: import("../../../../../../rust/ad-script/project-facts").ProjectObjectRef;
 		right: import("../../../../../../rust/ad-script/project-facts").ProjectObjectRef; onlyChangedSegmentIds: string[]; receiptId: string; instruction?: string };
 	projectStep?: { messageId: string; stepId: string; signature: string };

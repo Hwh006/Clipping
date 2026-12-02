@@ -14,7 +14,7 @@ import {
 import { verifiedAssetSelection } from "./project-assets";
 import { canVerifyFootageCondition, replacementRequirement, replaceProjectSegment } from "../../../../../../rust/ad-script/project-picture-edit";
 import { canVerifyPictureChange, checkNamedChangeScope, hasProjectCondition, projectStepInstruction } from "../../../../../../rust/ad-script/project-turn";
-import { semanticEditRequest } from "../../../../../../rust/ad-script/semantic-edit-request";
+import { semanticEditRequest, versionRestoreConflict } from "../../../../../../rust/ad-script/semantic-edit-request";
 import { executeSemanticRevision } from "./semantic-revision-run";
 
 type Receipt = { name: string; callId: string; status?: string; value: unknown };
@@ -64,7 +64,7 @@ async function versionFor(ref: ProjectObjectRef) {
 }
 
 type Condition = { left: ProjectObjectRef; right: ProjectObjectRef; onlyChangedSegmentIds: string[]; receiptId: string; instruction?: string };
-async function checkCondition(condition: Condition, target: ProjectObjectRef, source?: ProjectObjectRef) {
+async function checkCondition(condition: Condition, target: ProjectObjectRef, source?: ProjectObjectRef, wholeVersion = false) {
 	const [left, right] = await Promise.all([versionFor(condition.left), versionFor(condition.right)]);
 	if (![left, right].some(v => matchesProjectRef(v, target)) || (source && ![left, right].some(v => matchesProjectRef(v, source))))
 		throw new Error("比较回执与本次调整所用的版本不一致。");
@@ -73,7 +73,8 @@ async function checkCondition(condition: Condition, target: ProjectObjectRef, so
 	if (condition.instruction) checkNamedChangeScope(condition.instruction, expected,
 		(matchesProjectRef(left, target) ? left : right).arrangement.segments);
 	if (!actual.complete || !expected.length || expected.length !== actual.changedSegmentIds.length ||
-		!expected.every(id => actual.changedSegmentIds.includes(id)) || !target.segmentId || !expected.includes(target.segmentId))
+		!expected.every(id => actual.changedSegmentIds.includes(id)) ||
+		(!wholeVersion && (!target.segmentId || !expected.includes(target.segmentId))))
 		throw new Error("实际画面差异未满足指定范围，或有未能核实的段落。");
 }
 
@@ -110,12 +111,23 @@ async function prepare(input: Input, baseline: SavedSemanticVersion, ref: Projec
 	const { args } = input;
 	const segment = baseline.arrangement.segments.find(item => item.id === ref.segmentId);
 	const edit = { baselineRevision: ref.revision, baselineVersion: ref.version, baselineSceneId: ref.sceneId };
+	if (args.action === "restore") {
+		const source = args.sourceRef;
+		if (ref.segmentId || args.elementId !== undefined || !isProjectObjectRef(source) || source.segmentId ||
+			source.projectId !== ref.projectId || source.taskId !== ref.taskId || source.version >= ref.version ||
+			!hasReadRef(input.receipts, source))
+			throw new Error("整版恢复需要当前保存版和同一任务历史保存版的完整版本引用。请用 project_locate(kind=versions) 核对。段落画面使用 reference。");
+		const conflict = versionRestoreConflict(projectStepInstruction(input.message, args.actionText), source.version, ref.version);
+		if (conflict) throw new Error(conflict);
+		await versionFor(source);
+		return { ...edit, restoreSource: source, request: { kind: "restore", sourceVersion: source.version, preview } } satisfies SemanticRevisionCheckpoint;
+	}
 	if (args.action === "undo") {
 		const records = await readSemanticEdits(ref);
 		const record = records.find(item => item.operationId === args.operationId);
 		if (!record) throw new Error("请用当前保存版引用读取 project_read(field=history)，并以实际 operationId 撤销。");
 		if (record.undoneBy) throw new Error(`这次修改已由操作 ${record.undoneBy} 撤销。`);
-		const requested = semanticEditRequest(input.message);
+		const requested = semanticEditRequest(projectStepInstruction(input.message, args.actionText));
 		if (requested?.kind === "undo") {
 			const selected = selectSemanticEdit(records, requested.ordinal, requested.filter);
 			if (record.operationId !== selected?.operationId) throw new Error("所选操作与用户指定的编辑顺序或类型不符，请核对当前操作历史。");
@@ -172,10 +184,13 @@ async function prepare(input: Input, baseline: SavedSemanticVersion, ref: Projec
 
 async function editProject(input: Input): Promise<PiWorkbenchReply> {
 	const { args, projectId, chatId, runId, message, signal, editor } = input;
-	if (args.action !== "undo" && semanticEditRequest(message)?.kind === "undo")
+	const requested = semanticEditRequest(projectStepInstruction(message, args.actionText));
+	if (args.action !== "undo" && requested?.kind === "undo")
 		throw new Error("用户要撤销一次已保存的修改。请读取该任务的操作历史并使用 action=undo，保留原操作与撤销版本的关联。");
-	if (args.sourceRef !== undefined && args.action !== "reference")
-		throw new Error("sourceRef 用于从已保存的历史版恢复画面，请使用 action=reference。copy 只修改采用稿文字；replace 从素材库重新查证。");
+	if (args.action !== "restore" && requested?.kind === "restore")
+		throw new Error("本步骤委托恢复整个保存版，请定位当前版本与指定历史版本并使用 restore。");
+	if (args.sourceRef !== undefined && args.action !== "reference" && args.action !== "restore")
+		throw new Error("历史段落画面通过 reference 引用，整版快照通过 restore 引用。");
 	if (args.selectionRef !== undefined && args.action !== "replace")
 		throw new Error("selectionRef 仅绑定 project_search_assets 的选片回执。历史版画面使用 reference 和 sourceRef，比较回执填在 conditionRef。");
 	const taskId = input.taskId ?? (isProjectObjectRef(args.targetRef) ? args.targetRef.taskId : undefined);
@@ -218,7 +233,9 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 	if (!isProjectObjectRef(target) || target.projectId !== projectId || target.taskId !== taskId ||
 		(!confirming && !prior && !implicitUndoVersion && !hasReadRef(input.receipts, target))) throw new Error("targetRef 需要工具实际返回的引用。请读取 project_compare 差异项的段引用，或用 project_locate 在指定版本查找对应段。");
 	const baseline = await versionFor(target);
-	const source = isProjectObjectRef(args.sourceRef) ? args.sourceRef : undefined;
+	const source = proposal?.edit?.restoreSource ?? prior?.edit?.restoreSource ??
+		(isProjectObjectRef(args.sourceRef) ? args.sourceRef : undefined);
+	const restoring = args.action === "restore" || proposal?.edit?.request.kind === "restore" || prior?.edit?.request.kind === "restore";
 	const verifyLiveRevision = async () => {
 		signal.throwIfAborted();
 		const active = editor.scenes.getActiveSceneOrNull();
@@ -231,10 +248,11 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 	};
 	if (!prior?.arrangement) await verifyLiveRevision();
 	const condition = proposal?.edit?.projectCondition ?? prior?.edit?.projectCondition ?? comparison(input, target);
-	if (!prior?.arrangement && condition) await checkCondition(condition, target, source);
+	if (!prior?.arrangement && condition) await checkCondition(condition, target, source, restoring);
 	const verifyProjectGrant = async () => {
 		await verifyLiveRevision();
-		if (condition) await checkCondition(condition, target, source);
+		if (restoring && source) await versionFor(source);
+		if (condition) await checkCondition(condition, target, source, restoring);
 	};
 	const selectionOptions = input.receipts.filter(r => r.name === "project_search_assets" && r.status === "completed")
 		.map(r => ({callId:r.callId, selection:verifiedAssetSelection(r.value)}))
