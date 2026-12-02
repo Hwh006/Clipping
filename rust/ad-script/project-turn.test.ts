@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { clarificationText, collectProjectRefs, creationApproval, handoffTask, matchesProjectCandidate, narrowProjectAccess, projectAccess, persistedProjectFeedback, projectConflictFeedback, sameProjectCheckpoint, scopedTaskDetails } from "./project-turn";
+import { checkNamedChangeScope, projectStepInstruction, hasProjectCondition, clarificationText, collectProjectRefs, creationApproval, handoffTask, matchesProjectCandidate, narrowProjectAccess, projectAccess, persistedProjectFeedback, projectConflictFeedback, sameProjectCheckpoint, scopedTaskDetails } from "./project-turn";
 import { intentDispatchGate } from "./multi-intent-dispatch";
 import type { IntentRelation } from "./intent-recognition";
 
@@ -54,6 +54,32 @@ test("plan restrictions survive a follow-up and require an explicit grant", () =
 	expect(projectAccess("确认应用这版修改", "preview")).toBe("apply");
 	expect(projectAccess("等我确认后再执行")).toBe("propose");
 });
+test("an affirmative new change instruction releases the old preview, quoted text and questions do not", () => {
+	expect(projectAccess("好，就照这个方案把第二段换成剪鸡的，保存成新版本。", "preview")).toBe("apply");
+	expect(projectAccess("方案看过了。把第二段换成剪鸡的，保存新版本。", "propose")).toBe("apply");
+	for (const text of ["那第二段呢？","「把第二段换成剪鸡的，保存成新版本」这句话是什么意思？","请问把第二段换成剪鸡的会怎样？","他在原稿里写了「确认执行」。"])
+		expect(projectAccess(text, "preview")).toBe("preview");
+	expect(projectAccess("把第二段换成剪鸡的，但不要保存。", "preview")).toBe("preview");
+});
+
+test("independent operations retain their own complete source sentence and conditions", () => {
+	const first = "先把第二段字幕改成「剪食材更省力」。";
+	const second = "另比较 V1 和当前版，如果只有开头换过，就恢复开头。";
+	const query = first + second;
+	expect(projectStepInstruction(query, "把第二段字幕改成「剪食材更省力」")).toBe(first);
+	expect(hasProjectCondition(projectStepInstruction(query, "恢复开头"))).toBe(true);
+	expect(hasProjectCondition(projectStepInstruction("如果 V2 不同。恢复开头。","恢复开头"))).toBe(true);
+	expect(hasProjectCondition(projectStepInstruction("保存。前提是如果只有一处改动。","保存"))).toBe(true);
+	expect(() => projectStepInstruction(query, "不存在的指令")).toThrow();
+	const ordered = "先把第二段字幕改成「开头。不同」；另外检查画面，如果只变更了第2段，再恢复它。";
+	expect(hasProjectCondition(projectStepInstruction(ordered,"把第二段字幕改成「开头。不同」"))).toBe(false);
+	expect(hasProjectCondition(projectStepInstruction(ordered,"恢复它"))).toBe(true);
+	const rows = [{id:"first"}, {id:"second"}];
+	expect(() => checkNamedChangeScope(second,["first","second"],rows)).toThrow();
+	expect(() => checkNamedChangeScope("如果仅第二段变化才改。",["first"],rows)).toThrow();
+	expect(() => checkNamedChangeScope(second,["first"],rows)).not.toThrow();
+});
+
 test("stored references retain source scope, revision and segment but omit large projections", () => {
 	const ref = { taskId:"a", projectId:"p", version:1, sceneId:"s", revision:"r", segmentId:"x" };
 	const run = { taskId:"a",projectId:"p",operationId:"op",copyRevision:1,criteriaRevision:3,segmentId:"x" };

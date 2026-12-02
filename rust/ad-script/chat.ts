@@ -123,6 +123,16 @@ const previewClause =
 const noWriteClause =
 	/^(?:先|暂时|暂且)?(?:不(?:要|用)?|别)(?:实际|直接|立即)?(?:保存|应用|执行|写入|动手|改动)(?:修改|改动)?$/;
 
+/** A new affirmative change request can end a previous preview-only turn. */
+export function requestsProjectChange(message: string) {
+	const text = requestText(message);
+	if (!text || asksForExplanation(message) || /[？?]|(?:是否|如果|假设|怎么|如何|为什么|会怎样|会如何|能不能|不想|不确定|还没决定)/u.test(text)) return false;
+	const clauses = text.split(/[，,。；;！!\n]/u).map(clause => clause.trim()).filter(Boolean);
+	if (clauses.some(clause => negativeChange.test(clause) || noWriteClause.test(clause) || previewClause.test(clause))) return false;
+	return clauses.some(clause => (changeRequest.test(clause) && /^(?:把|将|请|现在|直接|就|给我|帮我)/u.test(clause)) ||
+		/^(?:请|并|再|直接|现在)*(?:执行|应用|保存|写入)(?![过了的方式方法条件结果记录])/u.test(clause));
+}
+
 export function fixedChatPlan(message: string): ChatPlan | undefined {
 	const request = requestText(message);
 	if (asksForExplanation(message)) return;

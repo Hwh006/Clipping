@@ -12,6 +12,7 @@ import {
 } from "./semantic-ledger";
 import { verifiedAssetSelection } from "./project-assets";
 import { canVerifyFootageCondition, replacementRequirement, replaceProjectSegment } from "../../../../../../rust/ad-script/project-picture-edit";
+import { checkNamedChangeScope, hasProjectCondition, projectStepInstruction } from "../../../../../../rust/ad-script/project-turn";
 import { semanticEditRequest } from "../../../../../../rust/ad-script/semantic-edit-request";
 import { executeSemanticRevision } from "./semantic-revision-run";
 
@@ -61,13 +62,14 @@ async function versionFor(ref: ProjectObjectRef) {
 	return stored;
 }
 
-type Condition = { left: ProjectObjectRef; right: ProjectObjectRef; onlyChangedSegmentIds: string[]; receiptId: string };
+type Condition = { left: ProjectObjectRef; right: ProjectObjectRef; onlyChangedSegmentIds: string[]; receiptId: string; instruction?: string };
 async function checkCondition(condition: Condition, target: ProjectObjectRef, source?: ProjectObjectRef) {
 	const [left, right] = await Promise.all([versionFor(condition.left), versionFor(condition.right)]);
 	if (![left, right].some(v => matchesProjectRef(v, target)) || (source && ![left, right].some(v => matchesProjectRef(v, source))))
 		throw new Error("比较回执与本次调整所用的版本不一致。");
 	const actual = compareProjectPictures(left, right);
 	const expected = condition.onlyChangedSegmentIds;
+	if (condition.instruction) checkNamedChangeScope(condition.instruction, expected, right.arrangement.segments);
 	if (!actual.complete || !expected.length || expected.length !== actual.changedSegmentIds.length ||
 		!expected.every(id => actual.changedSegmentIds.includes(id)) || !target.segmentId || !expected.includes(target.segmentId))
 		throw new Error("实际画面差异未满足指定范围，或有未能核实的段落。");
@@ -75,9 +77,10 @@ async function checkCondition(condition: Condition, target: ProjectObjectRef, so
 
 function comparison(input: Input, target: ProjectObjectRef): Condition | undefined {
 	const { conditionRef, onlyChangedSegmentIds } = input.args;
-	const hasCondition = /如果|若是|若仅|若只|(?:^|[，,。\s])若|只有|仅当|除非|假如|要是|的话|\b(?:if|unless)\b/iu.test(input.message);
+	const instruction = projectStepInstruction(input.message, input.args.actionText);
+	const hasCondition = hasProjectCondition(instruction);
 	if (input.args.action === "replace" && typeof conditionRef === "string" && conditionRef === input.args.selectionRef &&
-		onlyChangedSegmentIds === undefined && (!hasCondition || canVerifyFootageCondition(input.message))) {
+		onlyChangedSegmentIds === undefined && (!hasCondition || canVerifyFootageCondition(instruction))) {
 		const receipt = input.receipts.find(r => r.callId === conditionRef && r.name === "project_search_assets" && r.status === "completed");
 		const selected = verifiedAssetSelection(receipt?.value);
 		if (!selected || canonical(selected.ref) !== canonical(target) || !selected.selection.pictures.length)
@@ -86,7 +89,7 @@ function comparison(input: Input, target: ProjectObjectRef): Condition | undefin
 	}
 	if (!conditionRef && onlyChangedSegmentIds === undefined) {
 		if (hasCondition)
-			throw new Error("该回合含执行条件。请取得覆盖该条件的工具回执再提交。");
+			throw new Error("此步骤包含执行条件，请先取得覆盖该条件的工具回执。对于独立事项，用 actionText 提交该事项的完整原句。");
 		return;
 	}
 	const receipt = input.receipts.find(item => item.name === "project_compare" && item.callId === conditionRef);
@@ -96,7 +99,7 @@ function comparison(input: Input, target: ProjectObjectRef): Condition | undefin
 		!Array.isArray(onlyChangedSegmentIds) || !onlyChangedSegmentIds.length || !onlyChangedSegmentIds.every(id => typeof id === "string") ||
 		new Set(onlyChangedSegmentIds).size !== onlyChangedSegmentIds.length)
 		throw new Error("条件所需的比较、前置步骤或段落范围缺失。");
-	return { left, right, onlyChangedSegmentIds, receiptId: receipt.callId };
+	return { left, right, onlyChangedSegmentIds, receiptId: receipt.callId, instruction };
 }
 
 async function prepare(input: Input, baseline: SavedSemanticVersion, ref: ProjectObjectRef, preview: boolean) {

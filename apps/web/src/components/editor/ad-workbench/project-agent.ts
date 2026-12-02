@@ -1,3 +1,4 @@
+import { segmentLocation } from "../../../../../../rust/ad-script/semantic-edit-request";
 import { unresolvedProjectTarget, verifyCandidatePosition } from "../../../../../../rust/ad-script/project-target-guard";
 import { readProjectManuscript } from "./project-manuscript";
 import { asksForExplanation } from "../../../../../../rust/ad-script/chat";
@@ -9,7 +10,7 @@ import type { EditorCore } from "@/core";
 import { timelineRevision } from "@/lib/ad-timeline/receipt";
 import { runPiWorkbench } from "@/lib/ad-runtime/pi-workbench-client";
 import type { PiWorkbenchReply } from "@/lib/ad-runtime/pi-workbench-contract";
-import { clarificationText, collectProjectRefs, matchesProjectCandidate, narrowProjectAccess, projectConflictFeedback, scopedTaskDetails, type DeliveryRef, type ProjectAccess, type ProjectObjectRef } from "../../../../../../rust/ad-script/project-turn";
+import { clarificationText, collectProjectRefs, matchesProjectCandidate, narrowProjectAccess, projectConflictFeedback, projectStepInstruction, scopedTaskDetails, type DeliveryRef, type ProjectAccess, type ProjectObjectRef } from "../../../../../../rust/ad-script/project-turn";
 import type { TaskCheckpoint } from "../../../../../../rust/ad-script/query-rewrite";
 import { executeProjectEdit } from "./project-edits";
 import { compareVerifiedDeliveries, readProjectFacts, savedSegmentTime } from "./project-facts";
@@ -119,12 +120,36 @@ export async function runProjectChat(options: {
 		if (changedCheckpoint && (name === "project_search_assets" || name === "project_edit") && taskId &&
 			typeof changedCheckpoint.value === "object" && changedCheckpoint.value && "taskId" in changedCheckpoint.value && changedCheckpoint.value.taskId === taskId)
 			return {status:"expired",value:changedCheckpoint.value};
-		let candidates = unresolvedProjectTarget(name, args, message, observations, options.references);
+		const scopedAction = name === "project_edit" || name === "project_search_assets";
+		const stepInstruction = scopedAction && !args.continuationId ? projectStepInstruction(message, args.actionText) : message;
+		if (scopedAction) {
+			const failed = observations.flatMap(o => {
+				if (o.name !== "project_compare" || o.status !== "completed" || !o.value || typeof o.value !== "object" || !("changeCondition" in o.value)) return [];
+				const condition = o.value.changeCondition as { matched: boolean; quote: string; detail: string };
+				return !condition.matched && stepInstruction.includes(condition.quote) ? [{condition, callId:o.callId}] : [];
+			}).at(-1);
+			if (failed) return {status:"no-match",value:{code:"condition_false",detail:failed.condition.detail, proofCallId:failed.callId}};
+		}
+		let candidates = unresolvedProjectTarget(name, args, stepInstruction, observations, options.references);
 		const currentScene = editor.scenes.getActiveSceneOrNull();
 		const staleFollowup = candidates && !args.continuationId && pending && offeredVersion && isProjectObjectRef(resumedTarget) &&
 			offered.some(ref => ref.segmentId === resumedTarget.segmentId && ref.taskId === resumedTarget.taskId && ref.projectId === resumedTarget.projectId) &&
 			(currentScene?.id !== offeredVersion.sceneId || timelineRevision(currentScene.tracks) !== offeredVersion.revision);
 		if (staleFollowup) args = {...args, continuationId:pending.id};
+		let verifiedPosition: ProjectObservation | undefined;
+		if (candidates && !args.continuationId && !pending && isProjectObjectRef(resumedTarget) &&
+			resumedTarget.projectId === projectId && (!taskId || resumedTarget.taskId === taskId)) {
+			const {segmentNumber, atSec} = segmentLocation(stepInstruction);
+			if (segmentNumber !== undefined || atSec !== undefined) {
+				const selector = {kind:"segments",selector:"version",version:resumedTarget.version,ordinal:segmentNumber,atSec};
+				const located = await readProjectFacts({name:"project_locate",projectId,taskId:resumedTarget.taskId,args:selector,cards,editor,signal});
+				const refs = collectProjectRefs(located.value,projectId).filter(isProjectObjectRef);
+				if (located.status !== "completed" || refs.length !== 1 || !matchesProjectCandidate(resumedTarget,refs))
+					return {status:"unresolved",value:{code:"position_mismatch",reason:"所给引用与用户指定的位置不符。按此位置读取实际段落再继续。", selector, candidates:refs}};
+				verifiedPosition = {name:"project_locate", callId:runId+"/verify-position", status:located.status, value:located.value};
+				candidates = undefined;
+			}
+		}
 		if (candidates && !args.continuationId) {
 			let sourceRows: unknown;
 			// An exact quote copied from the track can conceal other matches for the user's description.
@@ -253,12 +278,12 @@ export async function runProjectChat(options: {
 		const scoped = { projectId, taskId, signal, name, args };
 		if (name === "manuscript_get") return readProjectManuscript({ projectId, chatId:chat.id, args });
 		if (name === "project_edit") {
-			return executeProjectEdit({ ...scoped, editor, chatId: chat.id, runId, message:source, access, receipts: observations,
+			return executeProjectEdit({ ...scoped, editor, chatId: chat.id, runId, message:source, access, receipts: verifiedPosition ? [...observations,verifiedPosition] : observations,
 				status: options.status, proposalId: options.proposalId });
 		}
 		if (["asset_get", "asset_list", "project_search_assets"].includes(name)) return readProjectAssets({ ...scoped, message:source });
 		if (["project_read", "project_locate", "project_compare"].includes(name))
-			return readProjectFacts({ ...scoped, cards, editor });
+			return readProjectFacts({ ...scoped, cards, editor, instruction: message });
 		return { status: "unresolved", value: { reason: "此工程回合未登记该工具。" } };
 	}
 	await options.persist(memory);

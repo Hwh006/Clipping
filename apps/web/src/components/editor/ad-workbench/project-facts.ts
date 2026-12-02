@@ -6,13 +6,14 @@ import { readSemanticTimeline } from "@/lib/ad-timeline/semantic";
 import { compareDeliveredPictures, compareProjectPictures, executionRows, isProjectObjectRef, matchesProjectRef, matchingSegmentTerms, matchesSegmentClues, projectVersionRef,
 	sameProjectSource, segmentTargetRows, targetExecutionRows, type ProjectObjectRef } from "../../../../../../rust/ad-script/project-facts";
 import { semanticSubtitleText, type SemanticSegment, type TimelineWindow } from "../../../../../../rust/ad-script/semantic-cut";
+import { namedChangeCondition } from "../../../../../../rust/ad-script/project-turn";
 import { readSemanticEdits } from "./semantic-edit-history";
 import { readSemanticRun, readSemanticVersion, readSemanticVersionRun, type SavedSemanticVersion, type SemanticCard, type SemanticRun } from "./semantic-ledger";
 import { storyboardDatabase } from "./task-store";
 import { pictureExecution } from "./project-evidence";
 
 type Options = { name: string; args: Record<string, unknown>; projectId: string; taskId?: string;
-	cards?: readonly SemanticCard[]; editor?: EditorCore; signal?: AbortSignal };
+	cards?: readonly SemanticCard[]; editor?: EditorCore; signal?: AbortSignal; instruction?: string };
 type Page = { offset: number; limit: number };
 const success = (value: unknown): PiWorkbenchReply => ({ status: "completed", value });
 const absent = (detail: string, extra?: object): PiWorkbenchReply => ({ status: "no-match", value: { detail, ...extra } });
@@ -116,12 +117,20 @@ export function savedSegmentTime(version: SavedSemanticVersion, segmentId: strin
 	return times.get(segmentId);
 }
 
-export function compareVerifiedDeliveries(left: SavedSemanticVersion, right: SavedSemanticVersion): PiWorkbenchReply {
+export function compareVerifiedDeliveries(left: SavedSemanticVersion, right: SavedSemanticVersion, instruction?: string): PiWorkbenchReply {
 	try {
 		if (!verifiedSnapshot(left) || !verifiedSnapshot(right)) return expired("保存快照与入轨回执不符，无法核实比较条件。");
 	} catch { return expired("保存快照的实际轨道无法核实，无法确认比较条件。"); }
 	const sameTask = left.arrangement.projectId === right.arrangement.projectId && left.arrangement.taskId === right.arrangement.taskId;
-	return success(sameTask ? compareProjectPictures(left, right) : compareDeliveredPictures(left, right));
+	if (!sameTask) return success(compareDeliveredPictures(left, right));
+	const diff = compareProjectPictures(left, right);
+	const condition = instruction && namedChangeCondition(instruction);
+	const segments = right.arrangement.segments;
+	if (!condition || !diff.complete || !segments[condition.ordinal - 1]) return success(diff);
+	const matched = diff.changedSegmentIds.length === 1 && diff.changedSegmentIds[0] === segments[condition.ordinal - 1].id;
+	const changed = segments.flatMap((s, i) => diff.changedSegmentIds.includes(s.id) ? [i + 1] : []);
+	return success({ ...diff, changeCondition: { quote: condition.quote, matched, expectedOrdinal: condition.ordinal, changed,
+		detail: `比较 V${left.number} 与 V${right.number} 的全部画面，${changed.length ? "第 " + changed.join("、") + " 段发生变化" : "各段画面一致"}。用户限定只变更第 ${condition.ordinal} 段的条件${matched ? "成立" : "未成立，对应调整应跳过"}。` } });
 }
 
 interface RunRef { projectId: string; taskId: string; operationId: string; copyRevision: number; segmentId?: string; criteriaRevision?: number }
@@ -350,7 +359,7 @@ export async function readProjectFacts(opts: Options): Promise<PiWorkbenchReply>
 			return invalid("需要同一任务的两个保存版引用，比较覆盖全部段落。");
 		const [a, b] = await Promise.all([getVersion(left, opts), getVersion(right, opts)]);
 		if (!a || !b) return expired("比较所用版本或修订已失效。");
-		result = compareVerifiedDeliveries(a, b);
+		result = compareVerifiedDeliveries(a, b, opts.instruction);
 	} else return invalid("未登记的工程读取工具。");
 	signal?.throwIfAborted();
 	return result;

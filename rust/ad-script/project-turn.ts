@@ -1,3 +1,5 @@
+import { segmentLocation } from "./semantic-edit-request";
+import { requestText, requestsProjectChange } from "./chat";
 import type { Intent } from "./conversation";
 import type { IntentDispatchTask } from "./multi-intent-dispatch";
 import type { TaskCheckpoint } from "./query-rewrite";
@@ -22,13 +24,65 @@ export function narrowProjectAccess(current: ProjectAccess, args: Record<string,
 }
 
 export function projectAccess(message: string, previous?: ProjectAccess): ProjectAccess {
-	message = wholeTurnInstructions(message);
+	message = wholeTurnInstructions(requestText(message));
 	if (/(?:等|待|要|需要)?我(?:先)?(?:确认|同意|批准)(?:后|完|以后|之后|了)?(?:再|才能)|先(?:给我|让我)?确认(?:方案|后再)/u.test(message)) return "propose";
 	if (/(?:只|仅|先)(?:想|要|需|让我|给我)?(?:看|给|列|做|出|展示|讨论|说明)(?:看|一下|个|一份)?(?:方案|预览|计划)|(?:别|不许|请勿|不要|暂不|不用)(?:直接|实际|真的|立刻|马上)?(?:改|动|写入|执行|应用|保存|开始制作|继续制作)|仅预览/u.test(message)) return "preview";
 	// An earlier restriction applies to follow-ups until the user grants execution.
-	if (previous && previous !== "apply" &&
+	if (previous && previous !== "apply" && !requestsProjectChange(message) &&
 		!/(?:确认|同意|批准|允许|可以|现在|直接|开始|请)(?:执行|应用|按.{0,12}(?:改|做)|替换|修改|保存|继续制作)|^(?:确认|同意|执行|应用)[。！!\s]*$/u.test(message)) return previous;
 	return "apply";
+}
+
+/** Recover the full sentence containing a verbatim step. A model cannot omit a
+ * condition by quoting its consequent, nor detach a sentence from an unfinished guard. */
+export function projectStepInstruction(message: string, quote?: unknown) {
+	if (quote === undefined || quote === message) return message;
+	if (typeof quote !== "string" || !quote.trim()) throw new Error("操作步骤需要本轮用户原话。");
+	const rawQuote = quote.trim();
+	const start = message.indexOf(rawQuote);
+	if (start < 0 || start !== message.lastIndexOf(rawQuote)) throw new Error("请逐字引用本轮中可以唯一定位的操作及条件。");
+	const bounds = message.replace(/「[^」]*」|『[^』]*』|“[^”]*”|‘[^’]*’|"[^"\n]*"/gu, text => "~".repeat(text.length));
+	const separated = bounds.replace(/[，,](?=\s*(?:另外|另行|此外|然后|接着|再))/gu, "；");
+	const matches = [...separated.matchAll(/[^。；;！？!?\n]+[。；;！？!?\n]*/gu)];
+	const end = start + rawQuote.length;
+	const first = matches.findIndex(r => r.index! + r[0].length > start);
+	const last = matches.findLastIndex(r => r.index! < end);
+	if (first < 0 || last < first) return message;
+	const selected = matches.slice(first, last + 1);
+	const before = matches.slice(0, first);
+	const after = matches.slice(last + 1);
+	// A condition in another sentence can govern this one. Split only across an explicit independent instruction.
+	const independent = /^\s*(?:另(?:外|行)?|独立|同时另|此外|除此之外|还要单独)/u;
+	if (before.some(r => hasProjectCondition(r[0])) && !independent.test(selected[0][0])) return message;
+	const nextGuard = after.findIndex(r => hasProjectCondition(r[0]));
+	if (nextGuard !== -1 && !after.slice(0,nextGuard+1).some(r => independent.test(r[0]))) return message;
+	return message.slice(selected[0].index!, selected.at(-1)!.index! + selected.at(-1)![0].length).trim();
+}
+
+export function hasProjectCondition(text: string) {
+	return /如果|若是|若仅|若只|(?:^|[，,。\s])若|只有|仅当|除非|假如|要是|的话|\b(?:if|unless)\b/iu.test(text);
+}
+
+/** When an exclusive version condition names one segment by position, verify that
+ * position from the cut itself. A list copied from the comparison is not user scope. */
+export function namedChangeCondition(instruction: string) {
+	// The conditional comparator already means “only these segments changed”.
+	// Parse the exclusive scope before the action using the ordinary position resolver.
+	const matches = [...instruction.matchAll(/(?:只有|仅当|只|仅|唯[一独])([^，,。；;\n]*?)(?=就|才|则|时[，,]|[，,。；;\n]|$)/gu)];
+	const conditions = matches.flatMap(clause => {
+		const description = clause[1];
+		if (/^(?:把|将|做|看|想|读)/u.test(description) || /[与和、或至到]/u.test(description) ||
+			!/(?:变|改|动|换|不同|差异)/u.test(description)) return [];
+		const ordinal = segmentLocation(description).segmentNumber;
+		return ordinal === undefined ? [] : [{ordinal, quote:clause[0]}];
+	});
+	return conditions.length === 1 ? conditions[0] : undefined;
+}
+
+export function checkNamedChangeScope(instruction: string, expected: readonly string[], segments: readonly {id: string}[]) {
+	const condition = namedChangeCondition(instruction);
+	if (condition && (expected.length !== 1 || segments[condition.ordinal - 1]?.id !== expected[0]))
+		throw new Error("提交的差异范围与原话中限定的段落不一致。请按用户条件核对。");
 }
 
 export interface DeliveryRef {
@@ -121,7 +175,7 @@ export function projectConflictFeedback(receipts: readonly {name:string; status:
 			const ref = value.targetRef, segment = value.segmentId ?? ref.segmentId;
 			revisionConflicts.add(scope);
 			unresolved.set(JSON.stringify([ref.taskId,segment]), `${segment ?? "目标"} 的基线修订为 ${value.expectedRevision}，当前修订为 ${value.actualRevision}。已保留手动修改。可以按当前工作轨重新确认该段的调整范围。`);
-		} else if (receipt.status !== "completed" && receipt.args?.mode !== "preview" && receipt.args?.mode !== "propose" && !revisionConflicts.has(scope)) {
+		} else if (receipt.status !== "completed" && value.code !== "condition_false" && receipt.args?.mode !== "preview" && receipt.args?.mode !== "propose" && !revisionConflicts.has(scope)) {
 			const reason = [value.detail,value.reason,value.result].find((v):v is string=>typeof v === "string" && !!v.trim());
 			unresolved.set(scope, `这项编辑尚无已保存的版本回执。${reason ?? `工作台状态为 ${receipt.status}。`}`);
 		}

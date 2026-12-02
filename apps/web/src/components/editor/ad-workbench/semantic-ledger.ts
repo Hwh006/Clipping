@@ -37,7 +37,7 @@ export interface SemanticRevisionCheckpoint {
 	segmentPictureIds?: string[];
 	sourceSegmentId?: string;
 	projectCondition?: { left: import("../../../../../../rust/ad-script/project-facts").ProjectObjectRef;
-		right: import("../../../../../../rust/ad-script/project-facts").ProjectObjectRef; onlyChangedSegmentIds: string[]; receiptId: string };
+		right: import("../../../../../../rust/ad-script/project-facts").ProjectObjectRef; onlyChangedSegmentIds: string[]; receiptId: string; instruction?: string };
 	projectStep?: { messageId: string; stepId: string; signature: string };
 	sourceElementId?: string;
 	range?: CopyRange;
