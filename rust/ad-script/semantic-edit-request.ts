@@ -143,8 +143,10 @@ export function semanticEditRequest(
 		};
 	}
 	if (/[？?]/u.test(text.replace(quote, "…"))) return;
-	const undo = /^(?:撤销|撤回|撤消|回退)(?:这(?:个|条)视频的)?(?:第\s*([1-9]\d*|[一二三四五六七八九十])\s*次|(上一次|上次|刚才|最近一次|最后一次))(?:的)?(?:调整|修改|换片|改字幕|操作)?$/u.exec(text);
-	if (undo) return { kind: "undo", ordinal: undo[2] ? "last" : number(undo[1]), preview };
+	const undo = /^(?:撤销|撤回|撤消|回退)(?:这(?:个|条)视频的)?(?:第\s*([1-9]\d*|[一二三四五六七八九十])\s*次|(上一次|上次|刚才|最近一次|最后一次))(?:的)?(调整|修改|换片|补片|改字幕|改稿|操作)?$/u.exec(text);
+	if (undo) return { kind: "undo", ordinal: undo[2] ? "last" : number(undo[1]), preview,
+		...(["换片", "补片"].includes(undo[3]) ? { filter: "picture" as const } :
+			undo[3] === "改字幕" ? { filter: "subtitle" as const } : undo[3] === "改稿" ? { filter: "copy" as const } : {}) };
 	if (
 		sourceVersion &&
 		/^(?:回到|恢复到?|还原到?|退回到?|回退到?|用).{0,12}[VvＶｖ]\s*\d+(?:\s*重新生成|的版本|版)?$/u.test(

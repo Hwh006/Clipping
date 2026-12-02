@@ -1,10 +1,10 @@
 import type { EditorCore } from "@/core";
 import type { PiWorkbenchReply } from "@/lib/ad-runtime/pi-workbench-contract";
 import { timelineRevision } from "@/lib/ad-timeline/receipt";
-import { compareProjectPictures, isProjectObjectRef, matchesProjectRef, type ProjectObjectRef } from "../../../../../../rust/ad-script/project-facts";
+import { compareProjectPictures, isProjectObjectRef, matchesProjectRef, projectVersionRef, type ProjectObjectRef } from "../../../../../../rust/ad-script/project-facts";
 import { canonical } from "../../../../../../rust/ad-script/tool-registry";
 import { semanticSubtitleText } from "../../../../../../rust/ad-script/semantic-cut";
-import { readSemanticEdits, readSemanticEditChanges } from "./semantic-edit-history";
+import { readSemanticEdits, readSemanticEditChanges, selectSemanticEdit } from "./semantic-edit-history";
 import { delivered } from "./semantic-io";
 import {
 	readLatestSemanticVersion, readSemanticPublication, readSemanticRun, readSemanticVersion,
@@ -12,6 +12,7 @@ import {
 } from "./semantic-ledger";
 import { verifiedAssetSelection } from "./project-assets";
 import { canVerifyFootageCondition, replacementRequirement, replaceProjectSegment } from "../../../../../../rust/ad-script/project-picture-edit";
+import { semanticEditRequest } from "../../../../../../rust/ad-script/semantic-edit-request";
 import { executeSemanticRevision } from "./semantic-revision-run";
 
 type Receipt = { name: string; callId: string; status?: string; value: unknown };
@@ -103,9 +104,18 @@ async function prepare(input: Input, baseline: SavedSemanticVersion, ref: Projec
 	const segment = baseline.arrangement.segments.find(item => item.id === ref.segmentId);
 	const edit = { baselineRevision: ref.revision, baselineVersion: ref.version, baselineSceneId: ref.sceneId };
 	if (args.action === "undo") {
-		const read = input.receipts.some(r => r.name === "project_read" && row(r.value).field === "history" && receiptRows(r.value).some(item => item.operationId === args.operationId));
-		const record = read && (await readSemanticEdits(ref)).find(item => item.operationId === args.operationId && !item.undoneBy);
-		if (!record) throw new Error("请先读取当前任务中可撤销的实际操作。");
+		const records = await readSemanticEdits(ref);
+		const record = records.find(item => item.operationId === args.operationId);
+		if (!record) throw new Error("请用当前保存版引用读取 project_read(field=history)，并以实际 operationId 撤销。");
+		if (record.undoneBy) throw new Error(`这次修改已由操作 ${record.undoneBy} 撤销。`);
+		const requested = semanticEditRequest(input.message);
+		if (requested?.kind === "undo") {
+			const selected = selectSemanticEdit(records, requested.ordinal, requested.filter);
+			if (record.operationId !== selected?.operationId) throw new Error("所选操作与用户指定的编辑顺序或类型不符，请核对当前操作历史。");
+		} else if (!input.receipts.some(r => r.name === "project_read" && row(r.value).field === "history" &&
+			receiptRows(r.value).some(item => item.operationId === args.operationId))) {
+			throw new Error("请用当前保存版引用读取 project_read(field=history)，核实用户所指操作。");
+		}
 		return { ...edit, request: { kind: "undo", operationId: record.operationId, ordinal: record.ordinal, preview } } satisfies SemanticRevisionCheckpoint;
 	}
 	if (!segment) throw new Error("该动作需要已定位的文案段引用。");
@@ -146,6 +156,8 @@ async function prepare(input: Input, baseline: SavedSemanticVersion, ref: Projec
 
 async function editProject(input: Input): Promise<PiWorkbenchReply> {
 	const { args, projectId, chatId, runId, message, signal, editor } = input;
+	if (args.action !== "undo" && semanticEditRequest(message)?.kind === "undo")
+		throw new Error("用户要撤销一次已保存的修改。请读取该任务的操作历史并使用 action=undo，保留原操作与撤销版本的关联。");
 	if (args.sourceRef !== undefined && args.action !== "reference")
 		throw new Error("sourceRef 用于从已保存的历史版恢复画面，请使用 action=reference。copy 只修改采用稿文字；replace 从素材库重新查证。");
 	if (args.selectionRef !== undefined && args.action !== "replace")
@@ -181,12 +193,14 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 	if (confirming && (!proposal?.arrangement || proposal.chatId !== chatId || proposal.taskId !== taskId ||
 		!proposal.edit?.projectStep || !proposal.edit.request.preview || proposal.edit.reviewOnly))
 		throw new Error("找不到当前会话中可执行的待确认提案。");
+	const implicitUndoVersion = args.action === "undo" && args.targetRef === undefined
+		? await readLatestSemanticVersion({projectId, taskId}) : undefined;
 	const target = confirming && proposal?.edit ? {
 		projectId, taskId, sceneId: proposal.edit.baselineSceneId, revision: proposal.edit.baselineRevision, version: proposal.edit.baselineVersion,
 		...(proposal.edit.target && {segmentId:proposal.edit.target.segmentId}),
-	} : args.targetRef;
+	} : implicitUndoVersion ? projectVersionRef(implicitUndoVersion) : args.targetRef;
 	if (!isProjectObjectRef(target) || target.projectId !== projectId || target.taskId !== taskId ||
-		(!confirming && !prior && !hasReadRef(input.receipts, target))) throw new Error("targetRef 需要工具实际返回的引用。请读取 project_compare 差异项的段引用，或用 project_locate 在指定版本查找对应段。");
+		(!confirming && !prior && !implicitUndoVersion && !hasReadRef(input.receipts, target))) throw new Error("targetRef 需要工具实际返回的引用。请读取 project_compare 差异项的段引用，或用 project_locate 在指定版本查找对应段。");
 	const baseline = await versionFor(target);
 	const source = isProjectObjectRef(args.sourceRef) ? args.sourceRef : undefined;
 	const verifyLiveRevision = async () => {

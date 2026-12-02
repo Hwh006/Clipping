@@ -120,6 +120,7 @@ const versions = (taskId) =>
 					operationId: version.operationId,
 					revision: version.revision,
 					edit: version.edit?.request?.kind,
+					undoes: version.edit?.request?.operationId,
 					copy: version.arrangement.copy.text,
 					segments: version.arrangement.segments.map((row, index) => ({
 						id: row.id,
@@ -422,6 +423,8 @@ try {
 				await send("撤回刚才的换片");
 				const undone = await current();
 				assert.equal(undone.number, 3);
+				assert.equal(undone.edit, "undo", "撤销须保留修订历史");
+				assert.equal(undone.undoes, changed.operationId);
 				assert.deepEqual(undone.segments, before.segments);
 			}
 		} else if (oc === "OC-08") {
