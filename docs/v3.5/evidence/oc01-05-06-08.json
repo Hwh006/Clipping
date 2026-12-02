@@ -3069,5 +3069,250 @@
         }
       ]
     }
+  },
+  {
+    "case": "OC-05B",
+    "variant": "OC-05B-unprogrammed-verified",
+    "result": "pass",
+    "observedAt": "2026-12-02T06:26:05.614000+00:00",
+    "candidate": "5b888f03",
+    "turns": [
+      {
+        "message": "请对下 V1 和我眼前这版的镜头。整条片只动过第一个段落的话，就照老版还原这一段，别改其他地方。",
+        "reply": "剪辑 Agent\n\n 已完成全片画面对比，但不执行还原：V1 与当前保存版 V2 不只第一个段落有变化，第 3 段也变了。\n\n差异为：\n- 第 1 段：素材及源区间发生变化\n- 第 3 段：素材及源区间发生变化\n- 第 2、4 段：画面未变\n\n因此不满足“整条片只动过第一个段落”的前置条件，我没有改动任何地方。对比依据为全范围 4 段画面差异回执 `e8192f51-1e44-4818-9e71-268a155828bc`。\n\n运行记录",
+        "runId": "7305ca01-a533-420a-a498-8fd3207a7ddf",
+        "projectId": "1b8ffeb3-e72f-429f-9b67-741f9e6af9c7",
+        "taskId": "golden-64095657-957c-4a3b-ad65-522aee8f7245",
+        "chatId": "8d497513-6e72-4feb-840e-d9a9f93c8e1a",
+        "elapsedMs": 58310,
+        "tools": [
+          {
+            "name": "context_get",
+            "callId": "262ccbaa-bd40-4e49-b4d3-9c2287aab29d",
+            "status": "completed",
+            "bytes": 939,
+            "ms": 14
+          },
+          {
+            "name": "project_locate",
+            "callId": "1da427f6-52fa-4484-82ed-89ecc2b1fe8a",
+            "status": "completed",
+            "bytes": 455,
+            "ms": 14
+          },
+          {
+            "name": "project_locate",
+            "callId": "07ded212-a806-44bc-904e-fcd58d348b36",
+            "status": "completed",
+            "bytes": 2974,
+            "ms": 2
+          },
+          {
+            "name": "project_compare",
+            "callId": "e8192f51-1e44-4818-9e71-268a155828bc",
+            "status": "completed",
+            "bytes": 2523,
+            "ms": 17
+          }
+        ],
+        "usage": null
+      }
+    ],
+    "modelLogs": [
+      {
+        "model": "gpt-5.6-sol",
+        "provider": "codex"
+      }
+    ],
+    "snapshot": {
+      "number": 2,
+      "revision": "8688e723",
+      "sceneId": "714d860c-7914-4180-83c6-116552fb3c18",
+      "segments": [
+        {
+          "id": "seg-1",
+          "text": "它在开合结构上做了弹簧助力的",
+          "subtitleCount": 1,
+          "pictures": [
+            {
+              "asset": "IMG_5079..MP4",
+              "publication": "4c42a5a5-57ea-4128-ae29-84e99005aaa6",
+              "source": [
+                0,
+                2.3333333333333335
+              ],
+              "timeline": [
+                1,
+                3.3333333333333335
+              ]
+            }
+          ]
+        },
+        {
+          "id": "seg-2",
+          "text": "这样剪食材的时候就轻松多了不用反复使劲捏",
+          "subtitleCount": 3,
+          "pictures": [
+            {
+              "asset": "IMG_3417.MP4",
+              "publication": "f3ee225b-f742-4451-a0cd-3f10dbc96280",
+              "source": [
+                8.005,
+                10.506666666666666
+              ],
+              "timeline": [
+                3.3333333333333335,
+                5.835
+              ]
+            },
+            {
+              "asset": "IMG_3417.MP4",
+              "publication": "f3ee225b-f742-4451-a0cd-3f10dbc96280",
+              "source": [
+                10.506666666666666,
+                11.508333333333333
+              ],
+              "timeline": [
+                5.835,
+                6.836666666666667
+              ]
+            }
+          ]
+        },
+        {
+          "id": "seg-3",
+          "text": "处理鸡肉、鱼蟹这些食材也更顺手",
+          "subtitleCount": 1,
+          "pictures": [
+            {
+              "asset": "IMG_4765.MP4",
+              "publication": "bba41662-ef5b-4210-aed1-7aebff4b09d8",
+              "source": [
+                3.5016666666666665,
+                6.501666666666667
+              ],
+              "timeline": [
+                6.836666666666667,
+                9.836666666666666
+              ]
+            }
+          ]
+        },
+        {
+          "id": "seg-4",
+          "text": "最聪明的是它还做了自磨刃设计",
+          "subtitleCount": 1,
+          "pictures": [
+            {
+              "asset": "IMG_5753.MP4",
+              "publication": "ac2210ac-ed58-4b98-96af-fcca85416f91",
+              "source": [
+                6.0216666666666665,
+                9.021666666666667
+              ],
+              "timeline": [
+                9.836666666666666,
+                12.836666666666666
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "readback": {
+      "number": 2,
+      "revision": "8688e723",
+      "sceneId": "714d860c-7914-4180-83c6-116552fb3c18",
+      "segments": [
+        {
+          "id": "seg-1",
+          "text": "它在开合结构上做了弹簧助力的",
+          "subtitleCount": 1,
+          "pictures": [
+            {
+              "asset": "IMG_5079..MP4",
+              "publication": "4c42a5a5-57ea-4128-ae29-84e99005aaa6",
+              "source": [
+                0,
+                2.3333333333333335
+              ],
+              "timeline": [
+                1,
+                3.3333333333333335
+              ]
+            }
+          ]
+        },
+        {
+          "id": "seg-2",
+          "text": "这样剪食材的时候就轻松多了不用反复使劲捏",
+          "subtitleCount": 3,
+          "pictures": [
+            {
+              "asset": "IMG_3417.MP4",
+              "publication": "f3ee225b-f742-4451-a0cd-3f10dbc96280",
+              "source": [
+                8.005,
+                10.506666666666666
+              ],
+              "timeline": [
+                3.3333333333333335,
+                5.835
+              ]
+            },
+            {
+              "asset": "IMG_3417.MP4",
+              "publication": "f3ee225b-f742-4451-a0cd-3f10dbc96280",
+              "source": [
+                10.506666666666666,
+                11.508333333333333
+              ],
+              "timeline": [
+                5.835,
+                6.836666666666667
+              ]
+            }
+          ]
+        },
+        {
+          "id": "seg-3",
+          "text": "处理鸡肉、鱼蟹这些食材也更顺手",
+          "subtitleCount": 1,
+          "pictures": [
+            {
+              "asset": "IMG_4765.MP4",
+              "publication": "bba41662-ef5b-4210-aed1-7aebff4b09d8",
+              "source": [
+                3.5016666666666665,
+                6.501666666666667
+              ],
+              "timeline": [
+                6.836666666666667,
+                9.836666666666666
+              ]
+            }
+          ]
+        },
+        {
+          "id": "seg-4",
+          "text": "最聪明的是它还做了自磨刃设计",
+          "subtitleCount": 1,
+          "pictures": [
+            {
+              "asset": "IMG_5753.MP4",
+              "publication": "ac2210ac-ed58-4b98-96af-fcca85416f91",
+              "source": [
+                6.0216666666666665,
+                9.021666666666667
+              ],
+              "timeline": [
+                9.836666666666666,
+                12.836666666666666
+              ]
+            }
+          ]
+        }
+      ]
+    }
   }
 ]
