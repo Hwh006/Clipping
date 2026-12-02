@@ -89,8 +89,8 @@ page.on("request", (req) => {
 	}
 });
 await page.routeWebSocket(/\/_next\/[^?]*hmr/, () => {});
-const versions = () =>
-	page.evaluate(async (projectId) => {
+const versions = (taskId) =>
+	page.evaluate(async ({ projectId, taskId }) => {
 		const open = indexedDB.open("opencut-ad-storyboards");
 		const db = await new Promise((resolve, reject) => {
 			open.onsuccess = () => resolve(open.result);
@@ -109,7 +109,8 @@ const versions = () =>
 				.filter(
 					(row) =>
 						row.format === "semantic-cut-v1" &&
-						row.arrangement?.projectId === projectId,
+						row.arrangement?.projectId === projectId &&
+						(!taskId || row.arrangement.taskId === taskId),
 				)
 				.sort((a, b) => a.number - b.number)
 				.map((version) => ({
@@ -136,7 +137,7 @@ const versions = () =>
 		} finally {
 			db.close();
 		}
-	}, projectId);
+	}, { projectId, taskId });
 async function liveScene() {
 	return page.evaluate(async (id) => {
 		const r = indexedDB.open("video-editor-projects");
@@ -259,7 +260,7 @@ try {
 		console.log("seed", JSON.stringify(seed));
 	}
 	const current = async () =>
-		(await versions()).filter((v) => !seed || v.taskId === seed.taskId).at(-1);
+		(await versions(seed?.taskId)).at(-1);
 	const before = await current();
 	if (fault === "unavailable-source") {
 		await page.route("**/command/inspect_semantic_picture?*", async (route) => {
@@ -361,8 +362,8 @@ try {
 					: /时长|时间窗|覆盖|不足|不够/,
 			);
 		} else if (oc.startsWith("OC-05")) {
-			const v1 = (await versions()).find(
-				(v) => v.taskId === seed.taskId && v.number === 1,
+			const v1 = (await versions(seed.taskId)).find(
+				(v) => v.number === 1,
 			);
 			const reply = await send(
 				process.env.OPENCUT_V35_SYNONYM ||
