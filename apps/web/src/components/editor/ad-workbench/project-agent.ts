@@ -6,7 +6,7 @@ import { projectChats } from "./chat-store";
 import { conversationCheckpoints } from "./conversation-checkpoints";
 import { verifiedDelivery } from "./project-delivery";
 import { isProjectObjectRef, matchesProjectRef, projectVersionRef, rebindSegmentCandidates } from "../../../../../../rust/ad-script/project-facts";
-import { type projectConversationScope, resolveReadProject } from "../../../../../../rust/ad-script/project-references";
+import { type projectConversationScope, projectReadScopeFailure, resolveReadProject } from "../../../../../../rust/ad-script/project-references";
 import type { EditorCore } from "@/core";
 import { timelineRevision } from "@/lib/ad-timeline/receipt";
 import { runPiWorkbench } from "@/lib/ad-runtime/pi-workbench-client";
@@ -303,7 +303,8 @@ export async function runProjectChat(options: {
 			const reference = name === "project_read" ? args.ref : name === "project_compare" ? args.left : args;
 			const requested = reference && typeof reference === "object" && "projectId" in reference ? reference.projectId : undefined;
 			const owner = resolveReadProject(projectId, readableProjectIds, requested);
-			if (!owner) return { status:"waiting", value:{reason:"请指定本轮已明确的工程 ID。同名项目需要用户用 @ 选择。", readableProjects, ambiguousProjects: options.binding?.ambiguous} };
+			if (!owner) return projectReadScopeFailure({selected:projectId, readableProjects, ambiguousProjects:options.binding?.ambiguous ?? [],
+				projects:options.projects, requested, message, name, unknown:options.binding?.unknown});
 			if (name === "manuscript_get") return readProjectManuscript({projectId:owner, chatId:chat.id, args});
 			if (name === "project_compare" && !projectId) {
 				const {left, right} = args;

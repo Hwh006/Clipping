@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { projectConversationScope, resolveReadProject, insertProjectMention, updateProjectMentionDraft, verifiedProjectReferences } from "./project-references";
+import { projectConversationScope, projectReadScopeFailure, resolveReadProject, insertProjectMention, updateProjectMentionDraft, verifiedProjectReferences } from "./project-references";
 
 test("selected adjacent project mentions preserve their catalog IDs and typed labels do not become references", () => {
 	const a = { id: "id-a", name: "项目A" };
@@ -58,4 +58,19 @@ test("duplicate project names require a selection and never grant their candidat
 	const draft = insertProjectMention({text:"看",projectReferences:[]},namesakes[1],1,1);
 	const resolved = projectConversationScope(draft.text + "的稿","1",namesakes,draft.projectReferences);
 	expect(resolved).toEqual({projectId:"2",explicit:["2"],ambiguous:[]});
+});
+
+test("read scope receipts distinguish bad tool arguments, unbound projects and real ambiguous names", () => {
+	const a = {id:"project-a",name:"春款"}, b = {id:"project-b",name:"秋款"};
+	const call = {selected:a.id,readableProjects:[a],ambiguousProjects:[],projects:[a,b],requested:"production-1",name:"project_locate",
+		message:"当前工作轨第 3 秒还显示什么字幕？"};
+	expect(projectReadScopeFailure(call)).toMatchObject({status:"retryable",value:{code:"project_id_mismatch",selectedProjectId:a.id}});
+	expect(projectReadScopeFailure({...call,message:"把第一段字幕改成「弹簧辅助开合」并保存。"}).status).toBe("retryable");
+	expect(projectReadScopeFailure({...call,name:"project_read"}).value.reason).toContain("完整版本或段落引用");
+	for (const extra of [{requested:b.id},{message:"在项目 production-1 查看字幕"},{message:"查找在银河项目里的字幕"},
+		{message:"请查看项目「银河」"},{message:"看项目银河的版本"}])
+		expect(projectReadScopeFailure({...call,...extra})).toMatchObject({status:"waiting",value:{code:"project_out_of_scope"}});
+	expect(projectReadScopeFailure({...call,selected:"",readableProjects:[],unknown:true}).value.code).toBe("project_not_bound");
+	expect(projectReadScopeFailure({...call,selected:"",readableProjects:[],ambiguousProjects:[a,b]}).value.code).toBe("ambiguous_project");
+	expect(projectReadScopeFailure({...call,selected:"",readableProjects:[a,b],requested:undefined}).value.reason).toContain("分别读取");
 });

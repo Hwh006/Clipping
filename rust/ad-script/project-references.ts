@@ -100,6 +100,38 @@ export function resolveReadProject(selected: string, readable: readonly string[]
 	return typeof requested === "string" && readable.includes(requested) ? requested : undefined;
 }
 
+/** Report the rejected call without rebinding it. A saved reference can only
+ * be recovered by locating it again, never by rewriting its embedded IDs. */
+export function projectReadScopeFailure({selected, readableProjects, ambiguousProjects, projects, requested, message, name, unknown}: {
+	selected: string; readableProjects: readonly ProjectChoice[]; ambiguousProjects: readonly ProjectChoice[];
+	projects: readonly ProjectChoice[]; requested: unknown; message: string; name: string; unknown?: boolean;
+}) {
+	const facts = {receivedProjectId:typeof requested === "string" ? requested : null, readableProjects};
+	if (ambiguousProjects.length)
+		return {status:"waiting" as const, value:{...facts, code:"ambiguous_project", ambiguousProjects,
+			reason:"有多个工程符合用户指定的名称。请用户用 @ 选择具体项目。"}};
+	if (!readableProjects.length || unknown)
+		return {status:"waiting" as const, value:{...facts, code:"project_not_bound", reason:"尚未绑定用户要读的工程，请用户选定可访问的项目。"}};
+
+	const instruction = productionRequest(message).instruction;
+	// A corrective retry is appropriate only when all references to projects
+	// in the instruction can be accounted for by the host's existing bindings.
+	const authorized = new Set(readableProjects.flatMap(p => [p.id, p.name]).filter(Boolean));
+	let unverified = instruction.replace(quotedText, q => authorized.has(q.slice(1, -1)) ? "\uFFFC" : "…");
+	const otherRequested = typeof requested === "string" && !!requested.trim() && requested !== selected && unverified.includes(requested) &&
+		!["current", "selected", "当前", "当前项目"].includes(requested);
+	const knownOther = projects.some(p => !authorized.has(p.id) && (p.id === requested || !!p.name && unverified.includes(p.name)));
+	for (const label of [...authorized].sort((a,b) => b.length - a.length)) unverified = unverified.replaceAll(label, "\uFFFC");
+	unverified = unverified.replace(/(?:项目|工程)\s*\uFFFC|\uFFFC\s*(?:项目|工程)|(?:当前(?:打开的?)?|本|这个|选中的?)(?:工程|项目)/gu, "");
+	if (knownOther || otherRequested || /项目|工程/u.test(unverified))
+		return {status:"waiting" as const, value:{...facts, code:"project_out_of_scope", reason:"本轮尚未核实所要求的工程范围。请用户选定所指工程后再读。"}};
+	const refRead = name === "project_read" || name === "project_compare";
+	return {status:"retryable" as const, value:{...facts, code:"project_id_mismatch", selectedProjectId:selected || null,
+		reason:refRead ? "所给引用与工程范围不符。请在已绑定项目重新定位，沿用回执的完整版本或段落引用。" :
+			selected ? "projectId 与已绑定项目不符。读取本轮对象时可省略 projectId，或传 selectedProjectId。任务 ID、场景 ID 和制作记录 ID 各有独立字段。" :
+				"本轮已明确多个项目。请按这一步的对象从 readableProjects 取相应项目的 id 分别读取。"}};
+}
+
 function replaceDraft(draft: ProjectMentionDraft, start: number, end: number, replacement: string): ProjectMentionDraft {
 	const shift = replacement.length - (end - start);
 	return {
