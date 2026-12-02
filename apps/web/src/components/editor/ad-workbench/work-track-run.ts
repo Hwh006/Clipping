@@ -33,7 +33,7 @@ type Prepared = NonNullable<SemanticRun["prepared"]>;
 type TrackReply = { text: string; semanticWaiting?: boolean; semanticCard?: SemanticCard;
 	semanticGap?: NonNullable<ProductionTrack["gap"]>; semanticApproval?: boolean; semanticDurationChoice?: boolean };
 
-export async function executeWorkTrack({ run, editor, signal: parentSignal, status, attempt, gapDecision, continuation, undoSkip, adoptDraft }: RunOptions): Promise<TrackReply> {
+export async function executeWorkTrack({ run, editor, signal: parentSignal, status, attempt, gapDecision, continuation, undoSkip, adoptDraft, resuming: resumedAttempt }: RunOptions): Promise<TrackReply> {
 	if (!attempt || !run.productionId) throw new Error("制作缺少可核实的任务和执行身份。");
 	const signal = AbortSignal.any([parentSignal, AbortSignal.timeout(piProductionTimeoutMs)]);
 	const logScope = { projectId: run.projectId, runId: run.operationId, taskId: run.taskId };
@@ -50,7 +50,8 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 	const binding = { editor, projectId, sceneId };
 	const verify = () => assertPiAttemptActive({ attempt, signal, currentProjectId: () => editor.project.getActiveOrNull()?.metadata.id });
 	const persist = () => saveSemanticRun(run, attempt);
-	const resuming = Boolean(run.track);
+	// Refresh can claim the original operation again before its first track checkpoint.
+	const resuming = Boolean(resumedAttempt || run.track);
 	const track = run.track ??= { writes: [], skips: [] };
 	let rechecking: ProductionTrack["gap"];
 	const correction = activeWorkChange(track);
