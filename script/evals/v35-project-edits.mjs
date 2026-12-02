@@ -69,6 +69,7 @@ page.on("request", (req) => {
 		const info = {
 			status: data.status,
 			field: data.value?.field,
+			changedSegmentIds: data.value?.changedSegmentIds,
 			kind: data.value?.kind,
 			reason: data.value?.detail ?? data.value?.reason,
 			operation: data.value?.operationId,
@@ -353,7 +354,28 @@ try {
 			}
 			assert.equal(cursor, tick(beforePictures.at(-1).timeline.endSec), "段落结尾应与原保存版一致");
 		};
-		if (["one-segment", "short-footage"].includes(fault)) {
+		if (oc === "OC-01" && fault === "after-preview") {
+			await send("先只看方案。第二段要换成剪鸡的，你会怎么安排？");
+			assert.deepEqual(await current(), before);
+			const reply = await send("好，就照这个方案把第二段换成剪鸡的，保存成新版本。");
+			const actual = await current();
+			assert.equal(actual.number, before.number + 1, reply);
+			unchanged(before, actual);
+			assert.notDeepEqual(actual.segments[1].pictures, before.segments[1].pictures);
+		} else if (oc === "OC-05B" && fault === "independent-subtitle") {
+			const caption = "剪食材更省力";
+			const reply = await send("先把第二段字幕改成「" + caption + "」。另比较 V1 和当前版，如果只有开头换过，就恢复开头。");
+			const actual = await current();
+			assert.equal(actual.number, before.number + 1, reply);
+			assert.equal(actual.edit, "subtitle");
+			assert.ok(actual.segments[1].subtitles.some(s => s.text === caption));
+			assert.deepEqual(actual.segments.filter((_,i) => i !== 1), before.segments.filter((_,i) => i !== 1));
+			assert.deepEqual(actual.segments[1].pictures, before.segments[1].pictures);
+			assert.deepEqual(actual.copy, before.copy);
+			assert.ok(calls.some(c => c.status === "completed" && c.changedSegmentIds?.length === 2));
+			assert.match(reply, /(?:条件|前提).{0,3}(?:不|未)|(?:不|未).{0,3}(?:成立|满足|执行|恢复)|(?:不止|并非只)/u);
+			assert.doesNotMatch(reply, /请指出要处理哪一段/u);
+		} else if (["one-segment", "short-footage"].includes(fault)) {
 			const reply = await send("将第二段换成剪鸡的");
 			assert.deepEqual(await current(), before);
 			assert.match(

@@ -5421,5 +5421,200 @@
         }
       }
     ]
+  },
+  {
+    "case": "OC-01",
+    "variant": "after-preview",
+    "result": "pass",
+    "entry": "OpenCut ordinary chat composer, isolated browser and saved project readback",
+    "turns": [
+      {
+        "message": "先只看方案。第二段要换成剪鸡的，你会怎么安排？",
+        "reply": "方案已找到，暂不执行修改：\n\n第二段 3.333–6.837 秒整体替换为原片 `IMG_5647.MP4` 的 8.005–11.508 秒。画面从剪刀咬入整鸡背部开始，连续呈现剪切推进、切口延长，最后鸡背明显打开，能直接对应“剪食材更轻松、不用反复使劲捏”。\n\n替换时保留原文案、字幕、段长及其他元素不变。实帧核验点为 8.005、9.507、10.507、11.542 秒，动作和主体连续，没有换位或中断。当前仅展示方案，尚未改动工作轨。",
+        "runId": "370ed260-0efd-466d-b929-eb7cad9c8f78",
+        "chatId": "4e1c1ad2-82f3-4929-985e-a44e3074f585",
+        "taskId": "golden-9baa0f7e-73b4-4101-b123-9042a43e8042",
+        "projectId": "335bcc91-104b-4c97-a577-51b7073b9aa8",
+        "elapsedMs": 192456,
+        "access": "preview",
+        "tools": [
+          {
+            "name": "project_constrain",
+            "callId": "b5ee125e-f4c5-402d-bfdd-a4e0d9614a4f",
+            "status": "completed",
+            "bytes": 100,
+            "ms": 2
+          },
+          {
+            "name": "project_locate",
+            "callId": "8fb7ae76-385d-4f52-9958-06c2fb7b82ca",
+            "status": "completed",
+            "bytes": 695,
+            "ms": 10
+          },
+          {
+            "name": "project_read",
+            "callId": "69b0335d-7c6a-4cbd-82c6-c6d2e15ab2eb",
+            "status": "completed",
+            "bytes": 1432,
+            "ms": 10
+          },
+          {
+            "name": "project_search_assets",
+            "callId": "ebd216fd-a885-481b-b58b-106bb3e5c06a",
+            "status": "completed",
+            "bytes": 2264,
+            "ms": 113787
+          }
+        ],
+        "usage": {
+          "modelRounds": 5,
+          "toolCalls": 4,
+          "cost": 5,
+          "autoRetries": 0,
+          "elapsedMs": 192184,
+          "receiptBytes": 4807,
+          "tokens": {
+            "input": 37227,
+            "output": 1084,
+            "cached": 86272,
+            "total": 124583,
+            "measuredRounds": 5
+          }
+        }
+      },
+      {
+        "message": "好，就照这个方案把第二段换成剪鸡的，保存成新版本。",
+        "reply": "已完成并核验：第二段已替换为 `IMG_5647.MP4` 的剪鸡画面，源区间 8.005–11.508 秒，对应成片 3.333–6.837 秒；原字幕、段长及其他元素保持不变。\n\n已保存为新版本 V2，当前工作轨修订为 `87f3791f`。",
+        "runId": "b8dfed79-b5d0-427a-8422-d151b4ddfba9",
+        "chatId": "4e1c1ad2-82f3-4929-985e-a44e3074f585",
+        "taskId": "golden-9baa0f7e-73b4-4101-b123-9042a43e8042",
+        "projectId": "335bcc91-104b-4c97-a577-51b7073b9aa8",
+        "elapsedMs": 308268,
+        "access": "apply",
+        "tools": [
+          {
+            "name": "project_locate",
+            "callId": "f1ecad0f-eb04-4989-a2fe-929dfa020836",
+            "status": "completed",
+            "bytes": 1937,
+            "ms": 1
+          },
+          {
+            "name": "project_search_assets",
+            "callId": "5293d436-4801-47a3-a5c2-a54535c4bb8b",
+            "status": "completed",
+            "bytes": 2486,
+            "ms": 224345
+          },
+          {
+            "name": "project_edit",
+            "callId": "bc36a574-378b-4926-8cbb-111185e7783a",
+            "status": "completed",
+            "bytes": 2313,
+            "ms": 323
+          },
+          {
+            "name": "project_locate",
+            "callId": "08027248-f6e3-402b-a506-518cd12da586",
+            "status": "completed",
+            "bytes": 1894,
+            "ms": 1
+          }
+        ],
+        "usage": {
+          "modelRounds": 5,
+          "toolCalls": 4,
+          "cost": 5,
+          "autoRetries": 0,
+          "elapsedMs": 308204,
+          "receiptBytes": 8946,
+          "tokens": {
+            "input": 46150,
+            "output": 992,
+            "cached": 65280,
+            "total": 112422,
+            "measuredRounds": 5
+          }
+        }
+      }
+    ],
+    "readback": {
+      "before": {
+        "number": 1,
+        "sceneId": "f0393649-5006-4af9-85c0-7105bbedc63e",
+        "revision": "f1f2f17e",
+        "operationId": "golden-save-9baa0f7e-73b4-4101-b123-9042a43e8042",
+        "edit": null
+      },
+      "after": {
+        "number": 2,
+        "sceneId": "e6e6fd85-5e34-4395-8765-5b52c4aa9574",
+        "revision": "87f3791f",
+        "operationId": "b8dfed79-b5d0-427a-8422-d151b4ddfba9/edit/replace-seg-2-with-chicken-cutting-v2",
+        "edit": "replace"
+      },
+      "copyIdentical": true,
+      "changedSegments": {
+        "text": [],
+        "subtitles": [],
+        "pictures": [
+          "seg-2"
+        ]
+      },
+      "beforeSecondSegment": [
+        {
+          "source": {
+            "assetId": "2f5b7f72-9a2f-4f86-9f8f-c406f7f03a7a",
+            "publishedRunId": "f3ee225b-f742-4451-a0cd-3f10dbc96280",
+            "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+            "clipId": "f3ee225b-f742-4451-a0cd-3f10dbc96280:1",
+            "sourceName": "IMG_3417.MP4",
+            "sourceFingerprint": "59ce86811956a726fb77844ceb4ee96b46ecbd29e6a6b66b4a93a9eac9ca337f",
+            "sourceIn": 8.005,
+            "sourceOut": 10.506666666666666
+          },
+          "timeline": {
+            "startSec": 3.3333333333333335,
+            "endSec": 5.835
+          }
+        },
+        {
+          "source": {
+            "assetId": "2f5b7f72-9a2f-4f86-9f8f-c406f7f03a7a",
+            "publishedRunId": "f3ee225b-f742-4451-a0cd-3f10dbc96280",
+            "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+            "clipId": "f3ee225b-f742-4451-a0cd-3f10dbc96280:2",
+            "sourceName": "IMG_3417.MP4",
+            "sourceFingerprint": "59ce86811956a726fb77844ceb4ee96b46ecbd29e6a6b66b4a93a9eac9ca337f",
+            "sourceIn": 10.506666666666666,
+            "sourceOut": 11.508333333333333
+          },
+          "timeline": {
+            "startSec": 5.835,
+            "endSec": 6.836666666666667
+          }
+        }
+      ],
+      "afterSecondSegment": [
+        {
+          "source": {
+            "assetId": "51ca37a3-d2bd-4a2a-a59a-34e1e27749f5",
+            "publishedRunId": "74e6892b-db00-4c0f-a49a-3b8cc34023e3",
+            "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+            "clipId": "74e6892b-db00-4c0f-a49a-3b8cc34023e3:1",
+            "sourceName": "IMG_5647.MP4",
+            "sourceFingerprint": "8e113e8455a310cd3ee04195b8a921fe200977e9c0e9be3a6c0abd5d4ebb1d3f",
+            "sourceIn": 8.005,
+            "sourceOut": 11.508333333333333
+          },
+          "timeline": {
+            "startSec": 3.3333333333333335,
+            "endSec": 6.836666666666667
+          }
+        }
+      ],
+      "previewSavedStateIdentical": true
+    }
   }
 ]
