@@ -57,9 +57,11 @@ test("copy and storyboard select their own packages for each workflow", () => {
 
 test("the Pi selection package explains both modes and the previous N4 checkpoint fingerprint can still resume", () => {
 	const current = activateDialogueSkill("clip-selection", "v3.3");
+	assert.equal(current.path, "skills/clip-selection/SKILL.md");
 	assert.match(current.body, /新建制作（`generate`）按整条原片去重/);
 	assert.match(current.body, /局部调整（`adjust`）按实际源区间去重/);
-	const { name, version, description, body } = activateDialogueSkill("clip-selection", "v3.2");
+	const { name, version, description, body, path } = activateDialogueSkill("clip-selection", "v3.2");
+	assert.equal(path, "skills/compat/v3.2/clip-selection/SKILL.md");
 	assert.equal(createHash("sha256").update(JSON.stringify([name, version, description, body])).digest("hex"),
 		"124d6cd2d67feb7ccd2714aafe2c40918f1e83842235bc6b877c8f20ba41e428");
 });

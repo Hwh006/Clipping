@@ -23,7 +23,7 @@ export function readPiResources(kind: keyof typeof skillNames, pinnedSelection?:
 	const index = readFileSync(resolve(root, "..", indexPath), "utf8");
 	const skills = skillNames[kind].map((name) => {
 		const skill = name === "clip-selection" && pinnedSelection ? pinnedSelection : registry.activateDialogueSkill(name, "v3.3");
-		return { ...skill, fingerprint: digest(skill.body), path: "skills/" + name + "/SKILL.md" };
+		return { ...skill, fingerprint: digest(skill.body) };
 	});
 	const agentsFiles = [
 		{ path: indexPath, content: index },

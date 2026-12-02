@@ -13,14 +13,13 @@ function checkWorkflow(workflow) {
 		throw new Error(`未登记的 Skill 流程「${workflow}」。`);
 }
 
-function packageRoot(name, workflow) {
+function packageDirectory(name, workflow) {
 	if (!Object.hasOwn(dialogueReferences, name))
 		throw new Error(`未登记的 Skill「${name}」。`);
 	// Existing callers still send version 3.1 storyboard and per-shot schemas.
 	// The v3.2 selector and persisted N4 v19 checkpoints use the interval-only package.
 	const frozen = workflow === "v3.1" || (workflow === "v3.2" && name === "clip-selection");
-	const directory = frozen ? "./compat/" + workflow + "/" : "./";
-	return new URL(directory + name + "/", import.meta.url);
+	return (frozen ? "compat/" + workflow + "/" : "") + name + "/";
 }
 
 function readPackageFile(url, label) {
@@ -46,7 +45,7 @@ export function listSkills(workflow = "v3.1") {
 	checkWorkflow(workflow);
 	return Object.keys(dialogueReferences).flatMap((id) => {
 		try {
-			const { name, description } = definition(id, packageRoot(id, workflow));
+			const { name, description } = definition(id, new URL(packageDirectory(id, workflow), import.meta.url));
 			return [{ name, description }];
 		} catch (error) {
 			console.warn(error.message);
@@ -58,7 +57,7 @@ export function listSkills(workflow = "v3.1") {
 /** @param {string} name @param {DialogueWorkflow} [workflow] */
 export function activateSkill(name, workflow = "v3.1") {
 	checkWorkflow(workflow);
-	return definition(name, packageRoot(name, workflow));
+	return definition(name, new URL(packageDirectory(name, workflow), import.meta.url));
 }
 
 export function modelSkillPrompt(skill) {
@@ -70,7 +69,8 @@ export function activateDialogueSkill(name, workflow = "v3.1") {
 	checkWorkflow(workflow);
 	if (!Object.hasOwn(dialogueReferences, name))
 		throw new Error(`未登记的对话 Skill「${name}」。`);
-	const root = packageRoot(name, workflow);
+	const directory = packageDirectory(name, workflow);
+	const root = new URL(directory, import.meta.url);
 	const skill = definition(name, root);
 	const { files, empty } = dialogueReferences[name];
 	const references = files.map((file) => {
@@ -78,7 +78,7 @@ export function activateDialogueSkill(name, workflow = "v3.1") {
 		return readPackageFile(new URL(relative, root), name + "/" + relative).trim();
 	});
 	if (references.some((reference) => !reference)) throw new Error(empty);
-	return { ...skill, body: [skill.body, ...references].join("\n\n") };
+	return { ...skill, path: "skills/" + directory + "SKILL.md", body: [skill.body, ...references].join("\n\n") };
 }
 
 /** @param {DialogueWorkflow} [workflow] */
