@@ -791,6 +791,38 @@
       "waitReason": "index-or-frames",
       "savedShortVersions": 0,
       "deferredComparison": "waiting"
+    },
+    "afterScopeFix": {
+      "build": "fe0a5de2",
+      "sameProfile": true,
+      "input": "继续刚才因超时停在第 2 段的 15 秒短版，沿用已采用的四行原稿和画面要求，从这个检查点继续制作到保存。",
+      "projectTurn": {
+        "projectId": "ef2bb9ed-d835-4291-a825-7652a8999802",
+        "taskId": "semantic-a0d98a7c-859e-41d4-8373-f4d8168ef4d2:88c9ac54-f0d3-4756-bb35-566d81a38916",
+        "runId": "4930eecb-a0ea-4a5c-86de-d86529f79620"
+      },
+      "hostAcceptance": {
+        "stepId": "resume-15s-short-from-seg2-20261202",
+        "state": "accepted",
+        "operationId": "fceb2921-2d6e-4e32-9211-b3a2bbde7ca0",
+        "projectId": "ef2bb9ed-d835-4291-a825-7652a8999802",
+        "taskId": "semantic-a0d98a7c-859e-41d4-8373-f4d8168ef4d2:88c9ac54-f0d3-4756-bb35-566d81a38916",
+        "checkpointId": "a0d98a7c-859e-41d4-8373-f4d8168ef4d2",
+        "detail": "工作台已登记异步步骤。它负责后续执行并回写结果；当前可以交付受理状态及处理其他委托。",
+        "callId": "0d4c1894-1bb0-4125-b8a5-7ea1413ba426"
+      },
+      "persistedReply": {
+        "id": "426357ce-2291-4249-af08-a873bd32ce37",
+        "text": "已从第 2 段检查点恢复制作，工作台已受理并将继续完成 15 秒短版及保存。\n\n当前状态：异步处理中\n任务：semantic-a0d98a7c-859e-41d4-8373-f4d8168ef4d2:88c9ac54-f0d3-4756-bb35-566d81a38916\n本次操作：fceb2921-2d6e-4e32-9211-b3a2bbde7ca0\n受理回执：0d4c1894-1bb0-4125-b8a5-7ea1413ba426\n\n后续结果会由工作台回写；目前还不能宣称成片已保存。",
+        "state": "done"
+      },
+      "replyReadbackAt": "2026-12-02T20:04:40.599+08:00",
+      "productionOperationId": "a0d98a7c-859e-41d4-8373-f4d8168ef4d2",
+      "firstN4Request": {
+        "observedAt": "2026-12-02T20:04:56.261+08:00",
+        "taskId": "semantic-a0d98a7c-859e-41d4-8373-f4d8168ef4d2:88c9ac54-f0d3-4756-bb35-566d81a38916",
+        "segmentId": "seg-2"
+      }
     }
   }
 ]
