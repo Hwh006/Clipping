@@ -5,7 +5,7 @@
 | V3.5 初稿 | 2026-12-02 | Codex | 首份评审稿，基线为 OpenCut V3.4.1 `3aa4e3fc` |
 | V3.5 修订稿 | 2026-12-02 | Codex | 按批注重写功能定义，补齐组件、数据、状态和交接，完成源码对照质检 |
 
-开发后的工作台实测、故障分支及回执见[开发验收记录](acceptance.md)。
+第 6 节的现状列以 V3.4.1 为基线。V3.5 的实际接入位置见 §6.1，工作台用例结果与逐轮回执见[开发验收记录](acceptance.md)。
 
 ## 1. 目标
 
@@ -326,4 +326,13 @@ SDK `read` 即使注入 `ReadOperations`，仍会先对解析出的 Node 路径�
 | 预览、保存、撤销和历史关联 | 宿主已有仅查看／确认的区分、授权、锁、去重与保存回读。写轨与台账有两个落点。采用新稿或恢复跳段会产生派生发布 ID，旧调整入口按发布 ID 查源运行时存在取不到记录的路径。[现有确认](../../apps/web/src/components/editor/ad-workbench/semantic-revision-chat.ts#L113) · [写入宿主](../../apps/web/src/lib/ad-runtime/host.ts#L180) · [保存回读](../../apps/web/src/components/editor/ad-workbench/semantic-revision-run.ts#L604) · [派生发布 ID](../../rust/ad-script/production-track.ts#L54) · [旧运行读取](../../apps/web/src/components/editor/ad-workbench/semantic-revision-chat.ts#L386) | 明确预览的后续入口及提案校验，区分源运行、发布和每步编辑操作。保存未知先对账，回读核验后交付。撤销只反向应用实际影响并处理冲突。 | AC35-04、06、10 |
 | 原生工具 → 工程工具 | SDK 原生工具处理 Node 文件或命令，现有运行以登记工具和保留名限制范围。工程数据、状态和版本保存在对应宿主。[当前白名单](../../apps/web/src/lib/ad-runtime/pi/session.ts#L150) · [工程存储](../../apps/web/src/services/storage/service.ts#L56) | SDK 工具运行能力直接复用；受控文本读取可适配 SDK `read`，工程读写仍走结构化业务工具。验收实际模型可见工具、已批准资源范围和回执。 | AC35-09 |
 
-质检范围为功能逻辑、数据口径、双方交接、现有源码及验收追溯。修订优先补上空范围、工程引用、条件证据、跨任务实际交付及保存对账这些会导致链路断开的接点。V3.5 的实际模型和浏览器执行结果在开发联调后按第 5 节验收。
+质检范围为功能逻辑、数据口径、双方交接、现有源码及验收追溯。修订优先补上空范围、工程引用、条件证据、跨任务实际交付及保存对账这些会导致链路断开的接点。实际模型、浏览器和工程读回按第 5 节检查。
+
+### 6.1 V3.5 实现对照
+
+| 交接 | 实现与可核对结果 |
+| --- | --- |
+| 会话与当轮诉求 → Pi | 普通对话将原话、项目与任务的可选绑定、最近引用、待答和约束交给 Pi。同一任务内可在查询、说明、比较和调整间转换。明确的任务动作通过 `task_handoff` 接入制作和恢复流程。工具执行结果随回合保存在浏览器。[对话宿主](../../apps/web/src/components/editor/ad-workbench/project-agent.ts) · [实际工具声明](../../apps/web/src/lib/ad-runtime/pi/project-tools.ts) |
+| 对象 → 工程事实与依据 | `project_locate` 提供对象引用，`project_read` 读取选定字段。保存时码以场景修订和入轨元素验证，历史查证按实际画面及其来源运行回溯。规则查询通过 `rule_list` 和 `rule_read` 读取有版本的文本。[工程读取](../../apps/web/src/components/editor/ad-workbench/project-facts.ts) · [历史归因](../../apps/web/src/components/editor/ad-workbench/project-evidence.ts) · [原生 read 适配](../../apps/web/src/lib/ad-runtime/pi/project-rules.ts) |
+| 查证 → 修改 → 撤销 | `project_search_assets` 调 N4 返回经实帧查证的候选或整段区间。`project_edit` 消费目标、前提、选片或操作引用，交给原编辑器校验、保存、读回。撤销记录指向原操作；版本冲突和已经提交的操作分别返回可核对状态。[素材查证](../../apps/web/src/components/editor/ad-workbench/project-assets.ts) · [编辑契约及回执](../../apps/web/src/components/editor/ad-workbench/project-edits.ts) |
+| 制作 → 有依赖的后续对话 | 明确采用的本轮原稿或已有稿件绑定到新任务。对无配音、指定精确总时长的新制作，按未写入段落分配剩余时长，N4 与字幕编排使用同一时间窗。晚到的交付按运行与保存版核对，再检查当前访问范围并唤起依赖步骤。[工作轨执行](../../apps/web/src/components/editor/ad-workbench/work-track-run.ts) · [交付核对](../../apps/web/src/components/editor/ad-workbench/project-delivery.ts) |
