@@ -5,7 +5,7 @@ import { timelineRevision } from "@/lib/ad-timeline/receipt";
 import { compareProjectPictures, isProjectObjectRef, matchesProjectRef, projectVersionRef, type ProjectObjectRef } from "../../../../../../rust/ad-script/project-facts";
 import { canonical } from "../../../../../../rust/ad-script/tool-registry";
 import { semanticSubtitleText } from "../../../../../../rust/ad-script/semantic-cut";
-import { readSemanticEdits, readSemanticEditChanges, selectSemanticEdit } from "./semantic-edit-history";
+import { readSemanticEdits, readSemanticEditChanges, selectSemanticEdit, type SemanticEditRecord } from "./semantic-edit-history";
 import { delivered } from "./semantic-io";
 import {
 	readLatestSemanticVersion, readSemanticPublication, readSemanticRun, readSemanticVersion,
@@ -67,6 +67,45 @@ async function versionFor(ref: ProjectObjectRef) {
 	return stored;
 }
 
+class UndoBindingError extends Error {
+	constructor(readonly receipt: PiWorkbenchReply) { super("撤销对象需要核对。"); }
+}
+
+export function bindProjectUndo(records: SemanticEditRecord[], ref: ProjectObjectRef, receipts: readonly Receipt[],
+	instruction: string, args: Record<string, unknown>) {
+	const requested = semanticEditRequest(instruction);
+	const expected = requested?.kind === "undo" ? selectSemanticEdit(records, requested.ordinal, requested.filter) : undefined;
+	if (requested?.kind === "undo" && !expected)
+		throw new UndoBindingError({status:"no-match", value:{code:"undo_no_matching_edit", action:"undo", detail:"此任务的已保存操作中没有与本步骤类型和顺序匹配的调整。"}});
+	const observed = new Set<string>();
+	for (const receipt of receipts) {
+		const value = row(receipt.value);
+		const history = value.ref;
+		if (receipt.name !== "project_read" || receipt.status !== "completed" || value.field !== "history" || !isProjectObjectRef(history) ||
+			history.projectId !== ref.projectId || history.taskId !== ref.taskId || history.version !== ref.version ||
+			history.sceneId !== ref.sceneId || history.revision !== ref.revision || !Array.isArray(value.rows)) continue;
+		for (const item of value.rows) if (typeof item?.operationId === "string") observed.add(item.operationId);
+	}
+	const record = args.operationId !== undefined ? records.find(r => r.operationId === args.operationId)
+		: args.ordinal !== undefined ? records.find(r => r.ordinal === args.ordinal) : expected;
+	if (record && (!expected || record === expected) && (args.ordinal === undefined || record.ordinal === args.ordinal) &&
+		(!ref.segmentId || record.target?.segmentId === ref.segmentId) &&
+		(observed.has(record.operationId) || (expected === record && args.operationId === record.operationId))) {
+		if (record.undoneBy)
+			throw new UndoBindingError({status:"no-match", value:{code:"edit_already_undone", action:"undo", detail:`这次修改已由操作 ${record.undoneBy} 撤销。`}});
+		return record;
+	}
+	const candidates = (expected ? [expected] : records).filter(r => observed.has(r.operationId) && !r.undoneBy &&
+		(!ref.segmentId || r.target?.segmentId === ref.segmentId)).slice(-8).map(({ordinal, kind, operationId}) => ({ordinal, kind, operationId}));
+	const {operationId, ...retryArgs} = args;
+	throw new UndoBindingError({status:"unresolved", value:{code:"undo_reference_unresolved", action:"undo",
+		detail:candidates.length ? "请从本轮已读的编辑历史选取匹配行，传该行的 ordinal 或完整 operationId。stepId 标识本次新的撤销操作。"
+			: "请用当前保存版引用读取 project_read(field=history)，选择实际操作所在页再撤销。",
+		submitted:{operationId, ordinal:args.ordinal}, candidates,
+		...(expected && candidates.length && { retry:{...retryArgs, action:"undo", ordinal:expected.ordinal} }),
+	}});
+}
+
 type Condition = { left: ProjectObjectRef; right: ProjectObjectRef; onlyChangedSegmentIds: string[]; receiptId: string; instruction?: string };
 async function checkCondition(condition: Condition, target: ProjectObjectRef, source?: ProjectObjectRef, wholeVersion = false) {
 	const [left, right] = await Promise.all([versionFor(condition.left), versionFor(condition.right)]);
@@ -126,17 +165,7 @@ async function prepare(input: Input, baseline: SavedSemanticVersion, ref: Projec
 	}
 	if (args.action === "undo") {
 		const records = await readSemanticEdits(ref);
-		const record = records.find(item => item.operationId === args.operationId);
-		if (!record) throw new Error("请用当前保存版引用读取 project_read(field=history)，并以实际 operationId 撤销。");
-		if (record.undoneBy) throw new Error(`这次修改已由操作 ${record.undoneBy} 撤销。`);
-		const requested = semanticEditRequest(projectStepInstruction(input.message, args.actionText));
-		if (requested?.kind === "undo") {
-			const selected = selectSemanticEdit(records, requested.ordinal, requested.filter);
-			if (record.operationId !== selected?.operationId) throw new Error("所选操作与用户指定的编辑顺序或类型不符，请核对当前操作历史。");
-		} else if (!input.receipts.some(r => r.name === "project_read" && row(r.value).field === "history" &&
-			receiptRows(r.value).some(item => item.operationId === args.operationId))) {
-			throw new Error("请用当前保存版引用读取 project_read(field=history)，核实用户所指操作。");
-		}
+		const record = bindProjectUndo(records, ref, input.receipts, projectStepInstruction(input.message, args.actionText), args);
 		return { ...edit, request: { kind: "undo", operationId: record.operationId, ordinal: record.ordinal, preview } } satisfies SemanticRevisionCheckpoint;
 	}
 	if (!segment) throw new Error("该动作需要已定位的文案段引用。");
@@ -325,6 +354,7 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 export async function executeProjectEdit(input: Input): Promise<PiWorkbenchReply> {
 	try { return await editProject(input); }
 	catch (error) {
+		if (error instanceof UndoBindingError) return error.receipt;
 		if (error instanceof WorkingRevisionConflict)
 			return {status:"expired",value:{code:"working_revision_changed",detail:error.message,action:input.args.action,
 				targetRef:error.target,segmentId:error.target.segmentId,expectedRevision:error.target.revision,actualRevision:error.actualRevision}};
