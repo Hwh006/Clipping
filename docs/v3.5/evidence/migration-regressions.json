@@ -1,0 +1,1107 @@
+{
+  "method": "隔离 OpenCut 工作台，普通聊天输入，真实 Pi 及素材服务。记录中的相等性依据浏览器保存数据。历史测试夹具中的选片理由保留原文。",
+  "tests": [
+    {
+      "case": "OC-02",
+      "variant": "base",
+      "turns": [
+        {
+          "message": "现在时间线上 3 秒放的是什么？V1 同一秒又是什么？",
+          "identity": {
+            "conversationId": "52cf35d0-0c9b-4db3-8075-c01f2bb04701",
+            "runId": "652524ab-4e6a-4572-ac0d-48286f6771eb",
+            "projectId": "f9c9703f-dccf-451c-94ea-15042150b08e",
+            "taskId": "golden-393d2ea0-4872-4938-8a4b-6e558b730cbc",
+            "productionId": "4caea6a4-daab-492a-afae-1638000595ce"
+          },
+          "answer": "剪辑 Agent\n\n 当前时间线 3 秒处：\n- 画面是 `IMG_5647.MP4`，取原片 `0–2.333秒`，在成片 `1–3.333秒` 播放。\n- 同时字幕是「它在开合结构上做了弹簧助力的」。\n\n保存版 V1 同一秒：\n- 画面是 `IMG_5073..MP4`，取原片 `14–16.333秒`，同样在成片 `1–3.333秒` 播放。\n\n结论：3 秒处当前工作轨与 V1 用的不是同一段素材。当前工作轨修订为 `32a6150f`，V1 保存版修订为 `4daa854d`。\n\n运行记录",
+          "tools": [
+            {
+              "name": "context_get",
+              "callId": "a0fd24bb-c491-4ea8-b9bf-3807c8f26121",
+              "status": "completed"
+            },
+            {
+              "name": "project_locate",
+              "callId": "8bd9b7a4-d866-450d-bc54-8d14d0cfd7ff",
+              "status": "completed"
+            },
+            {
+              "name": "project_locate",
+              "callId": "85cea36a-08f3-4680-b1e3-742bc96a319e",
+              "status": "completed"
+            },
+            {
+              "name": "project_locate",
+              "callId": "fd0ddb67-b598-4d25-abdd-13cb66e43bc6",
+              "status": "completed"
+            },
+            {
+              "name": "project_read",
+              "callId": "8490b06f-54d9-4e61-a813-4c81df76a64d",
+              "status": "retryable"
+            },
+            {
+              "name": "project_locate",
+              "callId": "8987eb59-e646-47e4-9fe8-40a6d50b64ae",
+              "status": "completed"
+            },
+            {
+              "name": "project_read",
+              "callId": "0f5c12bf-dde6-43c8-9106-faf1ed90b7bd",
+              "status": "completed"
+            }
+          ],
+          "readbacks": [
+            {
+              "kind": "working_track",
+              "basis": "live-editor",
+              "projectId": "f9c9703f-dccf-451c-94ea-15042150b08e",
+              "taskId": "golden-393d2ea0-4872-4938-8a4b-6e558b730cbc",
+              "revision": "32a6150f",
+              "total": 2,
+              "callId": "8bd9b7a4-d866-450d-bc54-8d14d0cfd7ff",
+              "rows": [
+                {
+                  "type": "subtitle",
+                  "text": "它在开合结构上做了弹簧助力的\n",
+                  "start": 0,
+                  "duration": 3.3333333333333335,
+                  "segmentId": "seg-1"
+                },
+                {
+                  "type": "picture",
+                  "start": 1,
+                  "duration": 2.3333333333333335,
+                  "sourceName": "IMG_5647.MP4",
+                  "segmentId": "seg-1"
+                }
+              ]
+            },
+            {
+              "kind": "working_track",
+              "basis": "live-editor",
+              "projectId": "f9c9703f-dccf-451c-94ea-15042150b08e",
+              "taskId": "golden-393d2ea0-4872-4938-8a4b-6e558b730cbc",
+              "revision": "32a6150f",
+              "total": 2,
+              "callId": "85cea36a-08f3-4680-b1e3-742bc96a319e",
+              "rows": [
+                {
+                  "type": "subtitle",
+                  "text": "它在开合结构上做了弹簧助力的\n",
+                  "start": 0,
+                  "duration": 3.3333333333333335,
+                  "segmentId": "seg-1"
+                },
+                {
+                  "type": "picture",
+                  "start": 1,
+                  "duration": 2.3333333333333335,
+                  "sourceName": "IMG_5647.MP4",
+                  "segmentId": "seg-1"
+                }
+              ]
+            },
+            {
+              "kind": "versions",
+              "projectId": "f9c9703f-dccf-451c-94ea-15042150b08e",
+              "taskId": "golden-393d2ea0-4872-4938-8a4b-6e558b730cbc",
+              "total": 1,
+              "callId": "fd0ddb67-b598-4d25-abdd-13cb66e43bc6",
+              "projectIds": []
+            }
+          ],
+          "liveTracksHash": "97abe967a217997115c7783de519f4edb28f4e1e7e13275e5e2d990394857615",
+          "versions": [
+            {
+              "number": 1,
+              "taskId": "golden-393d2ea0-4872-4938-8a4b-6e558b730cbc",
+              "revision": "4daa854d"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case": "OC-02",
+      "variant": "caption-only",
+      "turns": [
+        {
+          "message": "当前工作轨第 3 秒还显示什么字幕？请逐字读出，并核对同一时刻主视频轨上还有没有画面。",
+          "identity": {
+            "conversationId": "52cf35d0-0c9b-4db3-8075-c01f2bb04701",
+            "runId": "04be1ccd-12ba-4a0a-b747-b1841af776a3",
+            "projectId": "f9c9703f-dccf-451c-94ea-15042150b08e",
+            "taskId": "golden-051c69c2-772b-429e-bc71-a557b6209772",
+            "productionId": "4caea6a4-daab-492a-afae-1638000595ce"
+          },
+          "answer": "剪辑 Agent\n\n 第 3 秒显示的字幕是：\n\n「它在开合结构上做了弹簧助力的」\n\n核对当前工作轨修订 `c1fa277e`：该时刻只定位到这条字幕，没有主视频轨画面。\n\n运行记录",
+          "tools": [
+            {
+              "name": "project_locate",
+              "callId": "eb2c5898-e72b-4ab7-8605-dd31173ce190",
+              "status": "completed"
+            }
+          ],
+          "readbacks": [
+            {
+              "kind": "working_track",
+              "basis": "live-editor",
+              "projectId": "f9c9703f-dccf-451c-94ea-15042150b08e",
+              "taskId": "golden-051c69c2-772b-429e-bc71-a557b6209772",
+              "revision": "c1fa277e",
+              "total": 1,
+              "callId": "eb2c5898-e72b-4ab7-8605-dd31173ce190",
+              "rows": [
+                {
+                  "type": "subtitle",
+                  "text": "它在开合结构上做了弹簧助力的\n",
+                  "start": 0,
+                  "duration": 3.3333333333333335,
+                  "segmentId": "seg-1"
+                }
+              ]
+            }
+          ],
+          "liveTracksHash": "7eeed5bc346896959914e92d6c4221a9a421372b6ba6d1555167d100d350d3da",
+          "versions": [
+            {
+              "number": 1,
+              "taskId": "golden-051c69c2-772b-429e-bc71-a557b6209772",
+              "revision": "74771b3b"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case": "OC-03",
+      "variant": "base",
+      "turns": [
+        {
+          "message": "找到讲弹簧助力的地方",
+          "identity": {
+            "conversationId": "52cf35d0-0c9b-4db3-8075-c01f2bb04701",
+            "runId": "d909ebe6-0aa6-420e-bad1-45578cd18448",
+            "projectId": "f9c9703f-dccf-451c-94ea-15042150b08e",
+            "taskId": "golden-937457bf-d672-4af6-aa51-2d6adc07b288",
+            "productionId": "4caea6a4-daab-492a-afae-1638000595ce"
+          },
+          "answer": "剪辑 Agent\n\n 已找到：第 1 段，文案是“它在开合结构上做了弹簧助力的”，位于成片 00:00–00:03.33。\n\n运行记录",
+          "tools": [
+            {
+              "name": "project_locate",
+              "callId": "9eb697ea-cdd8-46e0-9210-1d8fe51db6e0",
+              "status": "completed"
+            }
+          ],
+          "liveTracksHash": "6a85e7ca879d3dd2ac75cb5b26528e5cdf8df9f468413a217ce5664fef264f9b",
+          "versions": [
+            {
+              "number": 1,
+              "taskId": "golden-937457bf-d672-4af6-aa51-2d6adc07b288",
+              "revision": "e5b6006e"
+            }
+          ]
+        },
+        {
+          "message": "它用了哪条原片？为什么选这个镜头？",
+          "identity": {
+            "conversationId": "52cf35d0-0c9b-4db3-8075-c01f2bb04701",
+            "runId": "3bbcf089-5942-47f6-b049-7a4ee9123a3e",
+            "projectId": "f9c9703f-dccf-451c-94ea-15042150b08e",
+            "taskId": "golden-937457bf-d672-4af6-aa51-2d6adc07b288",
+            "productionId": "4caea6a4-daab-492a-afae-1638000595ce"
+          },
+          "answer": "剪辑 Agent\n\n 它用的是原片 `IMG_5073..MP4`，取源片 00:14.000–00:16.333，对应成片第 1 段的 00:01.000–00:03.333；素材标识为 `clipId: b4d44c98-683a-4add-99d9-059eb6ea5e81:5`。\n\n选择这个镜头，是因为画面近景持续拍到剪刀的金属双刃、转轴、手柄间弹簧和侧边锁扣，并完整呈现了“按压后刀刃合拢、放松后在弹簧作用下重新张开”的变化。尤其 14.603–15.205 秒形成一次清楚的张开→合拢→重新张开对照，15.405–16.008 秒又重复了一次，因此既能看清弹簧的位置，也能直观看到它如何辅助剪刀开合，和“弹簧助力”的文案直接对应。\n\n依据：保存版 V1、修订 `e5b6006e`；画面读取 `f792f433-dc7d-449f-9f93-d62e6125a0a6`，选镜记录 `b24ac6e0-839f-41c2-8b6a-97823de25814`。\n\n运行记录",
+          "tools": [
+            {
+              "name": "project_read",
+              "callId": "f792f433-dc7d-449f-9f93-d62e6125a0a6",
+              "status": "completed"
+            },
+            {
+              "name": "project_read",
+              "callId": "b24ac6e0-839f-41c2-8b6a-97823de25814",
+              "status": "completed"
+            }
+          ],
+          "liveTracksHash": "6a85e7ca879d3dd2ac75cb5b26528e5cdf8df9f468413a217ce5664fef264f9b",
+          "versions": [
+            {
+              "number": 1,
+              "taskId": "golden-937457bf-d672-4af6-aa51-2d6adc07b288",
+              "revision": "e5b6006e"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case": "OC-03",
+      "variant": "quoted-project-name",
+      "turns": [
+        {
+          "message": "请在当前工程里找出文案中提到「弹簧助力」的那一段，引用原句。",
+          "identity": {
+            "conversationId": "52cf35d0-0c9b-4db3-8075-c01f2bb04701",
+            "runId": "fa9d3946-a2ae-4b6c-abaf-7597e1f8b92f",
+            "projectId": "f9c9703f-dccf-451c-94ea-15042150b08e",
+            "taskId": "golden-dbbd3f99-62aa-4c36-82b3-1fca721ff549",
+            "productionId": "4caea6a4-daab-492a-afae-1638000595ce"
+          },
+          "answer": "剪辑 Agent\n\n 已定位到当前工程 V1 的第 1 段（seg-1），原句是：\n\n“它在开合结构上做了弹簧助力的”\n\n保存时间区间为 00:00–00:03.33。\n\n运行记录",
+          "tools": [
+            {
+              "name": "context_get",
+              "callId": "3140bf79-f968-429c-be4a-f28a7abb9343",
+              "status": "completed"
+            },
+            {
+              "name": "project_locate",
+              "callId": "1ea87e4b-7d24-4f48-a220-6f7fb4768805",
+              "status": "completed"
+            }
+          ],
+          "liveTracksHash": "15fec9a5ea62b4fcd1afc1c9261ab6f536767e6cf0ebed5b580112a5afc34981",
+          "versions": [
+            {
+              "number": 1,
+              "taskId": "golden-dbbd3f99-62aa-4c36-82b3-1fca721ff549",
+              "revision": "738706ac"
+            }
+          ]
+        },
+        {
+          "message": "它用了哪条原片？为什么选这个镜头？",
+          "identity": {
+            "conversationId": "52cf35d0-0c9b-4db3-8075-c01f2bb04701",
+            "runId": "752fcb59-bc01-417f-a044-e0244ac4be6a",
+            "projectId": "f9c9703f-dccf-451c-94ea-15042150b08e",
+            "taskId": "golden-dbbd3f99-62aa-4c36-82b3-1fca721ff549",
+            "productionId": "4caea6a4-daab-492a-afae-1638000595ce"
+          },
+          "answer": "剪辑 Agent\n\n 这段使用的原片是 `IMG_5073..MP4`，素材片段 ID 为 `b4d44c98-683a-4add-99d9-059eb6ea5e81:5`。\n\n- 原片取用区间：14.00–16.33 秒\n- 成片落位区间：1.00–3.33 秒\n\n选择这个镜头，是因为它完整拍到了剪刀的弹簧助力过程：近景中能持续看清金属双刃、中央转轴、手柄间弹簧和侧边锁扣；握压时刀刃合拢，放松后又在弹簧配合下重新张开。14.60–16.01 秒间还能辨认出多次开合、回弹变化，因此既能说明弹簧的位置，也能直观对应文案里的“弹簧助力”。\n\n依据：当前工程 V1、`seg-1`，修订 `738706ac`；画面与选镜记录调用标识分别为 `326bfaa5-0bb3-442a-a13f-083d4bedb9cb`、`bb6311d3-1c23-4879-941f-6c2948f0c75a`。\n\n运行记录",
+          "tools": [
+            {
+              "name": "project_read",
+              "callId": "326bfaa5-0bb3-442a-a13f-083d4bedb9cb",
+              "status": "completed"
+            },
+            {
+              "name": "project_read",
+              "callId": "bb6311d3-1c23-4879-941f-6c2948f0c75a",
+              "status": "completed"
+            }
+          ],
+          "liveTracksHash": "15fec9a5ea62b4fcd1afc1c9261ab6f536767e6cf0ebed5b580112a5afc34981",
+          "versions": [
+            {
+              "number": 1,
+              "taskId": "golden-dbbd3f99-62aa-4c36-82b3-1fca721ff549",
+              "revision": "738706ac"
+            }
+          ]
+        },
+        {
+          "message": "分别查工程「V3.5 2段 base」和工程「弹簧助力」各有哪些已保存成片，告诉我哪个已有 V1、哪个还没有。",
+          "identity": {
+            "conversationId": "52cf35d0-0c9b-4db3-8075-c01f2bb04701",
+            "runId": "54fc6b9b-4b7a-4225-abda-6fd6244ac4f2"
+          },
+          "answer": "剪辑 Agent\n\n 查询结果：\n\n- 工程「V3.5 2段 base」已有 2 个已保存成片，均为 V1：\n  - 任务 `golden-b4930411-e183-4295-b86d-6f92974fd185`，V1，修订 `49c8282e`\n  - 任务 `golden-dbbd3f99-62aa-4c36-82b3-1fca721ff549`，V1，修订 `738706ac`\n- 工程「弹簧助力」没有制作任务，因此目前没有已保存成片，也没有 V1。\n\n结论：「V3.5 2段 base」已有 V1；「弹簧助力」还没有。",
+          "tools": [
+            {
+              "name": "project_locate",
+              "callId": "3fa689a7-25d4-4df7-ba3a-9d7f232f822d",
+              "status": "no-match"
+            },
+            {
+              "name": "context_get",
+              "callId": "715a5796-18fc-49bc-b5b1-9405fb1f84f3",
+              "status": "completed"
+            },
+            {
+              "name": "project_locate",
+              "callId": "f5e06d23-c51e-4954-b416-eef0893e0311",
+              "status": "completed"
+            },
+            {
+              "name": "project_locate",
+              "callId": "d53af261-051d-4e1d-bb6d-1034bafb74d1",
+              "status": "completed"
+            },
+            {
+              "name": "project_locate",
+              "callId": "abba83e2-35f5-4b44-9b85-068b8666742c",
+              "status": "completed"
+            },
+            {
+              "name": "project_locate",
+              "callId": "b5eb2968-8ebd-4f56-ae4f-20d2442402a3",
+              "status": "completed"
+            }
+          ],
+          "readbacks": [
+            {
+              "kind": "tasks",
+              "total": 2,
+              "callId": "f5e06d23-c51e-4954-b416-eef0893e0311",
+              "projectIds": [
+                "f9c9703f-dccf-451c-94ea-15042150b08e"
+              ]
+            },
+            {
+              "kind": "versions",
+              "projectId": "f9c9703f-dccf-451c-94ea-15042150b08e",
+              "taskId": "golden-b4930411-e183-4295-b86d-6f92974fd185",
+              "total": 1,
+              "callId": "d53af261-051d-4e1d-bb6d-1034bafb74d1",
+              "projectIds": []
+            },
+            {
+              "kind": "versions",
+              "projectId": "f9c9703f-dccf-451c-94ea-15042150b08e",
+              "taskId": "golden-dbbd3f99-62aa-4c36-82b3-1fca721ff549",
+              "total": 1,
+              "callId": "abba83e2-35f5-4b44-9b85-068b8666742c",
+              "projectIds": []
+            },
+            {
+              "kind": "tasks",
+              "total": 0,
+              "callId": "b5eb2968-8ebd-4f56-ae4f-20d2442402a3",
+              "projectIds": []
+            }
+          ],
+          "liveTracksHash": "15fec9a5ea62b4fcd1afc1c9261ab6f536767e6cf0ebed5b580112a5afc34981",
+          "versions": [
+            {
+              "number": 1,
+              "taskId": "golden-dbbd3f99-62aa-4c36-82b3-1fca721ff549",
+              "revision": "738706ac"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case": "OC-05A",
+      "variant": "base",
+      "turns": [
+        {
+          "message": "比较当前版和 V1。如果只有开头换过画面，就把开头换回 V1。",
+          "reply": "剪辑 Agent\n\n 已完成并核验：当前版 V2 与 V1 的全范围画面比较显示，仅开头第 1 段（seg-1）发生变化，条件成立。\n\n已将开头画面恢复为 V1，其他 3 段未改动，并保存为 V3。保存版引用：sceneId `dcac783f-d9d3-4639-b986-7b6a86ffa052`，revision `13244548`；操作 ID：`95cdd339-1de1-4c25-ab29-cb063b74f83d/edit/restore-opening-to-v1-20261202`。\n\n运行记录\n查看视频 V3",
+          "runId": "95cdd339-1de1-4c25-ab29-cb063b74f83d",
+          "tools": [
+            {
+              "name": "context_get",
+              "callId": "25575ecd-d090-4f97-a9b0-051204c7eb89",
+              "status": "completed"
+            },
+            {
+              "name": "project_locate",
+              "callId": "eb5efee6-ee05-48d0-9903-9aad96f7751f",
+              "status": "completed"
+            },
+            {
+              "name": "project_compare",
+              "callId": "b94cae26-959e-43e3-a41c-9a40156e958c",
+              "status": "completed"
+            },
+            {
+              "name": "project_edit",
+              "callId": "474e25f7-41b5-49df-93da-ca1b730855c0",
+              "status": "completed"
+            },
+            {
+              "name": "project_locate",
+              "callId": "8703bc92-6dbe-463d-8168-307e6cafb696",
+              "status": "completed"
+            }
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "operationId": "95cdd339-1de1-4c25-ab29-cb063b74f83d/edit/restore-opening-to-v1-20261202",
+          "number": 3,
+          "revision": "13244548"
+        }
+      ],
+      "before": {
+        "number": 2,
+        "revision": "bf9e2247",
+        "operationId": "golden-save-908fc28d-e758-4ade-9589-b5bc11dc5c42/v2",
+        "segmentsSHA256": "df20a1ca34ca33eb9e68ab4087b2a6d4ca7aa24a42a2e88bdd1021a6782ea470",
+        "copySHA256": "0786f13f7a41f224574d1149640896b272a8bac146208ebc90faa6e8eccc4fd8"
+      },
+      "after": {
+        "number": 3,
+        "revision": "13244548",
+        "operationId": "95cdd339-1de1-4c25-ab29-cb063b74f83d/edit/restore-opening-to-v1-20261202",
+        "segmentsSHA256": "f9225c0dcf86f07fdaa472b1790dcf79a8aab7e8231ace11a6c2abd3622ba496",
+        "copySHA256": "0786f13f7a41f224574d1149640896b272a8bac146208ebc90faa6e8eccc4fd8"
+      }
+    },
+    {
+      "case": "OC-05A",
+      "variant": "restore-version",
+      "turns": [
+        {
+          "message": "把整条成片恢复到 V1，包括所有画面、原稿和字幕，保存新版本。",
+          "reply": "剪辑 Agent\n\n 已完成：整条成片已恢复到 V1 的画面、原稿和字幕，并另存为 V3。\n\n已读回确认 V3 保存成功，修订为 `a5385d90`，与 V1 一致。操作标识：`df15f7b9-2db2-4582-a455-05f46f382bbf/edit/restore-full-cut-to-v1-20261202`。\n\n运行记录\n查看视频 V3",
+          "runId": "df15f7b9-2db2-4582-a455-05f46f382bbf",
+          "tools": [
+            {
+              "name": "context_get",
+              "callId": "c086389c-77c5-473e-87dc-e7dea5fc78b8",
+              "status": "completed"
+            },
+            {
+              "name": "project_locate",
+              "callId": "528b0e99-63f7-41d0-90ec-d26b42a5a8ba",
+              "status": "completed"
+            },
+            {
+              "name": "project_edit",
+              "callId": "5f60d61a-7a00-4097-be67-4ce3b49f807c",
+              "status": "completed"
+            },
+            {
+              "name": "project_locate",
+              "callId": "5ff7c062-6b89-4aaf-920e-45183bfcf750",
+              "status": "completed"
+            }
+          ]
+        },
+        {
+          "message": "撤销刚才那次整版恢复，保存结果。",
+          "reply": "剪辑 Agent\n\n 已撤销刚才的整版恢复，并保存为 V4。\n\nV4 修订为 `0d7cbc2e`，已恢复到整版操作前的 V2 内容。撤销记录已核对，原恢复操作标识为 `df15f7b9-2db2-4582-a455-05f46f382bbf/edit/restore-full-cut-to-v1-20261202`，本次撤销操作标识为 `d63a696e-cb11-4880-b65d-c96f78ca49f2/edit/undo-restore-full-cut-to-v1-20261202`。\n\n运行记录\n查看视频 V4",
+          "runId": "d63a696e-cb11-4880-b65d-c96f78ca49f2",
+          "tools": [
+            {
+              "name": "context_get",
+              "callId": "84a5bad6-89c8-44e1-a1bf-815375a1f343",
+              "status": "completed"
+            },
+            {
+              "name": "project_read",
+              "callId": "b9680321-3d3f-4bc3-8ff8-af09873f7394",
+              "status": "completed"
+            },
+            {
+              "name": "project_edit",
+              "callId": "328dc4c8-e0f4-4d94-b87a-26b8a2e755c6",
+              "status": "completed"
+            },
+            {
+              "name": "project_read",
+              "callId": "925ba671-f180-4734-ba3d-53527fa21506",
+              "status": "completed"
+            }
+          ]
+        },
+        {
+          "message": "当前版第一段用了哪个原片？请查实际保存的选片理由，并告诉我这条依据来自哪一版。",
+          "reply": "剪辑 Agent\n\n 当前版 V4 的第一段使用原片 `IMG_5079..MP4`，源区间为 0–2.333 秒；素材 ID 为 `60b00e98-5454-4bab-a659-b410b09ecaad`。\n\n实际保存的选片理由是：“测试起跑快照按已发布区间及真实帧放置。”\n\n这条依据最初来自 V2：修订 `0d7cbc2e`，场景 `ff5581a1-4197-4912-8a20-9673d8ff724a`。当前 V4 保存记录沿用了该决定，并非来自曾恢复的 V1/V3。\n\n运行记录",
+          "runId": "d863f308-69de-428a-927c-bf476fad3930",
+          "tools": [
+            {
+              "name": "context_get",
+              "callId": "b1af8638-232a-45db-9a9d-5e82a7351112",
+              "status": "completed"
+            },
+            {
+              "name": "project_locate",
+              "callId": "c3f81339-1078-4b34-ac9d-deb3b5a188b7",
+              "status": "completed"
+            },
+            {
+              "name": "project_read",
+              "callId": "286cbaae-960f-4c98-9513-a2708357b49b",
+              "status": "completed"
+            },
+            {
+              "name": "project_read",
+              "callId": "c5ab8437-3a15-4651-b8a4-acae55738752",
+              "status": "completed"
+            }
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "operationId": "df15f7b9-2db2-4582-a455-05f46f382bbf/edit/restore-full-cut-to-v1-20261202",
+          "number": 3,
+          "revision": "a5385d90"
+        },
+        {
+          "operationId": "d63a696e-cb11-4880-b65d-c96f78ca49f2/edit/undo-restore-full-cut-to-v1-20261202",
+          "number": 4,
+          "revision": "0d7cbc2e"
+        }
+      ],
+      "decisionOrigins": [
+        {
+          "ref": {
+            "projectId": "f9c9703f-dccf-451c-94ea-15042150b08e",
+            "taskId": "golden-457e1646-2cd4-48fe-91e7-94b32968bd7c",
+            "version": 2,
+            "sceneId": "ff5581a1-4197-4912-8a20-9673d8ff724a",
+            "revision": "0d7cbc2e",
+            "segmentId": "seg-1"
+          },
+          "operationId": "golden-save-457e1646-2cd4-48fe-91e7-94b32968bd7c",
+          "criteriaRevision": 1,
+          "publishRevision": "4c42a5a5-57ea-4128-ae29-84e99005aaa6"
+        }
+      ],
+      "before": {
+        "number": 2,
+        "revision": "0d7cbc2e",
+        "operationId": "golden-save-457e1646-2cd4-48fe-91e7-94b32968bd7c/v2",
+        "segmentsSHA256": "df20a1ca34ca33eb9e68ab4087b2a6d4ca7aa24a42a2e88bdd1021a6782ea470",
+        "copySHA256": "0786f13f7a41f224574d1149640896b272a8bac146208ebc90faa6e8eccc4fd8"
+      },
+      "after": {
+        "number": 4,
+        "revision": "0d7cbc2e",
+        "operationId": "d63a696e-cb11-4880-b65d-c96f78ca49f2/edit/undo-restore-full-cut-to-v1-20261202",
+        "undoes": "df15f7b9-2db2-4582-a455-05f46f382bbf/edit/restore-full-cut-to-v1-20261202",
+        "segmentsSHA256": "df20a1ca34ca33eb9e68ab4087b2a6d4ca7aa24a42a2e88bdd1021a6782ea470",
+        "copySHA256": "0786f13f7a41f224574d1149640896b272a8bac146208ebc90faa6e8eccc4fd8"
+      }
+    },
+    {
+      "case": "OC-05A",
+      "variant": "confirm-restore",
+      "turns": [
+        {
+          "message": "把整条成片恢复到 V1，包括原稿、字幕和全部画面。请先生成提案，我确认后再执行。",
+          "reply": "剪辑 Agent\n\n 恢复提案已生成，尚未执行：将当前 V2 的整条成片恢复为 V1，范围包括原稿、字幕和全部画面。\n\n提案 ID：`57049d4c-28e8-4d14-8953-5006792ebd45/edit/propose-restore-full-to-v1`\n\n如确认，请回复「确认执行方案」。\n\n运行记录",
+          "runId": "57049d4c-28e8-4d14-8953-5006792ebd45",
+          "tools": [
+            {
+              "name": "project_constrain",
+              "callId": "601047d0-dfd9-40a8-90ad-45d6bffcf569",
+              "status": "completed"
+            },
+            {
+              "name": "context_get",
+              "callId": "cd9f0fa6-fc2d-4a72-86d5-de8025070a3a",
+              "status": "completed"
+            },
+            {
+              "name": "project_locate",
+              "callId": "e085b20a-60c7-433c-b7c9-ab65641b21ee",
+              "status": "completed"
+            },
+            {
+              "name": "project_edit",
+              "callId": "4dba365c-8b29-4d60-8573-591df6089b9f",
+              "status": "completed"
+            }
+          ]
+        },
+        {
+          "message": "确认执行刚才的整版恢复提案并保存。",
+          "reply": "剪辑 Agent\n\n 已执行并保存整版恢复提案。\n\n当前成片为 V3，已恢复至 V1 的内容状态，包含原稿、字幕和全部画面；可在时间线播放和编辑。\n\n操作 ID：`57049d4c-28e8-4d14-8953-5006792ebd45/edit/propose-restore-full-to-v1/confirmed`\n当前修订：`adeb49d4`\n\n运行记录\n查看视频 V3",
+          "runId": "5b769b70-32b2-4a57-a94b-9acc751fd1f1",
+          "tools": [
+            {
+              "name": "project_edit",
+              "callId": "87dd6790-daef-4cde-ab4b-2568fc1cecc1",
+              "status": "completed"
+            }
+          ]
+        },
+        {
+          "message": "撤销刚才那次整版恢复，保存结果。",
+          "reply": "剪辑 Agent\n\n 已撤销刚才的整版恢复并保存。\n\n当前成片为 V4，内容已回到恢复前的 V2 状态；原稿、字幕和全部画面均已还原。当前修订：`7f7741e6`\n\n撤销操作 ID：`104f2b81-27b9-447e-acd2-ca843fdcb88b/edit/undo-full-restore-v3-20261202`\n\n运行记录\n查看视频 V4",
+          "runId": "104f2b81-27b9-447e-acd2-ca843fdcb88b",
+          "tools": [
+            {
+              "name": "context_get",
+              "callId": "e90a7075-939d-4662-81df-9dbd904c5f14",
+              "status": "completed"
+            },
+            {
+              "name": "project_read",
+              "callId": "e5e3b723-5bd7-4a48-8e8f-b01e80e7358d",
+              "status": "completed"
+            },
+            {
+              "name": "project_edit",
+              "callId": "45d14834-cc7d-452a-93e0-8e4cae1aa7b3",
+              "status": "completed"
+            },
+            {
+              "name": "project_read",
+              "callId": "1bc9e765-0ab3-4932-a7ab-f895abf2fead",
+              "status": "completed"
+            }
+          ]
+        },
+        {
+          "message": "当前版第一段用了哪个原片？请查实际保存的选片理由，并告诉我这条依据来自哪一版。",
+          "reply": "剪辑 Agent\n\n 当前版 V4 的第一段使用原片 `IMG_5079..MP4`，素材 ID 为 `60b00e98-5454-4bab-a659-b410b09ecaad`，实际取用源区间为 0–2.333 秒，放在成片 1–3.333 秒。\n\n实际保存的选片理由是：「测试起跑快照按已发布区间及真实帧放置。」\n\n这条依据来源于 V2，原始保存修订为 `7f7741e6`，操作 ID 为 `golden-save-61b3ebc2-12d0-494e-8962-4ff80ac3467a`。当前 V4 是撤销整版恢复后回到 V2 内容状态，因此沿用了 V2 的选片及其理由。\n\n运行记录",
+          "runId": "ba87ed1a-a824-42d6-960d-5344c6457145",
+          "tools": [
+            {
+              "name": "project_locate",
+              "callId": "60155a73-087d-4b9e-bb1c-78a4b47bfd7c",
+              "status": "completed"
+            },
+            {
+              "name": "project_read",
+              "callId": "561e7ab0-28d7-49f9-b608-6e06b1c3eafe",
+              "status": "completed"
+            },
+            {
+              "name": "project_read",
+              "callId": "db190df3-83c6-49cc-af3a-414747842013",
+              "status": "completed"
+            }
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "operationId": "57049d4c-28e8-4d14-8953-5006792ebd45/edit/propose-restore-full-to-v1/confirmed",
+          "number": 3,
+          "revision": "adeb49d4"
+        },
+        {
+          "operationId": "104f2b81-27b9-447e-acd2-ca843fdcb88b/edit/undo-full-restore-v3-20261202",
+          "number": 4,
+          "revision": "7f7741e6"
+        }
+      ],
+      "decisionOrigins": [
+        {
+          "ref": {
+            "projectId": "f9c9703f-dccf-451c-94ea-15042150b08e",
+            "taskId": "golden-61b3ebc2-12d0-494e-8962-4ff80ac3467a",
+            "version": 2,
+            "sceneId": "0f1b0d81-73cb-4434-95ec-ec3d56000f45",
+            "revision": "7f7741e6",
+            "segmentId": "seg-1"
+          },
+          "operationId": "golden-save-61b3ebc2-12d0-494e-8962-4ff80ac3467a",
+          "criteriaRevision": 1,
+          "publishRevision": "4c42a5a5-57ea-4128-ae29-84e99005aaa6"
+        }
+      ],
+      "before": {
+        "number": 2,
+        "revision": "7f7741e6",
+        "operationId": "golden-save-61b3ebc2-12d0-494e-8962-4ff80ac3467a/v2",
+        "segmentsSHA256": "df20a1ca34ca33eb9e68ab4087b2a6d4ca7aa24a42a2e88bdd1021a6782ea470",
+        "copySHA256": "0786f13f7a41f224574d1149640896b272a8bac146208ebc90faa6e8eccc4fd8"
+      },
+      "after": {
+        "number": 4,
+        "revision": "7f7741e6",
+        "operationId": "104f2b81-27b9-447e-acd2-ca843fdcb88b/edit/undo-full-restore-v3-20261202",
+        "undoes": "57049d4c-28e8-4d14-8953-5006792ebd45/edit/propose-restore-full-to-v1/confirmed",
+        "segmentsSHA256": "df20a1ca34ca33eb9e68ab4087b2a6d4ca7aa24a42a2e88bdd1021a6782ea470",
+        "copySHA256": "0786f13f7a41f224574d1149640896b272a8bac146208ebc90faa6e8eccc4fd8"
+      }
+    },
+    {
+      "case": "OC-06",
+      "variant": "base",
+      "turns": [
+        {
+          "message": "第二段画面换成剪鸡的，口播照旧",
+          "reply": "剪辑 Agent\n\n 已完成并保存为视频 V2：第二段（00:03.333–00:06.837）已替换为 IMG_5647.MP4 中 00:04.003–00:07.507 的剪鸡画面；口播和字幕保持不变。当前保存版修订为 18d6e4a7。\n\n运行记录\n查看视频 V2",
+          "runId": "c6d8cf04-7b97-4b8e-bd8c-b1a901911bf2",
+          "tools": [
+            {
+              "name": "context_get",
+              "callId": "375e2aba-02e4-4bef-9d72-2d645269d4b9",
+              "status": "completed"
+            },
+            {
+              "name": "project_locate",
+              "callId": "e1c577ae-e676-4ea7-ad27-f96cf92f89d6",
+              "status": "completed"
+            },
+            {
+              "name": "project_search_assets",
+              "callId": "c67d20e6-e0a5-4263-93b6-bf708834c075",
+              "status": "completed"
+            },
+            {
+              "name": "project_edit",
+              "callId": "ee83150c-7306-4906-b8cd-02315c8ee867",
+              "status": "completed"
+            },
+            {
+              "name": "project_locate",
+              "callId": "df34cde8-f416-4df5-af65-e7d0d0864381",
+              "status": "completed"
+            }
+          ]
+        },
+        {
+          "message": "撤回刚才的换片",
+          "reply": "剪辑 Agent\n\n 已撤回刚才的换片并保存为视频 V3（修订 03e7b55a）。第二段已恢复为换片前的 IMG_3417.MP4 画面，口播和字幕未变。\n\n运行记录\n查看视频 V3",
+          "runId": "72547770-98be-4752-aa7d-033b081b98a8",
+          "tools": [
+            {
+              "name": "context_get",
+              "callId": "71a065c0-396d-415f-9ea5-8eb6d6495310",
+              "status": "completed"
+            },
+            {
+              "name": "project_read",
+              "callId": "2bd20aa5-ca7e-4d38-a166-9cfc71a578a3",
+              "status": "completed"
+            },
+            {
+              "name": "project_edit",
+              "callId": "02a90204-e266-4757-a10f-471cb5a552d3",
+              "status": "completed"
+            },
+            {
+              "name": "context_get",
+              "callId": "5bca73a5-95cd-4378-9bbd-69456f0497cc",
+              "status": "completed"
+            },
+            {
+              "name": "project_locate",
+              "callId": "36907a3d-9b82-41a7-bc12-122ba6266c81",
+              "status": "completed"
+            }
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "operationId": "c6d8cf04-7b97-4b8e-bd8c-b1a901911bf2/edit/replace-seg-2-with-chicken-cutting-v1",
+          "number": 2,
+          "revision": "18d6e4a7"
+        },
+        {
+          "operationId": "72547770-98be-4752-aa7d-033b081b98a8/edit/undo-replace-seg-2-chicken-cutting-v1",
+          "number": 3,
+          "revision": "03e7b55a"
+        }
+      ],
+      "before": {
+        "number": 1,
+        "revision": "25f72dfa",
+        "operationId": "golden-save-fdb30500-38cd-419e-b7da-001f86d6e74c",
+        "segmentsSHA256": "f9225c0dcf86f07fdaa472b1790dcf79a8aab7e8231ace11a6c2abd3622ba496",
+        "copySHA256": "0786f13f7a41f224574d1149640896b272a8bac146208ebc90faa6e8eccc4fd8"
+      },
+      "after": {
+        "number": 3,
+        "revision": "03e7b55a",
+        "operationId": "72547770-98be-4752-aa7d-033b081b98a8/edit/undo-replace-seg-2-chicken-cutting-v1",
+        "undoes": "c6d8cf04-7b97-4b8e-bd8c-b1a901911bf2/edit/replace-seg-2-with-chicken-cutting-v1",
+        "segmentsSHA256": "f9225c0dcf86f07fdaa472b1790dcf79a8aab7e8231ace11a6c2abd3622ba496",
+        "copySHA256": "0786f13f7a41f224574d1149640896b272a8bac146208ebc90faa6e8eccc4fd8"
+      }
+    },
+    {
+      "case": "OC-07",
+      "variant": "real",
+      "message": "找一个能替换弹簧那段的特写，先给我看看方案。",
+      "answer": "剪辑 Agent\n\n 已找到 1 个可替换方案，尚未修改工作轨：\n\n- 画面：厨房剪刀开合结构特写，弹簧始终清楚可见\n- 动作：张开 → 握压合拢 → 松手回弹张开，完整展示一次助力过程\n- 原素材：`IMG_5073..MP4`\n- 源区间：14.501667–17.613333 秒\n- 拟替换成片区间：0–3.333333 秒（弹簧段）\n- 实帧证据：14.501667、16.008333、17.513333 秒\n\n该候选覆盖“厨房剪刀开合时弹簧助力”的画面目标。查片回执：`323dcba1-0e28-4cd0-aa5d-61a807c95e44`。\n\n运行记录",
+      "sameVersionEditsAndTracks": true
+    },
+    {
+      "case": "OC-07",
+      "variant": "source-modes",
+      "message": "只查现行规则。前一段已用同一原片的 2 到 4 秒，下一段能否用它的 4 到 6 秒？分别说清新建制作和局部换片怎样判定，并给出规则出处。",
+      "answer": "剪辑 Agent\n\n 结论：\n\n- 新建制作（`generate`）：不能用同一原片的 4–6 秒。规则按整条原片去重；前一段用了该原片 2–4 秒，后一段必须改查其他原片，即使源区间不重叠。\n- 局部换片或补片（`adjust`）：可以用同一原片的 4–6 秒。规则按实际源区间去重；`[2,4)` 与 `[4,6)` 首尾相接但不重叠。仍须通过实帧核验，确认 4–6 秒确实支持后一段的画面目标；若实际区间重叠，则要另选区间或原片。\n\n规则出处：现行资源 `selection-boundaries`，文件 `skills/clip-selection/references/boundaries.md`，第 24–30 行“跨文案段去重”。当前规则版本：`b1e51fca8bc4baa12c15e7824d9ccda3add677581c668be3aca2dea2ec00ddd5`；读取调用标识：`cb36c095-425e-4206-8ffe-06b2c5b5599d`。\n\n补充边界口径：源区间采用左闭右开 `[sourceIn, sourceOut)`，因此 2–4 秒与 4–6 秒不构成重叠。出处为同一资源第 1–9 行。\n\n运行记录",
+      "sameVersionEditsAndTracks": true
+    },
+    {
+      "case": "OC-09",
+      "variant": "condition-in-copy",
+      "message": "用下面的原稿另做一条 4 秒无配音成片。原稿逐字作字幕，画面可选任何同规格厨房剪刀开合实拍。独立保存这条新片，保留原版。文案：如果握紧剪刀，松手便会弹开。",
+      "original": {
+        "p": "f9c9703f-dccf-451c-94ea-15042150b08e",
+        "t": "golden-48d2af8c-1fd4-4c3a-acda-ece0681535a4",
+        "number": 1,
+        "revision": "2033729f",
+        "duration": 12.836666999999998
+      },
+      "delivered": {
+        "p": "6282860b-da96-41b1-9070-ed39f60c193e",
+        "t": "semantic-bdf76e8a-47b4-4b23-b440-b0e4375eb1da:88c9ac54-f0d3-4756-bb35-566d81a38916",
+        "number": 1,
+        "revision": "a9cfde05",
+        "duration": 4,
+        "text": "如果握紧剪刀，松手便会弹开。",
+        "opening": [
+          "IMG_5073..MP4"
+        ],
+        "captions": [
+          {
+            "text": "如果握紧剪刀，",
+            "start": 0,
+            "duration": 240000
+          },
+          {
+            "text": "松手便会弹开。",
+            "start": 240000,
+            "duration": 240000
+          }
+        ]
+      },
+      "originalTracks": {
+        "versionTracks": "29855fdba47968691c458a271b4d524f23be9254a67301e4b4a6cd8ee343d224",
+        "projectTracks": "29855fdba47968691c458a271b4d524f23be9254a67301e4b4a6cd8ee343d224"
+      },
+      "receipt": {
+        "state": "succeeded"
+      }
+    },
+    {
+      "case": "OC-06",
+      "variant": "undo-order",
+      "turns": [
+        {
+          "message": "把第一段字幕改成「弹簧辅助开合」并保存。",
+          "reply": "剪辑 Agent\n\n 已完成并保存：第一段字幕已从「它在开合结构上做了弹簧助力的」改为「弹簧辅助开合」，生成视频 V2。字幕时段保持 0–3.33 秒，其他内容未变。\n\n运行记录\n查看视频 V2",
+          "runId": "2045641e-5c0e-4c3e-816a-bf4f4ef9d183",
+          "tools": [
+            {
+              "name": "project_locate",
+              "callId": "aa1fa3e5-ebea-4c0f-bd39-ee5c719194c8",
+              "status": "waiting"
+            },
+            {
+              "name": "context_get",
+              "callId": "6251c9f2-3caa-452e-86fd-35eaa84b4915",
+              "status": "completed"
+            },
+            {
+              "name": "project_locate",
+              "callId": "1a851adf-23f6-4156-91d4-2c36eacbdfae",
+              "status": "completed"
+            },
+            {
+              "name": "project_edit",
+              "callId": "c491b62e-3433-4cdb-9455-ccb0b15c9952",
+              "status": "completed"
+            }
+          ]
+        },
+        {
+          "message": "把第四段采用稿里的「最聪明」改为「很特别」并保存。这次改口播文案，字幕随文案更新。",
+          "reply": "剪辑 Agent\n\n 已完成并保存为视频 V3：第四段口播文案已从「最聪明的是它还做了自磨刃设计」改为「很特别的是它还做了自磨刃设计」，字幕已同步更新。第四段画面及其他元素未改动。\n\n运行记录\n查看视频 V3",
+          "runId": "e5619a07-8a8c-43c6-9441-e17ddc03b7d5",
+          "tools": [
+            {
+              "name": "project_locate",
+              "callId": "dca60487-762a-47fe-99fe-3320ca4ad273",
+              "status": "completed"
+            },
+            {
+              "name": "context_get",
+              "callId": "cf85661b-0275-4e3d-945f-44faebb2e21e",
+              "status": "completed"
+            },
+            {
+              "name": "project_edit",
+              "callId": "dbf6f102-a1c0-44e3-bf3a-d365e5ea9e7e",
+              "status": "completed"
+            },
+            {
+              "name": "project_locate",
+              "callId": "5028f69a-c020-44b8-806c-ac1ff5eecf09",
+              "status": "completed"
+            }
+          ]
+        },
+        {
+          "message": "把第二段字幕改成「处理食材更省力」并保存。",
+          "reply": "剪辑 Agent\n\n 已完成并保存为视频 V4：第二段字幕已改为「处理食材更省力」，字幕时段保持 3.33–6.84 秒，画面及其他段落未变。\n\n运行记录\n查看视频 V4",
+          "runId": "b72ac6a3-2a74-4107-a5af-d0677a886b85",
+          "tools": [
+            {
+              "name": "project_locate",
+              "callId": "bf7515b3-cd9f-45ea-85cb-42180be07ccd",
+              "status": "completed"
+            },
+            {
+              "name": "project_edit",
+              "callId": "dc0d3d67-82bd-474c-ba73-b03111e719cc",
+              "status": "completed"
+            }
+          ]
+        },
+        {
+          "message": "在这个任务的字幕修改记录里，撤销倒数第二次字幕修改并保存。",
+          "reply": "剪辑 Agent\n\n 已完成并保存为视频 V5：已撤销字幕修改记录中倒数第二次字幕修改，第一段字幕从「弹簧辅助开合」恢复为「它在开合结构上做了弹簧助力的」。第二段字幕及第四段口播修改保持不变。\n\n运行记录\n查看视频 V5",
+          "runId": "113d40d7-8cc6-430c-80b9-db299536e754",
+          "tools": [
+            {
+              "name": "context_get",
+              "callId": "dbf309df-30ce-4a74-a3f4-3bd48442a45a",
+              "status": "completed"
+            },
+            {
+              "name": "project_read",
+              "callId": "8b1bee17-37ae-46f3-9e82-5dbfa82b4b87",
+              "status": "completed"
+            },
+            {
+              "name": "project_edit",
+              "callId": "bce1a9e2-e6b4-49ae-9dd9-99211173b096",
+              "status": "completed"
+            },
+            {
+              "name": "context_get",
+              "callId": "c6874153-3e3c-4e65-b1b5-b1b88b0b6f4b",
+              "status": "completed"
+            },
+            {
+              "name": "project_locate",
+              "callId": "3baeb000-2380-45bd-8746-4d6fc1b3ca78",
+              "status": "completed"
+            }
+          ]
+        },
+        {
+          "message": "撤销上一次改稿",
+          "reply": "剪辑 Agent\n\n 已撤销上一次改稿并保存为视频 V6。\n\n第四段已从「很特别的是它还做了自磨刃设计」恢复为「最聪明的是它还做了自磨刃设计」。第二段字幕等其他修改保持不变。\n\n运行记录\n查看视频 V6",
+          "runId": "af11d5a8-2ff1-4a04-a5f4-9c6622af1c93",
+          "tools": [
+            {
+              "name": "context_get",
+              "callId": "b6500710-4a0d-480e-8372-2f16d4edd99c",
+              "status": "completed"
+            },
+            {
+              "name": "project_read",
+              "callId": "37f15fd2-1677-4777-b051-60a629983358",
+              "status": "completed"
+            },
+            {
+              "name": "project_edit",
+              "callId": "d66558e7-e0f2-44bd-861f-2278f586f1c7",
+              "status": "unresolved"
+            },
+            {
+              "name": "project_edit",
+              "callId": "489aac25-c0e6-401c-bf2f-99559f047404",
+              "status": "completed"
+            },
+            {
+              "name": "project_read",
+              "callId": "f35c354b-aed2-4844-a834-ba8c810fe5c2",
+              "status": "completed"
+            },
+            {
+              "name": "project_read",
+              "callId": "049ee316-44ee-4f07-8c63-f854ad978d8d",
+              "status": "completed"
+            }
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "operationId": "2045641e-5c0e-4c3e-816a-bf4f4ef9d183/edit/subtitle-seg1-spring-assisted-opening-20261202",
+          "number": 2,
+          "revision": "a5ae698b"
+        },
+        {
+          "operationId": "e5619a07-8a8c-43c6-9441-e17ddc03b7d5/edit/step-seg4-copy-smart-to-special",
+          "number": 3,
+          "revision": "a1722bd1"
+        },
+        {
+          "operationId": "b72ac6a3-2a74-4107-a5af-d0677a886b85/edit/subtitle-seg2-processing-easier-20261202",
+          "number": 4,
+          "revision": "f1da6118"
+        },
+        {
+          "operationId": "113d40d7-8cc6-430c-80b9-db299536e754/edit/undo-penultimate-subtitle-edit-20261202",
+          "number": 5,
+          "revision": "53fde22c"
+        },
+        {
+          "operationId": "af11d5a8-2ff1-4a04-a5f4-9c6622af1c93/edit/undo-last-edit-restore-seg1-subtitle-20261202",
+          "number": 6,
+          "revision": "b7bb9cd3"
+        }
+      ],
+      "recoveredReceipts": [
+        {
+          "code": "undo_reference_unresolved",
+          "detail": "请从本轮已读的编辑历史选取匹配行，传该行的 ordinal 或完整 operationId。stepId 标识本次新的撤销操作。",
+          "candidates": [
+            {
+              "ordinal": 2,
+              "kind": "copy",
+              "operationId": "e5619a07-8a8c-43c6-9441-e17ddc03b7d5/edit/step-seg4-copy-smart-to-special"
+            }
+          ]
+        }
+      ],
+      "mixedEditHistory": [
+        {
+          "message": "把第一段字幕改成「弹簧辅助开合」并保存。",
+          "version": 2,
+          "kind": "subtitle",
+          "operationId": "2045641e-5c0e-4c3e-816a-bf4f4ef9d183/edit/subtitle-seg1-spring-assisted-opening-20261202",
+          "revision": "a5ae698b"
+        },
+        {
+          "message": "把第四段采用稿里的「最聪明」改为「很特别」并保存。这次改口播文案，字幕随文案更新。",
+          "version": 3,
+          "kind": "copy",
+          "operationId": "e5619a07-8a8c-43c6-9441-e17ddc03b7d5/edit/step-seg4-copy-smart-to-special",
+          "revision": "a1722bd1"
+        },
+        {
+          "message": "把第二段字幕改成「处理食材更省力」并保存。",
+          "version": 4,
+          "kind": "subtitle",
+          "operationId": "b72ac6a3-2a74-4107-a5af-d0677a886b85/edit/subtitle-seg2-processing-easier-20261202",
+          "revision": "f1da6118"
+        },
+        {
+          "message": "在这个任务的字幕修改记录里，撤销倒数第二次字幕修改并保存。",
+          "version": 5,
+          "kind": "undo",
+          "operationId": "113d40d7-8cc6-430c-80b9-db299536e754/edit/undo-penultimate-subtitle-edit-20261202",
+          "undoes": "2045641e-5c0e-4c3e-816a-bf4f4ef9d183/edit/subtitle-seg1-spring-assisted-opening-20261202",
+          "revision": "53fde22c"
+        },
+        {
+          "message": "撤销上一次改稿",
+          "version": 6,
+          "kind": "undo",
+          "operationId": "af11d5a8-2ff1-4a04-a5f4-9c6622af1c93/edit/undo-last-edit-restore-seg1-subtitle-20261202",
+          "undoes": "e5619a07-8a8c-43c6-9441-e17ddc03b7d5/edit/step-seg4-copy-smart-to-special",
+          "revision": "b7bb9cd3"
+        }
+      ],
+      "before": {
+        "number": 1,
+        "revision": "5c6d3d77",
+        "operationId": "golden-save-729903de-989f-42f0-9d23-de0c20b9d292",
+        "segmentsSHA256": "f9225c0dcf86f07fdaa472b1790dcf79a8aab7e8231ace11a6c2abd3622ba496",
+        "copySHA256": "0786f13f7a41f224574d1149640896b272a8bac146208ebc90faa6e8eccc4fd8"
+      },
+      "after": {
+        "number": 6,
+        "revision": "b7bb9cd3",
+        "operationId": "af11d5a8-2ff1-4a04-a5f4-9c6622af1c93/edit/undo-last-edit-restore-seg1-subtitle-20261202",
+        "undoes": "e5619a07-8a8c-43c6-9441-e17ddc03b7d5/edit/step-seg4-copy-smart-to-special",
+        "segmentsSHA256": "feaf94f3bf88c23f93b96413c0d68d59c086237d3774b27c274ae9eb75de9740",
+        "copySHA256": "0786f13f7a41f224574d1149640896b272a8bac146208ebc90faa6e8eccc4fd8"
+      }
+    }
+  ]
+}
