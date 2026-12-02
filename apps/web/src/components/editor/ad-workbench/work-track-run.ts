@@ -12,8 +12,8 @@ import { productFactsKey } from "../../../../../../rust/ad-script/semantic-produ
 import { gapImpact, sameGapImpact, skipGapLabel } from "../../../../../../rust/ad-script/gap-impact";
 import { durationConflict, remainingOutputWindows } from "../../../../../../rust/ad-script/duration-constraint";
 import { activeWorkChange, workPublicationId, eligibleProductionTools, nextTrackSegment, validateGapDecision, type ProductionStage, type ProductionTrack } from "../../../../../../rust/ad-script/production-track";
-import { countSubtitleCharacters, validateDistinctSemanticSources, usedSemanticSources, validateSegmentSelection, verifyRoughCutSegment, type SegmentSelection } from "../../../../../../rust/ad-script/semantic-cut";
-import { assembleSemanticTimeline, estimateSemanticSegmentSeconds, semanticTargetCueWindows, SemanticTimelineError, type SemanticCaptionPlan } from "../../../../../../rust/ad-script/semantic-timeline";
+import { validateDistinctSemanticSources, usedSemanticSources, validateSegmentSelection, verifyRoughCutSegment, type SegmentSelection } from "../../../../../../rust/ad-script/semantic-cut";
+import { assembleSemanticTimeline, estimateSemanticSegmentSeconds, semanticCaptionPlacements, semanticTargetCueWindows, SemanticTimelineError, type SemanticCaptionPlan } from "../../../../../../rust/ad-script/semantic-timeline";
 import { requestsExistingNarration, requestsSemanticCutInstruction } from "../../../../../../rust/ad-script/semantic-request";
 import { api } from "../ad-library/client";
 import { assertPiAttemptActive } from "./pi-recovery";
@@ -346,13 +346,13 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			} catch (error) {
 				if (!(error instanceof SemanticTimelineError) || !["CUE_MISMATCH", "FOOTAGE_GAP", "WINDOW_CONFLICT"].includes(error.code)) throw error;
 				run.selections = run.selections?.filter((s) => s.segmentId !== segment.id);
-				let elapsed = 0;
-				const timings = captions[0].ranges.map((range) => {
-					const startSec = elapsed;
-					elapsed += countSubtitleCharacters(prepared.copy.text.slice(range.start, range.end)) / 6;
-					return { range, timeline: { startSec, endSec: elapsed } };
-				});
-				track.repair = { segmentId: segment.id, reason: error.message, cues: semanticTargetCueWindows(segment, timings) };
+				const audio = aligned?.audioAlignment.find(row => row.segmentId === segment.id);
+				const origin = audio?.timeline.startSec ?? 0;
+				const placements = semanticCaptionPlacements(segment, prepared.copy.text, captions[0].ranges,
+					origin, picked.outputWindowSec, audio?.subtitles);
+				const cues = semanticTargetCueWindows(segment, placements).map(({targetId, startSec, endSec}) =>
+					({targetId, startSec: startSec - origin, endSec: endSec - origin}));
+				track.repair = { segmentId: segment.id, reason: error.message, cues };
 				await persist();
 				return { repair: track.repair };
 			}

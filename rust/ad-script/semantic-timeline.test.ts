@@ -9,6 +9,8 @@ import type {
 import { countSubtitleCharacters } from "./semantic-cut";
 import {
 	assembleSemanticTimeline,
+	semanticCaptionPlacements,
+	semanticTargetCueWindows,
 	type SemanticCaptionPlan,
 	type SemanticTimelineInput,
 } from "./semantic-timeline";
@@ -391,4 +393,20 @@ test("V3.3 keeps the original source endpoints and closes the final caption on r
 	const aligned = assembleSemanticTimeline(strict).segments.map((s) => ({ segmentId: s.id, timeline: s.timeline, subtitles: s.subtitles }));
 	aligned[0] = { ...aligned[0], timeline: { ...aligned[0].timeline, endSec: aligned[0].timeline.endSec - 0.0003 } };
 	expect(() => assembleSemanticTimeline({ ...strict, audioAlignment: aligned, hasNarration: true })).toThrow("配音时间窗");
+});
+
+test("repair places a quoted target on the same exact or narrated caption window as assembly", () => {
+	const {segments, copy, captions} = fixture();
+	const segment = segments[0];
+	segment.targets[0].quote = recommendation[1];
+	const cards = captions[0].ranges;
+	const elapsed = recommendation.map(line => countSubtitleCharacters(line));
+	const total = elapsed.reduce((sum, count) => sum + count, 0);
+	const precise = semanticCaptionPlacements(segment, copy.text, cards, 0, 5);
+	const [cue] = semanticTargetCueWindows(segment, precise);
+	expect(cue.startSec).toBeCloseTo(5 * elapsed[0] / total);
+	expect(cue.endSec).toBeCloseTo(5 * (elapsed[0] + elapsed[1]) / total);
+	const narration = cards.map((range, i) => ({ range, timeline: { startSec: 8 + 2*i, endSec: 10 + 2*i } }));
+	const spoken = semanticCaptionPlacements(segment, copy.text, cards, 8, undefined, narration);
+	expect(semanticTargetCueWindows(segment, spoken)[0]).toMatchObject({startSec: 10, endSec: 12});
 });

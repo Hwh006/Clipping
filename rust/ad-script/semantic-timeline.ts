@@ -64,6 +64,64 @@ export class SemanticTimelineError extends Error {
 	}
 }
 
+export function semanticCaptionPlacements(
+	segment: SemanticSegment, text: string, ranges: CopyRange[], segmentStart: number,
+	outputWindow?: number, audioSubtitles?: SubtitlePlacement[],
+): SubtitlePlacement[] {
+	let offset = segment.range.start;
+	let characters = 0;
+	const count = countSubtitleCharacters(segment.text);
+	const captionOffset = (position: number) => outputWindow === undefined ? position / 6 :
+		(position === count ? outputWindow : position / count * outputWindow);
+	const subtitles: SubtitlePlacement[] = ranges.map(
+		(range, cardIndex) => {
+			const length = countSubtitleCharacters(
+				text.slice(range.start, range.end),
+			);
+			const timing = audioSubtitles?.[cardIndex];
+			if (
+				range.start !== offset ||
+				range.end > segment.range.end ||
+				!validCopyRange(text, range) ||
+				length < 4 ||
+				length > 18
+			)
+				throw new SemanticTimelineError(
+					"CAPTION_RANGE",
+					`文案段 ${segment.id} 的字幕须按顺序逐字覆盖，每卡 4–18 个计数字符。`,
+				);
+			if (
+				audioSubtitles &&
+				(timing?.range.start !== range.start ||
+					timing.range.end !== range.end)
+			)
+				throw new SemanticTimelineError(
+					"NARRATION_ALIGNMENT_REQUIRED",
+					`文案段 ${segment.id} 的字幕与配音范围不匹配。`,
+				);
+			const startSec = segmentStart + captionOffset(characters);
+			characters += length;
+			offset = range.end;
+			return {
+				range,
+				timeline: timing?.timeline ?? {
+					startSec,
+					endSec: segmentStart + captionOffset(characters),
+				},
+			};
+		},
+	);
+	if (
+		offset !== segment.range.end ||
+		(audioSubtitles && audioSubtitles.length !== subtitles.length)
+	)
+		throw new SemanticTimelineError(
+			"CAPTION_RANGE",
+			`文案段 ${segment.id} 的字幕未连续覆盖原文。`,
+		);
+	return subtitles;
+}
+
 export function semanticTargetCueWindows(
 	segment: SemanticSegment,
 	subtitles: SubtitlePlacement[],
@@ -221,58 +279,9 @@ export function assembleSemanticTimeline(
 				`文案段 ${segment.id} 的字幕顺序或音轨归属不匹配。`,
 			);
 		const segmentStart = aligned?.timeline.startSec ?? previousEnd;
-		let offset = segment.range.start;
-		let characters = 0;
-		const outputWindow = !aligned ? selection.outputWindowSec : undefined;
-		const count = countSubtitleCharacters(segment.text);
-		const captionOffset = (position: number) => outputWindow === undefined ? position / 6 :
-			(position === count ? outputWindow : position / count * outputWindow);
-		const subtitles: SubtitlePlacement[] = caption.ranges.map(
-			(range, cardIndex) => {
-				const length = countSubtitleCharacters(
-					copy.text.slice(range.start, range.end),
-				);
-				const timing = aligned?.subtitles[cardIndex];
-				if (
-					range.start !== offset ||
-					range.end > segment.range.end ||
-					!validCopyRange(copy.text, range) ||
-					length < 4 ||
-					length > 18
-				)
-					throw new SemanticTimelineError(
-						"CAPTION_RANGE",
-						`文案段 ${segment.id} 的字幕须按顺序逐字覆盖，每卡 4–18 个计数字符。`,
-					);
-				if (
-					aligned &&
-					(timing?.range.start !== range.start ||
-						timing.range.end !== range.end)
-				)
-					throw new SemanticTimelineError(
-						"NARRATION_ALIGNMENT_REQUIRED",
-						`文案段 ${segment.id} 的字幕与配音范围不匹配。`,
-					);
-				const startSec = segmentStart + captionOffset(characters);
-				characters += length;
-				offset = range.end;
-				return {
-					range,
-					timeline: timing?.timeline ?? {
-						startSec,
-						endSec: segmentStart + captionOffset(characters),
-					},
-				};
-			},
-		);
-		if (
-			offset !== segment.range.end ||
-			(aligned && aligned.subtitles.length !== subtitles.length)
-		)
-			throw new SemanticTimelineError(
-				"CAPTION_RANGE",
-				`文案段 ${segment.id} 的字幕未连续覆盖原文。`,
-			);
+		const outputWindow = aligned ? undefined : selection.outputWindowSec;
+		const subtitles = semanticCaptionPlacements(segment, copy.text, caption.ranges,
+			segmentStart, outputWindow, aligned?.subtitles);
 		const estimatedSeconds = outputWindow ?? estimateSemanticSegmentSeconds(segment);
 		const timeline: ArrangedSegment["timeline"] = aligned
 			? { ...aligned.timeline, basis: "audio-aligned" }
