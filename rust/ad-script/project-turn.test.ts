@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { canVerifyPictureChange, checkNamedChangeScope, projectStepInstruction, hasProjectCondition, clarificationText, collectProjectRefs, creationApproval, handoffTask, matchesProjectCandidate, narrowProjectAccess, projectAccess, persistedProjectFeedback, projectConflictFeedback, sameProjectCheckpoint, scopedTaskDetails } from "./project-turn";
+import { handoffInstruction, canVerifyPictureChange, checkNamedChangeScope, projectStepInstruction, hasProjectCondition, clarificationText, collectProjectRefs, creationApproval, handoffTask, matchesProjectCandidate, narrowProjectAccess, projectAccess, persistedProjectFeedback, projectConflictFeedback, sameProjectCheckpoint, scopedTaskDetails } from "./project-turn";
 import { intentDispatchGate } from "./multi-intent-dispatch";
 import type { IntentRelation } from "./intent-recognition";
 
@@ -143,4 +143,19 @@ test("a reopened or interrupted chat displays confirmed writes and the persisted
 	expect(persistedProjectFeedback(turn, "连接已中断。")).toBe("连接已中断。\n" + clarification.question);
 	expect(persistedProjectFeedback({ receipts: turn.receipts })).toContain("尚未收到最终答复");
 	expect(persistedProjectFeedback({ receipts: [] })).toBe("");
+});
+
+test("task prerequisites follow the quoted action, separately from supplied copy and independent requests", () => {
+	const make = "请用以下原文制作一条视频。";
+	const copy = "如果剪鸡太费力，就换这把剪刀。";
+	const message = make + "文案：" + copy;
+	const guarded = (text: string, quote: string) => hasProjectCondition(handoffInstruction(text, quote));
+	expect(guarded(message, make)).toBe(false);
+	expect(guarded(message, message)).toBe(false);
+	expect(() => handoffInstruction(message, "换这把剪刀")).toThrow();
+	expect(() => handoffInstruction("解释「跳过本段」这一行字幕。", "跳过本段")).toThrow();
+	expect(guarded("先新建春款项目。另外，如果 V1 只有开头不同，就告诉我。", "新建春款项目")).toBe(false);
+	expect(guarded("如果没有合适画面。跳过本段继续。", "跳过本段继续")).toBe(true);
+	expect(guarded("找不到就跳过本段继续。", "跳过本段继续")).toBe(true);
+	expect(guarded("请新建春款项目。前提是如果仅开头不同。", "新建春款项目")).toBe(true);
 });

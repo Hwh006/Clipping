@@ -3,7 +3,7 @@ import { projectVersionRef } from "../../../../../../rust/ad-script/project-fact
 import { runProjectChat, sourceDelivery, type ProjectHandoff, type ProjectTurnMemory } from "./project-agent";
 import { isCurrentProjectNoMatch } from "./project-assets";
 import { UnavailableDeliveryProject, verifiedDelivery } from "./project-delivery";
-import { handoffTask, persistedProjectFeedback, projectAccess } from "../../../../../../rust/ad-script/project-turn";
+import { handoffInstruction, hasProjectCondition, handoffTask, persistedProjectFeedback, projectAccess } from "../../../../../../rust/ad-script/project-turn";
 
 
 import { IndependentSearchStatus } from "./independent-search-status";
@@ -932,7 +932,7 @@ function ProjectChat({
 		const createdHere = chat.messages.some(m => m.queryTask?.parentId === parentId && m.queryTask.receipt?.result?.projectId === target);
 		if (target && !createdHere && (!available.some(p => p.id === target) || target !== scope && !allowed.includes(target)))
 			return { status: "waiting", value: "该项目不在本轮已选择或明确指定的范围内。" };
-		const conditional = /如果|假如|倘若|若是|只有|除非|找不到|实在没有|没有.{0,10}(?:才|再|就)/u.test(message);
+		const conditional = hasProjectCondition(handoffInstruction(message, request));
 		if (conditional && (args.action !== "apply_pending" || typeof args.noMatchCallId !== "string"))
 			return { status: "waiting", value: "任务推进需要覆盖原条件的宿主查证回执。" };
 		if (args.action === "apply_pending") {

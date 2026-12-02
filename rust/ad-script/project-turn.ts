@@ -1,5 +1,6 @@
 import { segmentLocation } from "./semantic-edit-request";
 import { requestText, requestsProjectChange } from "./chat";
+import { productionRequest } from "./production-request";
 import type { Intent } from "./conversation";
 import type { IntentDispatchTask } from "./multi-intent-dispatch";
 import type { TaskCheckpoint } from "./query-rewrite";
@@ -34,7 +35,7 @@ export function projectAccess(message: string, previous?: ProjectAccess): Projec
 }
 
 function maskProjectQuotes(message: string) {
-	return message.replace(/「[^」]*」|『[^』]*』|“[^”]*”|‘[^’]*’|"[^"\n]*"/gu, text => "~".repeat(text.length));
+	return message.replace(/「[^」]*」|『[^』]*』|“[^”]*”|‘[^’]*’|《[^》]*》|"[^"\n]*"|'[^'\n]*'/gu, text => "~".repeat(text.length));
 }
 
 /** Recover the full sentence containing a verbatim step. A model cannot omit a
@@ -71,7 +72,20 @@ export function projectStepInstruction(message: string, quote?: unknown) {
 }
 
 export function hasProjectCondition(text: string) {
-	return /如果|若是|若仅|若只|(?:^|[，,。\s])若|只有|仅当|除非|假如|要是|的话|\b(?:if|unless)\b/iu.test(maskProjectQuotes(text));
+	return /如果|假如|倘若|找不到|实在没有|没有.{0,10}(?:才|再|就)|若是|若仅|若只|(?:^|[，,。\s])若|只有|仅当|除非|要是|的话|\b(?:if|unless)\b/iu.test(maskProjectQuotes(text));
+}
+
+/** A task quote may include the supplied manuscript. Only its instruction can
+ * advance work; keep any surrounding condition governing the quoted step. */
+export function handoffInstruction(message: string, request: string) {
+	const { instruction, ambiguousBody } = productionRequest(message);
+	const step = productionRequest(request).instruction;
+	const start = instruction.indexOf(step);
+	if (!step || start < 0 || !/[^~\s，,。；;！？!?]/u.test(maskProjectQuotes(instruction).slice(start, start + step.length)))
+		throw new Error("任务步骤须引用制作或操作指令，不能仅引用稿件正文。");
+	const located = projectStepInstruction(instruction, step);
+	// An unlabeled tail may still contain a prerequisite rather than supplied copy.
+	return ambiguousBody ? located + "\n" + ambiguousBody : located;
 }
 
 /** A version's picture comparison proves change in placement or source. Other
