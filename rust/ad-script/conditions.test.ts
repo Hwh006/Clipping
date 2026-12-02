@@ -44,6 +44,18 @@ test("成片硬上限独立于单镜估时；裁切需指定范围及省略阶�
 	expect(readDurationConstraint("生成一个 2 分钟的视频")).toEqual({kind:"exact",seconds:120});
 	expect(readDurationConstraint("做一条大约15秒的视频")).toBeUndefined();
 	expect(readDurationConstraint("剪成5秒的开场画面")).toBeUndefined();
+	const manuscript = "如果握紧剪刀，松手便会弹开。";
+	const request = "用下面的原稿另做一条 4 秒无配音成片。原稿逐字作字幕，画面可选任何同规格厨房剪刀开合实拍。独立保存这条新片，保留原版。文案：" + manuscript;
+	expect(readDurationConstraint(request,manuscript)).toEqual({kind:"exact",seconds:4});
+	expect(readDurationConstraint("另做一条 4 秒左右的无配音成片")).toBeUndefined();
+	expect(readDurationConstraint("把第二段剪成4秒无配音视频")).toBeUndefined();
+	expect(readDurationConstraint("第二段的总时长不能超过4秒")).toBeUndefined();
+	expect(readDurationConstraint("做一条4秒的视频开头")).toBeUndefined();
+	expect(readDurationConstraint("制作一条无配音成片。文案：做一条 8 秒的视频。")).toBeUndefined();
+	expect(readDurationConstraint("制作成片。原稿是「另做一条 5 秒无配音视频」。")).toBeUndefined();
+	expect(readDurationConstraint("用下面这句话拍短片。做一条4秒的视频。","做一条4秒的视频。")).toBeUndefined();
+	expect(readDurationConstraint("做一条4秒以内无配音成片")).toEqual({kind:"maximum",seconds:4});
+	expect(readDurationConstraint("做一条至少4秒带字幕的成片")).toEqual({kind:"minimum",seconds:4});
 	expect(durationConflict([{duration:3.5},{duration:2}], rule)).toContain("5.5 秒");
 	expect(durationConflict([{duration:3},{duration:2}], rule)).toBeUndefined();
 	expect(authorizedTrim("不同意第2镜保留原片3–5秒，省略准备阶段")).toBeUndefined();

@@ -349,7 +349,7 @@ export async function handleSemanticChat({
 		...(turn.sourceTurn && { sourceUserMessageId: turn.sourceTurn.id }),
 		...(chosenDraft && request.mode === "adopt" && request.copy.text === chosenDraft.copy.text && { manuscriptRef: chosenDraft.messageId, manuscriptSource: manuscriptSource(chosenDraft) }),
 		request,
-		durationConstraint: readDurationConstraint(instruction),
+		durationConstraint: readDurationConstraint(instruction, grant?.manuscriptText),
 	}, 0, turn.pendingBrief?.projectGenerationGrant);
 	return { ...(await executeSemanticRun({ run, editor, signal, status })), semanticTaskId: run.taskId };
 }
