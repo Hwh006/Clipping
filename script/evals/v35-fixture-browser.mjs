@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import http from "node:http";
+import { StringDecoder } from "node:string_decoder";
 import { createRequire } from "node:module";
 import { promisify } from "node:util";
 import { execFile as exec } from "node:child_process";
@@ -42,25 +43,34 @@ export async function openFixtureWorkbench({
 	original,
 	sourceProfile,
 	profileOut,
+	existingProfile,
+	onProjectTurn,
+	onProjectCommand,
 }) {
 	server = new URL(server);
 	original = new URL(original);
 
 	assert.ok([server, original].every((url) => url.hostname === "127.0.0.1"));
-	assert.ok(sourceProfile);
+	assert.ok(existingProfile || sourceProfile);
+	assert.ok(
+		!existingProfile || !profileOut,
+		"已有隔离 profile 和新 profile 不能同时指定。",
+	);
 	const dir = await mkdtemp(join(tmpdir(), "opencut-project-edit-"));
-	const destination = profileOut ?? join(dir, "profile");
+	const destination = existingProfile ?? profileOut ?? join(dir, "profile");
 	if (
-		await lstat(destination).then(
+		!existingProfile &&
+		(await lstat(destination).then(
 			() => true,
 			(e) => {
 				if (e.code === "ENOENT") return false;
 				throw e;
 			},
-		)
+		))
 	)
 		throw new Error("验收 profile 输出位置必须是新的，以免覆盖已有工程。");
-	await cloneFixture(sourceProfile, destination, true);
+	if (existingProfile) assert.ok((await lstat(destination)).isDirectory());
+	else await cloneFixture(sourceProfile, destination, true);
 	// IndexedDB and OPFS keep their original origin, while all application requests reach the new worktree.
 	const proxy = http.createServer((req, res) => {
 		const url = new URL(req.url, original);
@@ -68,6 +78,12 @@ export async function openFixtureWorkbench({
 			res.writeHead(404).end();
 			return;
 		}
+		const tracing =
+			onProjectTurn &&
+			req.method === "POST" &&
+			url.pathname === "/api/ad-runtime/pi";
+		const body = [];
+		if (tracing) req.on("data", (chunk) => body.push(chunk));
 		const upstream = http.request(
 			new URL(url.pathname + url.search, server),
 			{
@@ -75,6 +91,32 @@ export async function openFixtureWorkbench({
 				headers: { ...req.headers, host: server.host, origin: server.origin },
 			},
 			(reply) => {
+				if (tracing) {
+					const input = JSON.parse(Buffer.concat(body).toString());
+					if (input.kind === "project") {
+						const response = [];
+						const decoder = new StringDecoder("utf8");
+						let pending = "";
+						reply.on("data", (chunk) => {
+							response.push(chunk);
+							if (!onProjectCommand) return;
+							const lines = (pending + decoder.write(chunk)).split("\n");
+							pending = lines.pop();
+							for (const line of lines)
+								if (line.trim()) {
+									const event = JSON.parse(line);
+									if (event.type === "tool") onProjectCommand(input, event);
+								}
+						});
+						reply.on("end", () =>
+							onProjectTurn(
+								input,
+								reply.statusCode,
+								Buffer.concat(response).toString(),
+							),
+						);
+					}
+				}
 				res.writeHead(reply.statusCode, reply.headers);
 				reply.pipe(res);
 			},
@@ -95,10 +137,20 @@ export async function openFixtureWorkbench({
 		channel: "chrome",
 		headless: true,
 		proxy: { server: "http://127.0.0.1:" + proxy.address().port },
-		args: ["--proxy-bypass-list=<-loopback>"],
+		args: ["--proxy-bypass-list=<-loopback>", "--disk-cache-size=1048576"],
 	});
 	context.fixtureProfile = destination;
 	const page = await context.newPage();
+	if (existingProfile) {
+		const cdp = await context.newCDPSession(page);
+		await cdp.send("Browser.grantPermissions", {
+			origin: original.origin,
+			permissions: ["durableStorage"],
+		});
+		await context.addInitScript(() => {
+			void navigator.storage?.persist().catch(() => undefined);
+		});
+	}
 	return {
 		page,
 		context,

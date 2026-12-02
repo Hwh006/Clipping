@@ -39,7 +39,20 @@ export async function seedProjectCase(
 			first && second,
 			"The real two-line material receipt is required.",
 		);
-		selections = [first, second];
+		if (variant === "production") {
+			const display = receipts.find(
+				(r) =>
+					r.protocol === "v3.3" &&
+					r.pictures?.length === 1 &&
+					r.pictures[0].source.sourceName === "IMG_5079..MP4" &&
+					r.pictures[0].evidence?.length,
+			);
+			assert.ok(
+				display,
+				"The production baseline requires a checked product-display source.",
+			);
+			selections = [display, first];
+		} else selections = [first, second];
 		originalFiles = library
 			.prepare(
 				"select assetId,filename,mediaRef from ad_asset where publishedRunId is not null",
@@ -151,7 +164,7 @@ export async function seedProjectCase(
 				throw Error(
 					"Fixture requires an isolated donor workbench with a saved version and chat.",
 				);
-			const donorMessage = chat.messages.findLast((m) => m.semanticCard);
+
 			const donorRun = records.find(
 				(r) =>
 					r.projectId === projectId &&
@@ -354,6 +367,17 @@ export async function seedProjectCase(
 								originalDur,
 							),
 						];
+					if (variant === "production" && inherited) {
+						const oldId = inherited.segmentId;
+						const mapped = JSON.parse(
+							JSON.stringify(inherited).replaceAll(
+								oldId + ":target:",
+								id + ":target:",
+							),
+						);
+						Object.assign(inherited, mapped);
+						pictures = inherited.pictures;
+					}
 					const sourceMatches = !!inherited && !changed.includes(i);
 					const selection = sourceMatches
 						? {
@@ -398,7 +422,7 @@ export async function seedProjectCase(
 						criteriaRevision: 1,
 					};
 					const start = t,
-						lead = i === 0 ? 1 : 0;
+						lead = i === 0 && variant !== "production" ? 1 : 0;
 					t += lead;
 					const placements = [],
 						native = [];
@@ -447,7 +471,12 @@ export async function seedProjectCase(
 						subtitles = [],
 						nativeCaptions = [];
 					let prev = offset;
-					const count = i === 1 ? 3 : 1;
+					const count =
+						variant === "production"
+							? Math.ceil(line.length / 18)
+							: i === 1
+								? 3
+								: 1;
 					for (let j = 1; j <= count; j++) {
 						const end = offset + Math.round((text.length * j) / count),
 							range = { start: prev, end },
@@ -612,7 +641,10 @@ export async function seedProjectCase(
 				[["semantic-copy-revision", projectId, taskId], 1],
 			]);
 			chat.messages = cardList.map((card) => ({
-				...donorMessage,
+				role: "assistant",
+				state: "done",
+				intent: "fallback",
+				productionId: donorRun.productionId,
 				id: crypto.randomUUID(),
 				runId: operationId,
 				taskId,
