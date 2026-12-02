@@ -49,6 +49,7 @@ const log = (value) =>
 	appendFile(evidence, JSON.stringify({ at: Date.now(), ...value }) + "\n");
 const field = page.getByLabel("给剪辑 Agent 发消息");
 const selections = [];
+page.on("pageerror", error => void log({event: "workbench-error", detail: String(error), stack:error.stack}));
 page.context().on("request", (r) => {
 	if (
 		r.method() === "GET" ||
@@ -485,6 +486,7 @@ try {
 		event: "failure",
 		case: testCase,
 		reason: String(error),
+		visible: await page.locator("body").innerText({timeout:3000}).then(text => text.slice(0,1400)).catch(() => undefined),
 		state: await state().catch(() => undefined),
 	});
 	throw error;

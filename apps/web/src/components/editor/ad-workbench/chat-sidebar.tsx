@@ -2359,7 +2359,7 @@ function ProjectChat({
 									const project = projects.find(p => p.id === target)?.name
 										?? current.messages.find(m => m.productionId === task.id && m.projectName)?.projectName ?? target;
 									return <option key={task.id} value={task.id}>
-										{project && project + " · "}{task.request.split("\n")[0].slice(0, 32)}{task.pending ? " · 待补充" : ""}
+										{project && project + " · "}{(task.request || task.copy || task.id).split("\n")[0].slice(0, 32)}{task.pending ? " · 待补充" : ""}
 									</option>;
 								})}
 							</select>
