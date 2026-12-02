@@ -41,6 +41,7 @@ async function forwardFaultRequest(route, replacement) {
 }
 const calls = [];
 const fault = process.env.OPENCUT_V35_FAULT;
+const followReference = process.env.OPENCUT_V35_FOLLOW_REFERENCE === "1";
 let duplicateCount = 0;
 const log = (value) =>
 	process.env.OPENCUT_TEST_EVIDENCE
@@ -184,8 +185,6 @@ async function liveScene() {
 async function send(message) {
 	console.log("sending", message);
 	const field = page.getByLabel("给剪辑 Agent 发消息");
-	const assistants = page.locator('[data-role="assistant"]');
-	const before = await assistants.count();
 	await field.fill(message, { timeout: 25000 });
 	console.log(
 		"ready",
@@ -193,23 +192,17 @@ async function send(message) {
 			.getByRole("button", { name: "发送消息", exact: true })
 			.isEnabled(),
 	);
-	await page
-		.getByRole("button", { name: "发送消息", exact: true })
-		.click({ timeout: 45000 });
-	await page.waitForFunction(
-		(before) => {
-			const nodes = document.querySelectorAll('[data-role="assistant"]');
-			return (
-				nodes.length > before &&
-				["done", "error"].includes(
-					nodes[nodes.length - 1].getAttribute("data-state"),
-				)
-			);
-		},
-		before,
-		{ timeout: 420000, polling: 250 },
-	);
-	const text = await assistants.last().innerText();
+	const [posted] = await Promise.all([
+		page.waitForRequest((req) => req.method() === "POST" &&
+			new URL(req.url()).pathname === "/api/ad-runtime/pi" && req.postDataJSON()?.message === message,
+			{ timeout: 90000 }),
+		page.getByRole("button", { name: "发送消息", exact: true }).click({ timeout: 45000 }),
+	]);
+	const run = posted.postDataJSON().context;
+	const assistant = page.locator('[data-role="assistant"][data-run-id="' + run.runId + '"]');
+	await assistant.locator('xpath=self::*[@data-state="done" or @data-state="error" or @data-state="stopped"]')
+		.waitFor({state: "visible", timeout: 420000});
+	const text = await assistant.innerText();
 	const trace = await page.evaluate(async (ctx) => {
 		const r = indexedDB.open("opencut-ad-conversations");
 		const d = await new Promise((ok, no) => {
@@ -226,17 +219,16 @@ async function send(message) {
 				g.onerror = () => no(g.error);
 			});
 			return (
-				c?.messages.find((m) => m.id === ctx.runId)?.projectTurn ??
-				c?.messages.filter((m) => m.projectTurn).at(-1)?.projectTurn
+				c?.messages.find((m) => m.role === "assistant" && m.runId === ctx.runId)?.projectTurn
 			);
 		} finally {
 			d.close();
 		}
-	}, ctx);
+	}, run);
 	await writes;
 	await log({
 		phase: "turn",
-		context: ctx,
+		context: run,
 		message,
 		reply: text,
 		trace,
@@ -307,6 +299,8 @@ try {
 					value: { detail: "changed receipt" },
 				});
 				assert.equal(altered.status, 409);
+				await log({ phase: "lost-ack", requestId: body.requestId, operationId: body.value.operationId,
+					originalStatus: response.status, alteredStatus: altered.status });
 				lost.add(body.requestId);
 				await route.abort("connectionreset");
 			} else {
@@ -314,6 +308,7 @@ try {
 				duplicateCount++;
 				await log({
 					phase: "replayed-ack",
+					responseStatus: response.status,
 					operationId: body.value.operationId,
 					requestId: body.requestId,
 				});
@@ -383,13 +378,25 @@ try {
 				assert.equal(actual.revision, before.revision);
 			}
 		} else if (oc === "OC-01" || oc === "OC-06") {
-			const msg =
+			if (oc === "OC-06" && followReference) {
+				const target = before.segments[1];
+				const located = await send("找一下说不用反复使劲捏的那段，给我原话和成片时码。");
+				assert.ok(located.includes(target.text.trim()), "答复需列出命中段原文");
+				assert.doesNotMatch(located, /(?:当前|成片|保存版|[此该这]段).{0,8}(?:为|是|标记为)估算时码/u);
+				const explained = await send("为什么给这段配了这两块画面？给我原片区间和当时记录的依据。");
+				assert.ok(target.pictures.every(p => explained.includes(p.source.sourceName)));
+				assert.ok(calls.some(r => r.field === "decisions"), "按该段实际采用记录核对理由");
+				assert.deepEqual(await current(), before);
+			}
+			const msg = (oc === "OC-06" && followReference ? "把刚才那段画面换成剪鸡的，口播照旧。" : undefined) ||
 				process.env.OPENCUT_V35_SYNONYM ||
 				(oc === "OC-01"
 					? "将第二段换成剪鸡的"
 					: "第二段画面换成剪鸡的，口播照旧");
 			await send(msg);
 			const changed = await current();
+			await log({ phase: "replacement-readback", number: changed.number, revision: changed.revision,
+				operationId: changed.operationId, segment: changed.segments[1] });
 			assert.equal(changed.number, 2);
 			unchanged(before, changed);
 			assert.ok(
