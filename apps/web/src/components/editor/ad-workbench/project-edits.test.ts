@@ -40,6 +40,12 @@ test("撤销从本轮已读的当前历史绑定稳定序号或唯一目标，�
 	for (const stale of [{...ref,sceneId:"wrong"}, {...ref,projectId:"elsewhere"}, {...ref,version:4}, {...ref,revision:"old"}])
 		expect(() => bindProjectUndo(records, stale, [receipt], "撤销上一次改稿", {ordinal:2})).toThrow();
 	expect(() => bindProjectUndo(records, ref, [], "撤销上一次改稿", {})).toThrow();
+	const undoRestore = "撤销上一次整版恢复";
+	expect(() => resolve({ordinal:3}, undoRestore)).toThrow();
+	records[1] = {...records[1], kind:"restore"};
+	expect(resolve({}, undoRestore)).toBe(records[1]);
+	expect(resolve({ordinal:2}, "请撤回刚才那次版本还原操作")).toBe(records[1]);
+	expect(() => resolve({operationId:"original-3"}, undoRestore)).toThrow();
 });
 
 test("模型请求 apply 并提供真实回执时，整版恢复仍在进入编辑器前核对原话", async () => {

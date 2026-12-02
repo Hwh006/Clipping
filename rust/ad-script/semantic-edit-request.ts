@@ -6,6 +6,8 @@ export type SemanticLocation = {
 	segmentNumber?: number;
 };
 
+export type SemanticUndoFilter = "picture" | "copy" | "subtitle" | "restore";
+
 export type SemanticEditRequest =
 	| {
 			kind: "replace" | "fill";
@@ -21,7 +23,7 @@ export type SemanticEditRequest =
 			sourceVersion: number;
 			preview: boolean;
 	  }
-	| { kind: "undo"; ordinal: number | "last"; filter?: "picture" | "copy" | "subtitle"; operationId?: string; preview: boolean }
+	| { kind: "undo"; ordinal: number | "last"; filter?: SemanticUndoFilter; operationId?: string; preview: boolean }
 	| { kind: "restore"; sourceVersion: number; preview: boolean }
 	| { kind: "subtitle"; target: { segmentNumber: number } | { original: string }; replacement: string; preview: boolean }
 	| { kind: "copy"; original: string; replacement: string; preview: boolean }
@@ -137,15 +139,23 @@ export function versionRestoreConflict(instruction: string, sourceVersion: numbe
 		return "整版恢复所用的历史快照与用户指定的来源版本不符。";
 }
 
+function undoRequest(ordinal: number | "last", label: string, preview: boolean): Extract<SemanticEditRequest, {kind:"undo"}> | undefined {
+	let filter: SemanticUndoFilter | undefined;
+	if (label === "换片" || label === "补片") filter = "picture";
+	else if (label === "改字幕") filter = "subtitle";
+	else if (label === "改稿") filter = "copy";
+	else if (/^(?:(?:整版|版本)(?:恢复|还原|回滚|回退)|(?:恢复|还原|回滚|回退)(?:整版|版本))(?:操作)?$/u.test(label)) filter = "restore";
+	else if (!["", "修改", "调整", "操作"].includes(label)) return;
+	return { kind:"undo", ordinal, ...(filter && {filter}), preview };
+}
+
 export function semanticEditRequest(
 	message: string,
 ): SemanticEditRequest | undefined {
 	const source = message.trim().replace(/[。！!]+$/u, "");
-	const previous = /^(?:请)?(?:不要|撤销|撤回|回退)(?:刚才|上)(?:的)?(?:那|这|一)?次(?:的)?(换片|补片|改字幕|改稿|修改|调整)$/u.exec(source);
-	if (previous) return { kind: "undo", ordinal: "last", preview: false,
-		...(["换片", "补片"].includes(previous[1]) ? { filter: "picture" as const } :
-			previous[1] === "改字幕" ? { filter: "subtitle" as const } :
-			previous[1] === "改稿" ? { filter: "copy" as const } : {}) };
+	const previous = /^(?:请)?(?:不要|撤销|撤回|回退)(?:刚才|上)(?:的)?(?:那|这|一)?次(?:的)?(.+)$/u.exec(source);
+	const lastEdit = previous && undoRequest("last", previous[1], false);
+	if (lastEdit) return lastEdit;
 	if (
 		!source ||
 		source.includes("\n") ||
@@ -197,10 +207,9 @@ export function semanticEditRequest(
 		};
 	}
 	if (/[？?]/u.test(text.replace(quote, "…"))) return;
-	const undo = /^(?:撤销|撤回|撤消|回退)(?:这(?:个|条)视频的)?(?:第\s*([1-9]\d*|[一二三四五六七八九十])\s*次|(上一次|上次|刚才|最近一次|最后一次))(?:的)?(调整|修改|换片|补片|改字幕|改稿|操作)?$/u.exec(text);
-	if (undo) return { kind: "undo", ordinal: undo[2] ? "last" : number(undo[1]), preview,
-		...(["换片", "补片"].includes(undo[3]) ? { filter: "picture" as const } :
-			undo[3] === "改字幕" ? { filter: "subtitle" as const } : undo[3] === "改稿" ? { filter: "copy" as const } : {}) };
+	const undo = /^(?:撤销|撤回|撤消|回退)(?:这(?:个|条)视频的)?(?:第\s*([1-9]\d*|[一二三四五六七八九十])\s*次|(上一次|上次|刚才|最近一次|最后一次))(?:的)?(.*)$/u.exec(text);
+	const requestedUndo = undo && undoRequest(undo[2] ? "last" : number(undo[1]), undo[3], preview);
+	if (requestedUndo) return requestedUndo;
 	if (
 		sourceVersion && !hasPartialRestoreTarget(text.replace(quote, "…")) &&
 		/^(?:回到|恢复到?|还原到?|退回到?|回退到?|用).{0,12}[VvＶｖ]\s*\d+(?:\s*重新生成|的版本|版)?$/u.test(

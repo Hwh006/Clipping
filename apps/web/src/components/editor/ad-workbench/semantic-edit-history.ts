@@ -1,5 +1,5 @@
 import { semanticSubtitleText } from "../../../../../../rust/ad-script/semantic-cut";
-import { semanticEditRequest } from "../../../../../../rust/ad-script/semantic-edit-request";
+import { semanticEditRequest, type SemanticUndoFilter } from "../../../../../../rust/ad-script/semantic-edit-request";
 import { readLatestSemanticVersion, readSemanticVersion, type SavedSemanticVersion } from "./semantic-ledger";
 
 export type SemanticEditRecord = {
@@ -54,7 +54,7 @@ export async function readSemanticEdits(scope: { projectId: string; taskId: stri
 	return records;
 }
 
-export function selectSemanticEdit(records: SemanticEditRecord[], ordinal: number | "last", filter?: "picture" | "copy" | "subtitle") {
+export function selectSemanticEdit(records: SemanticEditRecord[], ordinal: number | "last", filter?: SemanticUndoFilter) {
 	const matches = (row: SemanticEditRecord) => {
 		if (!filter) return true;
 		if (filter === "picture") return ["fill", "replace", "reference"].includes(row.kind);
