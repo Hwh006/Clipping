@@ -246,6 +246,7 @@ export async function selectSemanticSegment({
 	contextSegments,
 	window,
 	usedSources = [],
+	sourceTerms = [],
 	repair,
 	replaceSource,
 	prior,
@@ -800,7 +801,8 @@ export async function selectSemanticSegment({
 						}
 						try {
 							const clues = !searched && v33 ? (segment.searchClues ?? []).filter(clue => clue.targetId === target.id).flatMap(clue => clue.terms) : [];
-							const terms = [...new Set([...clues, ...step.terms])].slice(0, 12);
+							const visibleTerms = [...new Set([...clues, ...step.terms])].slice(0, 12);
+							const terms = [...new Set([...sourceTerms, ...visibleTerms])];
 							await searchIndex({ targetId: target.id, terms, tags: target.tags, n3Revision: n3Review });
 							searched = true;
 							searchFailure = undefined;

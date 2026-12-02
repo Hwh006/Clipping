@@ -84,46 +84,29 @@ async function aiProfileFor(request) {
 	};
 }
 
-function filterCoverage(coverage, excluded) {
-	if (!excluded.size) return coverage;
+function filterCoverage(coverage, visible) {
 	return {
 		...coverage,
-		searchedAssetIds: coverage.searchedAssetIds.filter(
-			(id) => !excluded.has(id),
-		),
-		unprocessedDetails: coverage.unprocessedDetails.filter(
-			(asset) => !excluded.has(asset.assetId),
-		),
-		refreshDetails: coverage.refreshDetails.filter(
-			(asset) => !excluded.has(asset.assetId),
-		),
+		searchedAssetIds: coverage.searchedAssetIds.filter(visible),
+		unprocessedDetails: coverage.unprocessedDetails.filter(asset => visible(asset.assetId)),
+		refreshDetails: coverage.refreshDetails.filter(asset => visible(asset.assetId)),
 	};
 }
 
-function filterSearchResult(result, excluded) {
-	if (!excluded.size) return result;
-	const matches = result.matches.filter(
-		(clip) => !excluded.has(clip.sourceAssetId),
-	);
-	const unprocessedAssetIds = result.unprocessedAssetIds.filter(
-		(id) => !excluded.has(id),
-	);
+function filterSearchResult(result, excluded, allowed) {
+	if (!excluded.size && !allowed) return result;
+	const visible = assetId => !excluded.has(assetId) && (!allowed || allowed.has(assetId));
+	const matches = result.matches.filter(clip => visible(clip.sourceAssetId));
+	const unprocessedAssetIds = result.unprocessedAssetIds.filter(visible);
 	return {
 		...result,
 		matches,
-		candidates: result.candidates?.filter((candidate) => !excluded.has(candidate.assetId)),
-		outcome: matches.length
-			? "matched"
-			: unprocessedAssetIds.length
-				? "incomplete"
-				: "empty",
-		unprocessedAssetIds: result.unprocessedAssetIds.filter(
-			(id) => !excluded.has(id),
-		),
-		coverage: filterCoverage(result.coverage, excluded),
+		candidates: result.candidates?.filter(candidate => visible(candidate.assetId)),
+		outcome: matches.length ? "matched" : unprocessedAssetIds.length ? "incomplete" : "empty",
+		unprocessedAssetIds,
+		coverage: filterCoverage(result.coverage, visible),
 	};
 }
-
 
 function stringList(value, field) {
 	if (value === undefined) return [];
@@ -347,17 +330,28 @@ async function openLibrary() {
 			});
 	}
 
+	const scopedFiles = db.prepare("SELECT assetId, filename FROM ad_asset WHERE projectId=? AND boundSkuId=? AND publishedRunId IS NOT NULL");
 	function semanticScope(body, projectId) {
 		const { taskId, skuId } = body;
 		if (![projectId, taskId, skuId].every((value) => typeof value === "string" && value.trim() && value.length <= 256))
 			throw error("语义查片需要当前项目、制作任务和商品规格。", 422);
 		requireTaskScope(projectId, taskId, skuId);
 		const excludedAssetIds = stringList(body.excludedAssetIds, "排除素材");
-		return { protocol: "v3.2", taskId, skuId, excludedAssetIds };
+		const allowedAssetIds = stringList(body.allowedAssetIds, "指定原片");
+		return { protocol: "v3.2", taskId, skuId, excludedAssetIds, ...(allowedAssetIds.length && {allowedAssetIds}) };
 	}
 	async function selectSegment(body, projectId, signal, aiProfile, orchestration) {
 		const scope = semanticScope(body, projectId);
 		const { segment, manuscript, copyRevision, contextSegments, window, replaceSource, usedSources = [], repair } = body;
+		const sourceTerms = [];
+		if (scope.allowedAssetIds) {
+			const hidden = excludedAssets(projectId);
+			const visible = new Map(scopedFiles.all(id, scope.skuId).filter(a => !hidden.has(a.assetId)).map(a => [a.assetId, a.filename]));
+			for (const assetId of scope.allowedAssetIds) {
+				if (!visible.has(assetId) || scope.excludedAssetIds.includes(assetId)) throw error("指定原片已不在该项目及规格的已发布范围内。", 409);
+				sourceTerms.push(visible.get(assetId));
+			}
+		}
 		const taskId = body.productionTaskId ?? scope.taskId;
 		const mode = body.selectionMode ?? (window?.basis === "estimated" ? "generate" : "adjust");
 		if (!["generate", "adjust"].includes(mode)) throw error("查片用途无效。", 422);
@@ -432,7 +426,7 @@ async function openLibrary() {
 				}
 			}
 			const run = (decide, activeSignal = signal) => selectSemanticSegment({
-				scope: { projectId, taskId, copyRevision, ...(orchestration && { protocol: "v3.3", directClip: true, skuId: scope.skuId, mode, storyboardVersion: orchestration.storyboardVersion }) }, segment, manuscript, contextSegments, window, replaceSource, usedSources, repair, signal: activeSignal, skill,
+				scope: { projectId, taskId, copyRevision, ...(orchestration && { protocol: "v3.3", directClip: true, skuId: scope.skuId, mode, storyboardVersion: orchestration.storyboardVersion }) }, segment, manuscript, contextSegments, window, replaceSource, usedSources, repair, sourceTerms, signal: activeSignal, skill,
 				prior,
 				checkpoint: (receipt) => saveSemanticSelection.run(...key, inputHash, JSON.stringify(receipt)),
 				search: ({ terms, tags, signal }) => command("clip_search", { ...scope, terms, tags, rankedOnly: Boolean(orchestration) }, projectId, signal),
@@ -522,6 +516,8 @@ async function openLibrary() {
 		const projectExclusions = excludedAssets(editorProject);
 		const taskExclusions = segmentRequest ? stringList(body.excludedAssetIds, "排除素材") : [];
 		const excluded = new Set([...projectExclusions, ...taskExclusions]);
+		const allowed = segmentRequest && body.allowedAssetIds?.length ? new Set(stringList(body.allowedAssetIds, "指定原片")) : undefined;
+		if (allowed && body.assetId && !allowed.has(body.assetId)) throw error("该原片不在本次指定来源范围内", 404);
 		if (body.assetId && excluded.has(body.assetId))
 			throw error("原片不在本项目可用范围内", 404);
 		if (name === "asset_usage_get") {
@@ -638,6 +634,7 @@ async function openLibrary() {
 						})),
 					},
 					excluded,
+					allowed,
 				);
 				selectionWrites.complete(query, response);
 				if (name === "clip_search" || segmentRequest)
@@ -748,7 +745,7 @@ async function openLibrary() {
 					assetId: row.assetId, skuId: row.boundSkuId, sourceName: row.filename,
 					sourceUrl: mediaUrl(row.mediaRef, editorProject), durationSec: row.durationSec, fingerprint: row.contentHash,
 				})),
-			coverage: coverage.map((item) => filterCoverage(item, excluded)),
+			coverage: excluded.size ? coverage.map(item => filterCoverage(item, assetId => !excluded.has(assetId))) : coverage,
 		};
 	}
 

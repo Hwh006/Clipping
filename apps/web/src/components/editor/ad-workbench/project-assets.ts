@@ -1,6 +1,7 @@
 import type { PiWorkbenchReply } from "@/lib/ad-runtime/pi-workbench-contract";
 import { usedSemanticSources, type SemanticSegment, type SegmentSelection } from "../../../../../../rust/ad-script/semantic-cut";
 import { replacementRequirement, replaceProjectSegment } from "../../../../../../rust/ad-script/project-picture-edit";
+import { mayNameSourceFile, projectSourceScope } from "../../../../../../rust/ad-script/project-source-scope";
 import { productFactsKey } from "../../../../../../rust/ad-script/semantic-product.mjs";
 import { api } from "../ad-library/client";
 import type { Asset } from "../ad-library/types";
@@ -93,8 +94,12 @@ export async function readProjectAssets({ projectId, taskId, message, name, args
 	};
 	const operationId = run?.operationId ?? saved!.operationId;
 	const used = saved ? saved.arrangement.segments.map(s => s.selection) : run?.selections ?? [];
+	const sourceCatalog = args.sources !== undefined || mayNameSourceFile(message)
+		? (await api.command<{assets: Asset[]}>({projectId, name: "asset_list", signal})).assets : [];
+	const sourceScope = projectSourceScope(sourceCatalog, copy.skuId, message, args.sources);
+	if ("reason" in sourceScope) return missing(sourceScope.reason);
 	const { selection, ...info } = await piSelectSegment<SearchResult>({ projectId, signal, input: {
-		taskId: boundTask, skuId: copy.skuId, copyRevision: copy.revision, manuscript: copy.text, segment, selectionMode: "adjust",
+		taskId: boundTask, skuId: copy.skuId, copyRevision: copy.revision, manuscript: copy.text, segment, selectionMode: "adjust", ...sourceScope,
 		window: row && args.coverage !== "candidate" ? { startSec: row.timeline.startSec, endSec: row.timeline.endSec, ...(fullWindow && {requireFullCoverage:true}) } : undefined,
 		usedSources: usedSemanticSources(used, source.id),
 	} });
