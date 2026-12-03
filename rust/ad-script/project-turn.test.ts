@@ -2,6 +2,38 @@ import { expect, test } from "bun:test";
 import { clarifiedProjectStep, handoffInstruction, canVerifyPictureChange, checkNamedChangeScope, projectStepInstruction, hasProjectCondition, clarificationText, collectProjectRefs, creationApproval, handoffTask, matchesProjectCandidate, narrowProjectAccess, projectAccess, persistedProjectFeedback, projectConflictFeedback, sameProjectCheckpoint, scopedTaskDetails } from "./project-turn";
 import { intentDispatchGate } from "./multi-intent-dispatch";
 import type { IntentRelation } from "./intent-recognition";
+import { boundProjectTask, selectHandoffCheckpoint } from "./project-turn";
+import { bindTaskContinuation, supplementTarget } from "./task-continuation";
+
+test("a source hint resumes the selected production even when its task ID was never written back", () => {
+	const checkpoint = {projectId:"p",projectName:"A",productionId:"selected-production",taskId:"t",operationId:"op",
+		messageId:"pause",stage:"index-or-frames",reason:"画面查证暂停",copyRevision:1,written:3,
+		segmentId:"seg-4",targetId:"g4",criteriaRevision:2};
+	const unrelated = {...checkpoint,productionId:"other",taskId:"other-task",operationId:"other-op"};
+	const records = [unrelated,checkpoint];
+	const taskId = boundProjectTask("p", { id:"selected-production" }, records);
+	expect(taskId).toBe("t");
+	expect(boundProjectTask("other-project", { id:"selected-production" }, records)).toBeUndefined();
+	expect(boundProjectTask("p", { id:"selected-production", taskId:"earlier" }, records)).toBe("earlier");
+	expect(boundProjectTask("p", { id:"selected-production" }, [...records,{...checkpoint,taskId:"ambiguous"}])).toBeUndefined();
+	expect(selectHandoffCheckpoint(records, {})).toBeUndefined();
+	const scoped = records.filter(item => item.taskId === taskId);
+	expect(selectHandoffCheckpoint(scoped, {taskId:"other-task"})).toBeUndefined();
+	expect(selectHandoffCheckpoint(scoped, {checkpointId:"other-op"})).toBeUndefined();
+	const bound = selectHandoffCheckpoint(scoped, {});
+	expect(bound).toEqual(checkpoint);
+	const request = "可以用IMG_5753.MP4的内容";
+	const task = handoffTask({action:"update_conditions",stepId:"supplement",request,taskId,checkpointId:bound?.operationId,
+		terms:["IMG_5753.MP4"]}, request, records);
+	expect(task.continuationCheckpoint).toEqual(checkpoint);
+	expect(bindTaskContinuation(task, records, ["p"])).toEqual(checkpoint);
+	expect(sameProjectCheckpoint(task.continuationCheckpoint,{...checkpoint,criteriaRevision:3})).toBe(false);
+	const segment = {id:"seg-4",text:"自磨刃",range:{start:0,end:3},criteriaRevision:2,
+		targets:[{id:"g4",description:"看清刀刃",level:"must" as const,tags:[]}]};
+	const revised = supplementTarget(segment, {checkpoint,messageId:"reply",rawText:request,intent:"script_generate",
+		action:"add_search_clue",terms:task.continuation?.terms});
+	expect(revised).toMatchObject({text:"自磨刃",criteriaRevision:3,searchClues:[{targetId:"g4",terms:["IMG_5753.MP4"]}]});
+});
 
 test("a prior resume receipt expires when task progress or target criteria change", () => {
 	const checkpoint={projectId:"p",projectName:"A",taskId:"t",operationId:"op",messageId:"user",stage:"footage",reason:"wait",copyRevision:1,written:2,segmentId:"3",targetId:"visual",criteriaRevision:1};

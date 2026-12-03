@@ -19,13 +19,13 @@ const {
 assert.ok(
 	["OC-09", "OC-10"].includes(testCase) && evidence && dbPath && projectId,
 );
+const variant = process.env.OPENCUT_TASK_VARIANT;
 const lines = [
-	"我觉得所有厨房剪刀都应该和瑞士力康好好学一学",
+	variant === "source-followup" ? "看看这把厨房剪刀" : "我觉得所有厨房剪刀都应该和瑞士力康好好学一学",
 	"它在开合结构上做了弹簧助力的",
 	"这样剪食材的时候就轻松多了不用反复使劲捏",
 	"处理鸡肉、鱼蟹这些食材也更顺手",
 ];
-const variant = process.env.OPENCUT_TASK_VARIANT;
 const observed = new Map();
 const { page, close } = await openFixtureWorkbench({
 	server,
@@ -269,7 +269,7 @@ try {
 			projectId,
 			lines,
 			dbPath,
-			variant: variant === "condition-in-copy" ? "base" : "production",
+			variant: variant === "condition-in-copy" ? "base" : variant === "source-followup" ? "pause-followup" : "production",
 		}));
 	if (!baseline) {
 		await page.evaluate(({ chatId, projectId }) =>
@@ -620,7 +620,7 @@ async function runPausedCase(seed, previous) {
 	const fixture =
 		carried?.fixture ??
 		(await page.evaluate(
-			async ({ seed, lines }) => {
+			async ({ seed, lines, sourceFollowup }) => {
 				const open = (name) =>
 					new Promise((ok, no) => {
 						const q = indexedDB.open(name);
@@ -846,9 +846,9 @@ async function runPausedCase(seed, previous) {
 							productionId: prod,
 							sceneId,
 							arrangement: undefined,
-							track: { writes, skips: [], gap, arrangement },
+							track: { writes, skips: [], gap: sourceFollowup && start ? undefined : gap, arrangement },
 							workbenchWait: {
-								reason: "footage",
+								reason: sourceFollowup && start ? "index-or-frames" : "footage",
 								segments: [segment.id],
 								detail:
 									"第 " +
@@ -925,6 +925,7 @@ async function runPausedCase(seed, previous) {
 					const t2 = await make("T2", 0),
 						t1 = await make("T1", 2);
 					chat.currentProductionId = t1.prod;
+					if (sourceFollowup) delete chat.productions[t1.prod].taskId;
 					await update(projects, "projects", [[null, project]]);
 					await update(chatdb, "chats", [[null, chat]]);
 					return { t1, t2 };
@@ -934,7 +935,7 @@ async function runPausedCase(seed, previous) {
 					projects.close();
 				}
 			},
-			{ seed, lines },
+			{ seed, lines, sourceFollowup: variant === "source-followup" },
 		));
 	await page.reload({ waitUntil: "domcontentloaded" });
 	await field.waitFor();
@@ -946,6 +947,35 @@ async function runPausedCase(seed, previous) {
 		checkpoints.writes.length === 2 && checkpoints.wait.segments[0] === "seg-3",
 	);
 	await log({ event: "two-pending", fixture, checkpoints, independent });
+	if (variant === "source-followup") {
+		const filename = "IMG_5753.MP4";
+		const question = "可以用" + filename + "的内容";
+		const wire = await send(question);
+		assert.ok(wire.some(command => command.name === "task_handoff" && command.args.action === "update_conditions" &&
+			command.args.terms?.includes(filename)), "应从自然语言补答提取完整素材文件名，并接续暂停任务");
+		const deadline = Date.now() + piProductionTimeoutMs;
+		while (Date.now() < deadline) {
+			const after = await state();
+			const same = run(after, fixture.t1.taskId);
+			assert.deepEqual(run(after, fixture.t2.taskId), independent);
+			assert.deepEqual(same.writes.slice(0, 2), checkpoints.writes);
+			const continuation = same.turns?.find(t => t.action === "add_search_clue" && t.rawText === question);
+			const search = selectionRequests.find(s => s.taskId === fixture.t1.taskId && s.segmentId === "seg-3");
+			const checked = selections.find(s => s.taskId === fixture.t1.taskId && s.segmentId === "seg-3");
+			const write = same.writes.find(w => w.segmentId === "seg-3");
+			if (continuation && search && checked && write) {
+				assert.ok(continuation.terms?.includes(filename));
+				assert.equal(continuation.checkpoint.operationId, fixture.t1.op);
+				assert.equal(checked.status, 200);
+				assert.ok(checked.coverage?.some(target => target.status === "covered"));
+				assert.ok(!selectionRequests.some(s => s.taskId === fixture.t1.taskId && ["seg-1", "seg-2"].includes(s.segmentId)));
+				await log({event:"source-followup", continuation, search, checked, write, priorWrites:checkpoints.writes});
+				return;
+			}
+			await sleep(1500);
+		}
+		throw Error("没有观察到原任务对暂停段发起可核对的新查证");
+	}
 	const priorRead = previous.find(
 		(e) => e.event === "turn" && e.text === "刚才卡在哪段？已经查过什么？",
 	);

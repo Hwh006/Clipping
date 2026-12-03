@@ -4,7 +4,7 @@ import { runProjectChat, sourceDelivery, type ProjectHandoff, type ProjectTurnMe
 import { productionHandoffDisplay } from "./chat-handoff-display";
 import { isCurrentProjectNoMatch } from "./project-assets";
 import { UnavailableDeliveryProject, verifiedDelivery } from "./project-delivery";
-import { handoffInstruction, hasProjectCondition, handoffTask, persistedProjectFeedback, projectAccess } from "../../../../../../rust/ad-script/project-turn";
+import { boundProjectTask, handoffInstruction, hasProjectCondition, handoffTask, persistedProjectFeedback, projectAccess, selectHandoffCheckpoint } from "../../../../../../rust/ad-script/project-turn";
 
 
 import { IndependentSearchStatus } from "./independent-search-status";
@@ -818,6 +818,8 @@ function ProjectChat({
 				try {
 					if (task.continuation) checkpoint = bindTaskContinuation(task, await conversationCheckpoints(snapshot, projects),
 						task.project && !task.implicitProject ? [task.project.id] : []);
+					if (task.continuationCheckpoint && !sameProjectCheckpoint(task.continuationCheckpoint, checkpoint))
+						throw new Error("原检查点已变化，请核对当前暂停段后再继续。");
 				} catch (cause) {
 					await update(row, { state: "failed" }, cause instanceof Error ? cause.message : "未能核对这项制作任务。");
 					return;
@@ -990,16 +992,25 @@ function ProjectChat({
 			const observation = receipts.findLast(r=>r.name === "context_get" && r.status === "completed")?.value;
 			const observed = observation && typeof observation === "object" && "checkpoints" in observation && Array.isArray(observation.checkpoints) ?
 				observation.checkpoints as TaskCheckpoint[] : observedCheckpoints;
-			const belongs = (c: TaskCheckpoint) => c.taskId === args.taskId && c.operationId === args.checkpointId;
+			const visible = observed.filter(c => c.projectId === target);
+			const checkpoint = selectHandoffCheckpoint(visible, args);
+			if (!checkpoint) return { status: "retryable", value: {
+				code:"checkpoint_unresolved",
+				reason: visible.length ? "请从当前暂停记录选择任务和检查点。只有唯一匹配时才可省略标识。" : "当前范围没有可用的暂停记录，请先核对要继续的任务。",
+				checkpoints:visible.map(c=>({taskId:c.taskId,checkpointId:c.operationId,stage:c.stage,segmentText:c.segmentText})),
+			} };
+			const belongs = (c: TaskCheckpoint) => c.taskId === checkpoint.taskId && c.operationId === checkpoint.operationId;
 			const first = observedCheckpoints.find(belongs);
 			const latest = checkpoints.find(belongs);
-			if (!first && !observed.some(belongs)) return {status:"unresolved",value:{
-				reason:"所给的标识与读到的暂停任务不符，请直接沿用同一记录的 taskId 与 checkpointId。",
-				checkpoints:observedCheckpoints.map(c=>({taskId:c.taskId,checkpointId:c.operationId})),
-			}};
-			if (!sameProjectCheckpoint(observed.find(belongs),latest) || first && !sameProjectCheckpoint(first,latest))
-				return {status:"expired",value:{code:"checkpoint_changed",taskId:args.taskId,reason:"原检查点已变化；此次恢复保持暂停，请核对当前段及条件。"}};
-
+			if (!sameProjectCheckpoint(checkpoint,latest) || first && !sameProjectCheckpoint(first,latest))
+				return {status:"expired",value:{code:"checkpoint_changed",taskId:checkpoint.taskId,reason:"原检查点已变化；此次恢复保持暂停，请核对当前段及条件。"}};
+			if (args.action === "update_conditions" && (!checkpoint.segmentId || !checkpoint.targetId ||
+				!["footage", "index-or-frames", "paused"].includes(checkpoint.stage)))
+				return {status:"waiting",value:{reason:"当前暂停点没有唯一可补充的画面目标，请核对待办及用户要调整的目标。"}};
+			args = { ...args, taskId:checkpoint.taskId, checkpointId:checkpoint.operationId };
+			if (args.action === "update_conditions" && (!Array.isArray(args.terms) || !args.terms.length))
+				return {status:"retryable",value:{code:"missing_search_clues",taskId:checkpoint.taskId,checkpointId:checkpoint.operationId,
+					reason:"暂停任务已定位。把用户原话中的素材名或画面要求放入 terms，保留原 request 与 stepId 重试。"}};
 		}
 		const task = handoffTask(args, message, checkpoints);
 		const explicitProject = target && available.find(p => p.id === target);
@@ -1294,9 +1305,11 @@ function ProjectChat({
 				targetId = binding.projectId;
 				if (targetId && !available.some(p => p.id === targetId)) throw new Error("当前工程已不可访问。");
 				const production = chooseProduction({ records: Object.values(chat.productions ?? {}), projectId: targetId, selected: chat.currentProductionId });
+				const checkpoints = await conversationCheckpoints(chat, available);
+				const boundTaskId = boundProjectTask(targetId, production, checkpoints);
 				const previous = chat.messages.flatMap(m => {
 					const turn = m.role === "assistant" && m.projectTurn;
-					if (!turn || turn.projectId !== targetId || turn.taskId !== production?.taskId) return [];
+					if (!turn || turn.projectId !== targetId || turn.taskId !== boundTaskId) return [];
 					if (!targetId && (binding.ambiguous.length || turn.ambiguousProjectIds?.length ||
 						turn.readableProjectIds?.length !== explicit.length || !explicit.every(id => turn.readableProjectIds?.includes(id)))) return [];
 					return [turn];
@@ -1306,15 +1319,14 @@ function ProjectChat({
 					? latestReply.projectTurn : undefined;
 				const access = projectAccess(input, resumedScope?.access ?? prior?.access);
 				const references = [...new Map(previous.flatMap(m => m.references).map(ref => [JSON.stringify(ref), ref])).values()].slice(-32);
-				const checkpoints = await conversationCheckpoints(chat, available);
 				const handoff: ProjectHandoff = async (args, receipts) => {
 					const latest = (await projectChats(chat.projectId)).find(c => c.id === chat.id) ?? chat;
 					return handoffProjectStep({ chat: latest, parentId: messageId, message: input, projectId: targetId, available,
-						allowed: explicit, needsProject: Boolean(binding.unknown || explicit.length > 1 || binding.ambiguous.length), trusted, args, receipts, observedCheckpoints:checkpoints.filter(c=>c.projectId===targetId && c.taskId===production?.taskId), signal });
+						allowed: explicit, needsProject: Boolean(binding.unknown || explicit.length > 1 || binding.ambiguous.length), trusted, args, receipts, observedCheckpoints:checkpoints.filter(c=>c.projectId===targetId && c.taskId===boundTaskId), signal });
 				};
 				const completed = await navigator.locks.request("ad-project-agent-turn:" + messageId, { signal }, async () => {
 					const result = await runProjectChat({ editor, chat, message: input, runId: messageId, projectId: targetId,
-						taskId: production?.taskId, productionId: production?.id, projects: available, binding, checkpoints, access, signal,
+						taskId: boundTaskId, productionId: production?.id, projects: available, binding, checkpoints, access, signal,
 						cards: chat.messages.flatMap(m => m.projectId === targetId && m.semanticCard ? [m.semanticCard] : []),
 						references, clarification: prior?.clarification,
 						proposalId: previous.findLast(m => m.semanticProposal || m.semanticCard)?.semanticProposal,

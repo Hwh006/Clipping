@@ -373,6 +373,7 @@ export async function seedProjectCase(
 				};
 			};
 
+			const productionLayout = ["production", "pause-followup"].includes(variant);
 			const make = (number, changed) => {
 				const sceneId = crypto.randomUUID(),
 					pub = number === 1 ? operationId : operationId + "/v" + number;
@@ -407,7 +408,7 @@ export async function seedProjectCase(
 								originalDur,
 							),
 						];
-					if (variant === "production" && inherited) {
+					if (productionLayout && inherited) {
 						const oldId = inherited.segmentId;
 						const mapped = JSON.parse(
 							JSON.stringify(inherited).replaceAll(
@@ -467,7 +468,7 @@ export async function seedProjectCase(
 						criteriaRevision: 1,
 					};
 					const start = t,
-						lead = i === 0 && variant !== "production" ? 1 : 0;
+						lead = i === 0 && !productionLayout ? 1 : 0;
 					t += lead;
 					const placements = [],
 						native = [];
@@ -517,7 +518,7 @@ export async function seedProjectCase(
 						nativeCaptions = [];
 					let prev = offset;
 					const count =
-						variant === "production"
+						productionLayout
 							? Math.ceil(line.length / 18)
 							: i === 1
 								? 3

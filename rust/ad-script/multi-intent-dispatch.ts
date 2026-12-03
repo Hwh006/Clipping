@@ -17,6 +17,7 @@ export interface IntentDispatchTask extends QueryIntentTask {
 	batchProjects?: ProjectChoice[];
 	unavailableProjectId?: string;
 	requestedVersion?: number;
+	continuationCheckpoint?: TaskCheckpoint;
 }
 
 export interface IntentDispatchReceipt {

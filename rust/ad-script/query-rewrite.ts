@@ -7,6 +7,7 @@ export interface TaskCheckpoint {
 	projectId: string;
 	projectName: string;
 	taskId: string;
+	productionId?: string;
 	operationId: string;
 	messageId: string;
 	stage: string;

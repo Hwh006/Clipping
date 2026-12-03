@@ -179,8 +179,24 @@ export function scopedTaskDetails(projectId: string, taskId?: string, deliveries
 		deliveries.some(d => d.projectId === record.projectId && d.taskId === record.taskId);
 }
 
+/** Older conversation records can have a selected production before its task ID has been written back. */
+export function boundProjectTask(projectId: string, production: { id: string; taskId?: string } | undefined,
+	checkpoints: readonly TaskCheckpoint[]) {
+	if (!production || production.taskId) return production?.taskId;
+	const matches = new Set(checkpoints.filter(c => c.projectId === projectId && c.productionId === production.id)
+		.map(c => c.taskId));
+	return matches.size === 1 ? matches.values().next().value : undefined;
+}
+
+/** Resolve missing identifiers only within the verified checkpoints visible to this turn. */
+export function selectHandoffCheckpoint(checkpoints: readonly TaskCheckpoint[], args: Record<string, unknown>) {
+	const matching = checkpoints.filter(c => (args.taskId === undefined || c.taskId === args.taskId) &&
+		(args.checkpointId === undefined || c.operationId === args.checkpointId));
+	return matching.length === 1 ? matching[0] : undefined;
+}
+
 export function sameProjectCheckpoint(before: Partial<TaskCheckpoint> | undefined, after: TaskCheckpoint | undefined) {
-	const keys = ["projectId","taskId","operationId","messageId","stage","copyRevision","written","segmentId","targetId","criteriaRevision"] as const;
+	const keys = ["projectId","taskId","productionId","operationId","messageId","stage","copyRevision","written","segmentId","targetId","criteriaRevision"] as const;
 	return !!before && !!after && keys.every(key=>before[key] === after[key]);
 }
 
@@ -321,10 +337,11 @@ export function handoffTask(args: Record<string, unknown>, message: string, chec
 		if (!checkpoint) throw new Error("请按当前检查点指定任务和操作。");
 		const terms = args.terms;
 		if (action === "update_conditions" && (!Array.isArray(terms) || !terms.length ||
-			terms.some(t => typeof t !== "string" || !t.trim() || !request.includes(t)))) throw new Error("筛选线索需要来自当前原话。");
+			terms.length > 8 || terms.some(t => typeof t !== "string" || !t.trim() || t.length > 100 || !request.includes(t)))) throw new Error("筛选线索需要来自当前原话，每条最多 100 字。");
 		task.continuation = { taskId: checkpoint.taskId, operationId: checkpoint.operationId,
 			action: action === "resume" ? "resume" : "add_search_clue", targetId: checkpoint.targetId,
 			...(Array.isArray(terms) && { terms: terms as string[] }) };
+		task.continuationCheckpoint = checkpoint;
 	}
 	return task;
 }

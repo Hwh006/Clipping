@@ -18,9 +18,10 @@ export async function conversationCheckpoints(chat: Chat, projects: { id: string
 		const segment = nextTrackSegment(run.prepared?.segments ?? [], track);
 		const selection = run.selections?.find(s => s.segmentId === segment?.id);
 		const targetId = track.gap?.targetId ?? selection?.resume?.[0]?.targetId ??
-			segment?.targets.find(t => !selection?.coverage.some(c => c.targetId === t.id && c.status === "covered"))?.id;
+			segment?.targets.find(t => !selection?.coverage.some(c => c.targetId === t.id && c.status === "covered"))?.id ??
+			(run.workbenchWait?.reason === "index-or-frames" && segment?.targets.length === 1 ? segment.targets[0].id : undefined);
 		const stage = track.pending || track.finalizing ? "reconcile" : track.gap ? "footage" : run.workbenchWait?.reason ?? "paused";
-		checkpoints.push({ projectId: project.id, projectName: project.name, taskId: run.taskId, operationId: run.operationId,
+		checkpoints.push({ projectId: project.id, projectName: project.name, taskId: run.taskId, productionId: run.productionId, operationId: run.operationId,
 			messageId: row.id, stage, reason: run.workbenchWait?.detail ?? row.text, copyRevision: run.copyRevision,
 			written: track.writes.length, segmentId: segment?.id, segmentText: segment?.text, targetId,
 			targetDescription: segment?.targets.find(t => t.id === targetId)?.description, criteriaRevision: segment?.criteriaRevision });
