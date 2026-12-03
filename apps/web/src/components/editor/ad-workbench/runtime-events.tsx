@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
 	readRunEvents,
 	runtimeEventName,
@@ -49,6 +49,7 @@ export function RuntimeEvents({
 	origin,
 	active,
 	outcome,
+	children,
 }: {
 	projectId: string;
 	turnId?: string;
@@ -59,6 +60,7 @@ export function RuntimeEvents({
 	origin?: { projectId: string; runId: string };
 	active: boolean;
 	outcome: "running" | "done" | "error" | "stopped";
+	children?: ReactNode;
 }) {
 	const [rows, setRows] = useState<RunEvent[]>([]);
 	useEffect(() => {
@@ -110,6 +112,7 @@ export function RuntimeEvents({
 		};
 	}, [projectId, turnId]);
 
+	if (!projectId && !children) return null;
 	const steps = summarize(rows.filter(row => row.projectId === projectId && row.runId === turnId));
 	const running = active
 		? steps.findLast(([, step]) => step.status === "执行中")?.[1]
@@ -131,6 +134,7 @@ export function RuntimeEvents({
 			active={active}
 			summary={steps.length ? <>运行记录（{steps.length}）{running && " · " + running.label}</> : "运行记录"}
 		>
+			{children}
 			{steps.length > 0 && <ol>
 				{steps.map(([key, { label, status }]) => (
 					<li key={key}>

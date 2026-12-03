@@ -80,7 +80,7 @@ function ScopedModelLog({
 	const originRunId = origin?.runId;
 	const scopes = useMemo(() => {
 		const result: ReadScope[] = [...new Set([runId, alternateRunId, parentRunId])]
-			.flatMap(id => !id || id === parentRunId && !parentTaskId ? [] : [{
+			.flatMap(id => !projectId || !id || id === parentRunId && !parentTaskId ? [] : [{
 				projectId, runId: id, taskId: id === parentRunId ? parentTaskId : undefined,
 			}]);
 		if (originProjectId && originRunId && originProjectId !== projectId)
@@ -89,7 +89,7 @@ function ScopedModelLog({
 	}, [projectId, runId, alternateRunId, parentRunId, parentTaskId, originProjectId, originRunId]);
 
 	useEffect(() => {
-		if (!reading) return;
+		if (!reading || !scopes.length) return;
 		const stop = new AbortController();
 		const { signal } = stop;
 		let timer: ReturnType<typeof setTimeout> | undefined;
@@ -139,7 +139,7 @@ function ScopedModelLog({
 			{open && (
 				<>
 					{children}
-					<div className="mt-1 space-y-1">
+					{scopes.length > 0 && <div className="mt-1 space-y-1">
 						{[...calls].map(([key, events]) => (
 							<ModelCall key={key} rows={events} fromOrigin={events[0].projectId !== projectId} />
 						))}
@@ -147,7 +147,7 @@ function ScopedModelLog({
 						{!calls.size && status !== "error" && (
 							<p role="status">{status === "loading" ? "正在读取模型日志…" : active ? "等待模型请求…" : "暂无模型日志。"}</p>
 						)}
-					</div>
+					</div>}
 				</>
 			)}
 		</details>
@@ -155,6 +155,6 @@ function ScopedModelLog({
 }
 
 export function ModelLogDetails(props: ModelLogProps) {
-	if (!props.projectId || !props.runId) return null;
+	if ((!props.projectId && !props.children) || !props.runId) return null;
 	return <ScopedModelLog key={JSON.stringify([props.projectId, props.runId])} {...props} runId={props.runId} />;
 }

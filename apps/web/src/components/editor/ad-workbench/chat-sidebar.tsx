@@ -1,6 +1,7 @@
 "use client";
 import { projectVersionRef } from "../../../../../../rust/ad-script/project-facts";
 import { runProjectChat, sourceDelivery, type ProjectHandoff, type ProjectTurnMemory } from "./project-agent";
+import { productionHandoffDisplay } from "./chat-handoff-display";
 import { isCurrentProjectNoMatch } from "./project-assets";
 import { UnavailableDeliveryProject, verifiedDelivery } from "./project-delivery";
 import { handoffInstruction, hasProjectCondition, handoffTask, persistedProjectFeedback, projectAccess } from "../../../../../../rust/ad-script/project-turn";
@@ -2480,6 +2481,14 @@ function ProjectChat({
 									const needsTarget = m.semanticQueued === true && m.projectId !== projectId && !m.productionId;
 									const task = m.queryTask;
 									const waitingTask = task?.receipt?.state === "waiting";
+									const pendingDispatch = Boolean(task && !task.receipt && m.text === "待执行");
+									const registeredProduction = m.projectTurn?.receipts.some(r => r.name === "task_handoff" && r.status === "completed") &&
+										current.messages.some(row => row.queryTask?.parentId === (m.sourceMessageId ?? m.runId) &&
+											row.queryTask && isProjectProduction(row.queryTask.task));
+									const display = registeredProduction ? productionHandoffDisplay(m.text) : { text: m.text };
+									const progress = runningId === undefined ? "" : activeRuns[runningId];
+									const toolProgress = progress && /^正在(?:处理 \w+|继续分派)…$/u.test(progress);
+									const logOnly = pendingDispatch || Boolean(display.receipt && !display.text && m.state === "done" && !rowWorking && !m.semanticCard && !question);
 									const queryContext = m.queryTurn?.input.business_context;
 									const logOriginProjectId = queryContext?.current_project?.projectId ?? queryContext?.open_project?.projectId;
 									const exclusive = task && waitingTask && current.messages.find(({ id }) => id === task.parentId)
@@ -2495,29 +2504,29 @@ function ProjectChat({
 										key={m.id}
 										data-state={m.state}
 									>
-										{m.role === "assistant" && (
+										{m.role === "assistant" && !logOnly && (
 											<small className="ad-chat-sender">
 												<MessageSquare size={12} />
 												剪辑 Agent{m.projectName && " · " + m.projectName}
 											</small>
 										)}
-										{m.state === "running" || rowWorking ? (
+										{!logOnly && (m.state === "running" || rowWorking ? (
 											<p className={!rowWorking && m.projectTurn && !needsTarget ? "ad-chat-text" : "ad-chat-run"}>
 												{runningId !== undefined ? (
 													<>
 														<LoaderCircle className="animate-spin" size={13} />
-														{activeRuns[runningId] || "正在处理…"}
+														{!toolProgress && progress || "正在处理…"}
 													</>
 												) : needsTarget ? (
 													`任务等待在「${m.projectName ?? "目标项目"}」（${m.projectId.slice(0, 8)}）继续。`
-												) : persistedProjectFeedback(m.projectTurn, m.text) || "此轮尚未收到执行结果。"}
+													) : persistedProjectFeedback(m.projectTurn, display.text) || "此轮尚未收到执行结果。"}
 											</p>
 										) : (
-											<p className="ad-chat-text">
+											display.text && <p className="ad-chat-text">
 												{m.state === "error" && <CircleAlert size={13} />}{" "}
-												{hideQuestion && question ? ({queued:"待提问", deferred:"问题已暂缓", answered:"已受理答复", invalid:"原问题已失效", asked:"待回答"}[question.status]) : (m.state === "error" || m.state === "stopped") ? persistedProjectFeedback(m.projectTurn, m.text) : m.text}
+												{hideQuestion && question ? ({queued:"待提问", deferred:"问题已暂缓", answered:"已受理答复", invalid:"原问题已失效", asked:"待回答"}[question.status]) : (m.state === "error" || m.state === "stopped") ? persistedProjectFeedback(m.projectTurn, display.text) : display.text}
 											</p>
-										)}
+										))}
 										{m.role === "user" && current.questionLedger?.decisions.filter(d => d.messageId === m.id).map(d =>
 											<Button type="button" key={d.operationId} size="sm" variant="outline"
 												onClick={() => void showAnswerReceipt(current, d)}>查看已受理结果</Button>)}
@@ -2531,11 +2540,6 @@ function ProjectChat({
 											<Button size="sm" variant="outline" disabled={rowWorking} onClick={() =>
 												void (m.projectId === projectId ? resumeDispatch(m) : openTaskProject({ chatId: current.id, targetId: m.projectId }))}>
 												{m.projectId === projectId ? "继续调整" : "打开目标项目"}
-											</Button>
-										)}
-										{task && !task.receipt && (
-											<Button size="sm" variant="outline" disabled={rowWorking} onClick={() => void resumeDispatch(m)}>
-												继续分派
 											</Button>
 										)}
 										{task && waitingTask && task.task.projectChoices &&
@@ -2611,7 +2615,20 @@ function ProjectChat({
 													runId: m.sourceMessageId ?? queryContext?.source_message_id ?? m.runId } : undefined}
 												active={rowWorking}
 												outcome={m.state}
-											/>
+											>
+												{(toolProgress || display.receipt || (task && !task.receipt)) && <>
+													{toolProgress && <p>{progress}</p>}
+													{display.receipt && <p className="whitespace-pre-wrap wrap-anywhere">{display.receipt}</p>}
+													{task && !task.receipt && (
+														<div>
+															{pendingDispatch && <p>{m.text}</p>}
+															<Button size="sm" variant="outline" disabled={rowWorking || [...controllers.current.values()].some(run => run.sourceId === task.parentId)} onClick={() => void resumeDispatch(m)}>
+																继续分派
+															</Button>
+														</div>
+													)}
+												</>}
+											</RuntimeEvents>
 										)}
 										{m.role === "assistant" &&
 											m.projectId === selectedId &&
