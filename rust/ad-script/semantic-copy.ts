@@ -12,6 +12,7 @@ const targetFields = {
 	quote: { type: ["string", "null"] },
 	level: { type: "string", enum: ["must", "support", "flexible"] },
 	tags: { type: "array", items: { type: "string" } },
+	searchTerms: { type: "array", items: { type: "string" } },
 };
 const segmentFields = {
 	id: { type: "string" },
@@ -158,7 +159,7 @@ export function readSemanticCopy(
 			meaning: string(row.meaning),
 			...(contextSegmentIds?.length ? { contextSegmentIds } : {}),
 			targets: targets.map((value, index): PictureTarget => {
-				const { description, level, tags, quote } = record(value);
+				const { description, level, tags, quote, searchTerms } = record(value);
 				if (
 					(level !== "must" && level !== "support" && level !== "flexible") ||
 					!Array.isArray(tags) ||
@@ -167,6 +168,11 @@ export function readSemanticCopy(
 					throw new Error(
 						`文案段 ${id} 的画面目标使用了无效档位或目录外标签。`,
 					);
+				if (searchTerms !== undefined && (
+					!Array.isArray(searchTerms) || searchTerms.length > 8 ||
+					searchTerms.some((term) => typeof term !== "string" || !term.trim() || term.trim().length > 100)
+				))
+					throw new Error(`文案段 ${id} 的画面目标检索词无效。`);
 				const quoteStart = typeof quote === "string" && quote.trim() ? text.indexOf(quote) : -1;
 				if (quote != null && (typeof quote !== "string" || quoteStart < 0 || text.indexOf(quote, quoteStart + 1) >= 0))
 					throw new Error(`文案段 ${id} 的画面目标引用需要能唯一定位到段内原文。`);
@@ -175,6 +181,7 @@ export function readSemanticCopy(
 					description: string(description),
 					level,
 					tags,
+					...(searchTerms && { searchTerms: [...new Set(searchTerms.map((term) => term.trim()))] }),
 					...(typeof quote === "string" && { quote }),
 				};
 			}),

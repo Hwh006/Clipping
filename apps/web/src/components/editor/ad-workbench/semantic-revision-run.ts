@@ -335,7 +335,7 @@ async function preparePictureEdit({
 	const searchSegment = requestedVisual ? {
 		...segment,
 		targets: segment.targets.map((target) => ({
-			...target, description: requestedVisual, tags: [],
+			...target, description: requestedVisual, tags: [], searchTerms: undefined,
 		})),
 	} : segment;
 	const plan = ({

@@ -22,7 +22,14 @@ export function readPiResources(kind: keyof typeof skillNames, pinnedSelection?:
 	const indexPath = "docs/v3.2/pi-agent-sdk/Agent.md";
 	const index = readFileSync(resolve(root, "..", indexPath), "utf8");
 	const skills = skillNames[kind].map((name) => {
-		const skill = name === "clip-selection" && pinnedSelection ? pinnedSelection : registry.activateDialogueSkill(name, "v3.3");
+		let skill;
+		if (name === "clip-selection" && pinnedSelection)
+			skill = pinnedSelection;
+		else if (name === "storyboard" && pinnedSelection && Number(pinnedSelection.version) <= 20)
+			// This package also contributes to the checkpoint decision identity.
+			skill = registry.activateArchivedN4V20Skill(name);
+		else
+			skill = registry.activateDialogueSkill(name, "v3.3");
 		return { ...skill, fingerprint: digest(skill.body) };
 	});
 	const agentsFiles = [

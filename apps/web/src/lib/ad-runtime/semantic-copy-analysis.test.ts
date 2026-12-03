@@ -30,6 +30,30 @@ const makeRow = ({
 	targets: [{ description, level: "support", tags: [] }],
 });
 
+test("一个采用段保留原文，各细分目标带自己的检索词", async () => {
+	const clauses = ["它配有自磨刃设计，", "每次开合都能辅助打磨，用起来很顺畅。"];
+	const copy = { text: clauses.join(""), skuId: "sku", revision: 3, source: "user" as const, retain: [] };
+	const result = await analyzeSemanticCopy({
+		input: { copy, criteriaRevision: 1, catalogTags: [], shotRequests: [] },
+		product,
+		skill,
+		signal: new AbortController().signal,
+		model: async () => ({ segments: [{
+			...makeRow({ id: "mechanism", text: copy.text, description: "卖点与用法" }),
+			targets: [
+				{ description: "看清所指刃口", quote: clauses[0], level: "must", tags: [], searchTerms: [" 刃口 ", "刃口", "刃面"] },
+				{ description: "看清开合时的刃面配合", quote: clauses[1], level: "must", tags: [], searchTerms: ["开合", "刃面贴合"] },
+			],
+		}] }),
+	});
+	expect(result.segments).toHaveLength(1);
+	expect(result.segments[0].text).toBe(copy.text);
+	expect(result.segments[0].targets.map(({ quote, searchTerms }) => ({ quote, searchTerms }))).toEqual([
+		{ quote: clauses[0], searchTerms: ["刃口", "刃面"] },
+		{ quote: clauses[1], searchTerms: ["开合", "刃面贴合"] },
+	]);
+});
+
 test("三种排版进入同一文案分析契约，原文范围保留换行和标点，实拍要求交给所属段", async () => {
 	for (const texts of [
 		[

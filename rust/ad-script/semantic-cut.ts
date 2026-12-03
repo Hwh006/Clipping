@@ -24,6 +24,7 @@ export interface PictureTarget {
 	description: string;
 	level: "must" | "support" | "flexible";
 	tags: string[];
+	searchTerms?: string[];
 	/** Verbatim, uniquely located text inside its semantic segment. */
 	quote?: string;
 	visualNeedIndices?: number[];
@@ -61,6 +62,7 @@ export interface VerifiedPicture {
 export type TargetCoverage = { targetId: string } & (
 	| { status: "covered"; pictureIds: string[] }
 	| { status: "missing"; detail: string }
+	| { status: "omitted"; detail: string }
 	| { status: "partial"; pictureIds: string[]; detail: string }
 	| { status: "blocked"; code: string; detail: string }
 	| { status: "pending" }
@@ -290,7 +292,7 @@ export function validateSegmentSelection(
 		throw new Error(
 			"查片回执与当前项目、任务、采用稿修订、文案段或查片条件修订不符。",
 		);
-	const targets = new Set(segment.targets.map((target) => target.id));
+	const targets = new Map(segment.targets.map((target) => [target.id, target]));
 	const pictures = new Map<string, VerifiedPicture>();
 	for (const picture of selection.pictures) {
 		const { source } = picture;
@@ -342,7 +344,9 @@ export function validateSegmentSelection(
 		const hasPictures = item.status === "covered" || item.status === "partial";
 		const completedSearch = hasPictures || item.status === "missing";
 		if (
+			(item.status === "omitted" && (selection.mode !== "generate" || targets.get(item.targetId)?.level !== "support")) ||
 			(!completedSearch &&
+				item.status !== "omitted" &&
 				item.status !== "blocked" &&
 				item.status !== "pending") ||
 			(completedSearch && !selection.publishRevision?.trim()) ||
@@ -355,6 +359,7 @@ export function validateSegmentSelection(
 			) ||
 			((item.status === "blocked" ||
 				item.status === "missing" ||
+				item.status === "omitted" ||
 				item.status === "partial") &&
 				!item.detail?.trim()) ||
 			(item.status === "blocked" && !item.code?.trim())

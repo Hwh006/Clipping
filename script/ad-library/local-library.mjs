@@ -368,7 +368,9 @@ async function openLibrary() {
 			segment.targets.some((target) => !target || typeof target.id !== "string" || !target.id.trim() || target.id.length > 256 ||
 				typeof target.description !== "string" || !target.description.trim() || target.description.length > 2000 ||
 				!["must", "support", "flexible"].includes(target.level) || !Array.isArray(target.tags) || target.tags.length > 4 ||
-				target.tags.some((tag) => typeof tag !== "string" || !tag.trim())) ||
+				target.tags.some((tag) => typeof tag !== "string" || !tag.trim()) ||
+				(target.searchTerms !== undefined && (!Array.isArray(target.searchTerms) || target.searchTerms.length > 8 ||
+					target.searchTerms.some((term) => typeof term !== "string" || !term.trim() || term.length > 100)))) ||
 			new Set(segment.targets.map(({ id }) => id)).size !== segment.targets.length ||
 			(contextSegments != null && (!Array.isArray(contextSegments) || contextSegments.length > 150)) ||
 			(!Array.isArray(usedSources) || usedSources.length > 1200 ||

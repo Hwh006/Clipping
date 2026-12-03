@@ -80,10 +80,10 @@ const toolSpecs = [
 	{
 		name: "resolve",
 		label: "提交实际证据结论",
-		description: "提交当前目标的采用区间、画面变化和实帧编号。只有实际覆盖、合法部分覆盖或核对后确定缺片才能通过。",
+		description: "提交当前目标的采用区间、画面变化和实帧编号，或说明缺项、查证阻断。canOmitSupport 为 true 时可记录辅助画面的省略理由。",
 		stages: ["evidence", "search_resolve", "search_read_resolve", "resolve_only", "placement_review"],
 		parameters: Type.Object({
-			outcome: Type.Union([Type.Literal("covered"), Type.Literal("partial"), Type.Literal("missing"), Type.Literal("blocked")]),
+			outcome: Type.Union([Type.Literal("covered"), Type.Literal("partial"), Type.Literal("missing"), Type.Literal("blocked"), Type.Literal("omitted")]),
 			detail: text(1600), pictures: Type.Array(picture, { maxItems: 8 }),
 			candidateDecisions: Type.Optional(Type.Array(candidate, { maxItems: 24 })),
 			...decisionNotes,

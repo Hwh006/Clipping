@@ -301,6 +301,19 @@ test("AC33-14 retain verified partial footage, block required gaps and check inc
 });
 
 
+test("初剪保存接受有理由的辅助目标省略，并阻止把必要画面标记为省略", () => {
+	const context = arrangement();
+	const segment = context.segments[0];
+	const { selection } = segment;
+	selection.mode = "generate";
+	segment.targets.push({ id: "optional", level: "support", tags: [], description: "补充使用体验" });
+	selection.coverage.push({ targetId: "optional", status: "omitted", detail: "已采用画面清楚呈现使用效果。" });
+	expect(() => validateSegmentSelection(selection, context, segment)).not.toThrow();
+	expect(verifyRoughCutSegment(segment, selection, 1).kind).toBe("ready");
+	segment.targets.at(-1)!.level = "must";
+	expect(() => validateSegmentSelection(selection, context, segment)).toThrow(/覆盖结果与采用片段不符/);
+});
+
 test("显式字幕编辑独立保存短文本并可单独撤销", () => {
 	const baseline = arrangement();
 	const request = semanticEditRequest("把第二段的字幕改成哈哈哈");

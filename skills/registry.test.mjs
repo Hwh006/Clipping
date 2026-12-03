@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { activateDialogueSkill, activateSkill, adCopySkill, clipSelectionSkill, listSkills, modelSkillPrompt, storyboardSkill } from "./registry.mjs";
+import { activateArchivedN4V20Skill, activateDialogueSkill, activateSkill, adCopySkill, clipSelectionSkill, listSkills, modelSkillPrompt, storyboardSkill } from "./registry.mjs";
 import { loadVideoPreprocessingRules } from "../script/ad-library/video-preprocessing/load-rules.mjs";
 
 test("discovery publishes names and descriptions; activation supplies only the chosen SOP", () => {
@@ -43,7 +43,7 @@ test("discovery publishes names and descriptions; activation supplies only the c
 test("copy and storyboard select their own packages for each workflow", () => {
 	for (const [name, load, legacyVersion, semanticVersion] of [
 		["ad-copy", adCopySkill, "5", "6"],
-		["storyboard", storyboardSkill, "8", "20"],
+		["storyboard", storyboardSkill, "8", "21"],
 	]) {
 		const legacy = activateDialogueSkill(name, "v3.1");
 		const semantic = activateDialogueSkill(name, "v3.2");
@@ -58,6 +58,12 @@ test("copy and storyboard select their own packages for each workflow", () => {
 test("the Pi selection package explains both modes and the previous N4 checkpoint fingerprint can still resume", () => {
 	const current = activateDialogueSkill("clip-selection", "v3.3");
 	assert.equal(current.path, "skills/clip-selection/SKILL.md");
+	assert.equal(current.version, "21");
+	const archived = activateArchivedN4V20Skill("clip-selection");
+	assert.equal(archived.version, "20");
+	assert.equal(createHash("sha256").update(JSON.stringify([archived.name, archived.version, archived.description, archived.body])).digest("hex"),
+		"54b360853118ae2a2e539d8c02b7da13fdb52ef386c0bc0e77c2184368322e3f");
+	assert.equal(activateArchivedN4V20Skill("storyboard").version, "20");
 	assert.match(current.body, /新建制作（`generate`）按整条原片去重/);
 	assert.match(current.body, /局部调整（`adjust`）按实际源区间去重/);
 	const { name, version, description, body, path } = activateDialogueSkill("clip-selection", "v3.2");

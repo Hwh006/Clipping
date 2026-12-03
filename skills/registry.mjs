@@ -67,9 +67,15 @@ export function modelSkillPrompt(skill) {
 /** @param {string} name @param {DialogueWorkflow} [workflow] */
 export function activateDialogueSkill(name, workflow = "v3.1") {
 	checkWorkflow(workflow);
-	if (!Object.hasOwn(dialogueReferences, name))
-		throw new Error(`未登记的对话 Skill「${name}」。`);
-	const directory = packageDirectory(name, workflow);
+	return readDialoguePackage(name, packageDirectory(name, workflow));
+}
+
+/** @param {"clip-selection" | "storyboard"} name */
+export function activateArchivedN4V20Skill(name) {
+	return readDialoguePackage(name, "compat/n4-v20/" + name + "/");
+}
+
+function readDialoguePackage(name, directory) {
 	const root = new URL(directory, import.meta.url);
 	const skill = definition(name, root);
 	const { files, empty } = dialogueReferences[name];

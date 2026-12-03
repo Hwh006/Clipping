@@ -90,7 +90,7 @@ export async function readProjectAssets({ projectId, taskId, message, name, args
 	if (args.coverage === "segment" && !fullWindow) return missing("核对整段可替换的画面需要已保存段引用及整段的新画面要求。");
 	const segment: SemanticSegment = row && visual && !targetId ? replacementRequirement(row, visual, row.criteriaRevision + 1) : {
 		id: source.id, range: source.range, text: source.text, meaning: source.meaning, estimatedSeconds: source.estimatedSeconds,
-		criteriaRevision: source.criteriaRevision, targets: visual ? targets.map(t => ({ ...t, description: visual, tags: [] })) : targets,
+		criteriaRevision: source.criteriaRevision, targets: visual ? targets.map(t => ({ ...t, description: visual, tags: [], searchTerms: undefined })) : targets,
 	};
 	const operationId = run?.operationId ?? saved!.operationId;
 	const used = saved ? saved.arrangement.segments.map(s => s.selection) : run?.selections ?? [];

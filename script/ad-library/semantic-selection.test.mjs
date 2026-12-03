@@ -902,6 +902,49 @@ test("V3.3 accepts the original millisecond-rounded cut and recuts only larger d
 	}
 });
 
+test("N3 terms seed the first query per target; verified required pictures can omit a redundant support shot", async () => {
+	const appearance = candidate("appearance");
+	const use = candidate("use");
+	const catalog = publication([appearance, use]);
+	const requested = [];
+	const optionalTarget = { ...target("optional"), level: "support", searchTerms: ["进一步切割"] };
+	const chosenAppearance = pick(appearance, [0, 1], 0);
+	const chosenUse = pick(use, [2, 3], 2.5);
+	const edition = await replay33({
+		catalog,
+		frameBudget: 4,
+		window: { startSec: 0, endSec: 4, basis: "estimated" },
+		segment: { ...singleTarget, targets: [
+			{ ...target("appearance"), searchTerms: ["轮廓", "外壳"] },
+			{ ...target("use"), searchTerms: ["压下", "切口"] },
+			optionalTarget,
+		] },
+		search: async (args) => {
+			requested.push(args.terms);
+			return { ...publication([requested.length === 1 ? appearance : use]), queryId: "query-" + requested.length };
+		},
+		steps: [
+			{ action: "resolve", outcome: "omitted", pictures: [], detail: "仍须核对外观" },
+			searchWith("外壳", "正面"), read(appearance), cover(chosenAppearance),
+			searchWith("断开"), read(use), cover(chosenUse),
+			{ action: "resolve", outcome: "omitted", pictures: [], detail: "第二个镜头已看清操作和结果。" },
+		],
+	});
+	assert.deepEqual(requested, [["轮廓", "外壳", "正面"], ["压下", "切口", "断开"]]);
+	assert.equal(edition.contexts.at(-1).canOmitSupport, true);
+	assert.equal(edition.contexts[1].toolError.code, "INVALID_SELECTION");
+	assert.deepEqual(edition.selection.coverage.map(({ status }) => status), ["covered", "covered", "omitted"]);
+	assert.deepEqual(edition.selection.pictures.map(({ source }) => source.assetId), ["appearance", "use"]);
+	assert.equal(edition.selection.resume, undefined);
+
+	const resumed = await replay33({ catalog, prior: edition.selection, steps: [],
+		window: { startSec: 0, endSec: 4, basis: "estimated" },
+		segment: edition.contexts.at(-1).segment,
+	});
+	assert.deepEqual(resumed.selection.coverage, edition.selection.coverage);
+	assert.equal(resumed.contexts.length, 0);
+});
+
 test("V3.3 reviews only the contributing picture after a later flexible target is omitted", async () => {
 	const asset = candidate("display");
 	const catalog = publication([asset]);

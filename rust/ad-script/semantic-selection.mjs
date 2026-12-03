@@ -10,7 +10,7 @@ const fields = {
 	observation: { type: "string" },
 	gap: { type: "string" },
 	nextCheck: { type: "string" },
-	outcome: { type: "string", enum: ["", "covered", "partial", "missing", "blocked"] },
+	outcome: { type: "string", enum: ["", "covered", "partial", "missing", "blocked", "omitted"] },
 	detail: { type: "string" },
 	candidateDecisions: {
 		type: "array",
@@ -49,7 +49,7 @@ remainingPlacementSec 是以段窗计算的未覆盖时长参考。查询时给�
 选择 get_frames 时提交候选 assetId 和 1–4 个有效原片时码。resolve 的每条画面也用 assetId 指定候选，索引版本由宿主记录和核验。若相关的起手、操作或结果分布在相邻索引段，粗读各相关段的内部时码，确认它们是否属于同一次动作。向动作前后扩大已读范围时，用 supplement=false 继续读取原片，包括命中索引段之外。已粗读窗口内需要更密的帧时用 supplement=true。实际图片按 context.images 顺序提供，以 frameAtSec 判断实际时码。粗读可能返回请求时码之后的索引帧。若要看边界前的动作却读到了边界后的帧，请向前调取帧时码，或在已粗读窗口内用 supplement=true 读取。目标要求包含准备动作时，须看到动作起效之前的实帧再确认完整。
 repair 有值时，按 reason 修正空档或字幕错位，cues 是各目标相对本段起点的实际字幕时窗。用 resolve 提交当前目标的 covered、partial、missing 或 blocked。操作画面交 covered 前，在 reason 写明每次「起效前实帧 → 起效实帧」「完成前实帧 → 结果实帧」的实际时码与可见变化。缺相邻对照时继续读帧。covered/partial 交一条或多条按播放顺序排列的 pictures。evidenceIds 填同一原片及发布版本、实际时码位于采用区间 [sourceIn, sourceOut) 的实帧 id，至少两个不同时刻，覆盖每个采用的索引段。请求时码在入点和出点之间（含两端），实际时码因取帧偏差越界且与请求时码相差不超过 0.2 秒时，仍可引用并保留实际时码。主动请求的范围外对照帧留作上下文。相关候选仍可能补齐证据时继续查；核对完才交 partial 或 missing，并说明已查范围和缺口。查询失败、素材未就绪或实际取帧失败导致无法查完时，先尝试可用的修正路径，仍受阻则交 blocked 并说明恢复条件。candidateDecisions 记录看过但排除的重要候选及其时码和理由。startOffsetSec 表示相对本段起点的位置，暂不确定填 null。闲置字段使用空串、空数组或 false。`;
 
-const v33Protocol = `retainedPictures 是本段已采用的画面、位置和已关联目标。当前目标完成查询后可以提交同一原片区间并引用相应实帧，按当前目标分别说明依据和缺口。共享画面只播放一次；保持原位置或留空由工作台安排。resume.placement 有值时，语义画面已经找到，按 detail 的精确时长差值及 ranges 的先前切点重新排布。以当前 images 验证可用证据，必要时继续取帧。请保留语义覆盖，采用足够精度的原片切点，切点由你核对画面后决定。V3.3 当前契约：每个目标先按 N3 条件查片。有候选时可重查或取帧，同目标检索证据与同源帧均已取得时可直接提交。素材不合适时使用 storyboard 的 N3 规则调整可见词项并重新 clip_search，保持绑定的标签、SKU 和目标不变。必需目标提交 partial 或 missing 之前必须有实际换词查询。辅助或灵活目标可说明省略理由。当前段有缺口时保留已核对部分。生成时排除前段已经采用的整个原片。无配音采用画面合计为段估时的 1 至 2 倍，上下界允许至多 0.001 秒的取整差值。evidenceIds 可附上同源区间外实帧作为 reference，对其实际时码和播出作用分别描述。区间外参考只支持前后对照；每个采用的索引段须引用至少一张实际播放区间内的实帧。`;
+const v33Protocol = `retainedPictures 是本段已采用的画面、位置和已关联目标。当前目标完成查询后可以提交同一原片区间并引用相应实帧，按当前目标分别说明依据和缺口。共享画面只播放一次；保持原位置或留空由工作台安排。resume.placement 有值时，语义画面已经找到，按 detail 的精确时长差值及 ranges 的先前切点重新排布。以当前 images 验证可用证据，必要时继续取帧。请保留语义覆盖，采用足够精度的原片切点，切点由你核对画面后决定。V3.3 当前契约：每个目标先按 N3 条件查片。有候选时可重查或取帧，同目标检索证据与同源帧均已取得时可直接提交。素材不合适时使用 storyboard 的 N3 规则调整可见词项并重新 clip_search，保持绑定的标签、SKU 和目标不变。必需目标提交 partial 或 missing 之前必须有实际换词查询。canOmitSupport 为 true 时，可用 resolve 把无额外表达作用的 support 交为 omitted。根据本段口播或已核实实帧写明 detail，pictures 交空数组。当前段有缺口时保留已核对部分。生成时排除前段已经采用的整个原片。无配音采用画面合计为段估时的 1 至 2 倍，上下界允许至多 0.001 秒的取整差值。evidenceIds 可附上同源区间外实帧作为 reference，对其实际时码和播出作用分别描述。区间外参考只支持前后对照；每个采用的索引段须引用至少一张实际播放区间内的实帧。`;
 
 const directFrameProtocol = `查询回执的 ranges 为本轮命中段。get_frames 首次或换候选时传 assetId、rangeId、1–4 个段内原片时码 times、对应目标和片段描述的 selectionReason。直接读取精确时码。需要完整动作且缺前态或结果时，从已读片段的 adjacentRanges 取对应方向的 rangeId，传 direction（before 或 after）和解释缺口的 reason。宿主绑定当前发布和许可区间。按 frameAtSec 核对返回画面，resolve 只引用 activeFrameIds 内的本目标实帧。`;
 
@@ -350,7 +350,7 @@ export async function selectSemanticSegment({
 				}))
 			: [];
 		const resume = [...resumePoints.values()].filter(({ targetId }) =>
-			!["covered", "partial", "missing"].includes(coverage.get(targetId)?.status));
+			!["covered", "partial", "missing", "omitted"].includes(coverage.get(targetId)?.status));
 		return {
 			...(v33 && { protocol: "v3.3", skuId: scope.skuId, mode: scope.mode, searches: [...searches],
 				...(fixedWindow && roughCut && { outputWindowSec: placementDurationSec }),
@@ -443,7 +443,7 @@ export async function selectSemanticSegment({
 	const reopenTiming = () => {
 		if (!pictures.length || !segment.targets.every((target) => {
 			const item = coverage.get(target.id);
-			return item && ["covered", "partial", "missing"].includes(item.status) &&
+			return item && ["covered", "partial", "missing", "omitted"].includes(item.status) &&
 				(target.level !== "must" || item.status === "covered");
 		})) return [];
 		const issue = durationIssue(pictures);
@@ -560,7 +560,10 @@ export async function selectSemanticSegment({
 				}
 			if (validPrior)
 				for (const item of prior.coverage) {
-					if (!segment.targets.some(({ id }) => id === item.targetId)) continue;
+					const target = segment.targets.find(({ id }) => id === item.targetId);
+					if (!target) continue;
+					if (roughCut && target.level === "support" && item.status === "omitted" && usableText(item.detail))
+						coverage.set(item.targetId, item);
 					if (
 						(item.status === "covered" || item.status === "partial") &&
 						item.pictureIds.every((id) => validPictures.has(id))
@@ -622,11 +625,13 @@ export async function selectSemanticSegment({
 			});
 		}
 		reopenTiming();
+		const canOmitSupport = (target) => roughCut && target.level === "support" &&
+			(pictures.length > 0 || segment.targets.some((item) => item.level !== "support"));
 		const queue = [...segment.targets];
 		for (const target of queue) {
 			if (coverage.has(target.id)) continue;
 			activeTarget = target;
-			if (turns >= turnBudget || (remaining <= 0 && !resumePoints.get(target.id)?.placement)) {
+			if (turns >= turnBudget || (remaining <= 0 && !canOmitSupport(target) && !resumePoints.get(target.id)?.placement)) {
 				trace.push({
 					targetId: target.id,
 					status: "pending",
@@ -678,7 +683,8 @@ export async function selectSemanticSegment({
 					.flatMap(({ frames }) => frames.map(({ id }) => id)));
 				const eligibleFrames = orderedFrames.filter((frame) => matched.some((candidate) => sameSource(candidate, frame)) &&
 					(!activeFrameIds || activeFrameIds.has(frame.id)));
-				const canResolve = (searched && (eligibleFrames.length >= 2 || rechecked(target.id) || target.level !== "must" && (matched.length || pictures.length))) || Boolean(searchFailure || (searched && blocker()));
+				const canOmit = !n3Review && canOmitSupport(target);
+				const canResolve = canOmit || (searched && (eligibleFrames.length >= 2 || rechecked(target.id) || target.level !== "must" && (matched.length || pictures.length))) || Boolean(searchFailure || (searched && blocker()));
 				const noMatchesAfterReview = rechecked(target.id) && !matched.length && !searchFailure;
 				const allowedActions = n3Review ? ["clip_search"] : [
 					...(noMatchesAfterReview ? [] : ["clip_search"]),
@@ -711,7 +717,7 @@ export async function selectSemanticSegment({
 							queryId: queries.at(-1)?.queryId,
 							searchTerms: queries.map(({ terms }) => terms),
 							rechecked: rechecked(target.id),
-							allowedActions, n3Review, excludedSources: queries.at(-1)?.excluded,
+							allowedActions, ...(canOmit && { canOmitSupport: true }), n3Review, excludedSources: queries.at(-1)?.excluded,
 							progress: [target.id, Boolean(n3Review), queries.length > 0, rechecked(target.id),
 								[...new Set(queries.flatMap((query) => query.candidates.flatMap((candidate) =>
 									candidate.ranges.filter((range) => !range.ranking || range.ranking.score > 0)
@@ -767,6 +773,12 @@ export async function selectSemanticSegment({
 				toolError = undefined;
 				frameRead = undefined;
 				try {
+					if (step?.action === "resolve" && step.outcome === "omitted") {
+						if (!canOmit || !usableText(step.detail) || !Array.isArray(step.pictures) || step.pictures.length)
+							throw problem("仅可在制作初剪时省略辅助目标。请写明理由并提交空画面列表。", "INVALID_SELECTION");
+						coverage.set(target.id, { targetId: target.id, status: "omitted", detail: step.detail.trim() });
+						break;
+					}
 					if (n3Review && step?.action !== "clip_search")
 						throw problem("当前为 N3 局部换词回合，只能提交当前目标的修订词项。", "N3_REWRITE_REQUIRED");
 					if (step?.action === "clip_search") {
@@ -802,7 +814,8 @@ export async function selectSemanticSegment({
 						}
 						try {
 							const clues = !searched && v33 ? (segment.searchClues ?? []).filter(clue => clue.targetId === target.id).flatMap(clue => clue.terms) : [];
-							const visibleTerms = [...new Set([...clues, ...step.terms])].slice(0, 12);
+							const storyboardTerms = !searched && v33 ? target.searchTerms ?? [] : [];
+							const visibleTerms = [...new Set([...clues, ...storyboardTerms, ...step.terms])].slice(0, 12);
 							const terms = [...new Set([...sourceTerms, ...visibleTerms])];
 							await searchIndex({ targetId: target.id, terms, tags: target.tags, n3Revision: n3Review });
 							searched = true;

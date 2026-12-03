@@ -26,8 +26,8 @@ const read = (times: number[], supplement: boolean, id: string) =>
 const resolve = (evidenceIds: number[], id: string) =>
 	functionCall("resolve", { outcome: "covered", detail: "", pictures: [{ ...picked, evidenceIds }] }, id);
 
-async function fixture({ steps, segmentId = "A", prior, usedSources, v33 = false, directClip = false, hits = 1, targetCount = 1, codex }: {
-	v33?: boolean; directClip?: boolean; hits?: number; targetCount?: number;
+async function fixture({ steps, segmentId = "A", prior, usedSources, v33 = false, directClip = false, hits = 1, targetCount = 1, optionalSupport = false, codex }: {
+	v33?: boolean; directClip?: boolean; hits?: number; targetCount?: number; optionalSupport?: boolean;
 	codex?: NonNullable<Parameters<typeof createCodexPiModel>[0]["invoke"]>;
 	steps: FauxResponseStep[]; segmentId?: string;
 	prior?: SegmentSelection;
@@ -49,6 +49,8 @@ async function fixture({ steps, segmentId = "A", prior, usedSources, v33 = false
 	const targets = Array.from({ length: targetCount }, (_, i) => ({
 		id: i ? "second" : "crab-target", description: "蟹壳从切入到分开", tags: [], level: "must",
 	}));
+	if (optionalSupport)
+		targets.push({ id: "support", description: "展示剪切的使用体验", tags: [], level: "support" });
 	const reads: Array<{ times: number[]; supplement: boolean; window?: { fromSec: number; toSec: number } }> = [];
 	const searches: string[][] = [];
 	const checkpoints: SegmentSelection[] = [];
@@ -62,7 +64,8 @@ async function fixture({ steps, segmentId = "A", prior, usedSources, v33 = false
 				name: "clip-selection", version: "18", body: "用本次查片返回的 `assetId`、`publishedRunId` 和原片时码调用 `get_frames`。",
 			},
 			decide, prior, usedSources: usedSources as Parameters<typeof selectSemanticSegment>[0]["usedSources"],
-			contextSegments: [], window: undefined, repair: undefined, replaceSource: undefined,
+			contextSegments: [], window: optionalSupport ? { startSec: 0, endSec: 0.75, basis: "estimated" } : undefined,
+			repair: undefined, replaceSource: undefined,
 			search: async ({ terms }: { terms: string[] }) => { searches.push(terms); return { ...catalog, queryId: "query-v" + searches.length }; },
 			readIndex: async () => catalog,
 			restoreFrame: async () => Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
@@ -131,6 +134,20 @@ test("Pi calls the actual segment engine one action at a time and sees validated
 	expect(resumed.modelRequests).toBe(0);
 	expect(resumed.reads).toHaveLength(0);
 	expect(resumed.result.selection.pictures).toEqual(data.result.selection.pictures);
+});
+
+test("Pi can omit a redundant support target without starting a second search", async () => {
+	const data = await fixture({ v33: true, optionalSupport: true, steps: [
+		functionCall("clip_search", { terms: ["蟹壳"] }, "query"),
+		read([0.6, 0.85, 1.1], false, "read"),
+		resolve([0, 1, 2], "required"),
+		functionCall("resolve", { outcome: "omitted", detail: "必要镜头已经看清剪开结果。", pictures: [] }, "optional"),
+		fauxAssistantMessage("查证完成"),
+	] });
+	expect(data.searches).toEqual([["蟹壳"]]);
+	expect(data.result.selection.coverage).toMatchObject([
+		{ status: "covered" }, { targetId: "support", status: "omitted", detail: "必要镜头已经看清剪开结果。" },
+	]);
 });
 
 test("the agent can retry a proposal after the tool returns the source conflict", async () => {
