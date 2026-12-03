@@ -4,12 +4,13 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ModelLogRow } from "@/lib/ad-runtime/model-log";
 
 type LogIdentity = Pick<ModelLogRow, "projectId" | "runId">;
-type ReadScope = LogIdentity & { taskId?: string; n0Only?: boolean };
+type ReadScope = LogIdentity & { taskId?: string; n0Only?: boolean; since?: number };
 
 type ModelLogProps = {
 	projectId: string;
 	runId?: string;
 	alternateRunId?: string;
+	alternateRunSince?: number;
 	parentRunId?: string;
 	parentTaskId?: string;
 	origin?: LogIdentity;
@@ -21,6 +22,7 @@ type ModelLogProps = {
 function matchesScope(row: ModelLogRow, scope: ReadScope) {
 	return row.projectId === scope.projectId && row.runId === scope.runId &&
 		(!scope.taskId || row.taskId === scope.taskId) &&
+		(scope.since === undefined || row.timestamp >= scope.since) &&
 		(!scope.n0Only || row.node.startsWith("N0"));
 }
 
@@ -69,7 +71,7 @@ function ModelCall({ rows, fromOrigin }: { rows: ModelLogRow[]; fromOrigin: bool
 }
 
 function ScopedModelLog({
-	projectId, runId, alternateRunId, parentRunId, parentTaskId, origin, active, summary, children,
+	projectId, runId, alternateRunId, alternateRunSince, parentRunId, parentTaskId, origin, active, summary, children,
 }: ModelLogProps & { runId: string }) {
 	const [open, setOpen] = useState(false);
 	const [rows, setRows] = useState<ModelLogRow[]>([]);
@@ -82,11 +84,12 @@ function ScopedModelLog({
 		const result: ReadScope[] = [...new Set([runId, alternateRunId, parentRunId])]
 			.flatMap(id => !projectId || !id || id === parentRunId && !parentTaskId ? [] : [{
 				projectId, runId: id, taskId: id === parentRunId ? parentTaskId : undefined,
+				since: id === alternateRunId && id !== runId ? alternateRunSince : undefined,
 			}]);
 		if (originProjectId && originRunId && originProjectId !== projectId)
 			result.push({ projectId: originProjectId, runId: originRunId, n0Only: true });
 		return result;
-	}, [projectId, runId, alternateRunId, parentRunId, parentTaskId, originProjectId, originRunId]);
+	}, [projectId, runId, alternateRunId, alternateRunSince, parentRunId, parentTaskId, originProjectId, originRunId]);
 
 	useEffect(() => {
 		if (!reading || !scopes.length) return;

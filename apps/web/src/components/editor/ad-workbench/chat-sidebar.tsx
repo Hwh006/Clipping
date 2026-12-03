@@ -134,7 +134,7 @@ interface ChatImage {
 }
 interface ChatMessage extends Reply {
 	projectBatch?: { message: string; order: number; parent: string; intent: "fallback" | "script_generate" };
-	queryTask?: { parentId: string; task: IntentDispatchTask; receipt?: IntentDispatchReceipt; openProject?: boolean; issued?: boolean };
+	queryTask?: { parentId: string; task: IntentDispatchTask; receipt?: IntentDispatchReceipt; openProject?: boolean; issued?: boolean; continuationStartedAt?: number };
 	versionNumber?: number;
 	projectId: string;
 	projectName?: string;
@@ -875,8 +875,9 @@ function ProjectChat({
 						}
 						adoptDraft = {projectId:checkpoint.projectId, taskId:checkpoint.taskId,userMessageId:parentId,source:manuscriptSource(draft)};
 					}
+					const continuationStartedAt = Date.now();
 					await save({chat:snapshot,edit:c => ({...c,messages:c.messages.map(m => m.id === row.id && m.queryTask ?
-						{...m,queryTask:{...m.queryTask,issued:true,receipt:{state:"running"}}} : m)})});
+						{...m,queryTask:{...m.queryTask,issued:true,continuationStartedAt,receipt:{state:"running"}}} : m)})});
 					const result = await recover({chat: snapshot, message: owner, explicit: true, dispatchParent: parentId, adoptDraft,
 						continuation: {checkpoint, action: task.continuation.action, terms: task.continuation.terms,
 							messageId: parentId, rawText: parent!.text, intent: task.intent} });
@@ -2488,10 +2489,15 @@ function ProjectChat({
 									const question = chatQuestionForMessage(current, m.id);
 									const asked = Boolean(question && question.id === displayedQuestion?.id);
 									const hideQuestion = Boolean(question && !asked);
-									const runningId = m.id in activeRuns ? m.id : Object.keys(activeRuns).find(id => controllers.current.get(id)?.rowId === m.id);
+									const task = m.queryTask;
+									const continuation = task?.issued ? task.task.continuation : undefined;
+									const resuming = continuation && task?.receipt?.state === "running";
+									const runningId = m.id in activeRuns ? m.id : Object.keys(activeRuns).find(id => {
+										const run = controllers.current.get(id);
+										return run?.rowId === m.id || resuming && run?.sourceId === continuation.operationId;
+									});
 									const rowWorking = runningId !== undefined;
 									const needsTarget = m.semanticQueued === true && m.projectId !== projectId && !m.productionId;
-									const task = m.queryTask;
 									const waitingTask = task?.receipt?.state === "waiting";
 									const pendingDispatch = Boolean(task && !task.receipt && m.text === "待执行");
 									const registeredProduction = m.projectTurn?.receipts.some(r => r.name === "task_handoff" && r.status === "completed") &&
@@ -2534,9 +2540,9 @@ function ProjectChat({
 													) : persistedProjectFeedback(m.projectTurn, display.text) || "此轮尚未收到执行结果。"}
 											</p>
 										) : (
-											display.text && <p className="ad-chat-text">
+											(display.text || resuming) && <p className="ad-chat-text">
 												{m.state === "error" && <CircleAlert size={13} />}{" "}
-												{hideQuestion && question ? ({queued:"待提问", deferred:"问题已暂缓", answered:"已受理答复", invalid:"原问题已失效", asked:"待回答"}[question.status]) : (m.state === "error" || m.state === "stopped") ? persistedProjectFeedback(m.projectTurn, display.text) : display.text}
+												{hideQuestion && question ? ({queued:"待提问", deferred:"问题已暂缓", answered:"已受理答复", invalid:"原问题已失效", asked:"待回答"}[question.status]) : resuming ? "续作进度待核对。" : (m.state === "error" || m.state === "stopped") ? persistedProjectFeedback(m.projectTurn, display.text) : display.text}
 											</p>
 										))}
 										{m.role === "user" && current.questionLedger?.decisions.filter(d => d.messageId === m.id).map(d =>
@@ -2619,7 +2625,8 @@ function ProjectChat({
 												projectId={m.projectId}
 												turnId={m.id === current.messages.at(-1)?.id ? latestTurnId : undefined}
 												modelRunId={m.sourceMessageId ?? m.runId}
-												alternateRunId={m.runId}
+												alternateRunId={continuation?.operationId ?? m.runId}
+												alternateRunSince={continuation && task?.continuationStartedAt}
 												parentRunId={m.queryTask?.parentId ?? m.projectBatch?.parent}
 												parentTaskId={m.semanticTaskId ?? m.semanticCard?.taskId ?? m.taskId ??
 													(m.productionId ? current.productions?.[m.productionId]?.taskId : undefined)}

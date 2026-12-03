@@ -44,6 +44,7 @@ export function RuntimeEvents({
 	turnId,
 	modelRunId,
 	alternateRunId,
+	alternateRunSince,
 	parentRunId,
 	parentTaskId,
 	origin,
@@ -55,6 +56,7 @@ export function RuntimeEvents({
 	turnId?: string;
 	modelRunId: string;
 	alternateRunId?: string;
+	alternateRunSince?: number;
 	parentRunId?: string;
 	parentTaskId?: string;
 	origin?: { projectId: string; runId: string };
@@ -128,6 +130,7 @@ export function RuntimeEvents({
 			projectId={projectId}
 			runId={modelRunId}
 			alternateRunId={alternateRunId}
+			alternateRunSince={alternateRunSince}
 			parentRunId={parentRunId}
 			parentTaskId={parentTaskId}
 			origin={origin}
