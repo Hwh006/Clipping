@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { clarifiedProjectStep, handoffInstruction, canVerifyPictureChange, checkNamedChangeScope, projectStepInstruction, hasProjectCondition, clarificationText, collectProjectRefs, creationApproval, handoffTask, matchesProjectCandidate, narrowProjectAccess, projectAccess, persistedProjectFeedback, projectConflictFeedback, sameProjectCheckpoint, scopedTaskDetails } from "./project-turn";
+import { canStartManuscriptHandoff, clarifiedProjectStep, handoffInstruction, canVerifyPictureChange, checkNamedChangeScope, projectStepInstruction, hasProjectCondition, clarificationText, collectProjectRefs, creationApproval, handoffTask, matchesProjectCandidate, narrowProjectAccess, projectAccess, persistedProjectFeedback, projectConflictFeedback, sameProjectCheckpoint, scopedTaskDetails } from "./project-turn";
 import { intentDispatchGate } from "./multi-intent-dispatch";
 import type { IntentRelation } from "./intent-recognition";
 import { boundProjectTask, selectHandoffCheckpoint } from "./project-turn";
@@ -163,6 +163,29 @@ test("new production accepts the verbatim inline manuscript separately from the 
 		{...handoff,sourceDeliveryCallId:"earlier"}, {...handoff,action:"resume"}])
 		expect(() => handoffTask(args,message,[])).toThrow();
 });
+test("a transcript-only production handoff reaches generation using its bound user message", () => {
+	const text = "如果剪鸡太费力，就换这把剪刀。\n打开给你看看。";
+	const message = "文案是：\n" + text;
+	const args = { action: "create_video", stepId: "make", request: message, manuscriptText: text };
+	const instruction = handoffInstruction(message, args.request, args);
+	expect(instruction).toBe("");
+	expect(hasProjectCondition(instruction)).toBe(false);
+	const task = handoffTask(args, message, []);
+	const scope = { chatId: "chat", projectId: "project", productionId: "production" };
+	const source = { id: "user-message", text: message };
+	const grant = { ...scope, parentId: source.id, request: task.user_request, stepId: task.query_task_id, manuscriptText: task.manuscriptText };
+	expect(canStartManuscriptHandoff(grant, scope, source)).toBe(true);
+	expect(creationApproval(grant, { ...scope, instruction: task.user_request, sceneId: "scene", copyRevision: 1 }))
+		.toMatchObject({ sceneId: "scene", copyRevision: 1 });
+	expect(canStartManuscriptHandoff(undefined, scope, source)).toBe(false);
+	expect(canStartManuscriptHandoff(grant, scope, { ...source, id: "different-message" })).toBe(false);
+	expect(canStartManuscriptHandoff(grant, { ...scope, projectId: "different-project" }, source)).toBe(false);
+	expect(() => handoffInstruction(message, message, { ...args, manuscriptText: "另一份文案" })).toThrow();
+	expect(() => handoffInstruction(message, message, { ...args, action: "create_project" })).toThrow();
+	const guarded = "如果确认了再制作。\n" + message;
+	expect(hasProjectCondition(handoffInstruction(guarded, guarded, args))).toBe(true);
+});
+
 test("an unpaired handoff dependency reports the relationship error and preserves the supplied copy on retry", () => {
 	const text = "如果上班太赶，就提前出门。";
 	const message = "采用以下原稿剪一条短片。文案：" + text;

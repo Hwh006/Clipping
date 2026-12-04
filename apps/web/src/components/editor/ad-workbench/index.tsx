@@ -1,6 +1,7 @@
 "use client";
 
 import { productionIntent } from "../../../../../../rust/ad-script/intent-recognition";
+import { canStartManuscriptHandoff } from "../../../../../../rust/ad-script/project-turn";
 
 import { reviewCaptionTags } from "@/lib/ad-runtime/tag-conflicts";
 import { readOperation, readDraftCheckpoint, updateDraftCheckpoint, type DraftCheckpoint } from "@/lib/ad-runtime/storage";
@@ -1851,8 +1852,10 @@ export function AdWorkbench({
 		runId,
 		draftId,
 	}: ChatTurn) {
-		const parallel = Boolean(productionId && (!pendingBrief || pendingBrief.semanticCut === true) &&
-			productionIntent(message, intentRecognition));
+		const produce = productionIntent(message, intentRecognition) || canStartManuscriptHandoff(
+			pendingBrief?.projectGenerationGrant, { chatId, projectId: scope, productionId }, sourceTurn,
+		);
+		const parallel = Boolean(productionId && (!pendingBrief || pendingBrief.semanticCut === true) && produce);
 		const showStatus = parallel && reportStatus ? reportStatus : setStatus;
 		return work({
 			parallel,
@@ -1875,7 +1878,7 @@ export function AdWorkbench({
 					return { text: `项目「${stored.metadata.name}」当前场景为「${scene?.name ?? "无"}」。` +
 						(versions ? "此对话的保存版本：" + versions + "。" : "此对话下尚未找到已保存的视频版本。") };
 				}
-				const startSemanticCut = productionIntent(message, intentRecognition) && (!pendingBrief ||
+				const startSemanticCut = produce && (!pendingBrief ||
 					pendingBrief.semanticCut === true || productionRequest(message).copy !== undefined);
 				const copyIntent = intentRecognition.intents[0]?.intent;
 				if (copyIntent === "copy_adjust" || copyIntent === "copy_generate") {

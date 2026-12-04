@@ -93,10 +93,24 @@ export function hasProjectCondition(text: string) {
 	return /如果|假如|倘若|找不到|实在没有|没有.{0,10}(?:才|再|就)|若是|若仅|若只|(?:^|[，,。\s])若|只有|仅当|除非|要是|的话|\b(?:if|unless)\b/iu.test(maskProjectQuotes(text));
 }
 
-/** A task quote may include the supplied manuscript. Only its instruction can
- * advance work; keep any surrounding condition governing the quoted step. */
-export function handoffInstruction(message: string, request: string) {
-	const { instruction, ambiguousBody } = productionRequest(message);
+function isManuscriptOnly(
+	{ instruction, copy }: ReturnType<typeof productionRequest>,
+	manuscriptText: unknown,
+) {
+	return !instruction && Boolean(copy?.trim()) && copy === manuscriptText;
+}
+
+/** Use the instruction outside the manuscript to recover conditions. Pi may
+ * hand off new production when the user turn supplies the complete manuscript. */
+export function handoffInstruction(
+	message: string,
+	request: string,
+	handoff?: { action?: unknown; manuscriptText?: unknown },
+) {
+	const parsed = productionRequest(message);
+	if (handoff?.action === "create_video" && isManuscriptOnly(parsed, handoff.manuscriptText))
+		return "";
+	const { instruction, ambiguousBody } = parsed;
 	const step = productionRequest(request).instruction;
 	const start = instruction.indexOf(step);
 	if (!step || start < 0 || !/[^~\s，,。；;！？!?]/u.test(maskProjectQuotes(instruction).slice(start, start + step.length)))
@@ -166,9 +180,26 @@ export interface ProjectGenerationGrant {
 	chatId:string; projectId:string; productionId:string; parentId:string; stepId:string; request:string; manuscriptText?:string;
 }
 
+function matchesProjectGenerationGrant(
+	grant: ProjectGenerationGrant | undefined,
+	scope: { chatId: string; projectId: string; productionId?: string },
+	instruction: string,
+): grant is ProjectGenerationGrant {
+	return !!grant && grant.chatId === scope.chatId && grant.projectId === scope.projectId &&
+		grant.productionId === scope.productionId && !!grant.request.trim() && instruction.includes(grant.request);
+}
+
+export function canStartManuscriptHandoff(
+	grant: ProjectGenerationGrant | undefined,
+	scope: { chatId: string; projectId: string; productionId?: string },
+	source?: { id: string; text: string },
+) {
+	return !!source && matchesProjectGenerationGrant(grant, scope, source.text) &&
+		grant.parentId === source.id && isManuscriptOnly(productionRequest(source.text), grant.manuscriptText);
+}
+
 export function creationApproval(grant:ProjectGenerationGrant | undefined, run:{chatId:string;projectId:string;productionId?:string;sceneId:string;copyRevision:number;instruction:string}) {
-	if (!grant || grant.chatId !== run.chatId || grant.projectId !== run.projectId || grant.productionId !== run.productionId ||
-		!grant.request.trim() || !run.instruction.includes(grant.request)) return;
+	if (!matchesProjectGenerationGrant(grant, run, run.instruction)) return;
 	return { eventId: `${grant.parentId}/create/${grant.stepId}`, sceneId:run.sceneId,copyRevision:run.copyRevision,arrangementRevision:1 };
 }
 
