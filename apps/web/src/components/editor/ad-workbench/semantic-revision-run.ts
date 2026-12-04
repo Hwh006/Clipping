@@ -7,6 +7,7 @@ import {
 	semanticPictureExpansionImpact,
 } from "@/lib/ad-timeline/semantic-revision";
 import { timelineRevision } from "@/lib/ad-timeline/receipt";
+import { NativeEditConflict, nativeWindow, verifyNativeEditTarget, type NativeEditTarget } from "@/lib/ad-timeline/native-project-edit";
 import { storageService } from "@/services/storage/service";
 import {
 	SEMANTIC_CUT_FORMAT,
@@ -52,6 +53,45 @@ import { visualDispatchCondition } from "../../../../../../rust/ad-script/visual
 
 export const displaySecond = (seconds: number) =>
 	Number(seconds.toFixed(3)).toString();
+
+function nativePicturePlanBaseline(baseline: SavedSemanticVersion, scope?: NativeEditTarget): SavedSemanticVersion {
+	if (!scope?.elementId || scope.kind !== "picture") return baseline;
+	const { element } = scope.before[0];
+	const source = baseline.arrangement.segments.find(({ id }) => id === scope.segmentId)!;
+	const index = source.pictures.findIndex(({ pictureId }) => pictureId === element.ad?.pictureId);
+	if (index < 0) throw new Error("目标镜头的文案关联待核对，请重新定位。");
+	const original = source.pictures[index].timeline;
+	const actual = nativeWindow(element);
+	const length = actual.endSec - actual.startSec;
+	const previousEnd = source.pictures[index - 1]?.timeline.endSec ?? source.timeline.startSec;
+	const nextStart = source.pictures[index + 1]?.timeline.startSec ?? source.timeline.endSec;
+	const startSec = actual.startSec >= previousEnd && actual.endSec <= nextStart ? actual.startSec : original.startSec;
+	const timeline = { startSec, endSec: startSec + length };
+	if (timeline.endSec > nextStart + 0.000001)
+		throw new Error("目标镜头的最新时长已越过本段的可编排窗口，请核对该段的范围。");
+	const matching = source.selection.pictures[index];
+	const planned = { ...source,
+		pictures: source.pictures.map((picture, slot) => slot === index ? { ...picture, timeline } : picture),
+		selection: { ...source.selection, pictureOffsets: undefined, pictures: source.selection.pictures.map((picture, slot) => slot === index
+			? { ...picture, source: { ...picture.source, sourceOut: picture.source.sourceIn + length } } : picture) },
+	};
+	return { ...baseline,
+		arrangement: { ...baseline.arrangement, segments: baseline.arrangement.segments.map(row => row === source ? planned : row) },
+		segmentElements: baseline.segmentElements.map(row => row.segmentId !== source.id ? row : {
+			...row, pictures: planned.pictures.map(({ pictureId, timeline }, slot) => ({ pictureId, timeline,
+				source: planned.selection.pictures[slot].source,
+				elementId: pictureId === matching.id ? element.id : row.pictures.find(item => item.pictureId === pictureId)?.elementId ?? pictureId,
+			})),
+		}),
+	};
+}
+
+export function nativeShotRequest(baseline: SavedSemanticVersion, scope: NativeEditTarget) {
+	const version = nativePicturePlanBaseline(baseline, scope);
+	const [target] = locateSemanticPictureEdit({ version, kind: "replace", segmentId: scope.segmentId, elementId: scope.elementId });
+	if (!scope.elementId || !target) throw new Error("工作轨中的指定镜头和原片区间无法核对。");
+	return { version, target, requestedSeconds: target.timeline.endSec - target.timeline.startSec };
+}
 
 function saveRevisionCheckpoint(run: SemanticRun) {
 	if (run.edit?.projectStep && run.edit.reviewOnly) return Promise.resolve();
@@ -268,6 +308,7 @@ async function preparePictureEdit({
 	status: (message: string) => void;
 }) {
 	const edit = run.edit!;
+	baseline = nativePicturePlanBaseline(baseline, edit.nativeTarget);
 	const command = edit.request;
 	if (command.kind === "restore" || command.kind === "undo" || command.kind === "copy" || command.kind === "subtitle" || !edit.target)
 		throw new Error("缺少已定位的画面或待补项。");
@@ -281,6 +322,13 @@ async function preparePictureEdit({
 				throw new Error("历史版目标段缺少完整入轨回执。");
 			for (const picture of source.selection.pictures) {
 				const identity = members.find(member => member.pictureId === picture.id);
+				const placement = source.pictures.find(item => item.pictureId === picture.id);
+				if (reference.snapshot.scene.tracks.main.adSemanticGeneration?.nativeEdit && (!identity || !placement ||
+					Math.abs(identity.source.sourceIn - picture.source.sourceIn) > 0.00002 ||
+					Math.abs(identity.source.sourceOut - picture.source.sourceOut) > 0.00002 ||
+					Math.abs(identity.timeline.startSec - placement.timeline.startSec) > 0.00002 ||
+					Math.abs(identity.timeline.endSec - placement.timeline.endSec) > 0.00002))
+					throw new Error(`V${reference.number} 此段曾手动调整原片或时窗，请按该版本的实际片段重新查证。`);
 				const element = reference.snapshot.scene.tracks.main.elements.find(el => el.id === identity?.elementId);
 				const asset = element?.type === "video" ? editor.media.getAssets().find(a => a.id === element.mediaId) : undefined;
 				if (availableSemanticMedia({asset,picture})) continue;
@@ -327,7 +375,7 @@ async function preparePictureEdit({
 		atSec: kind === "fill" ? command.target.atSec : undefined,
 	});
 	if (!target) throw new Error("所选画面或待补项已改变，请重新定位。");
-	const requestedSeconds =
+	const requestedSeconds = edit.nativeTarget && target.kind === "replace" ? target.timeline.endSec - target.timeline.startSec :
 		"requestedSeconds" in command ? command.requestedSeconds : undefined;
 	const editInput = { version: baseline, target, requestedSeconds };
 	const { segment, window } = semanticPictureEditSearch(editInput);
@@ -385,7 +433,7 @@ async function preparePictureEdit({
 			scopedSelection({
 				run,
 				segment: searchSegment,
-				window,
+				window: edit.nativeTarget && window ? { ...window, requireFullCoverage: true } : window,
 				manuscript: baseline.arrangement.copy.text,
 				copyRevision: baseline.arrangement.copy.revision,
 				signal,
@@ -412,7 +460,7 @@ async function preparePictureEdit({
 		if (
 			!(cause instanceof SemanticPictureEditError) ||
 			!cause.expansion ||
-			target.kind !== "replace"
+			target.kind !== "replace" || edit.nativeTarget
 		)
 			throw cause;
 		const { picture, before, after } = cause.expansion;
@@ -518,6 +566,13 @@ export async function executeSemanticRevision({
 			baseline.number
 		)
 			throw new Error("此任务已保存更新的视频版本，请按最新版本重新定位。");
+		if (edit.nativeTarget || edit.nativePatch) {
+			const active = editor.scenes.getActiveSceneOrNull();
+			if (editor.project.getActiveOrNull()?.metadata.id !== projectId || active?.id !== baseline.sceneId)
+				throw new Error("原工作轨已经切换，请重新定位当前场景。");
+			if (edit.nativeTarget) verifyNativeEditTarget(active, edit.nativeTarget);
+			return;
+		}
 		const project = (await storageService.loadProject({ id: projectId }))
 			?.project;
 		const saved = project?.scenes.find(({ id }) => id === baseline.sceneId);
@@ -581,7 +636,14 @@ export async function executeSemanticRevision({
 			};
 			edit.summary = `已按 V${edit.request.sourceVersion} 的画面、字幕与原文恢复。`;
 		} else if (edit.request.kind === "subtitle" && edit.target) {
-			run.arrangement = arrangeSubtitleEdit({
+			if (edit.nativeTarget?.elementId) {
+				const { range, nativeSubtitleText: text } = edit;
+				run.arrangement = { ...baseline.arrangement, revision: baseline.arrangement.revision + 1,
+					segments: baseline.arrangement.segments.map(row => row.id === edit.target?.segmentId ? { ...row,
+						subtitles: row.subtitles.map(card => range && range.start === card.range.start && range.end === card.range.end
+							? { ...card, text } : card) } : row),
+				};
+			} else run.arrangement = arrangeSubtitleEdit({
 				baseline: baseline.arrangement, request: edit.request, segmentId: edit.target.segmentId, range: edit.range,
 			});
 			edit.summary = edit.request.preview ? `字幕拟改为「${edit.request.replacement}」。` : "已更新指定字幕。";
@@ -696,33 +758,44 @@ export async function executeSemanticRevision({
 		const replay = await reconcile();
 		if (replay) return replay;
 		signal.throwIfAborted();
-		await checkBaseline();
-		status("正在保存调整后的视频版本…");
-		await publishSemanticRevision({
-			editor,
-			baseline: { sceneId: baseline.sceneId, revision: baseline.revision },
-			source: undoSnapshot ?? (edit.request.kind === "restore" ? reference! : baseline),
-			kind: undoSnapshot || edit.request.kind === "restore" ? "restore" : "edit",
-			reference: edit.request.kind === "reference" ? reference : undoMedia,
-			arrangement,
-			sceneId,
-			operationId,
-			mediaTaskId: taskId,
-			signal,
-			durationConstraint: run.durationConstraint,
-			scope:
-				edit.request.kind === "copy"
-					? { kind: "copy", segmentIds: edit.changedSegments ?? [] }
-					: edit.target
-						? {
-								kind: edit.request.kind === "subtitle" ? "subtitle" : "picture",
-								segmentId: edit.target.segmentId,
-								elementId: edit.target.elementId,
-								segmentPictureIds: edit.segmentPictureIds,
-								expandedEndSec: edit.expandedEndSec,
-							}
-						: undefined,
-		});
+		try {
+			await checkBaseline();
+			status("正在保存调整后的视频版本…");
+			await publishSemanticRevision({
+				editor,
+				baseline: { sceneId: baseline.sceneId, revision: baseline.revision },
+				source: undoSnapshot ?? (edit.request.kind === "restore" ? reference! : baseline),
+				kind: undoSnapshot || edit.request.kind === "restore" ? "restore" : "edit",
+				reference: edit.request.kind === "reference" ? reference : undoMedia,
+				arrangement,
+				sceneId,
+				operationId,
+				mediaTaskId: taskId,
+				signal,
+				durationConstraint: run.durationConstraint,
+				...(edit.nativeTarget || edit.nativePatch ? { nativeEdit: {
+					target: edit.nativeTarget, patch: edit.nativePatch, text: edit.nativeSubtitleText,
+					verify: verifyProjectGrant,
+					record: async patch => { edit.nativePatch = patch; await saveRevisionCheckpoint(run); },
+				} } : {}),
+				scope:
+					edit.request.kind === "copy"
+						? { kind: "copy", segmentIds: edit.changedSegments ?? [] }
+						: edit.target
+							? {
+									kind: edit.request.kind === "subtitle" ? "subtitle" : "picture",
+									segmentId: edit.target.segmentId,
+									elementId: edit.target.elementId,
+									segmentPictureIds: edit.segmentPictureIds,
+									expandedEndSec: edit.expandedEndSec,
+								}
+							: undefined,
+			});
+		} catch (error) {
+			if (!(error instanceof NativeEditConflict)) throw error;
+			staleReason = error;
+			return { result: "conflict" as const, value: null };
+		}
 		const result = await reconcile();
 		if (!result) throw new Error("原生时间线的保存结果待核对。");
 		return result;

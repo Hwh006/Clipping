@@ -8,7 +8,7 @@ import { compareDeliveredPictures, compareProjectPictures, executionRows, isProj
 import { semanticSubtitleText, type SemanticSegment, type TimelineWindow } from "../../../../../../rust/ad-script/semantic-cut";
 import { canVerifyPictureChange, namedChangeCondition } from "../../../../../../rust/ad-script/project-turn";
 import { readSemanticEdits } from "./semantic-edit-history";
-import { readSemanticRun, readSemanticVersion, readSemanticVersionRun, type SavedSemanticVersion, type SemanticCard, type SemanticRun } from "./semantic-ledger";
+import { readLatestSemanticVersion, readSemanticRun, readSemanticVersion, readSemanticVersionRun, type SavedSemanticVersion, type SemanticCard, type SemanticRun } from "./semantic-ledger";
 import { storyboardDatabase } from "./task-store";
 import { pictureExecution } from "./project-evidence";
 
@@ -183,15 +183,22 @@ async function locate(opts: Options, paging: Page) {
 		const revision = timelineRevision(scene.tracks);
 		const clues = queryClues(args);
 		if (!clues) return invalid("工作轨查询时码无效。");
-		const { atSec } = clues;
+		const { atSec, ordinal } = clues;
+		const version = owner ? await readLatestSemanticVersion({ projectId, taskId: owner }) : undefined;
+		const baseline = version?.sceneId === scene.id ? version : undefined;
+		const segments = new Map(baseline?.arrangement.segments.map(({ id }, index) => [id, index + 1]));
 		const rows = [
 			...[...shots.values()].flatMap(({ id, segments, gap, gapReason, start, duration }) => [
 				...segments.map(({ sourceUrl: _url, ...el }) => ({ type: "picture", segmentId: id, ...el })),
 				...(gap ? [{ type: "gap", segmentId: id, start, duration, gapReason }] : []),
 			]),
 			...subtitles.map(el => ({ type: "subtitle", ...el })),
-		].sort((left, right) => left.start - right.start);
-		const visible = atSec === undefined ? rows : rows.filter(el => el.start <= atSec && atSec < el.start + el.duration);
+		].map(row => {
+			const ordinal = segments.get(row.segmentId);
+			return ordinal && baseline ? { ...row, ordinal, ref: projectVersionRef(baseline, row.segmentId) } : row;
+		}).sort((left, right) => left.start - right.start);
+		const visible = rows.filter(el => (atSec === undefined || el.start <= atSec && atSec < el.start + el.duration) &&
+			(ordinal === undefined || "ordinal" in el && el.ordinal === ordinal));
 		return success(page(visible, paging, { kind, basis: "live-editor", projectId, taskId: owner, sceneId: scene.id, revision }));
 	}
 	const tasks = requested ? [requested] : await listTaskIds(projectId);

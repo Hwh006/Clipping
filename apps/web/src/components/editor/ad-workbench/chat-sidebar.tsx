@@ -42,7 +42,7 @@ import { rewriteQuestionReply } from "../../../../../../rust/ad-script/question-
 import type { QuestionAction, QuestionDecision, QuestionLedger } from "../../../../../../rust/ad-script/pending-questions";
 import { syncChatQuestions, currentChatQuestion, chatQuestionForMessage, captureQuestionMessage,
 	routeQuestionReply, acceptQuestionReply, claimChatDecision, settleChatDecision, readGapDecisionResult } from "./pending-questions";
-import { manuscriptSource, readManuscript, conversationManuscript } from "./manuscript-store";
+import { manuscriptSource, readManuscript, conversationManuscript, resolveManuscriptReference, saveConversationManuscript } from "./manuscript-store";
 import type { AdoptTaskDraft } from "../../../../../../rust/ad-script/task-manuscript";
 import { conversationCheckpoints } from "./conversation-checkpoints";
 import { allocateVideoProject, createChatProject } from "./video-project";
@@ -179,6 +179,8 @@ export interface Chat {
 	questionLedger?: QuestionLedger;
 	productions?: Record<string, Production>;
 	currentProductionId?: string;
+	discussionProjectId?: string;
+	discussions?: Record<string, { sourceMessageId: string; productionId?: string; taskId?: string }>;
 	projectIds: string[];
 	selectedProjectId: string;
 	bindings: Record<string, Binding>;
@@ -859,6 +861,29 @@ function ProjectChat({
 					await update(row, { state: "blocked" }, "无法核实该任务的目标项目。");
 					return;
 				}
+				if (task.handoffAction === "set_manuscript" && !checkpoint) {
+					const record = task.productionId ? snapshot.productions?.[task.productionId] : undefined;
+					const ref = task.adoptManuscript;
+					if (!record || productionTarget(record) !== target || !ref) {
+						await update(row, {state:"waiting"}, "原制作或采用稿已变化，请重新核对。");
+						return;
+					}
+					if (!record.pending?.brief?.awaitingCopy && record.pending?.brief?.ambiguousBody === undefined) {
+						await save({ chat:snapshot, edit: c => {
+							const live = c.productions?.[record.id];
+							const step = c.messages.find(m => m.id === row.id);
+							if (!step?.queryTask || step.queryTask.receipt?.state === "succeeded") return c;
+							const valid = live && productionTarget(live) === target && live.lastTurn === record.lastTurn;
+							const receipt: IntentDispatchReceipt = valid ? {state:"succeeded",result:{manuscriptRef:ref.messageId}} : {state:"waiting"};
+							return { ...c, ...(valid && {productions:{ ...c.productions, [record.id]:{ ...live,
+								lastTurn:parentId, manuscriptSlot:{ ...ref, projectId:task.manuscriptProjectId } } }}),
+								messages:c.messages.map(m => m.id === row.id && m.queryTask ? {...m, state:"done",
+									text:valid ? "原制作已更新采用稿。" : "制作记录已变化，请重新核对要更新的任务。",
+									queryTask:{...m.queryTask,receipt}} : m) };
+						} });
+						return;
+					}
+				}
 				if (checkpoint && task.continuation) {
 					const owner = snapshot.messages.find(m => m.id === checkpoint.messageId)!;
 					if (task.continuation.action === "resume" && ["authorization", "duration", "narration"].includes(checkpoint.stage)) {
@@ -868,7 +893,9 @@ function ProjectChat({
 					let adoptDraft: AdoptTaskDraft | undefined;
 					if (task.continuation.action === "adopt_draft") {
 						const ref = gate.manuscriptRef ?? task.continuation.manuscriptRef;
-						const draft = ref && await conversationManuscript(snapshot.id, `operation/${ref}`);
+						const draft = task.adoptManuscript ? await resolveManuscriptReference({ chatId:snapshot.id,
+							projectIds:[checkpoint.projectId, ...(task.manuscriptProjectId ? [task.manuscriptProjectId] : [])], reference:task.adoptManuscript }) :
+							ref && await conversationManuscript(snapshot.id, `operation/${ref}`);
 						if (!draft || (gate.manuscriptRef && task.continuation.manuscriptRef && gate.manuscriptRef !== task.continuation.manuscriptRef)) {
 							await update(row, {state:"waiting"}, "请指定本对话中已保存的稿件版本。");
 							return;
@@ -882,6 +909,16 @@ function ProjectChat({
 						continuation: {checkpoint, action: task.continuation.action, terms: task.continuation.terms,
 							messageId: parentId, rawText: parent!.text, intent: task.intent} });
 					await update(row, result ? replyReceipt(result, task.intent, undefined, undefined, checkpoint.projectId) : {state:"waiting"}, result?.text ?? "原任务尚待核对。");
+					if (task.productionId && task.adoptManuscript && task.continuation.action === "adopt_draft" && result) {
+						const actual = await readSemanticRun({projectId:checkpoint.projectId, operationId:checkpoint.operationId});
+						if (actual?.manuscriptSource?.messageId === task.adoptManuscript.messageId && actual?.manuscriptSource?.revision === task.adoptManuscript.revision)
+							await save({chat:snapshot,edit:c => {
+								const live = c.productions?.[task.productionId!];
+								return live && productionTarget(live) === checkpoint.projectId && (!live.taskId || live.taskId === checkpoint.taskId)
+									? {...c,productions:{...c.productions,[live.id]:{...live,taskId:checkpoint.taskId,
+										manuscriptSlot:{ ...task.adoptManuscript!, projectId:task.manuscriptProjectId } }}} : c;
+							}});
+					}
 					return;
 				}
 				const alternatives = plan.relations.filter((relation): relation is Extract<IntentRelation, { type: "fallback_branch" }> =>
@@ -931,13 +968,46 @@ function ProjectChat({
 	}): ReturnType<ProjectHandoff> {
 		const target = typeof args.projectId === "string" ? args.projectId : scope;
 		const request = args.request;
+		const productionAction = args.action === "resume" || args.action === "update_conditions" || args.action === "set_manuscript";
+		const targetProductions = Object.values(chat.productions ?? {}).filter(record => productionTarget(record) === target);
+		const checkpoints = target ? (await conversationCheckpoints(chat, available)).filter(c => c.projectId === target) : [];
+		const checkpointCandidates = checkpoints.map(c => ({ taskId:c.taskId, productionId:c.productionId, checkpointId:c.operationId, stage:c.stage, segmentText:c.segmentText }));
+		const bindingFailure = (field: string, detail: string, code = "production_binding_mismatch") => ({
+			status: "retryable" as const, value: { code, field, detail, projectId:target || null,
+				projects: available.filter(p => p.id === scope || allowed.includes(p.id)),
+				productions: targetProductions.map(({id,taskId,request}) => ({ productionId:id, taskId, request:request.slice(0,400) })),
+				checkpoints: checkpointCandidates },
+		});
 		if (typeof request !== "string" || !request.trim() || !message.includes(request))
 			return { status: "unresolved", value: "须引用原话中委托执行的部分。" };
 		const createdHere = chat.messages.some(m => m.queryTask?.parentId === parentId && m.queryTask.receipt?.result?.projectId === target);
 		if (target && !createdHere && (!available.some(p => p.id === target) || target !== scope && !allowed.includes(target)))
 			return { status: "retryable", value: {code:"project_scope_mismatch", receivedProjectId:target, selectedProjectId:scope || null,
 				allowedProjectIds:allowed, detail:"projectId 须取自 context_get 的项目 ID。若针对当前已选项目，可省略 projectId 重试；productionId 和 taskId 各自指向制作记录和任务。若实际请求的是范围外的项目，请用户选择该项目。" } };
-		const step = handoffInstruction(message, request, args);
+		if (productionAction && !target)
+			return bindingFailure("projectId", "先查明此步骤所属的项目与原制作。", "production_binding_missing");
+		if (args.action === "create_video" && (args.taskId || args.productionId || args.checkpointId))
+			return bindingFailure("productionId", "新制作由工作台分配标识。续接、补稿或换稿时使用原制作的动作和引用。");
+		const setManuscript = args.action === "set_manuscript";
+		const manuscript = args.manuscriptRef as IntentDispatchTask["adoptManuscript"];
+		const sourceProjects = [...new Set([scope, target, ...allowed])].filter(Boolean);
+		if (args.manuscriptRef && (!manuscript || typeof manuscript.messageId !== "string" || !Number.isSafeInteger(manuscript.revision) ||
+			(args.action !== "create_video" && !setManuscript)))
+			return bindingFailure("manuscriptRef", "采用稿需引用会话稿件消息及其修订。");
+		const selectedManuscript = manuscript && await resolveManuscriptReference({ chatId:chat.id, projectIds:sourceProjects, reference:manuscript });
+		if (manuscript && !selectedManuscript)
+			return bindingFailure("manuscriptRef", "稿件引用已失效或范围不符。用 manuscript_get 重查候选与修订。", "manuscript_unavailable");
+		if (manuscript && (args.manuscriptText || args.sourceDeliveryCallId || args.dependsOnStepId && args.dependency !== "ordered"))
+			return bindingFailure("manuscriptRef", "本次采用稿有多个互斥来源。核对用户指定的来源后只提交一项。");
+		const selectedCurrentCopy = selectedManuscript?.sourceMessageId === parentId ? selectedManuscript.copy.text : undefined;
+		let step: string;
+		try {
+			step = selectedCurrentCopy === message ? "" :
+				handoffInstruction(message, request, { ...args, manuscriptText: args.manuscriptText ?? selectedCurrentCopy });
+		}
+		catch (cause) { return { status:"retryable", value:{code:"handoff_request_mismatch", field:"request", detail:cause instanceof Error ? cause.message : String(cause)} }; }
+		if (args.action === "create_video" && !step)
+			return bindingFailure("productionId", "本轮只提供了稿件。请绑定已经委托的制作并补稿，或保留候选等待制作委托。");
 		if (needsProject && args.action !== "create_project" && !createdHere) {
 			const start = message.indexOf(step);
 			const stepMentions = start < 0 ? [] : trusted.flatMap(ref => ref.start >= start && ref.end <= start + step.length
@@ -951,7 +1021,7 @@ function ProjectChat({
 			return { status: "waiting", value: "任务推进需要覆盖原条件的宿主查证回执。" };
 		if (args.action === "apply_pending") {
 			const q = chat.questionLedger?.questions.find(q => q.id === args.questionId && q.projectId === target && ["asked","queued","deferred"].includes(q.status));
-			if (!q || args.taskId && args.taskId !== q.taskId) return { status: "expired", value: "原待答或任务归属已变化。" };
+			if (!q || args.taskId && args.taskId !== q.taskId) return bindingFailure("questionId", "原待答或任务归属已变化，请核对项目、任务和待答。", "pending_question_changed");
 			const row = chat.messages.find(m => m.id === q.messageId);
 			if (!row) return { status: "expired", value: "未找到原任务待答消息。" };
 			if (args.noMatchCallId || conditional) {
@@ -988,23 +1058,34 @@ function ProjectChat({
 			const actual = latest?.questionLedger?.decisions.find(d => d.operationId === decision?.operationId);
 			return { status: actual?.status === "applied" ? "completed" : "waiting", value: { decision: actual } };
 		}
-		const checkpoints = (await conversationCheckpoints(chat, available)).filter(c => c.projectId === target);
-		if (args.action === "resume" || args.action === "update_conditions") {
+		const requestedTask = typeof args.taskId === "string" ? args.taskId : undefined;
+		const requestedProduction = typeof args.productionId === "string" ? args.productionId : undefined;
+		const owners = targetProductions.filter(p => (!requestedProduction || p.id === requestedProduction) &&
+			(!requestedTask || boundProjectTask(target,p,checkpoints) === requestedTask));
+		const owner = owners.length === 1 ? owners[0] : undefined;
+		if (productionAction && (requestedProduction && !owner ||
+			requestedTask && !owner && !checkpoints.some(c => c.taskId === requestedTask)))
+			return bindingFailure(requestedProduction ? "productionId" : "taskId", "项目、制作和任务引用须属于同一条记录。");
+		if (setManuscript && !owner)
+			return bindingFailure("productionId", "补稿或换稿需要唯一定位原制作；请从会话记录选择制作或任务引用。", "production_binding_missing");
+		const ownerTask = owner && boundProjectTask(target, owner, checkpoints);
+		if (setManuscript && !step && !owner?.pending?.brief?.awaitingCopy && owner?.pending?.brief?.ambiguousBody === undefined)
+			return bindingFailure("request", "稿件已登记。更新已经在制作的任务时，需要原话明确指定采用这份稿。");
+		if (setManuscript && !selectedManuscript && !args.manuscriptText)
+			return bindingFailure("manuscriptRef", "先从会话稿件中定位要采用的稿件及修订。", "production_binding_missing");
+		if (args.action === "resume" || args.action === "update_conditions" || setManuscript && ownerTask && checkpoints.some(c => c.taskId === ownerTask)) {
 			const observation = receipts.findLast(r=>r.name === "context_get" && r.status === "completed")?.value;
 			const observed = observation && typeof observation === "object" && "checkpoints" in observation && Array.isArray(observation.checkpoints) ?
 				observation.checkpoints as TaskCheckpoint[] : observedCheckpoints;
 			const visible = observed.filter(c => c.projectId === target);
-			const checkpoint = selectHandoffCheckpoint(visible, args);
-			if (!checkpoint) return { status: "retryable", value: {
-				code:"checkpoint_unresolved",
-				reason: visible.length ? "请从当前暂停记录选择任务和检查点。只有唯一匹配时才可省略标识。" : "当前范围没有可用的暂停记录，请先核对要继续的任务。",
-				checkpoints:visible.map(c=>({taskId:c.taskId,checkpointId:c.operationId,stage:c.stage,segmentText:c.segmentText})),
-			} };
+			const addressed = { ...args, taskId: requestedTask ?? ownerTask ??
+				(args.checkpointId || requestedProduction ? undefined : chat.discussions?.[target]?.taskId) };
+			const checkpoint = selectHandoffCheckpoint(visible, addressed);
+			if (!checkpoint) return bindingFailure("checkpointId", "从该项目的暂停记录选择任务和最新检查点，再提交原委托。", "checkpoint_unresolved");
 			const belongs = (c: TaskCheckpoint) => c.taskId === checkpoint.taskId && c.operationId === checkpoint.operationId;
-			const first = observedCheckpoints.find(belongs);
 			const latest = checkpoints.find(belongs);
-			if (!sameProjectCheckpoint(checkpoint,latest) || first && !sameProjectCheckpoint(first,latest))
-				return {status:"expired",value:{code:"checkpoint_changed",taskId:checkpoint.taskId,reason:"原检查点已变化；此次恢复保持暂停，请核对当前段及条件。"}};
+			if (!sameProjectCheckpoint(checkpoint,latest))
+				return bindingFailure("checkpointId", "原检查点已变化，请重读当前段及条件后继续。", "checkpoint_changed");
 			if (args.action === "update_conditions" && (!checkpoint.segmentId || !checkpoint.targetId ||
 				!["footage", "index-or-frames", "paused"].includes(checkpoint.stage)))
 				return {status:"waiting",value:{reason:"当前暂停点没有唯一可补充的画面目标，请核对待办及用户要调整的目标。"}};
@@ -1014,6 +1095,23 @@ function ProjectChat({
 					reason:"暂停任务已定位。把用户原话中的素材名或画面要求放入 terms，保留原 request 与 stepId 重试。"}};
 		}
 		const task = handoffTask(args, message, checkpoints);
+		if (setManuscript && !step && selectedCurrentCopy) task.manuscriptText = selectedCurrentCopy;
+		const inlineManuscript = task.manuscriptText && await saveConversationManuscript({ chatId:chat.id, sourceMessageId:parentId,
+			rawText:message, text:task.manuscriptText });
+		const adoption = selectedManuscript || inlineManuscript;
+		if (adoption) {
+			task.adoptManuscript = {messageId:adoption.messageId, revision:adoption.revision};
+			task.manuscriptProjectId = adoption.projectId || undefined;
+		}
+		if (setManuscript) {
+			task.productionId = owner!.id;
+			const checkpoint = checkpoints.find(c => c.taskId === args.taskId && c.operationId === args.checkpointId);
+			if (checkpoint) {
+				task.continuation = {action:"adopt_draft", taskId:checkpoint.taskId, operationId:checkpoint.operationId,
+					manuscriptRef:task.adoptManuscript?.messageId };
+				task.continuationCheckpoint = checkpoint;
+			}
+		}
 		const explicitProject = target && available.find(p => p.id === target);
 		const dependency = typeof args.dependsOnStepId === "string" ? args.dependsOnStepId : undefined;
 		const prior = dependency && chat.messages.find(m => m.queryTask?.parentId === parentId && m.queryTask.task.query_task_id === dependency);
@@ -1030,15 +1128,15 @@ function ProjectChat({
 		const draft = manuscriptRef && await readManuscript({ projectId: sourceProjectId, chatId: chat.id }, `operation/${manuscriptRef}`);
 		const acceptedDraft = draft && draft.projectId === sourceProjectId && draft.chatId === chat.id && ref && typeof ref === "object" &&
 			"revision" in ref && ref.revision === draft.revision ? draft.messageId : undefined;
-		const source = args.sourceDeliveryCallId ? await sourceDelivery(receipts, args.sourceDeliveryCallId, sourceProjectId) :
-			args.action === "create_video" && !task.manuscriptText && /(?:这份|这版|同一份|刚才的|当前的?)(?:原?稿|文案)/u.test(request) ? bound : undefined;
+		const source = args.sourceDeliveryCallId ? await sourceDelivery(receipts, args.sourceDeliveryCallId, sourceProjectId) : undefined;
 		if (args.action === "after_delivery" && (!dependency || args.dependency === "ordered"))
 			return { status: "waiting", value: "延后查询需绑定实际交付依赖步骤。" };
 		if (args.action === "after_delivery" && args.includeReference === true && !source && !bound)
 			return { status: "waiting", value: "请先定位需要同时查读的参考版本，再提交其 sourceDeliveryCallId。" };
 		if (args.sourceDeliveryCallId && !source && !acceptedDraft) return { status: "retryable", value: "此调用未返回保存版。sourceDeliveryCallId 应取自 project_locate(kind=versions) 的唯一版本回执；after_delivery 使用 dependsOnStepId 关联新制作，includeReference 可直接沿用原制作使用的保存版。" };
-		if (args.action === "create_video" && !task.manuscriptText && !source && !acceptedDraft && !productionRequest(request).copy && /(?:这份|这版|同一份|刚才的|当前的?)(?:原?稿|文案)/u.test(request))
-			return { status: "waiting", value: "请先定位原版本或采用稿。若引用保存版，传入只定位了该版的 sourceDeliveryCallId。" };
+		if (args.action === "create_video" && !adoption && !source && !acceptedDraft && !dependency && !productionRequest(request).copy &&
+			/(?:这份|这版|同一份|刚才的|当前的?|前面那份)(?:原?稿|文案)|之前.{0,8}(?:给|发|提供)/u.test(request))
+			return bindingFailure("manuscriptRef", "先在会话中定位采用稿，传入稿件消息 ID 和修订。若引用实际保存版，传入对应的 sourceDeliveryCallId。", "production_binding_missing");
 		if (source) await verifiedDelivery(source);
 		const resultType = prior && prior.queryTask?.task.intent === "project_create" ? "projectId" :
 			prior && (prior.queryTask?.task.intent === "copy_generate" || prior.queryTask?.task.intent === "copy_adjust") ? "manuscriptRef" : "deliveryRef";
@@ -1046,7 +1144,7 @@ function ProjectChat({
 			{ type: "ordered", from: dependency, to: task.query_task_id } :
 			{ type: "depends_on", from: dependency, to: task.query_task_id, condition: "前项已交付", use_result: resultType } : undefined;
 		const reference = source ?? (args.action === "after_delivery" && args.includeReference === true ? (prior && prior.queryTask?.task.delivery) || bound : undefined);
-		const key = JSON.stringify([args.action, task.user_request, task.continuation, target, dependency, args.dependency, reference, acceptedDraft, ...(task.manuscriptText ? [task.manuscriptText] : [])]);
+		const key = JSON.stringify([args.action, task.user_request, task.continuation, task.productionId, target, dependency, args.dependency, reference, acceptedDraft, task.adoptManuscript]);
 		const priorHandoff = chat.messages.find(r => r.queryTask?.parentId === parentId && r.queryTask.task.handoffKey === key);
 		if (priorHandoff?.queryTask && priorHandoff.queryTask.task.query_task_id !== task.query_task_id) return {
 			status: "completed",
@@ -1084,10 +1182,12 @@ function ProjectChat({
 		if (active?.queryTask) return {status:"completed",value:{state:"running",stepId:active.queryTask.task.query_task_id,
 			taskId:task.continuation?.taskId, reused:true, detail:"已有恢复请求持有此任务的执行权。"}};
 		// The production may outlive this Pi turn. Persist the child before returning its acceptance.
-		const longRunning = task.intent === "script_generate" || args.action === "after_delivery";
+		const longRunning = args.action === "after_delivery" || (task.intent === "script_generate" &&
+			(!setManuscript || !!task.continuation || !!owner?.pending?.brief?.awaitingCopy || owner?.pending?.brief?.ambiguousBody !== undefined));
 		// Opening a new project disposes this editor and its Pi stream. Deliver the parent reply before dispatching.
 		const pendingProduction = registered.messages.some(m => m.queryTask?.parentId === parentId &&
-			m.queryTask.task.handoffKey && m.queryTask.task.intent === "script_generate" && !m.queryTask.receipt);
+			m.queryTask.task.query_task_id !== task.query_task_id && m.queryTask.task.handoffKey &&
+			m.queryTask.task.intent === "script_generate" && !m.queryTask.receipt);
 		if (!longRunning && !dependency && !pendingProduction) await dispatchQueryTasks(registered, parentId, signal);
 		const latest = (await projectChats(chat.projectId)).find(c => c.id === chat.id);
 		const row = latest?.messages.find(m => m.queryTask?.parentId === parentId && m.queryTask.task.query_task_id === task.query_task_id);
@@ -1096,7 +1196,8 @@ function ProjectChat({
 		if (delivery) await verifiedDelivery(delivery);
 		return { status: receipt?.state === "failed" || receipt?.state === "blocked" ? "unresolved" : "completed",
 			value: { stepId: task.query_task_id, state: receipt?.state ?? "accepted", operationId: row?.sourceMessageId,
-				projectId: row?.projectId, taskId: row?.semanticTaskId ?? task.continuation?.taskId,
+				projectId: row?.projectId, productionId: task.productionId ?? (args.action === "create_video" ? row?.sourceMessageId : owner?.id),
+				taskId: row?.semanticTaskId ?? task.continuation?.taskId ?? ownerTask, manuscriptRef:task.adoptManuscript,
 				checkpointId: task.continuation?.operationId, sourceDelivery: source, result: receipt?.result,
 				detail: longRunning && !receipt ? "工作台已登记异步步骤。它负责后续执行并回写结果；当前可以交付受理状态及处理其他委托。" : row?.text } };
 	}
@@ -1291,6 +1392,11 @@ function ProjectChat({
 					role: "assistant", text: "", state: "running" }],
 			}) });
 			sent = true;
+			if (!dispatched && !retryRewrite && !selection && !slotSelection) {
+				const copy = semanticCutRequest(input).copy ?? suppliedCopyReply(input);
+				if (copy?.trim() && copy.length <= 20000)
+					await saveConversationManuscript({ chatId:chat.id, sourceMessageId:messageId, rawText:input, text:copy });
+			}
 			const available = await refreshProjects();
 			const oldConfirmation = confirmingEdit && !latestReply?.projectTurn && Boolean(latestReply?.semanticProposal);
 			if (!dispatched && !retryRewrite && !choice && !slotSelection && !replyTo && !distinct.length && !oldConfirmation) {
@@ -1301,13 +1407,15 @@ function ProjectChat({
 				const mentions = projectReferencesInText(input, projectReferences);
 				const trusted = verifiedProjectReferences(input, mentions, available);
 				if (trusted.length !== mentions.length) throw new Error("引用的项目已不可访问。");
-				const binding = projectConversationScope(input, selectedId, available, trusted);
+				const binding = projectConversationScope(input, selectedId, available, trusted, chat.discussionProjectId);
 				const { explicit } = binding;
 				targetId = binding.projectId;
 				if (targetId && !available.some(p => p.id === targetId)) throw new Error("当前工程已不可访问。");
-				const production = chooseProduction({ records: Object.values(chat.productions ?? {}), projectId: targetId, selected: chat.currentProductionId });
+				const discussion = chat.discussions?.[targetId];
+				const production = chooseProduction({ records: Object.values(chat.productions ?? {}), projectId: targetId,
+					selected: discussion?.productionId ?? chat.currentProductionId });
 				const checkpoints = await conversationCheckpoints(chat, available);
-				const boundTaskId = boundProjectTask(targetId, production, checkpoints);
+				const boundTaskId = boundProjectTask(targetId, production, checkpoints) ?? discussion?.taskId;
 				const previous = chat.messages.flatMap(m => {
 					const turn = m.role === "assistant" && m.projectTurn;
 					if (!turn || turn.projectId !== targetId || turn.taskId !== boundTaskId) return [];
@@ -1323,7 +1431,8 @@ function ProjectChat({
 				const handoff: ProjectHandoff = async (args, receipts) => {
 					const latest = (await projectChats(chat.projectId)).find(c => c.id === chat.id) ?? chat;
 					return handoffProjectStep({ chat: latest, parentId: messageId, message: input, projectId: targetId, available,
-						allowed: explicit, needsProject: Boolean(binding.unknown || explicit.length > 1 || binding.ambiguous.length), trusted, args, receipts, observedCheckpoints:checkpoints.filter(c=>c.projectId===targetId && c.taskId===boundTaskId), signal });
+						allowed: explicit, needsProject: Boolean(binding.unknown || explicit.length > 1 || binding.ambiguous.length), trusted, args, receipts,
+						observedCheckpoints:checkpoints.filter(c=>c.projectId===targetId || explicit.includes(c.projectId)), signal });
 				};
 				const completed = await navigator.locks.request("ad-project-agent-turn:" + messageId, { signal }, async () => {
 					const result = await runProjectChat({ editor, chat, message: input, runId: messageId, projectId: targetId,
@@ -1335,9 +1444,18 @@ function ProjectChat({
 							await save({ chat, edit: c => ({ ...c, messages: c.messages.map(m => m.id === pendingId ?
 								{ ...m, projectId: targetId, productionId: production?.id, projectTurn } : m) }) });
 						} });
-					return save({ chat, edit: c => ({ ...c, messages: c.messages.map(m => m.id === pendingId ?
-						{ ...m, ...result, projectId: targetId, state: "done", productionId: production?.id } :
-						m.id === messageId ? { ...m, projectId: targetId, productionId: production?.id } : m) }) });
+					return save({ chat, edit: c => {
+						const steps = result.projectTurn.handoffBindings ?? [];
+						const handoff = new Set(steps.map(r => r.projectId)).size === 1 ? steps.at(-1) : undefined;
+						const discussed = handoff?.projectId || targetId;
+						const owner = handoff?.productionId ?? production?.id;
+						const taskId = handoff?.productionId ? handoff.taskId : handoff?.taskId ?? result.projectTurn.taskId;
+						return { ...c, ...(discussed && (handoff || explicit.includes(discussed) || discussed === c.discussionProjectId) && {
+							discussionProjectId:discussed, discussions:{ ...c.discussions, [discussed]:{sourceMessageId:messageId,productionId:owner,taskId} },
+						}), messages: c.messages.map(m => m.id === pendingId ?
+							{ ...m, ...result, projectId: discussed, state: "done", productionId:owner } :
+							m.id === messageId ? { ...m, projectId: discussed, productionId:owner } : m) };
+					} });
 				});
 				if (completed.messages.some(m => m.queryTask?.parentId === messageId && !m.queryTask.receipt))
 					void dispatchQueryTasks(completed, messageId, signal).catch(err => { if (alive.current) setError(String(err)); });
@@ -1740,7 +1858,7 @@ function ProjectChat({
 			const siblings = dispatched?.chat.messages.filter(m => m.queryTask?.parentId === dispatch?.parentId &&
 				m.queryTask?.task.intent === "script_generate" && !m.queryTask.task.continuation) ?? [];
 			const explicitIndependent = requestsSeparateVideo(parsed.instruction) || /另(?:做|剪|出)|独立视频/u.test(parsed.instruction);
-			if (isProductionRequest && !isNewProject && !candidate &&
+			if (isProductionRequest && !isNewProject && !candidate && !dispatch?.task.productionId &&
 				(siblings.length > 1 || explicitIndependent || !productions.some(p => productionTarget(p) === targetId))) {
 				const scoped = dispatch?.task ?? scopedTask;
 				const explicit = scoped?.implicitProject ? undefined : scoped?.project?.id ?? scope[0]?.id;
@@ -1754,9 +1872,9 @@ function ProjectChat({
 				useProjectTabs.getState().open(targetId);
 				if (!available.some(p => p.id === targetId)) await refreshProjects();
 			}
-			const linkedProduction = chooseProduction({
+			const linkedProduction = dispatch?.task.productionId ? chat.productions?.[dispatch.task.productionId] : chooseProduction({
 				records: productions,
-				selected: chat.currentProductionId,
+				selected: chat.discussions?.[targetId]?.productionId ?? chat.currentProductionId,
 				projectId: targetId,
 			});
 			if (candidate && !resumedProjectIntent) {
@@ -1766,9 +1884,7 @@ function ProjectChat({
 					pendingRunId: runId,
 				})?.id;
 			} else if (!immediate && (isProductionRequest || intent === "script_adjust")) {
-				const fresh = Boolean(videoId) || isNewProject || requestsSeparateVideo(parsed.instruction) ||
-					(parsed.copy !== undefined && linkedProduction?.copy !== undefined &&
-						linkedProduction.copy !== parsed.copy);
+				const fresh = dispatch?.task.handoffAction === "create_video" || Boolean(videoId) || isNewProject || requestsSeparateVideo(parsed.instruction);
 				productionId = fresh ? runId : linkedProduction?.id ?? runId;
 			}
 			if (productionId && [...controllers.current.entries()].some(([id, live]) =>
@@ -1797,6 +1913,8 @@ function ProjectChat({
 									sourceMessageId: messageId, request: input, copy: parsed.copy,
 								}),
 								lastTurn: messageId,
+								...(dispatch?.task.adoptManuscript && { manuscriptSlot:{ ...dispatch.task.adoptManuscript,
+									projectId:dispatch.task.manuscriptProjectId } }),
 								messages: [...new Set([...(c.productions?.[productionId]?.messages ?? []), messageId])],
 							},
 						},
@@ -1864,9 +1982,12 @@ function ProjectChat({
 					(!item.sourceMessageId || !confirmations.has(item.sourceMessageId) || item.semanticCard))?.semanticProposal;
 			}
 			if (intent === "script_adjust" && !immediate) reportStatus(pendingId, "正在定位要调整的视频版本…");
+			const continuationBrief = dispatch?.task.handoffAction === "set_manuscript" ? linkedProduction?.pending?.brief : undefined;
 			const createGrant = dispatch?.task.handoffKey && dispatch.task.intent === "script_generate" && !dispatch.task.continuation && productionId &&
 				parentMessage?.text.includes(dispatch.task.user_request) ? { chatId:chat.id,projectId:targetId,productionId,parentId:parentMessage.id,
-					stepId:dispatch.task.query_task_id, request:dispatch.task.user_request, manuscriptText:dispatch.task.manuscriptText } : undefined;
+					stepId:dispatch.task.query_task_id, request:dispatch.task.user_request, manuscriptText:dispatch.task.manuscriptText ??
+						(dispatch.task.adoptManuscript?.messageId === "raw/" + parentMessage.id ? semanticCutRequest(parentMessage.text).copy : undefined),
+					continuationInstruction:continuationBrief?.query } : undefined;
 			const result: Reply =
 				immediate ?? resource ??
 				(await navigator.locks.request("ad-chat-turn:" + messageId, () => onSend({
@@ -1901,8 +2022,12 @@ function ProjectChat({
 					choice,
 					linkedTaskId: chosenDraft ?? (startsProduction ? undefined : binding?.draftId),
 					images: images.map(({ dataUrl }) => ({ dataUrl })),
-					pendingBrief: candidate && base?.brief ? base.brief : (createGrant || dispatched?.upstreamDelivery || dispatched?.manuscriptRef) ?
-						{ semanticCut:true, query:message, upstreamDelivery:dispatched?.upstreamDelivery, manuscriptRef:dispatched?.manuscriptRef,
+					pendingBrief: candidate && base?.brief ? base.brief :
+						(createGrant || dispatched?.upstreamDelivery || dispatched?.manuscriptRef || dispatch?.task.adoptManuscript) ?
+						{ ...continuationBrief, semanticCut:true, query:continuationBrief?.query ?? message,
+							upstreamDelivery:dispatched?.upstreamDelivery, manuscriptRef:dispatched?.manuscriptRef,
+							adoptManuscript:dispatch?.task.adoptManuscript,
+							adoptManuscriptProjectIds:dispatch?.task.manuscriptProjectId ? [dispatch.task.manuscriptProjectId] : undefined,
 							projectGenerationGrant:createGrant } : undefined,
 					selectedSlot: candidate && typeof candidate !== "boolean" && slot ? { field: slot.field, id: candidate.id, semanticChoice: slot.semanticChoice } : undefined,
 					semanticCards: chat.messages.flatMap((item) => item.projectId === targetId && item.semanticCard &&
@@ -1980,6 +2105,11 @@ function ProjectChat({
 						};
 					return {
 						...c,
+						...(productionId && parentMessage && c.discussionProjectId === (dispatch?.task.project?.id ?? targetId) &&
+							c.discussions?.[c.discussionProjectId]?.sourceMessageId === parentMessage.id && {
+							discussionProjectId:targetId,
+							discussions:{ ...c.discussions, [targetId]:{sourceMessageId:parentMessage.id, productionId, taskId:result.semanticTaskId ?? record?.taskId} },
+						}),
 						...(record && latest ? {
 							productions: { ...c.productions, [record.id]: {
 								...record, pending, draftId: draft?.id ?? record.draftId, taskId: result.semanticTaskId ?? record.taskId,

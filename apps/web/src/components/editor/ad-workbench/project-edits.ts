@@ -1,10 +1,11 @@
 import { mayNameSourceFile } from "../../../../../../rust/ad-script/project-source-scope";
 import type { EditorCore } from "@/core";
+import type { TScene } from "@/timeline/types";
 import type { PiWorkbenchReply } from "@/lib/ad-runtime/pi-workbench-contract";
 import { timelineRevision } from "@/lib/ad-timeline/receipt";
+import { NativeEditConflict, nativeEditTarget, nativeSegmentElements, verifyNativeEditTarget } from "@/lib/ad-timeline/native-project-edit";
 import { compareProjectPictures, isProjectObjectRef, matchesProjectRef, projectVersionRef, type ProjectObjectRef } from "../../../../../../rust/ad-script/project-facts";
 import { canonical } from "../../../../../../rust/ad-script/tool-registry";
-import { semanticSubtitleText } from "../../../../../../rust/ad-script/semantic-cut";
 import { readSemanticEdits, readSemanticEditChanges, selectSemanticEdit, type SemanticEditRecord } from "./semantic-edit-history";
 import { delivered } from "./semantic-io";
 import {
@@ -13,9 +14,10 @@ import {
 } from "./semantic-ledger";
 import { verifiedAssetSelection } from "./project-assets";
 import { canVerifyFootageCondition, replacementRequirement, replaceProjectSegment } from "../../../../../../rust/ad-script/project-picture-edit";
+import { planSemanticPictureEdit } from "../../../../../../rust/ad-script/semantic-picture-edit";
 import { canVerifyPictureChange, checkNamedChangeScope, hasProjectCondition, projectStepInstruction } from "../../../../../../rust/ad-script/project-turn";
 import { semanticEditRequest, versionRestoreConflict } from "../../../../../../rust/ad-script/semantic-edit-request";
-import { executeSemanticRevision } from "./semantic-revision-run";
+import { executeSemanticRevision, nativeShotRequest } from "./semantic-revision-run";
 
 type Receipt = { name: string; callId: string; status?: string; value: unknown };
 type Mode = "apply" | "propose" | "preview";
@@ -107,11 +109,22 @@ export function bindProjectUndo(records: SemanticEditRecord[], ref: ProjectObjec
 }
 
 type Condition = { left: ProjectObjectRef; right: ProjectObjectRef; onlyChangedSegmentIds: string[]; receiptId: string; instruction?: string };
-async function checkCondition(condition: Condition, target: ProjectObjectRef, source?: ProjectObjectRef, wholeVersion = false) {
+async function checkCondition(condition: Condition, target: ProjectObjectRef, source?: ProjectObjectRef, wholeVersion = false, getLive?: () => TScene | null) {
 	const [left, right] = await Promise.all([versionFor(condition.left), versionFor(condition.right)]);
 	if (![left, right].some(v => matchesProjectRef(v, target)) || (source && ![left, right].some(v => matchesProjectRef(v, source))))
 		throw new Error("比较回执与本次调整所用的版本不一致。");
-	const actual = compareProjectPictures(left, right);
+	const live = getLive?.();
+	if (getLive && live?.id !== target.sceneId) throw new Error("当前工作轨已切换，原比较条件需要重新核对。");
+	const working = (stored: SavedSemanticVersion) => {
+		const scene = live && matchesProjectRef(stored, target) ? live : stored.snapshot.scene;
+		if (scene !== live && !scene.tracks.main.adSemanticGeneration?.nativeEdit) return stored;
+		const segmentElements = nativeSegmentElements(scene, stored.arrangement);
+		const known = new Set(segmentElements.flatMap(({pictures}) => pictures.map(({elementId}) => elementId)));
+		if (scene.tracks.main.elements.some(({ id }) => !known.has(id)))
+			throw new Error("最新轨道有未归入文案段的画面，无法确认当前版本差异只在指定范围。请先查证这些画面。");
+		return { ...stored, segmentElements };
+	};
+	const actual = compareProjectPictures(working(left), working(right));
 	const expected = condition.onlyChangedSegmentIds;
 	if (condition.instruction) checkNamedChangeScope(condition.instruction, expected,
 		(matchesProjectRef(left, target) ? left : right).arrangement.segments);
@@ -165,10 +178,17 @@ async function prepare(input: Input, baseline: SavedSemanticVersion, ref: Projec
 	if (args.action === "undo") {
 		const records = await readSemanticEdits(ref);
 		const record = bindProjectUndo(records, ref, input.receipts, instruction, args);
-		return { ...edit, request: { kind: "undo", operationId: record.operationId, ordinal: record.ordinal, preview } } satisfies SemanticRevisionCheckpoint;
+		const original = await readSemanticVersion({ projectId: ref.projectId, taskId: ref.taskId, number: record.version });
+		const patch = original?.edit?.nativePatch;
+		return { ...edit, ...(patch && { nativePatch: { before: patch.after, after: patch.before } }),
+			request: { kind: "undo", operationId: record.operationId, ordinal: record.ordinal, preview } } satisfies SemanticRevisionCheckpoint;
 	}
 	if (!segment) throw new Error("该动作需要已定位的文案段引用。");
 	const target = { segmentId: segment.id };
+	const scene = input.editor.scenes.getActiveSceneOrNull();
+	const localKind = args.action === "subtitle" ? "subtitle" : args.action === "replace" || args.action === "reference" ? "picture" : undefined;
+	const elementId = typeof args.elementId === "string" ? args.elementId : undefined;
+	const local = localKind && scene ? nativeEditTarget(scene, localKind, segment.id, segment.timeline, elementId) : undefined;
 	if (args.action === "subtitle" || args.action === "copy") {
 		if (typeof args.text !== "string") throw new Error("缺少替换文字。");
 		if (args.action === "copy") {
@@ -182,24 +202,27 @@ async function prepare(input: Input, baseline: SavedSemanticVersion, ref: Projec
 		const stated = semanticEditRequest(instruction);
 		const wholeSegment = stated?.kind === "subtitle" && "segmentNumber" in stated.target &&
 			stated.target.segmentNumber === segmentNumber && stated.replacement === args.text;
-		if (!wholeSegment && typeof args.original === "string" && args.original) {
-			const original = args.original;
-			const displayed = segment.subtitles.map(card => semanticSubtitleText(baseline.arrangement.copy,card));
-			// The full existing caption may span several timeline elements.
-			if (original.trim() !== displayed.join("").trim()) {
-				const matches = segment.subtitles.filter((_, i) => displayed[i].includes(original));
-				if (matches.length !== 1) throw new Error("局部替换需先在本段唯一定位原句。若用户指定替换整段字幕，传该段 targetRef 和 text，并省略 original。");
-				return { ...edit, target, range: matches[0].range, request: { kind: "subtitle", target: { original }, replacement: args.text, preview } } satisfies SemanticRevisionCheckpoint;
-			}
+		const original = typeof args.original === "string" && args.original.length ? args.original : undefined;
+		if (!local) throw new Error("请先打开当前工作轨并定位实际字幕。");
+		const liveText = local.before.flatMap(({element}) => element.type === "text" ? [String(element.params.content ?? "")] : []);
+		if (elementId || original && !wholeSegment && original.trim() !== liveText.join("").trim()) {
+			const matches = liveText.flatMap((text, index) => !original || text.includes(original) && text.indexOf(original) === text.lastIndexOf(original) ? [index] : []);
+			if (matches.length !== 1) throw new Error("请在当前工作轨唯一定位待替换的字幕原句或指定字幕元素。");
+			const index = matches[0];
+			const element = local.before[index].element;
+			const range = element.ad?.copyRange;
+			const nativeSubtitleText = original ? liveText[index].replace(original, () => args.text as string) : args.text;
+			return { ...edit, target: { ...target, elementId: element.id }, range, nativeSubtitleText,
+				nativeTarget: nativeEditTarget(scene!, "subtitle", segment.id, segment.timeline, element.id),
+				request: { kind: "subtitle", target: original ? { original } : { segmentNumber }, replacement: args.text, preview } } satisfies SemanticRevisionCheckpoint;
 		}
-		return { ...edit, target, request: { kind: "subtitle", target: { segmentNumber }, replacement: args.text, preview } } satisfies SemanticRevisionCheckpoint;
+		return { ...edit, target, nativeTarget: local, nativeSubtitleText: args.text,
+			request: { kind: "subtitle", target: { segmentNumber }, replacement: args.text, preview } } satisfies SemanticRevisionCheckpoint;
 	}
-	const members = baseline.segmentElements.find(item => item.segmentId === segment.id)?.pictures;
-	if (!members?.length) throw new Error("当前段落没有可核实的已入轨画面。");
-	const elementId = args.elementId;
-	if (elementId !== undefined && (typeof elementId !== "string" || !members.some(item => item.elementId === elementId)))
-		throw new Error("所选元素不属于该段的实际画面。");
-	const picture = elementId ? { target: { ...target, elementId } } : { target, segmentPictureIds: members.map(item => item.elementId) };
+	if (!local || elementId && !segment.pictures.some(({ pictureId }) => local.before[0].element.ad?.pictureId === pictureId))
+		throw new Error("没有找到能与该段对应的目标画面。请从工作轨选择已标识的画面或明确更换整段。");
+	const picture = elementId ? { target: { ...target, elementId }, nativeTarget: local }
+		: { target, nativeTarget: local, segmentPictureIds: local.before.map(({ element }) => element.id) };
 	if (args.action === "replace" && typeof args.visual === "string" && args.visual.trim())
 		return { ...edit, ...picture, requestedVisual: args.visual.trim(), request: { kind: "replace", target: {}, preview } } satisfies SemanticRevisionCheckpoint;
 	if (args.action === "reference" && isProjectObjectRef(args.sourceRef) && args.sourceRef.segmentId &&
@@ -277,24 +300,20 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 	const source = proposal?.edit?.restoreSource ?? prior?.edit?.restoreSource ??
 		(isProjectObjectRef(args.sourceRef) ? args.sourceRef : undefined);
 	const restoring = args.action === "restore" || proposal?.edit?.request.kind === "restore" || prior?.edit?.request.kind === "restore";
-	const verifyLiveRevision = async () => {
+	const verifyLiveRevision = async (edit?: SemanticRevisionCheckpoint, planningLocal = false) => {
 		signal.throwIfAborted();
 		const active = editor.scenes.getActiveSceneOrNull();
 		if (editor.project.getActiveOrNull()?.metadata.id !== projectId || active?.id !== baseline.sceneId)
 			throw new Error("工作台的项目或场景已切换。请读取当前工作轨和目标归属，再核对操作范围。");
 		const liveRevision = timelineRevision(active.tracks);
-		if (liveRevision !== target.revision) throw new WorkingRevisionConflict(target, liveRevision);
+		if (edit?.nativeTarget) verifyNativeEditTarget(active, edit.nativeTarget);
+		else if (!edit?.nativePatch && !planningLocal && liveRevision !== target.revision) throw new WorkingRevisionConflict(target, liveRevision);
 		if ((await readLatestSemanticVersion({projectId,taskId}))?.number !== target.version)
 			throw new Error("此任务有新的保存版本，请重新定位最新版并核对操作范围。");
 	};
-	if (!prior?.arrangement) await verifyLiveRevision();
+	if (!prior?.arrangement) await verifyLiveRevision(proposal?.edit ?? prior?.edit, !confirming &&
+		["replace", "reference", "subtitle", "undo"].includes(String(args.action)));
 	const condition = proposal?.edit?.projectCondition ?? prior?.edit?.projectCondition ?? comparison(input, target, instruction);
-	if (!prior?.arrangement && condition) await checkCondition(condition, target, source, restoring);
-	const verifyProjectGrant = async () => {
-		await verifyLiveRevision();
-		if (restoring && source) await versionFor(source);
-		if (condition) await checkCondition(condition, target, source, restoring);
-	};
 	const selectionOptions = input.receipts.filter(r => r.name === "project_search_assets" && r.status === "completed")
 		.map(r => ({callId:r.callId, selection:verifiedAssetSelection(r.value)}))
 		.filter(r => r.selection?.ref && canonical(r.selection.ref) === canonical(target));
@@ -307,23 +326,44 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 	}
 	if (verification && args.visual !== undefined && args.visual !== verification.visual)
 		throw new Error(`本次 N4 查证对应画面要求「${verification.visual}」。沿用该回执时可省略 visual，修改要求需重新查证。`);
-	const prepareInput = verification?.visual && args.visual === undefined ? { ...input, args: { ...args, visual: verification.visual } } : input;
+	const verifiedVisual = verification?.visual ?? (verification?.nativeTarget && verification.segment.targets.map(({description}) => description).join("；"));
+	const prepareInput = verifiedVisual && args.visual === undefined ? { ...input, args: { ...args, visual: verifiedVisual } } : input;
 	const edit: SemanticRevisionCheckpoint = prior?.edit ?? (proposal?.edit ? {
 		...proposal.edit, proposalId: proposal.operationId, request: { ...proposal.edit.request, preview: false },
 	} : await prepare(prepareInput, baseline, target, mode !== "apply", instruction));
+	const verifyProjectGrant = async () => {
+		await verifyLiveRevision(edit);
+		if (restoring && source) await versionFor(source);
+		if (condition) await checkCondition(condition, target, source, restoring,
+			edit.nativeTarget ? () => editor.scenes.getActiveSceneOrNull() : undefined);
+	};
+	if (!prior?.arrangement) await verifyProjectGrant();
 	edit.projectStep = { messageId: runId, stepId, signature };
 	edit.projectCondition = condition;
 	edit.reviewOnly = mode === "preview";
 	let verifiedArrangement = proposal?.arrangement;
 	if (args.selectionRef !== undefined && !prior) {
 		const segment = baseline.arrangement.segments.find(item => item.id === target.segmentId);
-		if (!verification || !segment || args.action !== "replace" || !edit.segmentPictureIds ||
-			canonical(verification.ref) !== canonical(target) || verification.visual !== edit.requestedVisual || !edit.requestedVisual)
+		if (!verification || !segment || args.action !== "replace" || canonical(verification.ref) !== canonical(target) ||
+			verifiedVisual !== edit.requestedVisual || !edit.requestedVisual)
 			throw new Error("查证回执与本次画面要求、版本或范围不匹配。");
-		const requirement = replacementRequirement(segment, edit.requestedVisual, segment.criteriaRevision + 1);
-		if (canonical(requirement.targets) !== canonical(verification.segment.targets)) throw new Error("替代素材的查证条件已变化。");
-		verifiedArrangement = replaceProjectSegment(baseline.arrangement, requirement, verification.selection);
-		edit.summary = verification.selection.pictures.map(({source,reason}) =>
+		let placed = verification.selection.pictures;
+		if (edit.nativeTarget?.elementId) {
+			const checked = verification.nativeTarget;
+			if (!checked || checked.elementId !== edit.nativeTarget.elementId)
+				throw new Error("请使用同一工作轨镜头的实帧查证回执。整段候选无法约束这一个元素。");
+			verifyNativeEditTarget(editor.scenes.getActiveSceneOrNull()!, checked);
+			const plan = planSemanticPictureEdit({ ...nativeShotRequest(baseline, edit.nativeTarget), selection: verification.selection });
+			verifiedArrangement = plan.arrangement;
+			placed = plan.arrangement.segments.find(row => row.id === target.segmentId)!.selection.pictures
+				.filter(item => plan.changes.pictureIds.includes(item.id));
+		} else {
+			if (!edit.segmentPictureIds || verification.nativeTarget) throw new Error("镜头查证回执只能用于对应元素，整段换片需要整段回执。");
+			const requirement = replacementRequirement(segment, edit.requestedVisual, segment.criteriaRevision + 1);
+			if (canonical(requirement.targets) !== canonical(verification.segment.targets)) throw new Error("替代素材的查证条件已变化。");
+			verifiedArrangement = replaceProjectSegment(baseline.arrangement, requirement, verification.selection);
+		}
+		edit.summary = placed.map(({source,reason}) =>
 			`${source.sourceName} 原片 ${source.sourceIn}–${source.sourceOut} 秒 · ${reason}`).join("\n");
 	}
 	const origin = prior ?? await readSemanticVersionRun(baseline);
@@ -351,6 +391,8 @@ export async function executeProjectEdit(input: Input): Promise<PiWorkbenchReply
 	try { return await editProject(input); }
 	catch (error) {
 		if (error instanceof UndoBindingError) return error.receipt;
+		if (error instanceof NativeEditConflict) return { status: "expired", value: { code: "working_target_changed",
+			detail: error.message, action: input.args.action, segmentId: error.segmentId, candidates: error.candidates } };
 		if (error instanceof WorkingRevisionConflict)
 			return {status:"expired",value:{code:"working_revision_changed",detail:error.message,action:input.args.action,
 				targetRef:error.target,segmentId:error.target.segmentId,expectedRevision:error.target.revision,actualRevision:error.actualRevision}};

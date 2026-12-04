@@ -60,6 +60,8 @@ export interface SemanticGenerationMarker {
 	operationId: string;
 	revision: string;
 	settings: import("@/project/types").TProjectSettings;
+	/** A native edit retains hand-edited elements beyond its semantic patch. */
+	nativeEdit?: true;
 }
 
 export interface AdTimelineSegment {

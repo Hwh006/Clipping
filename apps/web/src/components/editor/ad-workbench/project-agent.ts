@@ -1,6 +1,8 @@
 import { segmentLocation } from "../../../../../../rust/ad-script/semantic-edit-request";
 import { unresolvedProjectTarget, verifyCandidatePosition } from "../../../../../../rust/ad-script/project-target-guard";
 import { readProjectManuscript } from "./project-manuscript";
+import { saveConversationManuscript } from "./manuscript-store";
+import { productionTarget } from "../../../../../../rust/ad-script/production";
 import { asksForExplanation } from "../../../../../../rust/ad-script/chat";
 import { projectChats } from "./chat-store";
 import { conversationCheckpoints } from "./conversation-checkpoints";
@@ -31,6 +33,7 @@ export interface ProjectTurnMemory {
 	trace?: { used: unknown; reason: string; error?: string; tools: string[]; results: { name: string; status: string; callId: string }[] };
 	semanticProposal?: string;
 	semanticCard?: SemanticCard;
+	handoffBindings?: { projectId:string; productionId?:string; taskId?:string }[];
 	clarification?: { id: string; sourceMessageId?: string; question: string; forAction: "read" | "edit"; candidates: ProjectObjectRef[] };
 }
 export type ProjectHandoff = (args: Record<string, unknown>, receipts: ProjectObservation[]) => Promise<PiWorkbenchReply>;
@@ -46,6 +49,9 @@ export async function runProjectChat(options: {
 	let access = options.access;
 	const readableProjectIds = projectId ? [projectId] : options.binding?.explicit ?? [];
 	const readableProjects = options.projects.filter(p => readableProjectIds.includes(p.id));
+	const recentSources = [...chat.messages.filter(m => m.role === "user" && m.id !== runId &&
+		(!m.productionId || readableProjectIds.includes(m.projectId))), {id:runId,text:message}].slice(-5);
+	const recentMessageIds = recentSources.map(m => m.id);
 	const memory: ProjectTurnMemory = { projectId, taskId, access, references: [], receipts: [],
 		...(!projectId && {readableProjectIds, ambiguousProjectIds:options.binding?.ambiguous.map(p => p.id)}) };
 	const observations: ProjectObservation[] = [];
@@ -88,6 +94,8 @@ export async function runProjectChat(options: {
 	const offeredVersion = first && offered.every(ref => ref.projectId === first.projectId && ref.taskId === first.taskId &&
 		ref.version === first.version && ref.sceneId === first.sceneId && ref.revision === first.revision) ? first : undefined;
 	const scope = { selected: projectId || null, open: active?.metadata.id, sceneId: openingScene,
+		discussion: chat.discussionProjectId ? {projectId:chat.discussionProjectId,...chat.discussions?.[chat.discussionProjectId]} : undefined,
+		recentUserMessages: recentSources.map(({id,text}) => ({sourceMessageId:id, preview:text.slice(0,500)})),
 		productionId, taskId, access, ...(!projectId && {readableProjects,
 			...(options.binding?.ambiguous.length && {ambiguousProjects:options.binding.ambiguous,
 				detail:"存在同名项目，须用工作台的 @ 项目选择明确归属。其他已明确的工程仍可分别读取。"}),
@@ -121,6 +129,8 @@ export async function runProjectChat(options: {
 			return { status:"completed", value:{ access, quote: args.quote } };
 		}
 		const resumedTarget = args.targetRef ?? args.ref;
+		const nativeLocalEdit = name === "project_edit" && ["replace","reference","subtitle"].includes(String(args.action)) ||
+			name === "project_search_assets" && typeof args.elementId === "string";
 		if (changedClarification && (name === "project_clarify" ||
 			((name === "project_edit" || name === "project_search_assets") &&
 				(args.continuationId === pending?.id || args.continuationId === changedClarification.id ||
@@ -170,9 +180,16 @@ export async function runProjectChat(options: {
 			resumedTarget.projectId === projectId && (!taskId || resumedTarget.taskId === taskId)) {
 			const {segmentNumber, atSec} = segmentLocation(stepInstruction);
 			if (segmentNumber !== undefined || atSec !== undefined) {
-				const selector = {kind:"segments",selector:"version",version:resumedTarget.version,ordinal:segmentNumber,atSec};
+				const selector = nativeLocalEdit && atSec !== undefined
+					? {kind:"working_track",ordinal:segmentNumber,atSec,limit:100}
+					: {kind:"segments",selector:"version",version:resumedTarget.version,ordinal:segmentNumber,atSec};
 				const located = await readProjectFacts({name:"project_locate",projectId,taskId:resumedTarget.taskId,args:selector,cards,editor,signal});
-				const refs = collectProjectRefs(located.value,projectId).filter(isProjectObjectRef).filter(ref => ref.segmentId !== undefined);
+				const value = located.value;
+				const matching = selector.kind === "working_track" && value && typeof value === "object" &&
+					"rows" in value && Array.isArray(value.rows) ? value.rows.filter(r =>
+						r.type === (args.action === "subtitle" ? "subtitle" : "picture") &&
+						(!args.elementId || args.elementId === r.elementId)) : value;
+				const refs = collectProjectRefs(matching,projectId).filter(isProjectObjectRef).filter(ref => ref.segmentId !== undefined);
 				if (located.status !== "completed" || refs.length !== 1 || !matchesProjectCandidate(resumedTarget,refs))
 					return {status:"unresolved",value:{code:"position_mismatch",reason:"所给引用与用户指定的位置不符。按此位置读取实际段落再继续。", selector, candidates:refs}};
 				verifiedPosition = {name:"project_locate", callId:runId+"/verify-position", status:located.status, value:located.value};
@@ -212,7 +229,7 @@ export async function runProjectChat(options: {
 			const scene = editor.scenes.getActiveSceneOrNull();
 			const liveRevision = scene ? timelineRevision(scene.tracks) : undefined;
 			if (baseline && (baseline.projectId !== editor.project.getActiveOrNull()?.metadata.id ||
-				baseline.sceneId !== scene?.id || baseline.revision !== liveRevision)) {
+				baseline.sceneId !== scene?.id || !nativeLocalEdit && name !== "project_search_assets" && baseline.revision !== liveRevision)) {
 				const card = cards.findLast(c => c.sceneId === scene?.id && c.taskId === taskId);
 				const current = card && await readSemanticVersion({projectId, taskId:card.taskId, number:card.number});
 				const old = await readSemanticVersion({projectId, taskId:baseline.taskId, number:baseline.version});
@@ -252,6 +269,7 @@ export async function runProjectChat(options: {
 		if (name === "context_get") {
 			const current = (await projectChats(chat.projectId)).find(c => c.id === chat.id) ?? chat;
 			const checkpoints = await conversationCheckpoints(current, options.projects);
+			const canUse = (id: string | undefined) => !!id && readableProjectIds.includes(id);
 			const opened = active?.metadata.id === projectId ? editor.scenes.getActiveSceneOrNull()?.id : undefined;
 			const card = opened && cards.findLast(c => c.sceneId === opened && inScope({projectId,taskId:c.taskId}));
 			const version = card ? await readSemanticVersion({projectId,taskId:card.taskId,number:card.number}) : undefined;
@@ -265,9 +283,10 @@ export async function runProjectChat(options: {
 				stepId: m.queryTask!.task.query_task_id, state: m.queryTask!.receipt?.state ?? "accepted",
 				sourceDelivery: m.queryTask!.task.delivery, result: m.queryTask!.receipt?.result,
 			})),
-			productions: Object.values(current.productions ?? {}).map(({ id, projectId, targetProjectId, taskId }) =>
-				({ productionId: id, projectId: targetProjectId ?? projectId, taskId })).filter(inScope).slice(-30),
-			checkpoints: checkpoints.filter(inScope).map(c=>({ ...c, checkpointId:c.operationId,
+			productions: Object.values(current.productions ?? {}).map(({ id, projectId, targetProjectId, taskId, manuscriptSlot, request, pending }) =>
+				({ productionId:id, projectId:targetProjectId ?? projectId, taskId, manuscriptSlot, request:request.slice(0,500),
+					pending:pending?.slot?.field, awaitingManuscript:pending?.brief?.awaitingCopy })).filter(p=>canUse(p.projectId)).slice(-30),
+			checkpoints: checkpoints.filter(c=>canUse(c.projectId)).map(c=>({ ...c, checkpointId:c.operationId,
 				ref:{projectId:c.projectId,taskId:c.taskId,operationId:c.operationId,copyRevision:c.copyRevision,
 					segmentId:c.segmentId,criteriaRevision:c.criteriaRevision},
 				relatedFields:c.segmentId ? ["text","targets","searches","frames","decisions","pictures"] : ["text","rules"],
@@ -275,13 +294,23 @@ export async function runProjectChat(options: {
 			})),
 			otherTaskCandidates: checkpoints.filter(c => !inScope(c)).slice(0,20)
 				.map(c => ({ projectId: c.projectId, taskId: c.taskId, stage: c.stage })),
-			pending: current.questionLedger?.questions.filter(q => inScope(q) &&
+			pending: current.questionLedger?.questions.filter(q => canUse(q.projectId) &&
 				["asked", "queued", "deferred"].includes(q.status)).map(({ id, kind, projectId, taskId, gap, prompt }) =>
 				({ questionId: id, kind, projectId, taskId, gap, prompt: prompt.slice(0, 800) })),
 		} };
 		}
 		if (name === "task_handoff") return access === "apply" ? options.handoff(args, observations)
 			: { status: "waiting", value: { access, reason: "本轮只展示方案，任务保持原状态。" } };
+		if (name === "manuscript_record") {
+			const source = args.sourceMessageId === runId ? {id:runId,text:message} :
+				chat.messages.find(m => m.id === args.sourceMessageId && m.role === "user" &&
+					(!m.productionId || readableProjectIds.includes(m.projectId)));
+			const text = args.text;
+			if (!source || typeof text !== "string" || !text.trim() || text.length > 20000 || !source.text.includes(text))
+				return {status:"retryable",value:{code:"manuscript_source_mismatch",field:"sourceMessageId",detail:"请引用会话中的用户消息，逐字取原稿并保留换行。",recentMessageIds}};
+			const draft = await saveConversationManuscript({chatId:chat.id,sourceMessageId:source.id,rawText:source.text,text});
+			return {status:"completed",value:{ref:{messageId:draft.messageId,revision:draft.revision},sourceMessageId:source.id}};
+		}
 		if (options.deliveries?.length && ["project_locate", "project_read", "project_compare"].includes(name)) {
 			const candidates = options.deliveries;
 			const requested = name === "project_locate" ? args : name === "project_read" ? args.ref : args.left;
@@ -315,9 +344,24 @@ export async function runProjectChat(options: {
 			const reference = name === "project_read" ? args.ref : name === "project_compare" ? args.left : args;
 			const requested = reference && typeof reference === "object" && "projectId" in reference ? reference.projectId : undefined;
 			const owner = resolveReadProject(projectId, readableProjectIds, requested);
+			if (name === "manuscript_get" && (requested === undefined || owner)) {
+				if (args.selector === "adopted" || args.taskId || args.productionId) {
+					const current = (await projectChats(chat.projectId)).find(c => c.id === chat.id) ?? chat;
+					const records = Object.values(current.productions ?? {}).filter(p => productionTarget(p) === owner &&
+						(args.productionId ? p.id === args.productionId : args.taskId ? p.taskId === args.taskId :
+							productionId ? p.id === productionId : !taskId || p.taskId === taskId) && (!args.taskId || p.taskId === args.taskId));
+					const slot = records.length === 1 ? records[0].manuscriptSlot : undefined;
+					if (slot) return readProjectManuscript({projectId:owner ?? "",chatId:chat.id,
+						args:{ ...args, selector:undefined, messageId:slot.messageId, revision:slot.revision },
+						projectIds:[...readableProjectIds, ...(slot.projectId ? [slot.projectId] : [])]});
+					if (args.taskId || args.productionId || records.length > 1)
+						return {status:"no-match",value:{code:"manuscript_slot_unavailable",reason:"未取得唯一制作的稿源槽位。旧制作可用保存版读取实际采用稿。",
+							candidates:records.map(p=>({productionId:p.id,taskId:p.taskId}))}};
+				}
+				return readProjectManuscript({projectId:owner ?? "",chatId:chat.id,args,projectIds:readableProjectIds,recentMessageIds});
+			}
 			if (!owner) return projectReadScopeFailure({selected:projectId, readableProjects, ambiguousProjects:options.binding?.ambiguous ?? [],
 				projects:options.projects, requested, message, name, unknown:options.binding?.unknown});
-			if (name === "manuscript_get") return readProjectManuscript({projectId:owner, chatId:chat.id, args});
 			if (name === "project_compare" && !projectId) {
 				const {left, right} = args;
 				if (!isProjectObjectRef(left) || !isProjectObjectRef(right) || left.segmentId || right.segmentId ||
@@ -338,7 +382,7 @@ export async function runProjectChat(options: {
 			return executeProjectEdit({ ...scoped, editor, chatId: chat.id, runId, message:source, instruction:stepInstruction, access, receipts: verifiedPosition ? [...observations,verifiedPosition] : observations,
 				status: options.status, proposalId: options.proposalId });
 		}
-		if (["asset_get", "asset_list", "project_search_assets"].includes(name)) return readProjectAssets({ ...scoped, message:source });
+		if (["asset_get", "asset_list", "project_search_assets"].includes(name)) return readProjectAssets({ ...scoped, message:source, editor });
 		return { status: "unresolved", value: { reason: "此工程回合未登记该工具。" } };
 	}
 	await options.persist(memory);
@@ -355,6 +399,10 @@ export async function runProjectChat(options: {
 			const refs = readableProjectIds.flatMap(id => collectProjectRefs(value, id));
 			if (refs.length) memory.references = [...new Map([...memory.references, ...refs]
 				.map(ref => [JSON.stringify(ref), ref])).values()].slice(-32);
+			if (name === "task_handoff" && value && typeof value === "object" && "projectId" in value && typeof value.projectId === "string") {
+				const {projectId,productionId,taskId} = value as {projectId:string;productionId?:string;taskId?:string};
+				memory.handoffBindings = [...(memory.handoffBindings ?? []), {projectId,productionId,taskId}];
+			}
 		}
 		if (name === "project_edit" && value && typeof value === "object") {
 			if ("semanticProposal" in value && typeof value.semanticProposal === "string" && access !== "preview")

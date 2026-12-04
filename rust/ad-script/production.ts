@@ -1,3 +1,8 @@
+export interface ManuscriptReference {
+	messageId: string;
+	revision: number;
+}
+
 export interface ProductionBinding {
 	id: string;
 	originProjectId?: string;
@@ -7,6 +12,7 @@ export interface ProductionBinding {
 	taskId?: string;
 	sourceMessageId: string;
 	copy?: string;
+	manuscriptSlot?: ManuscriptReference & { projectId?: string };
 	pending?: { runId: string };
 }
 

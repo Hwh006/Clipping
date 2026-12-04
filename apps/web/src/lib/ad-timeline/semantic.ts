@@ -36,6 +36,7 @@ import {
 	type SemanticClipProvider,
 } from "./semantic-elements";
 import { describeScene, timelineRevision } from "./receipt";
+import { nativeSegmentElements } from "./native-project-edit";
 import type { AdTimelineReceipt, SemanticGenerationMarker } from "./types";
 
 export type SemanticTimelineReceipt = Omit<AdTimelineReceipt, "generation"> & {
@@ -71,6 +72,9 @@ export function readSemanticTimeline({
 		scene.tracks.main.adSkuId !== arrangement.copy.skuId
 	)
 		throw new Error("已保存时间线的操作、编排或修订不匹配，请核对生成结果。");
+	if (marker.nativeEdit)
+		return { ...describeScene({ scene, assets }), revision, generation: marker,
+			segmentElements: nativeSegmentElements(scene, arrangement) };
 	const text = scene.tracks.overlay.flatMap((track) =>
 		track.type === "text"
 			? track.elements.filter(
@@ -430,12 +434,14 @@ export async function publishSemanticScene({
 	arrangement,
 	operationId,
 	settings,
+	nativeEdit,
 }: {
 	editor: EditorCore;
 	scene: TScene;
 	arrangement: SemanticArrangement;
 	operationId: string;
 	settings: TProjectSettings;
+	nativeEdit?: true;
 }) {
 	const { projectId, taskId, copy } = arrangement;
 	const revision = timelineRevision(scene.tracks);
@@ -451,6 +457,7 @@ export async function publishSemanticScene({
 				operationId,
 				revision,
 				settings,
+				...(nativeEdit && { nativeEdit }),
 			},
 		},
 	};

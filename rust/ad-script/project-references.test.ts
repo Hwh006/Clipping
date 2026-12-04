@@ -60,6 +60,14 @@ test("duplicate project names require a selection and never grant their candidat
 	expect(resolved).toEqual({projectId:"2",explicit:["2"],ambiguous:[]});
 });
 
+test("continuation follows the discussed project while explicit requests can return to an older project", () => {
+	const projects = [{id:"a",name:"A"}, {id:"b",name:"B"}];
+	expect(projectConversationScope("继续", "a", projects, [], "b").projectId).toBe("b");
+	expect(projectConversationScope("继续 A 刚才那条", "a", projects, [], "b")).toMatchObject({projectId:"a",explicit:["a"]});
+	expect(projectConversationScope("查当前项目", "a", projects, [], "b").projectId).toBe("a");
+	expect(projectConversationScope("继续", "a", projects, [], "removed").projectId).toBe("a");
+});
+
 test("read scope receipts distinguish bad tool arguments, unbound projects and real ambiguous names", () => {
 	const a = {id:"project-a",name:"春款"}, b = {id:"project-b",name:"秋款"};
 	const call = {selected:a.id,readableProjects:[a],ambiguousProjects:[],projects:[a,b],requested:"production-1",name:"project_locate",

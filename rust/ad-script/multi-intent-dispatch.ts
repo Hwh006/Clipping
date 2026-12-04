@@ -10,6 +10,10 @@ export interface IntentDispatchTask extends QueryIntentTask {
 	handoffKey?: string;
 	manuscriptText?: string;
 	manuscriptRef?: string;
+	adoptManuscript?: { messageId: string; revision: number };
+	manuscriptProjectId?: string;
+	productionId?: string;
+	handoffAction?: "create_video" | "set_manuscript";
 	deferredRead?: { original?: import("./project-turn").DeliveryRef };
 	project?: ProjectChoice;
 	implicitProject?: boolean;

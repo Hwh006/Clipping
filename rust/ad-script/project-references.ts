@@ -57,9 +57,10 @@ export function projectNameMentions(message: string, projects: readonly ProjectC
 			const boundary = !!literal || /^(?:$|[\s，,；;。？?！!、]|的|里|内|中|下|上|和|与|及|对照|比较|用|做|制作|查|看|改|继续|生成|处理|执行|第)/u.test(after);
 			const qualified = boundary && /(?:项目|工程)\s*$/u.test(before) || /^\s*(?:项目|工程)/u.test(after);
 			const navigation = /(?:切换到?|切到|打开|进入|换到|转到)\s*$/u.test(before);
+			const continuation = /(?:继续|接着|恢复|回到)\s*$/u.test(before);
 			const subject = /^(?:(?:请|帮我|先|把|将|对|为|给|用|在|针对)\s*)*$/u.test(before) ||
 				/(?:查(?:询|看|找)?|核对|读取|在|针对|比较|对比|和|及|与|、)\s*$/u.test(before);
-			if (qualified || navigation && boundary || (!literal && (boundary && /项目|工程/u.test(label) ||
+			if (qualified || (navigation || continuation) && boundary || (!literal && (boundary && /项目|工程/u.test(label) ||
 				subject && /^\s*(?:的|里|中|下|内|第|起草|修改|制作|剪辑|查询|重写|生成|和|与|、)/u.test(after)))) {
 				matches.push({project, start, end});
 			}
@@ -76,7 +77,7 @@ export function projectNameMentions(message: string, projects: readonly ProjectC
 	return groups.map(group => group.projects);
 }
 
-export function projectConversationScope(message: string, selected: string, projects: readonly ProjectChoice[], trusted: readonly ProjectReference[]) {
+export function projectConversationScope(message: string, selected: string, projects: readonly ProjectChoice[], trusted: readonly ProjectReference[], discussed?: string) {
 	let text = message;
 	for (const ref of [...trusted].sort((a,b) => b.start - a.start))
 		text = text.slice(0, ref.start) + " ".repeat(ref.end - ref.start) + text.slice(ref.end);
@@ -90,7 +91,8 @@ export function projectConversationScope(message: string, selected: string, proj
 	const unknown = !ids.size && !ambiguous.length &&
 		/(?:在|打开|进入|切换到|换到|转到)\s*(?:项目|工程)|(?:项目|工程)\s*[@「“『"]/u.test(text) &&
 		hasExplicitProjectLead(productionRequest(text).instruction);
-	const projectId = unknown || ambiguous.length || ids.size > 1 ? "" : explicit[0] ?? selected;
+	const fallback = discussed && projects.some(project => project.id === discussed) ? discussed : selected;
+	const projectId = unknown || ambiguous.length || ids.size > 1 ? "" : explicit[0] ?? fallback;
 	return {projectId, explicit, ambiguous, ...(unknown && {unknown:true})};
 }
 

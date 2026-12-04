@@ -7,6 +7,8 @@ export interface PendingAdBrief {
 	query: string;
 	semanticCut?: boolean;
 	manuscriptRef?: string;
+	adoptManuscript?: import("./production").ManuscriptReference;
+	adoptManuscriptProjectIds?: string[];
 	existingScript?: string;
 	awaitingCopy?: boolean;
 	ambiguousBody?: string;

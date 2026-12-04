@@ -1,4 +1,7 @@
 import { semanticSubtitleText } from "../../../../../../rust/ad-script/semantic-cut";
+import { getSourceSpanAtClipTime } from "@/retime";
+import { TICKS_PER_SECOND } from "@/wasm";
+import { nativeWindow, type NativeEditPatch } from "@/lib/ad-timeline/native-project-edit";
 import { semanticEditRequest, type SemanticUndoFilter } from "../../../../../../rust/ad-script/semantic-edit-request";
 import { readLatestSemanticVersion, readSemanticVersion, type SavedSemanticVersion } from "./semantic-ledger";
 
@@ -82,6 +85,26 @@ function editFields(version: SavedSemanticVersion) {
 	return fields;
 }
 
+function nativeEditFields(rows: NativeEditPatch["before"], version: SavedSemanticVersion) {
+	const saved = editFields(version);
+	return new Map(rows.map(({ element, trackId }) => {
+		const matched = saved.get(element.id);
+		const timeline = nativeWindow(element);
+		const segmentId = element.ad?.rowId ?? matched?.segmentId;
+		const value = element.type === "text" ? {
+			kind: "subtitle", trackId, segmentId, timeline, range: element.ad?.copyRange, text: String(element.params.content ?? ""),
+		} : {
+			kind: "picture", trackId, segmentId, timeline, mediaId: element.mediaId,
+			...(matched?.kind === "picture" && { source: { ...matched.source,
+				sourceIn: element.trimStart / TICKS_PER_SECOND,
+				sourceOut: (element.trimStart + getSourceSpanAtClipTime({ clipTime: element.duration,
+					retime: element.type === "video" ? element.retime : undefined })) / TICKS_PER_SECOND,
+			} }),
+		};
+		return [element.id, value] as const;
+	}));
+}
+
 /** Changes refer to the two persisted versions of the operation, including an undo. */
 export async function readSemanticEditChanges(
 	scope: { projectId: string; taskId: string },
@@ -92,7 +115,9 @@ export async function readSemanticEditChanges(
 	if (!before || !after || after.operationId !== record.operationId || after.edit?.baselineSceneId !== before.sceneId ||
 		after.edit.baselineRevision !== before.revision || after.edit.baselineVersion !== before.number)
 		throw new Error("该调整的前后版本回执不完整，无法核对影响范围。");
-	const previous = editFields(before), current = editFields(after);
+	const patch = after.edit.nativePatch;
+	const previous = patch ? nativeEditFields(patch.before, before) : editFields(before);
+	const current = patch ? nativeEditFields(patch.after, after) : editFields(after);
 	const changes = [...new Set([...previous.keys(), ...current.keys()])].flatMap((elementId) => {
 		const oldValue = previous.get(elementId) ?? null, newValue = current.get(elementId) ?? null;
 		return JSON.stringify(oldValue) === JSON.stringify(newValue) ? [] : [{ elementId, before: oldValue, after: newValue }];

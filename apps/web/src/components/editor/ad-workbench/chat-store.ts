@@ -139,6 +139,7 @@ export async function readChatContext({ chatId, projectId, productionId, taskId 
 		pending: pending.flatMap((p) => p?.slot ? [{ runId: p.runId, field: p.slot.field,
 			choices: p.slot.choices?.slice(0, 24).map((c) => c.id) }] : []),
 		manuscriptRefs: [...new Set([...manuscriptRefs.flatMap((m) => m?.messageId ?? []),
+			...(record?.manuscriptSlot ? [record.manuscriptSlot.messageId] : []),
 			...scoped.flatMap((m) => m.manuscriptRef ?? m.queryTask?.receipt?.result?.manuscriptRef ?? [])])],
 		dependencies: scoped.filter((m) => m.queryTask).slice(-12).map((m) => {
 			const { parentId, task, receipt } = m.queryTask!;

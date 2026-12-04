@@ -19,6 +19,7 @@ test("a source hint resumes the selected production even when its task ID was ne
 	expect(selectHandoffCheckpoint(records, {})).toBeUndefined();
 	const scoped = records.filter(item => item.taskId === taskId);
 	expect(selectHandoffCheckpoint(scoped, {taskId:"other-task"})).toBeUndefined();
+	expect(selectHandoffCheckpoint(records, {taskId,productionId:"other"})).toBeUndefined();
 	expect(selectHandoffCheckpoint(scoped, {checkpointId:"other-op"})).toBeUndefined();
 	const bound = selectHandoffCheckpoint(scoped, {});
 	expect(bound).toEqual(checkpoint);
@@ -162,6 +163,19 @@ test("new production accepts the verbatim inline manuscript separately from the 
 	for (const args of [{...handoff,manuscriptText:"镜头打开"}, {...handoff,manuscriptText:message},
 		{...handoff,sourceDeliveryCallId:"earlier"}, {...handoff,action:"resume"}])
 		expect(() => handoffTask(args,message,[])).toThrow();
+});
+test("a manuscript revision from an earlier message does not need its body repeated in a handoff", () => {
+	const request = "把之前发的那版文案给刚才那条。";
+	const args = {action:"set_manuscript",stepId:"replace-copy",request,
+		productionId:"old-production",manuscriptRef:{messageId:"earlier-source",revision:2}};
+	expect(handoffTask(args,request,[])).toMatchObject({handoffAction:"set_manuscript",intent:"script_generate"});
+	expect(handoffInstruction(request,request,args)).toBe(request);
+	const grant = {chatId:"chat",projectId:"project",productionId:args.productionId,parentId:"message",
+		stepId:args.stepId,request,continuationInstruction:"做一条 15 秒的短片"};
+	const run = {...grant,sceneId:"scene",copyRevision:2,instruction:grant.continuationInstruction};
+	expect(creationApproval(grant,run)?.copyRevision).toBe(2);
+	expect(creationApproval(grant,{...run,productionId:"another-production"})).toBeUndefined();
+	expect(creationApproval(grant,{...run,instruction:"做一条 30 秒的短片"})).toBeUndefined();
 });
 test("a transcript-only production handoff reaches generation using its bound user message", () => {
 	const text = "如果剪鸡太费力，就换这把剪刀。\n打开给你看看。";

@@ -108,7 +108,7 @@ export function handoffInstruction(
 	handoff?: { action?: unknown; manuscriptText?: unknown },
 ) {
 	const parsed = productionRequest(message);
-	if (handoff?.action === "create_video" && isManuscriptOnly(parsed, handoff.manuscriptText))
+	if (["create_video", "set_manuscript"].includes(String(handoff?.action)) && isManuscriptOnly(parsed, handoff?.manuscriptText))
 		return "";
 	const { instruction, ambiguousBody } = parsed;
 	const step = productionRequest(request).instruction;
@@ -178,6 +178,7 @@ export interface DeliveryRef {
 
 export interface ProjectGenerationGrant {
 	chatId:string; projectId:string; productionId:string; parentId:string; stepId:string; request:string; manuscriptText?:string;
+	continuationInstruction?: string;
 }
 
 function matchesProjectGenerationGrant(
@@ -195,11 +196,15 @@ export function canStartManuscriptHandoff(
 	source?: { id: string; text: string },
 ) {
 	return !!source && matchesProjectGenerationGrant(grant, scope, source.text) &&
-		grant.parentId === source.id && isManuscriptOnly(productionRequest(source.text), grant.manuscriptText);
+		grant.parentId === source.id && (isManuscriptOnly(productionRequest(source.text), grant.manuscriptText) ||
+			!!grant.continuationInstruction && source.text === grant.manuscriptText);
 }
 
 export function creationApproval(grant:ProjectGenerationGrant | undefined, run:{chatId:string;projectId:string;productionId?:string;sceneId:string;copyRevision:number;instruction:string}) {
-	if (!matchesProjectGenerationGrant(grant, run, run.instruction)) return;
+	if (!grant) return;
+	const original = grant.continuationInstruction?.trim();
+	const instruction = original && original === run.instruction.trim() ? grant.request : run.instruction;
+	if (!matchesProjectGenerationGrant(grant, run, instruction)) return;
 	return { eventId: `${grant.parentId}/create/${grant.stepId}`, sceneId:run.sceneId,copyRevision:run.copyRevision,arrangementRevision:1 };
 }
 
@@ -222,6 +227,7 @@ export function boundProjectTask(projectId: string, production: { id: string; ta
 /** Resolve missing identifiers only within the verified checkpoints visible to this turn. */
 export function selectHandoffCheckpoint(checkpoints: readonly TaskCheckpoint[], args: Record<string, unknown>) {
 	const matching = checkpoints.filter(c => (args.taskId === undefined || c.taskId === args.taskId) &&
+		(args.productionId === undefined || c.productionId === args.productionId) &&
 		(args.checkpointId === undefined || c.operationId === args.checkpointId));
 	return matching.length === 1 ? matching[0] : undefined;
 }
@@ -339,6 +345,7 @@ export function collectProjectRefs(value: unknown, projectId: string): ProjectOb
 
 const actionIntent = {
 	create_video: "script_generate", resume: "script_generate", update_conditions: "script_generate",
+	set_manuscript: "script_generate",
 	after_delivery: "fallback", create_project: "project_create", generate_copy: "copy_generate", adjust_copy: "copy_adjust",
 } as const;
 const legacyIntents = new Set(["asset_query", "asset_delete", "project_rename", "project_delete"]);
@@ -356,11 +363,12 @@ export function handoffTask(args: Record<string, unknown>, message: string, chec
 	const task: IntentDispatchTask = { intent, query_task_id: stepId, user_request: request, rewritten_request: request };
 	if (args.manuscriptText !== undefined) {
 		const text = args.manuscriptText;
-		if (action !== "create_video") throw new Error("manuscriptText 只适用于直接采用本轮原稿的新制作。");
+		if (action !== "create_video" && action !== "set_manuscript") throw new Error("此步骤不接受稿件正文，请通过稿件引用指定来源。");
 		if (args.sourceDeliveryCallId || (args.dependsOnStepId && args.dependency !== "ordered"))
 			throw new Error("manuscriptText 与交付来源同时出现。先核对用户指定的稿源：采用上游交付稿时保留依赖并省略 manuscriptText；采用本轮原稿时保留 manuscriptText。确有步骤顺序仍应登记该顺序。");
-		if (typeof text !== "string" || !text.trim() || text.length > 20000 || !message.includes(text) || text.trim() === message.trim())
-			throw new Error("manuscriptText 须逐字复制本轮提供的正文，保留换行，只传入将要入片的原稿。");
+		if (typeof text !== "string" || !text.trim() || text.length > 20000 || !message.includes(text) ||
+			(action === "create_video" && text.trim() === message.trim()))
+			throw new Error("manuscriptText 须逐字复制消息中将入片的原稿并保留换行。引用历史文案时使用稿件引用。");
 		task.manuscriptText = text;
 	}
 	if (action === "resume" || action === "update_conditions") {
@@ -374,5 +382,6 @@ export function handoffTask(args: Record<string, unknown>, message: string, chec
 			...(Array.isArray(terms) && { terms: terms as string[] }) };
 		task.continuationCheckpoint = checkpoint;
 	}
+	if (action === "create_video" || action === "set_manuscript") task.handoffAction = action;
 	return task;
 }

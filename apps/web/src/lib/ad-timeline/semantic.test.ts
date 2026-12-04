@@ -24,6 +24,7 @@ import {
 	semanticPictureExpansionImpact,
 } from "./semantic-revision";
 import { timelineRevision } from "./receipt";
+import { nativeEditTarget, type NativeEditPatch } from "./native-project-edit";
 import type { AdTimelineClip } from "./types";
 
 function fixture() {
@@ -714,5 +715,99 @@ describe("native semantic timeline", () => {
 		expect(current()[1].tracks.main.muted).toBe(true);
 		expect(current()).toHaveLength(2);
 		expect(save).toHaveBeenCalledTimes(1);
+	});
+
+	test("native picture edits preserve newer captions and reject removal of the exact target", async () => {
+		const { write, picture, saved, current, save } = fixture();
+		const { editor } = write;
+		const receipt = await generateSemanticTimeline(write);
+		const source = savedVersion({ receipt, scene: structuredClone(saved()[1]), arrangement: write.arrangement, number: 1 });
+		const next = structuredClone(write.arrangement);
+		next.revision++;
+		const row = next.segments[0];
+		const elementId = receipt.segmentElements[0].pictures[0].elementId;
+		row.selection.pictures[0] = picture({ id: "a", targetId: "target0", start: 3 });
+		const target = nativeEditTarget(current()[1], "picture", row.id, row.timeline, elementId);
+		const args = { editor, source, baseline: source, mediaTaskId: write.mediaTaskId, arrangement: next,
+			sceneId: "native-edit", operationId: "native-one", nativeEdit: { target, record: () => Promise.resolve() } };
+		const actual = await publishSemanticRevision({ ...args, resolveClip: async (candidate) => {
+			const live = structuredClone(current()[1]);
+			const captions = live.tracks.overlay[0];
+			if (captions.type !== "text") throw new Error("fixture caption track");
+			captions.elements[0].params.content = "手工调整文案";
+			captions.elements[0].startTime = mediaTime({ ticks: 42 });
+			editor.scenes.setScenes({ scenes: [current()[0], live], activeSceneId: live.id });
+			return write.resolveClip(candidate);
+		} });
+		expect(actual.segmentElements[0].pictures[0]).toMatchObject({ elementId, source: { sourceIn: 3 } });
+		expect(actual.segmentElements[0].pictures[1]).toEqual(receipt.segmentElements[0].pictures[1]);
+		expect(actual.segmentElements[0].subtitles[0]).toMatchObject({ text: "手工调整文案", timeline: { startSec: 42 / TICKS_PER_SECOND } });
+		expect(source.segmentElements[0].subtitles[0].text).not.toBe("手工调整文案");
+		expect(await publishSemanticRevision({ ...args, resolveClip: write.resolveClip })).toEqual(actual);
+		const live = structuredClone(current()[2]);
+		const v2 = savedVersion({ receipt: actual, scene: structuredClone(live), arrangement: next, number: 2 });
+		const updatedTarget = nativeEditTarget(live, "picture", row.id, row.timeline, elementId);
+		live.tracks.main.elements = live.tracks.main.elements.filter(({id}) => id !== elementId);
+		editor.scenes.setScenes({ scenes: [...current().slice(0, 2), live], activeSceneId: live.id });
+		await expect(publishSemanticRevision({ ...args, source: v2, baseline: v2, sceneId: "removed-target", operationId: "native-two",
+			arrangement: { ...next, revision: next.revision + 1 }, nativeEdit: { target: updatedTarget, record: () => Promise.resolve() },
+			resolveClip: write.resolveClip })).rejects.toThrow("找不到唯一匹配");
+		expect(save).toHaveBeenCalledTimes(2);
+	});
+
+	test("native subtitle patch writes only the specified caption and can reverse its own delta", async () => {
+		const { write, current, saved } = fixture();
+		const { editor } = write;
+		const receipt = await generateSemanticTimeline(write);
+		const live = structuredClone(current()[1]);
+		const source = savedVersion({ receipt, scene: structuredClone(live), arrangement: write.arrangement, number: 1 });
+		const next = { ...write.arrangement, revision: write.arrangement.revision + 1 };
+		const row = next.segments[0];
+		const captionId = receipt.segmentElements[0].subtitles[0].elementId;
+		const captions = live.tracks.overlay[0];
+		if (captions.type !== "text") throw new Error("fixture caption track");
+		const caption = captions.elements.find(({ id }) => id === captionId)!;
+		caption.params.content = "手工文字";
+		caption.startTime = mediaTime({ ticks: 27 });
+		editor.scenes.setScenes({ scenes: [current()[0], live], activeSceneId: live.id });
+		const target = nativeEditTarget(live, "subtitle", row.id, row.timeline, captionId);
+		let patch: NativeEditPatch | undefined;
+		const args = { editor, source, baseline: source, mediaTaskId: write.mediaTaskId, arrangement: next,
+			sceneId: "caption-edit", operationId: "caption-only", resolveClip: write.resolveClip };
+		const edited = await publishSemanticRevision({ ...args, nativeEdit: { target, text: "只改这一条",
+			record: async (value) => { patch = value; } } });
+		expect(saved()[2].tracks.main.elements).toEqual(live.tracks.main.elements);
+		expect(edited.segmentElements[0].subtitles[0]).toMatchObject({ elementId: captionId, text: "只改这一条", timeline: { startSec: 27 / TICKS_PER_SECOND } });
+		const v2 = savedVersion({ receipt: edited, scene: saved()[2], arrangement: next, number: 2 });
+		if (!patch) throw new Error("missing native patch receipt");
+		const reversed = await publishSemanticRevision({ ...args, source: v2, baseline: v2, sceneId: "caption-undo", operationId: "undo-caption",
+			arrangement: { ...next, revision: next.revision + 1 }, nativeEdit: { patch: { before: patch.after, after: patch.before }, record: () => Promise.resolve() } });
+		expect(reversed.segmentElements[0].subtitles[0]).toMatchObject({ elementId: captionId, text: "手工文字", timeline: { startSec: 27 / TICKS_PER_SECOND } });
+	});
+
+	test("native group replacement uses current members and preserves the other tracks", async () => {
+		const { write, current, saved, picture } = fixture();
+		const { editor } = write;
+		const receipt = await generateSemanticTimeline(write);
+		const live = structuredClone(current()[1]);
+		const source = savedVersion({ receipt, scene: structuredClone(live), arrangement: write.arrangement, number: 1 });
+		const next = structuredClone(write.arrangement);
+		next.revision++;
+		const row = next.segments[0];
+		const removed = receipt.segmentElements[0].pictures[1].elementId;
+		live.tracks.main.elements = live.tracks.main.elements.filter(({ id }) => id !== removed);
+		live.tracks.audio.push({ id: "manual", type: "audio", name: "手工混音", muted: false, elements: [] });
+		editor.scenes.setScenes({ scenes: [current()[0], live], activeSceneId: live.id });
+		const target = nativeEditTarget(live, "picture", row.id, row.timeline);
+		expect(target.before.map(({ element }) => element.id)).toEqual([receipt.segmentElements[0].pictures[0].elementId]);
+		row.selection.pictures = row.selection.pictures.map(({ id, source }, index) => picture({ id, targetId: "target0",
+			start: index ? 5 : 3, duration: source.sourceOut - source.sourceIn }));
+		const result = await publishSemanticRevision({ editor, source, baseline: source, mediaTaskId: write.mediaTaskId,
+			arrangement: next, sceneId: "native-group", operationId: "current-group", resolveClip: write.resolveClip,
+			nativeEdit: { target, record: () => Promise.resolve() } });
+		expect(result.segmentElements[0].pictures.map(({ source }) => source.sourceIn)).toEqual([3, 5]);
+		expect(result.segmentElements[2].pictures).toEqual(receipt.segmentElements[2].pictures);
+		expect(saved()[2].tracks.overlay).toEqual(live.tracks.overlay);
+		expect(saved()[2].tracks.audio).toEqual(live.tracks.audio);
 	});
 });

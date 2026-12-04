@@ -51,12 +51,12 @@ export function semanticCutRequest(message: string) {
 			...parsed,
 			generate: requestsSemanticCutInstruction(parsed.instruction),
 		};
-	const lines = message.split(/\r?\n/);
-	const tail = lines.at(-1) ?? "";
-	if (lines.length > 1 && requestsSemanticCutInstruction(tail)) {
+	const lastBreak = message.lastIndexOf("\n");
+	const tail = message.slice(lastBreak + 1);
+	if (lastBreak >= 0 && requestsSemanticCutInstruction(tail)) {
 		return {
 			instruction: tail,
-			copy: lines.slice(0, -1).join(message.includes("\r\n") ? "\r\n" : "\n"),
+			copy: message.slice(0, message[lastBreak - 1] === "\r" ? lastBreak - 1 : lastBreak),
 			generate: true,
 		};
 	}

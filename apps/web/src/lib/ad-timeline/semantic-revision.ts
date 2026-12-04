@@ -32,6 +32,7 @@ import { canonical } from "../../../../../rust/ad-script/tool-registry";
 import { canvasSceneIds, sameRenderSettings } from "./index";
 import { checkProject } from "./media";
 import { timelineRevision } from "./receipt";
+import { applyNativeEditPatch, NativeEditConflict, nativeWindow, verifyNativeEditTarget, type NativeEditPatch, type NativeEditTarget } from "./native-project-edit";
 import {
 	buildSemanticPicture,
 	buildSemanticSubtitle,
@@ -77,6 +78,13 @@ interface PublishRevision extends Omit<
 	durationConstraint?: DurationConstraint;
 	authorizedSettingsScenes?: string[];
 	title?: string;
+	nativeEdit?: {
+		target?: NativeEditTarget;
+		patch?: NativeEditPatch;
+		text?: string;
+		verify?: () => Promise<void>;
+		record: (patch: NativeEditPatch) => Promise<void>;
+	};
 }
 
 export async function publishSemanticRevision(input: PublishRevision) {
@@ -357,24 +365,29 @@ function nativeMediaMissing({
 function originalPictures({
 	version,
 	scene,
+	includeOverlay = false,
 }: {
 	version: SavedVersion;
 	scene: TScene;
+	includeOverlay?: boolean;
 }) {
+	const elements = includeOverlay
+		? [scene.tracks.main, ...scene.tracks.overlay].flatMap(track => track.type === "video" ? track.elements : [])
+		: scene.tracks.main.elements;
 	return version.arrangement.segments.flatMap((segment, segmentIndex) =>
-		segment.pictures.map((placement, index) => {
-			const identity = version.segmentElements[segmentIndex].pictures[index];
-			const element = scene.tracks.main.elements.find(
-				({ id }) => id === identity.elementId,
-			);
+		segment.pictures.flatMap((placement, index) => {
+			const identity = version.segmentElements[segmentIndex].pictures.find(({ pictureId }) => pictureId === placement.pictureId);
+			const element = elements.find(({ id }) => id === identity?.elementId);
+			if ((!identity || !element || element.type !== "video") && version.snapshot.scene.tracks.main.adSemanticGeneration?.nativeEdit)
+				return [];
 			if (!element || element.type !== "video")
 				throw new Error(`文案段 ${segment.id} 的原画面元素已变化。`);
-			return {
+			return [{
 				rowId: segment.id,
 				placement,
 				picture: segment.selection.pictures[index],
 				element,
-			};
+			}];
 		}),
 	);
 }
@@ -391,7 +404,7 @@ async function editNativeTracks({
 	const { editor, arrangement, source, reference, scope, signal } = input;
 	const originals = originalPictures({ version: source, scene: live });
 	const historic = reference
-		? originalPictures({ version: reference, scene: reference.snapshot.scene })
+		? originalPictures({ version: reference, scene: reference.snapshot.scene, includeOverlay: true })
 		: [];
 	const managedPictureIds = new Set(originals.map(({ element }) => element.id));
 	const untouchedMain = live.tracks.main.elements.filter(
@@ -416,6 +429,19 @@ async function editNativeTracks({
 		elements: [] as TextElement[],
 	};
 	for (const segment of arrangement.segments) {
+		const nativeSource = source.snapshot.scene.tracks.main.adSemanticGeneration?.nativeEdit;
+		const unaffected = scope && (scope.kind === "copy" ? !scope.segmentIds.includes(segment.id) : scope.segmentId !== segment.id);
+		if (nativeSource && unaffected) {
+			for (const { element } of originals.filter(({ rowId }) => rowId === segment.id)) nextPictures.push(element);
+			const prior = source.arrangement.segments.find(({ id }) => id === segment.id);
+			for (const { track, element } of priorSubtitles.filter(({ element }) => element.ad?.rowId === segment.id)) {
+				const index = prior?.subtitles.findIndex(card => canonical(card.range) === canonical(element.ad?.copyRange)) ?? -1;
+				const range = segment.subtitles[index]?.range;
+				const retained = range && element.ad ? { ...element, ad: { ...element.ad, copyRange: range } } : element;
+				pendingSubtitles.set(track.id, [...(pendingSubtitles.get(track.id) ?? []), retained]);
+			}
+			continue;
+		}
 		for (const [index, placement] of segment.pictures.entries()) {
 			signal?.throwIfAborted();
 			const next = segment.selection.pictures[index];
@@ -575,6 +601,54 @@ async function editNativeTracks({
 	return { ...live.tracks, main, overlay };
 }
 
+async function prepareNativeEditPatch(input: PublishRevision, provider: SemanticClipProvider): Promise<NativeEditPatch> {
+	const { nativeEdit: edit, arrangement } = input;
+	if (edit?.patch) return edit.patch;
+	const { target, text } = edit ?? {};
+	if (!target) throw new Error("缺少已核对的工作轨对象。");
+	const targetRow = arrangement.segments.find(row => row.id === target.segmentId);
+	if (!targetRow) throw new Error("工作轨目标段已变化，请重新定位。");
+	const { before } = target;
+	if (target.kind === "subtitle") {
+		const first = before[0];
+		if (first.element.type !== "text" || text === undefined) throw new Error("缺少指定字幕或新文字。");
+		const sameElement = target.elementId || before.length === 1;
+		const last = before.at(-1)!.element;
+		const element = { ...first.element, params: { ...first.element.params, content: text } };
+		if (!sameElement) {
+			element.duration = mediaTime(nativeWindow(last).endSec - nativeWindow(first.element).startSec);
+			element.ad = { ...first.element.ad, role: "subtitle", rowId: target.segmentId, copyRange: targetRow.range };
+		}
+		return { before, after: [{ trackId: first.trackId, element }] };
+	}
+	const current = before[0];
+	const priorPictureId = current.element.ad?.pictureId;
+	const pictures = targetRow.pictures.filter(picture => !target.elementId || picture.pictureId === priorPictureId);
+	if (!pictures.length || (target.elementId && pictures.length !== 1)) throw new Error("未核对到本次替换的实际素材。");
+	const duration = target.elementId ? nativeWindow(current.element) : target.window;
+	const offset = duration.startSec - (target.elementId ? pictures[0].timeline.startSec : targetRow.timeline.startSec);
+	const historic = input.reference ? originalPictures({ version: input.reference, scene: input.reference.snapshot.scene, includeOverlay: true }) : [];
+	const oldAsset = (next: VerifiedPicture) => historic.find(({ picture }) => compareSource({ before: picture.source, after: next.source }));
+	const after: NativeEditPatch["after"] = [];
+	for (const { pictureId, timeline } of pictures) {
+		const picture = targetRow.selection.pictures.find(({ id }) => id === pictureId)!;
+		const place = { startSec: timeline.startSec + offset, endSec: timeline.endSec + offset };
+		if (mediaTime(place.startSec) < mediaTime(duration.startSec) || mediaTime(place.endSec) > mediaTime(duration.endSec) ||
+			(target.elementId && mediaTime(place.endSec) !== mediaTime(duration.endSec)))
+			throw new Error(`已查证的原片长 ${(place.endSec - place.startSec).toFixed(3)} 秒，目标工作轨时窗需 ${(duration.endSec - duration.startSec).toFixed(3)} 秒，请查证能覆盖本次实际时窗的片段。`);
+		const historical = oldAsset(picture);
+		const asset = historical && availableSemanticMedia({ picture,
+			asset: historical && input.editor.media.getAssets().find(item => item.id === historical.element.mediaId) });
+		const material = asset && !provider.excludedAssetIds?.includes(picture.source.assetId)
+			? { asset, tags: historical?.element.ad?.tags ?? [] } : await importSemanticPicture({ provider, picture });
+		const previous = target.elementId && current.element.type === "video" ? current.element : undefined;
+		const element = buildSemanticPicture({ ...material, picture, timeline: place, rowId: target.segmentId,
+			previous: previous && { ...previous, retime: undefined } });
+		after.push({ trackId: current.trackId, element });
+	}
+	return { before, after };
+}
+
 async function writeSemanticRevision(input: PublishRevision) {
 	const {
 		editor,
@@ -593,6 +667,7 @@ async function writeSemanticRevision(input: PublishRevision) {
 		authorizedSettingsScenes,
 		resolveClip,
 		scope,
+		nativeEdit,
 	} = input;
 	signal?.throwIfAborted();
 	validateSemanticArrangement(arrangement);
@@ -633,7 +708,8 @@ async function writeSemanticRevision(input: PublishRevision) {
 			!marker ||
 			marker.projectId !== arrangement.projectId ||
 			marker.taskId !== arrangement.taskId ||
-			timelineRevision(live.tracks) !== baseline.revision
+			(!nativeEdit && timelineRevision(live.tracks) !== baseline.revision) ||
+			(nativeEdit && editor.scenes.getActiveSceneOrNull()?.id !== live.id)
 		)
 			throw new Error("当前视频时间线已被修改，请重新核对目标和影响范围。");
 		return live;
@@ -668,7 +744,7 @@ async function writeSemanticRevision(input: PublishRevision) {
 		)
 			throw new Error("整版恢复的画面、字幕或文案关系与历史版本不一致。");
 		scene.tracks = structuredClone(sourceScene.tracks);
-		const originals = originalPictures({ version: source, scene });
+		const originals = originalPictures({ version: source, scene, includeOverlay: true });
 		for (const { picture, element } of originals) {
 			if (editor.media.getAssets().some(({ id }) => id === element.mediaId))
 				continue;
@@ -684,7 +760,7 @@ async function writeSemanticRevision(input: PublishRevision) {
 				);
 			}
 		}
-	} else {
+	} else if (!nativeEdit) {
 		const readback = readSemanticTimeline({
 			scene: live,
 			arrangement: source.arrangement,
@@ -700,9 +776,13 @@ async function writeSemanticRevision(input: PublishRevision) {
 		scene.tracks = await editNativeTracks({ input, live, provider });
 		if (input.correction?.audioTracks) scene.tracks.audio = input.correction.audioTracks;
 	}
+	const patch = nativeEdit ? await prepareNativeEditPatch(input, provider) : undefined;
+	if (patch) await nativeEdit!.record(patch);
 	signal?.throwIfAborted();
-	checkedBaseline();
-	nativeMediaMissing({ editor, scene });
+	if (!patch) {
+		checkedBaseline();
+		nativeMediaMissing({ editor, scene });
+	}
 	const late = saved();
 	if (late)
 		return readSemanticTimeline({
@@ -743,13 +823,24 @@ async function writeSemanticRevision(input: PublishRevision) {
 	}
 	try {
 		await input.correction?.verify();
-		checkedBaseline();
+		await nativeEdit?.verify?.();
+		const current = checkedBaseline();
+		if (patch) {
+			if (nativeEdit?.target) verifyNativeEditTarget(current, nativeEdit.target);
+			scene.tracks = applyNativeEditPatch(current, patch, nativeEdit?.target?.segmentId ??
+				patch.before[0]?.element.ad?.rowId ?? "工作轨");
+			scene.bookmarks = structuredClone(current.bookmarks);
+			const media = new Set(editor.media.getAssets().map(({ id }) => id));
+			if (patch.after.some(({ element }) => "mediaId" in element && !media.has(element.mediaId)))
+				throw new NativeEditConflict(nativeEdit?.target?.segmentId ?? "工作轨", [], "此次编辑所需的原片已不在当前工程中，请补回原片。");
+		}
 		return await publishSemanticScene({
 			editor,
 			scene,
 			arrangement,
 			operationId,
 			settings: structuredClone(editor.project.getActive().settings),
+			nativeEdit: nativeEdit || sourceScene.tracks.main.adSemanticGeneration?.nativeEdit ? true : undefined,
 		});
 	} catch (error) {
 		if (

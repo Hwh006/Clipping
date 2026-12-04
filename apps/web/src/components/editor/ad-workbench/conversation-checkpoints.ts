@@ -8,12 +8,16 @@ export async function conversationCheckpoints(chat: Chat, projects: { id: string
 	const rows = chat.messages.filter(row => row.role === "assistant" && row.sourceMessageId &&
 		(row.semanticWaiting || row.semanticQueued || row.state === "stopped" || row.state === "error"));
 	const checkpoints: TaskCheckpoint[] = [];
-	for (const row of rows) {
+	const seen = new Set<string>();
+	for (const row of rows.reverse()) {
 		const project = projects.find(p => p.id === row.projectId);
 		if (!project) continue;
 		const run = await readSemanticRun({ projectId: project.id, operationId: row.sourceMessageId! });
 		if (!run?.track || run.chatId !== chat.id || run.track.verifiedVersion || run.edit ||
 			(row.productionId && row.productionId !== run.productionId)) continue;
+		const owner = JSON.stringify([project.id,run.taskId]);
+		if (seen.has(owner)) continue;
+		seen.add(owner);
 		const track = run.track;
 		const segment = nextTrackSegment(run.prepared?.segments ?? [], track);
 		const selection = run.selections?.find(s => s.segmentId === segment?.id);
