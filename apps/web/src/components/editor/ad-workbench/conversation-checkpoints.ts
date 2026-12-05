@@ -5,7 +5,7 @@ import { readSemanticRun } from "./semantic-ledger";
 
 /** Rebuild routing facts from the owning operation even after a Pi session or tab disappears. */
 export async function conversationCheckpoints(chat: Chat, projects: { id: string; name: string }[]) {
-	const rows = chat.messages.filter(row => row.role === "assistant" && row.sourceMessageId &&
+	const rows = chat.messages.filter(row => row.role === "assistant" && !row.continuedBy && row.sourceMessageId &&
 		(row.semanticWaiting || row.semanticQueued || row.state === "stopped" || row.state === "error"));
 	const checkpoints: TaskCheckpoint[] = [];
 	const seen = new Set<string>();

@@ -1,13 +1,11 @@
 "use client";
 import { projectVersionRef } from "../../../../../../rust/ad-script/project-facts";
 import { runProjectChat, sourceDelivery, type ProjectHandoff, type ProjectTurnMemory } from "./project-agent";
-import { productionHandoffDisplay } from "./chat-handoff-display";
 import { isCurrentProjectNoMatch } from "./project-assets";
 import { UnavailableDeliveryProject, verifiedDelivery } from "./project-delivery";
 import { boundProjectTask, handoffInstruction, hasProjectCondition, handoffTask, persistedProjectFeedback, projectAccess, selectHandoffCheckpoint } from "../../../../../../rust/ad-script/project-turn";
 
 
-import { IndependentSearchStatus } from "./independent-search-status";
 import { previewCaptionUrl } from "@/lib/ad-script/preview-caption";
 import { aiRequestHeaders, bindAiOperation, bindModelLog, openAiSettings, saveAiSettings, useAiSettings, type AiProvider } from "@/lib/ad-runtime/ai-settings-client";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -38,8 +36,7 @@ import { Button } from "@/components/ui/button";
 import { useOverlayOpenChange } from "@/components/ui/use-overlay-open-change";
 import { requestsCurrentCut, type PendingAdBrief } from "@/lib/ad-script";
 import { handleResourceIntent } from "./resource-intent";
-import { rewriteQuestionReply } from "../../../../../../rust/ad-script/question-rewrite";
-import type { QuestionAction, QuestionDecision, QuestionLedger } from "../../../../../../rust/ad-script/pending-questions";
+import type { QuestionDecision, QuestionLedger } from "../../../../../../rust/ad-script/pending-questions";
 import { syncChatQuestions, currentChatQuestion, chatQuestionForMessage, captureQuestionMessage,
 	routeQuestionReply, acceptQuestionReply, claimChatDecision, settleChatDecision, readGapDecisionResult } from "./pending-questions";
 import { manuscriptSource, readManuscript, conversationManuscript, resolveManuscriptReference, saveConversationManuscript } from "./manuscript-store";
@@ -141,9 +138,13 @@ interface ChatMessage extends Reply {
 	runId: string;
 	intent: Intent;
 	sourceMessageId?: string;
+	continuedBy?: string;
+	continuedAt?: number;
+	continuationParentId?: string;
+	continuationStartedAt?: number;
+	resumeRequest?: { continuation?: ContinuationTurn; adoptDraft?: AdoptTaskDraft; answerId?: string };
 	productionId?: string;
 	rawText?: string;
-	questionRewrite?: ReturnType<typeof rewriteQuestionReply>;
 	queryTurn?: { input: QueryRewriteInput; result?: QueryRewriteResult };
 	intentRecognition?: IntentRecognition;
 	images?: ChatImage[];
@@ -205,6 +206,22 @@ function intentPlan(result: IntentRecognition): IntentPlan | undefined {
 function asksForPreview(message: string, constraints?: string[]) {
 	return Boolean(constraints?.some((constraint) => /预览|先看|暂不|不应用|不要写入|只看|仅看/u.test(constraint))) ||
 		/暂不应用|不要写入|只看(?:方案|预览)|仅预览/u.test(productionRequest(message).instruction);
+}
+
+function replyChoiceText(message: ChatMessage) {
+	const projects = message.pendingProject?.candidates ?? message.queryTask?.task.projectChoices;
+	const choices = message.waitingSlot?.choices ?? message.choices ?? projects?.map(({name}) => ({label:name}));
+	if (choices?.length)
+		return "\n" + choices.map(({label}, index) => `${index + 1}. ${label}`).join("\n") +
+			"\n请在输入框回复选项编号或名称，也可以说明下一步需求。";
+	if (message.semanticGap && !/直接在(?:输入框|聊天里)/u.test(message.text)) {
+		const skip = message.semanticGap.canSkip || message.semanticGap.impact
+			? "如果接受跳段，请说明「" + skipGapLabel(message.semanticGap.impact) + "」。" : "";
+		return "\n可以直接在输入框补充画面要求、素材线索，或提供这一段的完整替换文案。" + skip;
+	}
+	if (message.semanticApproval && !message.text.includes("确认生成")) return "\n可以直接回复「确认生成」。";
+	if (message.semanticDurationChoice && !message.text.includes("取消时长限制")) return "\n如果接受放宽时长，可以直接回复「取消时长限制并继续」。";
+	return "";
 }
 
 function replyReceipt(result: Reply, intent: Intent, createdId?: string, conditions?: DispatchedTurn["outcomeConditions"], projectId?: string): IntentDispatchReceipt {
@@ -326,11 +343,13 @@ function emptyChat(projectId: string): Chat {
 		messages: [],
 	};
 }
-async function reconcileWaitingCards(chat: Chat) {
+async function reconcileWaitingCards(chat: Chat, activeSources: Set<string>) {
 	const corrections = new Map<string, { prior: ChatMessage; next: Partial<ChatMessage> }>();
 	for (const message of chat.messages) {
-		if (message.role !== "assistant" || !(message.semanticWaiting || message.semanticQueued || message.queryTask?.issued) || message.semanticCard ||
-			!chat.projectIds.includes(message.projectId) || !message.sourceMessageId) continue;
+		if (message.role !== "assistant" || message.state !== "running" || message.continuedBy ||
+			!(message.semanticWaiting || message.semanticQueued || message.queryTask?.issued) || message.semanticCard ||
+			!chat.projectIds.includes(message.projectId) || !message.sourceMessageId || activeSources.has(message.sourceMessageId)) continue;
+		if (message.continuationParentId && !message.semanticQueued) continue;
 		const run = await readSemanticRun({ projectId: message.projectId, operationId: message.sourceMessageId }).catch(() => undefined);
 		const waiting = run?.workbenchWait;
 		if (!run?.track || run.projectId !== message.projectId || run.chatId !== chat.id ||
@@ -346,7 +365,7 @@ async function reconcileWaitingCards(chat: Chat) {
 			continue;
 		}
 		if (!waiting || run.track.verifiedVersion) continue;
-		const next = { text: waiting.detail, semanticGap: run.track.gap, semanticWaiting: true, semanticTaskId:run.taskId, productionId:run.productionId ?? message.productionId,
+		const next = { text: waiting.detail, state: "done" as const, semanticGap: run.track.gap, semanticWaiting: true, semanticTaskId:run.taskId, productionId:run.productionId ?? message.productionId,
 			semanticApproval: waiting.reason === "authorization", semanticDurationChoice: waiting.reason === "duration" };
 		if (message.semanticTaskId !== next.semanticTaskId || message.productionId !== next.productionId || message.text !== next.text || JSON.stringify(message.semanticGap) !== JSON.stringify(next.semanticGap) ||
 			Boolean(message.semanticApproval) !== next.semanticApproval || Boolean(message.semanticDurationChoice) !== next.semanticDurationChoice)
@@ -355,7 +374,7 @@ async function reconcileWaitingCards(chat: Chat) {
 	if (!corrections.size) return chat;
 	return changeChat({ chat, edit: (latest) => ({ ...latest, messages: latest.messages.map((message) => {
 		const correction = corrections.get(message.id);
-		if (!correction || message.semanticCard ||
+		if (!correction || message.state !== "running" || message.continuedBy || message.semanticCard ||
 			message.text !== correction.prior.text || JSON.stringify(message.semanticGap) !== JSON.stringify(correction.prior.semanticGap)) return message;
 		return { ...message, ...correction.next };
 	}) }) });
@@ -392,7 +411,6 @@ function QueueRecovery({
 	onRecover,
 	automatic,
 	batchRegistered,
-	label = "恢复项目任务",
 }: {
 	sourceId: string;
 	projectId: string;
@@ -401,9 +419,7 @@ function QueueRecovery({
 	onRecover: (explicit: boolean) => void;
 	automatic: boolean;
 	batchRegistered?: boolean;
-	label?: string;
 }) {
-	const [available, setAvailable] = useState(false);
 	const attempted = useRef(false);
 	const callback = useRef(onRecover);
 	useEffect(() => {
@@ -414,7 +430,6 @@ function QueueRecovery({
 		void Promise.all([loadProjectQueue(sourceId), readDraftCheckpoint(sourceId), pausedAt(sourceId), editorTurnOperation({ projectId, messageId: sourceId }), readSemanticRun({ projectId, operationId: sourceId })])
 			.then(([queue, checkpoint, paused, native, semantic]) => {
 				if (!active || (!batchRegistered && !native && queue?.conversationId !== chatId && checkpoint?.conversationId !== chatId && semantic?.chatId !== chatId)) return;
-				setAvailable(true);
 				if (automatic && (!batchRegistered || semantic?.chatId === chatId) && !paused && !disabled && !attempted.current) {
 					attempted.current = true;
 					callback.current(false);
@@ -425,16 +440,7 @@ function QueueRecovery({
 			active = false;
 		};
 	}, [sourceId, chatId, projectId, disabled, automatic, batchRegistered]);
-	return available ? (
-		<button
-			type="button"
-			className="ad-chat-card"
-			disabled={disabled}
-			onClick={() => onRecover(true)}
-		>
-			{label}
-		</button>
-	) : null;
+	return null;
 }
 
 function ProjectChat({
@@ -478,7 +484,6 @@ function ProjectChat({
 	const [references, setReferences] = useState(false);
 	const [search, setSearch] = useState("");
 	const [error, setError] = useState("");
-	const [decisionDetail, setDecisionDetail] = useState<{messageId:string; text:string}>();
 	const [activeRuns, setActiveRuns] = useState<Record<string, string>>({});
 	const live = Object.keys(activeRuns).at(-1) ?? "";
 	useEffect(() => {
@@ -493,7 +498,7 @@ function ProjectChat({
 	const checkedDecisions = useRef(new Set<string>());
 	const checkedDispatches = useRef(new Set<string>());
 	const controllers = useRef(new Map<string, {
-		controller: AbortController; sourceId: string; chatId: string; productionId?: string; rowId?: string;
+		controller: AbortController; sourceId: string; chatId: string; productionId?: string;
 	}>());
 	function reportStatus(id: string, detail: string) {
 		if (alive.current && controllers.current.has(id))
@@ -516,7 +521,8 @@ function ProjectChat({
 	const pref = "opencut-ad-chat:" + projectId;
 	const refresh = useCallback(async () => {
 		const n = ++call.current;
-		const next = await Promise.all((await projectChats(projectId)).map(reconcileWaitingCards));
+		const activeSources = new Set([...controllers.current.values()].map(run => run.sourceId));
+		const next = await Promise.all((await projectChats(projectId)).map(chat => reconcileWaitingCards(chat, activeSources)));
 		if (alive.current && n === call.current) setChats(next);
 		return next;
 	}, [projectId]);
@@ -589,7 +595,7 @@ function ProjectChat({
 			controllers.current.set(parentId, {controller, sourceId:parentId, chatId:current.id});
 			// Another tab can still be registering dependent steps in the originating conversation.
 			void navigator.locks.request("ad-project-agent-turn:" + parentId, {mode:"shared", signal:controller.signal},
-				() => dispatchQueryTasks(current, parentId, controller.signal, undefined, true)).catch(e => { if (alive.current) setError(String(e)); }).finally(() => finishRun(parentId));
+				() => dispatchQueryTasks(current, parentId, controller.signal, true)).catch(e => { if (alive.current) setError(String(e)); }).finally(() => finishRun(parentId));
 		}
 	}, [loaded, current, projects]);
 
@@ -645,7 +651,8 @@ function ProjectChat({
 			.catch(() => {});
 	}, [current, selectedId]);
 	const working = !!live || busy;
-	const displayedQuestion = current && currentChatQuestion(current);
+	const activeContinuationTurns = new Set(current?.messages.flatMap(m =>
+		m.continuationParentId && m.state === "running" && m.id in activeRuns ? [m.continuationParentId] : []));
 	useEffect(() => {
 		const box = scroller.current;
 		if (box) box.scrollTop = box.scrollHeight;
@@ -716,8 +723,8 @@ function ProjectChat({
 		Boolean(aiSettings) &&
 		Boolean(text.trim());
 	function sendBatchTurn({
-		chat, item, signal,
-	}: { chat: Chat; item: ChatMessage; signal: AbortSignal }) {
+		chat, item, signal, progressId = item.id,
+	}: { chat: Chat; item: ChatMessage; signal: AbortSignal; progressId?: string }) {
 		const pending = item.projectBatch;
 		const sourceId = item.sourceMessageId;
 		if (!pending || !sourceId) throw new Error("找不到已登记的项目子任务。");
@@ -729,7 +736,7 @@ function ProjectChat({
 			draftId: item.productionId ?? chat.bindings[item.projectId]?.draftId ?? chat.id,
 			productionId: item.productionId, batchReadOnly: pending.intent === "fallback",
 			turns: [], signal,
-			reportStatus: (detail) => reportStatus(item.id, detail),
+			reportStatus: (detail) => reportStatus(progressId, detail),
 			semanticCards: chat.messages.flatMap((entry) =>
 				entry.projectId === item.projectId && entry.semanticCard ? [entry.semanticCard] : []),
 		});
@@ -764,7 +771,7 @@ function ProjectChat({
 		});
 	}
 
-	async function dispatchQueryTasks(chat: Chat, parentId: string, signal: AbortSignal, resumeId?: string, reconnect = false) {
+	async function dispatchQueryTasks(chat: Chat, parentId: string, signal: AbortSignal, reconnect = false) {
 		await navigator.locks.request("ad-query-dispatch:" + parentId, {signal}, async lock => {
 			if (!lock || signal.aborted) return;
 			let saved = (await projectChats(chat.projectId)).find(({ id }) => id === chat.id) ?? chat;
@@ -804,7 +811,7 @@ function ProjectChat({
 					if (checkpoints.some(Boolean)) return;
 				}
 				const reconcileRunning = resumeDispatch && (task.intent === "project_create" || task.deferredRead || replaySourceId);
-				if (receipt && !reconcileRunning && row.id !== resumeId && (receipt.state !== "waiting" || row.queryTask.issued || row.queryTask.openProject)) return;
+				if (receipt && !reconcileRunning && (receipt.state !== "waiting" || row.queryTask.issued || row.queryTask.openProject)) return;
 				const receipts = Object.fromEntries(snapshot.messages.filter(({ queryTask }) => queryTask?.parentId === parentId)
 					.map(({ queryTask }) => [queryTask!.task.query_task_id, queryTask!.receipt]));
 				const guards = plan.relations.filter((relation): relation is Extract<IntentRelation, { type: "conditional" }> =>
@@ -886,7 +893,7 @@ function ProjectChat({
 				}
 				if (checkpoint && task.continuation) {
 					const owner = snapshot.messages.find(m => m.id === checkpoint.messageId)!;
-					if (task.continuation.action === "resume" && ["authorization", "duration", "narration"].includes(checkpoint.stage)) {
+					if (task.continuation.action === "resume" && ["authorization", "duration"].includes(checkpoint.stage)) {
 						await update(row, { state: "waiting" }, checkpoint.reason);
 						return;
 					}
@@ -902,13 +909,10 @@ function ProjectChat({
 						}
 						adoptDraft = {projectId:checkpoint.projectId, taskId:checkpoint.taskId,userMessageId:parentId,source:manuscriptSource(draft)};
 					}
-					const continuationStartedAt = Date.now();
-					await save({chat:snapshot,edit:c => ({...c,messages:c.messages.map(m => m.id === row.id && m.queryTask ?
-						{...m,queryTask:{...m.queryTask,issued:true,continuationStartedAt,receipt:{state:"running"}}} : m)})});
-					const result = await recover({chat: snapshot, message: owner, explicit: true, dispatchParent: parentId, adoptDraft,
+					const result = await recover({chat: snapshot, message: owner, explicit: true, displayId: row.id, turnId: parentId, adoptDraft,
 						continuation: {checkpoint, action: task.continuation.action, terms: task.continuation.terms,
 							messageId: parentId, rawText: parent!.text, intent: task.intent} });
-					await update(row, result ? replyReceipt(result, task.intent, undefined, undefined, checkpoint.projectId) : {state:"waiting"}, result?.text ?? "原任务尚待核对。");
+					if (!result) await update(row, {state:"waiting"}, "原任务尚待核对。");
 					if (task.productionId && task.adoptManuscript && task.continuation.action === "adopt_draft" && result) {
 						const actual = await readSemanticRun({projectId:checkpoint.projectId, operationId:checkpoint.operationId});
 						if (actual?.manuscriptSource?.messageId === task.adoptManuscript.messageId && actual?.manuscriptSource?.revision === task.adoptManuscript.revision)
@@ -954,7 +958,8 @@ function ProjectChat({
 				return [`${index + 1}. ${status}`, project, request].filter(Boolean).join(" · ");
 			}).join("\n");
 			await save({ chat: saved, edit: (state) => ({
-				...state, messages: state.messages.map((item) => item.role === "assistant" && item.sourceMessageId === parentId && !item.queryTask
+				...state, messages: state.messages.map((item) => item.role === "assistant" && item.state === "running" &&
+					item.sourceMessageId === parentId && !item.queryTask
 					? { ...item, state: "done", text: summary } : item),
 			}) });
 			if (createdProject && createdProject !== projectId && !signal.aborted && controllers.current.size <= 1)
@@ -1032,7 +1037,7 @@ function ProjectChat({
 			}
 			if (q.kind === "slot") {
 				if (!row.waitingSlot || !resumesSlot(row.waitingSlot, request)) return { status: "waiting", value: "请按该待答的字段或选项补充信息。" };
-				await send({ replyTo: row, delegatedAnswer: request });
+				await send({ replyTo: row, delegatedAnswer: { text:request, messageId:parentId } });
 				const saved = (await projectChats(chat.projectId)).find(c => c.id === chat.id);
 				const resolved = saved?.messages.findLast(m => m.role === "assistant" && m.id !== row.id && m.runId === row.runId);
 				return { status: resolved && resolved.state === "done" ? "completed" : "waiting", value: { taskId: q.taskId, detail: resolved?.text ?? q.prompt } };
@@ -1202,89 +1207,34 @@ function ProjectChat({
 				detail: longRunning && !receipt ? "工作台已登记异步步骤。它负责后续执行并回写结果；当前可以交付受理状态及处理其他委托。" : row?.text } };
 	}
 
-	async function resumeDispatch(row: ChatMessage, choice?: { id: string; name: string } | "exclusive") {
-		if (!current || !row.queryTask || controllers.current.has(row.id)) return;
-		const { parentId, task } = row.queryTask;
-		const controller = new AbortController();
-		controllers.current.set(parentId, { chatId: current.id, sourceId: parentId, controller });
-		reportStatus(parentId, "正在继续分派…");
-		try {
-			let chat = current;
-			if (choice) chat = await save({ chat, edit: (state) => ({
-				...state,
-				messages: state.messages.map((item) => {
-					if (choice !== "exclusive" && item.id === row.id && item.queryTask?.task.projectChoices &&
-						item.queryTask.receipt?.state === "waiting")
-						return { ...item, projectId: choice.id, projectName: choice.name, queryTask: {
-							...item.queryTask, task: { ...item.queryTask.task, project: choice, projectChoices: undefined },
-						} };
-					if (choice === "exclusive" && item.id === parentId && item.intentRecognition?.relations)
-						return { ...item, intentRecognition: { ...item.intentRecognition, relations: item.intentRecognition.relations.map((relation) =>
-							relation.type === "exclusive" && !relation.selected && relation.tasks.includes(task.query_task_id)
-								? { ...relation, selected: task.query_task_id } : relation) } };
-					return item;
-				}),
-			}) });
-			await dispatchQueryTasks(chat, parentId, controller.signal, row.id);
-		} catch (error) {
-			if (alive.current) setError(error instanceof Error ? error.message : "未能继续分派任务。");
-		} finally {
-			finishRun(parentId);
-		}
-	}
-
-	async function selectQueryWait(row: ChatMessage) {
-		if (!current || !row.queryTask) return;
-		await save({ chat: current, edit: (saved) => {
-			const binding = saved.bindings[row.projectId];
-			const production = row.productionId ? saved.productions?.[row.productionId] : undefined;
-			const pending = [production?.pending, binding?.pending, ...(binding?.suspended ?? [])]
-				.find((entry) => entry?.runId === row.runId);
-			if (!binding || !pending) return saved;
-			const suspended = (binding.suspended ?? []).filter((entry) => entry.runId !== row.runId);
-			if (binding.pending && binding.pending.runId !== row.runId) suspended.push(binding.pending);
-			return { ...saved, selectedProjectId: row.projectId, currentProductionId: production?.id,
-				bindings: { ...saved.bindings, [row.projectId]: { ...binding, pending, suspended } } };
-		} });
-		textarea.current?.focus();
-	}
-
 	async function send({
-		selection,
-		slotSelection, replyTo, delegatedAnswer,
-		retryRewrite,
-		dispatched,
+		replyTo, delegatedAnswer, dispatched,
 	}: {
-		selection?: {
-			pending: PendingProjectChoice;
-			projectId: string;
-		};
-		slotSelection?: SlotChoice; replyTo?: ChatMessage; delegatedAnswer?: string;
-		retryRewrite?: ChatMessage;
+		replyTo?: ChatMessage;
+		delegatedAnswer?: { text:string; messageId:string };
 		dispatched?: DispatchedTurn;
 	} = {}): Promise<void> {
 		const activeChat = dispatched?.chat ?? current;
-		const inputId = retryRewrite?.sourceMessageId ?? crypto.randomUUID();
+		const inputId = delegatedAnswer?.messageId ?? crypto.randomUUID();
 		const shownQuestion = activeChat && currentChatQuestion(activeChat);
-		const rawInput = delegatedAnswer ?? text;
+		const rawInput = delegatedAnswer?.text ?? text;
 		const pendingItems = Object.values(activeChat?.bindings ?? {}).flatMap((binding) =>
 			[binding.pending, ...(binding.suspended ?? [])].flatMap((wait) => wait?.slot ? [{ projectId: binding.projectId, wait }] : []));
 		const shownRow = activeChat?.messages.find(item => item.id === shownQuestion?.messageId);
-		const matching = !dispatched && !selection && !retryRewrite ? pendingItems.filter(({ wait }) => replyTo ? wait.runId === replyTo.runId :
+		const matching = !dispatched ? pendingItems.filter(({ wait }) => replyTo ? wait.runId === replyTo.runId :
 			(wait.runId === shownRow?.runId && wait.slot && typeof resumesSlot(wait.slot, rawInput) === "object") ||
 			wait.slot?.choices?.some((option) => option.id === rawInput.trim() || option.label === rawInput.trim())) : [];
 		const selectedMatches = !replyTo && matching.some(item => item.wait.runId === shownRow?.runId)
 			? matching.filter(item => item.wait.runId === shownRow?.runId) : matching;
-		const distinct = [...new Map(selectedMatches.map((item) => [item.wait.runId, item])).values()];
+		const matched = [...new Map(selectedMatches.map(item => [item.wait.runId, item])).values()];
+		const distinct = matched.length === 1 ? matched : [];
 		if (replyTo && (distinct.length !== 1 || replyTo.projectId !== distinct[0].projectId)) {
 			setError("该问题已被处理，请核对最新任务。"); return;
 		}
-		if (!replyTo && distinct.length > 1) { setError("多个任务都在等这个答复，请在对应问题下选择。"); return; }
 		const selectedId = dispatched?.targetProjectId ?? distinct[0]?.projectId ?? projectForProductionView(activeChat, projectId);
 		const latestReply = activeChat?.messages.at(-1);
 		const dispatch = dispatched?.row.queryTask;
 		const parentMessage = dispatch && activeChat?.messages.find(m => m.id === dispatch.parentId && m.role === "user");
-		const retrySource = retryRewrite && activeChat?.messages.find(({ id }) => id === retryRewrite.sourceMessageId);
 		const activeProduction = activeChat?.currentProductionId
 			? activeChat.productions?.[activeChat.currentProductionId] : undefined;
 		const currentProduction = activeProduction && (!activeProduction.projectId || activeProduction.projectId === selectedId)
@@ -1304,63 +1254,24 @@ function ProjectChat({
 			!latestReply.waitingSlot
 				? latestReply.pendingProject
 				: undefined);
-		const ordinalReply = (retryRewrite || dispatched ? "" : text)
+		const ordinalReply = (dispatched ? "" : rawInput)
 			.trim()
 			.match(/^(?:选择|选)?第?\s*(\d+)\s*(?:个|项)?$/);
-		const selected =
-			ordinalReply && waiting?.candidates[Number(ordinalReply[1]) - 1];
-		const choice =
-			selection ??
-			(selected && waiting
-				? { pending: waiting, projectId: selected.id }
-				: undefined);
-		if (
-			choice &&
-			(waiting?.source.messageId !== choice.pending.source.messageId ||
-				(choice.projectId !== "cancel" &&
-					!waiting?.candidates.some((item) => item.id === choice.projectId)))
-		)
-			return;
-		const images = dispatched
-			? parentMessage?.images ?? []
-			: retrySource?.images ?? [];
-		const input = dispatch?.task.user_request ?? retrySource?.text ??
-			(
-			selection?.projectId === "cancel"
-				? "取消这个项目任务"
-				: slotSelection
-					? slotSelection.label
-					: selection
-						? "选择项目 " +
-							selection.pending.candidates.find(
-								(item) => item.id === selection.projectId,
-							)?.name +
-							"（" +
-							selection.projectId +
-							"）"
-						: rawInput
-			);
-		if (
-			(!dispatched && (selection || slotSelection || delegatedAnswer || retryRewrite ? !loaded : !canSend)) ||
-			!input ||
-			!activeChat ||
-			(retryRewrite && (!retrySource || !retryRewrite.queryTurn || retryRewrite.queryTurn.result || retryRewrite.id !== latestReply?.id))
-		)
-			return;
-		if (!dispatched && !retryRewrite && !selection && !slotSelection) {
-			if (/^(?:先|继续)?等(?:待)?(?:补片|补充素材|补素材)[。！!]?$/u.test(input.trim()) && shownQuestion?.gap && shownRow) {
-				await save({chat: activeChat, edit: saved => ({...captureQuestionMessage(saved, {id: inputId, text: input, shownQuestionId: shownQuestion.id}),
-					messages: [...saved.messages, {id:inputId, sourceMessageId:shownRow.id, role:"user", state:"done",
-						text:input, intent:shownRow.intent, projectId:shownRow.projectId, productionId:shownRow.productionId, runId:shownRow.runId}]})});
-				setText("");
-				return;
-			}
-		}
-		const confirmingEdit = !dispatched && !choice && !slotSelection && confirmsSemanticEdit(input);
-		const messageId = dispatched?.row.sourceMessageId ?? retrySource?.id ?? inputId;
+		const projectReply = rawInput.trim().replace(/^(?:我选|选择|选)\s*(?:项目\s*)?/u, "").replace(/[。！!]$/u, "");
+		const matchingProjects = waiting?.candidates.filter(project => project.name === projectReply || project.id === projectReply);
+		const selected = ordinalReply ? waiting?.candidates[Number(ordinalReply[1]) - 1] :
+			matchingProjects?.length === 1 ? matchingProjects[0] : undefined;
+		const choice = waiting && !dispatched && (selected || projectReply === "取消这个项目任务")
+			? { pending: waiting, projectId: selected?.id ?? "cancel" }
+			: undefined;
+		const images = parentMessage?.images ?? [];
+		const input = dispatch?.task.user_request ?? rawInput;
+		if ((!dispatched && (delegatedAnswer ? !loaded : !canSend)) || !input || !activeChat) return;
+		const confirmingEdit = !dispatched && !choice && confirmsSemanticEdit(input);
+		const messageId = dispatched?.row.sourceMessageId ?? inputId;
 		const sourceMessageId = choice?.pending.source.messageId ?? messageId;
 		const chat = activeChat,
-			pendingId = dispatched?.row.id ?? retryRewrite?.id ?? crypto.randomUUID(),
+			pendingId = dispatched?.row.id ?? crypto.randomUUID(),
 			runner = new AbortController();
 		const signal = dispatched ? AbortSignal.any([runner.signal, dispatched.signal]) : runner.signal;
 		let targetId = selectedId;
@@ -1376,30 +1287,31 @@ function ProjectChat({
 		let sent = false;
 		try {
 			// Save the source before any catalog, intent, or provider call can fail.
-			await save({ chat, edit: (saved) => retryRewrite || dispatched ? {
+			await save({ chat, edit: (saved) => dispatched ? {
 				...saved, messages: saved.messages.map((item) => item.id === pendingId ? {
 					...item, text: "", state: "running", ...(item.queryTask && {
 						queryTask: { ...item.queryTask, openProject: false, issued: true, receipt: { state: "running" as const } },
 					}),
 				} : item),
 			} : ({
-				...captureQuestionMessage(saved, {id: messageId, text: input, shownQuestionId: shownQuestion?.id,
-					cardQuestionId: replyTo && chatQuestionForMessage(activeChat, replyTo.id)?.id}), title: saved.messages.length ? saved.title : input.slice(0, 48),
-				messages: [...saved.messages, {
+				...(delegatedAnswer ? saved : captureQuestionMessage(saved, {id: messageId, text: input, shownQuestionId: shownQuestion?.id,
+					cardQuestionId: replyTo && chatQuestionForMessage(activeChat, replyTo.id)?.id})),
+				title: saved.messages.length ? saved.title : input.slice(0, 48),
+				messages: [...saved.messages, ...(!delegatedAnswer ? [{
 					id: messageId, projectId: selectedId, runId, intent, role: "user", text: input, rawText: rawInput,
 					state: "done",
-				}, { id: pendingId, projectId: selectedId, runId, intent, sourceMessageId,
-					role: "assistant", text: "", state: "running" }],
+				} satisfies ChatMessage] : []), { id: pendingId, projectId: selectedId, runId, intent, sourceMessageId,
+					continuationParentId:delegatedAnswer?.messageId, role: "assistant", text: "", state: "running" }],
 			}) });
 			sent = true;
-			if (!dispatched && !retryRewrite && !selection && !slotSelection) {
+			if (!dispatched && !delegatedAnswer) {
 				const copy = semanticCutRequest(input).copy ?? suppliedCopyReply(input);
 				if (copy?.trim() && copy.length <= 20000)
 					await saveConversationManuscript({ chatId:chat.id, sourceMessageId:messageId, rawText:input, text:copy });
 			}
 			const available = await refreshProjects();
 			const oldConfirmation = confirmingEdit && !latestReply?.projectTurn && Boolean(latestReply?.semanticProposal);
-			if (!dispatched && !retryRewrite && !choice && !slotSelection && !replyTo && !distinct.length && !oldConfirmation) {
+			if (!dispatched && !choice && !replyTo && !distinct.length && !oldConfirmation) {
 				setText("");
 				bindAiOperation({ signal, operationId: messageId });
 				bindModelLog(signal, { projectId: selectedId, runId: messageId });
@@ -1461,7 +1373,7 @@ function ProjectChat({
 					void dispatchQueryTasks(completed, messageId, signal).catch(err => { if (alive.current) setError(String(err)); });
 				return;
 			}
-			const previousRewrite = retryRewrite || dispatched ? undefined : latestReply?.queryTurn;
+			const previousRewrite = dispatched ? undefined : latestReply?.queryTurn;
 			const clarifiedIntent = latestReply?.intentRecognition?.status === "needs_clarification"
 				? latestReply.intentRecognition : undefined;
 			const ambiguity = previousRewrite?.result?.clarification_question ?? clarifiedIntent?.clarification_question;
@@ -1471,7 +1383,7 @@ function ProjectChat({
 			let originalQuery = input;
 			let queryContext: QueryRewriteInput["business_context"] = {};
 			let trustedProjects: QueryRewriteInput["business_context"]["project_references"] = [];
-			if (!confirmingEdit && !choice && !slotSelection && !dispatched && !distinct.length) {
+			if (!confirmingEdit && !choice && !dispatched && !distinct.length) {
 				const prior = chat.messages.findLast((item) => item.role === "assistant" && item.state === "done" &&
 					item.projectId && (item.semanticTaskId || item.taskId || item.productionId));
 				const priorProject = available.find((project) => project.id === prior?.projectId);
@@ -1494,7 +1406,7 @@ function ProjectChat({
 					const draft = await readManuscript({projectId:row.projectId,chatId:chat.id}, `operation/${ref}`);
 					return draft ? [manuscriptSource(draft)] : [];
 				}));
-				const rewriteInput: QueryRewriteInput = retryRewrite?.queryTurn?.input ?? {
+				const rewriteInput: QueryRewriteInput = {
 					query,
 					conversation_history: clarification?.input.conversation_history ?? recentQueryTurns(chat.messages),
 					business_context: clarification ? {
@@ -1519,7 +1431,7 @@ function ProjectChat({
 						} : undefined,
 					},
 				};
-				const refs = retryRewrite ? rewriteInput.business_context.project_references ?? [] : draftReferences;
+				const refs = draftReferences;
 				trustedProjects = verifiedProjectReferences(rewriteInput.query, refs, available);
 				rewriteInput.business_context = { ...rewriteInput.business_context, project_references: refs };
 				originalQuery = rewriteInput.query;
@@ -1556,10 +1468,10 @@ function ProjectChat({
 				reportStatus(pendingId, "");
 			}
 			const slotReply = base?.slot && resumesSlot(base.slot, input);
-			const chosenSlot = slotSelection ?? (typeof slotReply === "object" ? slotReply : undefined);
+			const chosenSlot = typeof slotReply === "object" ? slotReply : undefined;
 			const selectedIntent = chosenSlot && base?.slot?.intentChoices?.[Number(chosenSlot.id)];
 			const chosenIntent = selectedIntent && isIntent(selectedIntent.intent) ? selectedIntent : undefined;
-			const storedIntent = (slotReply || slotSelection) ? base?.slot?.intentRecognition : undefined;
+			const storedIntent = slotReply ? base?.slot?.intentRecognition : undefined;
 			const resumedProjectIntent = storedIntent?.status === "recognized" &&
 				storedIntent.intents.every(({ intent }) => isIntent(intent)) ? storedIntent : undefined;
 			const originalRequest = productionRequest(chosenIntent?.user_request ?? input);
@@ -1570,7 +1482,7 @@ function ProjectChat({
 				? chosenIntent.user_request + "\n文案：" + priorRequest.copy
 				: chosenIntent?.user_request ?? effectiveInput;
 			const copyReply = base?.slot?.field === "copy" && suppliedCopyReply(input) !== undefined;
-			const selectedReply = choice || slotSelection;
+			const selectedReply = choice || chosenSlot;
 			const rule = selectedReply || dispatched || queryContext.pending_tasks?.length ? undefined
 				: recognizeIntentByRules(effectiveInput, available, originalQuery);
 			const directReply =
@@ -1926,7 +1838,7 @@ function ProjectChat({
 				}),
 			});
 			sent = true;
-			if (!selection && !dispatched) {
+			if (!dispatched) {
 				setText("");
 			}
 			setPreference({ key: pref + ":active", value: chat.id });
@@ -2146,9 +2058,10 @@ function ProjectChat({
 											runId,
 											intent,
 										}
-								: candidate && m.queryTask && m.runId === runId
-									? { ...m, ...result, waitingSlot: finishSlot, projectId: targetId, projectName: targetName,
-										queryTask: { ...m.queryTask, receipt: replyReceipt(result, intent, createdId, undefined, targetId) } }
+								: (candidate || choice) && m.role === "assistant" && m.runId === runId && !m.continuedBy && (m.waitingSlot || m.pendingProject)
+									? { ...m, continuedBy:pendingId, ...(m.queryTask && {
+										queryTask: { ...m.queryTask, receipt: replyReceipt(result, intent, createdId, undefined, targetId) },
+									}) }
 									: m,
 						),
 					};
@@ -2198,40 +2111,6 @@ function ProjectChat({
 			finishRun(pendingId);
 		}
 	}
-	async function submitQuestionAnswer(chat: Chat, messageId: string, rawText: string, card?: {questionId: string; action: QuestionAction}) {
-		const shownQuestionId = currentChatQuestion(chat)?.id;
-		const capture = {id:messageId, text:rawText, shownQuestionId, cardQuestionId:card?.questionId};
-		const captured = captureQuestionMessage(chat, capture);
-		const route = card ? {handled:true, actions:[card.action], clarifications:[] as string[], items:[{...card.action,sourceText:rawText}]} : routeQuestionReply(captured, messageId, projects);
-		if (!route.handled) return false;
-		try {
-			let decisions: QuestionDecision[] = [];
-			const accepted = await save({chat, edit: state => {
-				let next = captureQuestionMessage(state, capture);
-				decisions = [];
-				for (const action of route.actions) {
-					const acceptance = acceptQuestionReply(next, messageId, action);
-					next = acceptance.chat;
-					decisions.push(acceptance.decision);
-				}
-				if (state.messages.some(m => m.id === messageId)) return next;
-				const questionRewrite = rewriteQuestionReply(next.questionLedger, messageId, route.items, decisions, projects);
-				const owner = next.questionLedger.questions.find(q => q.id === questionRewrite.items[0]?.questionId);
-				const row = state.messages.find(m => m.id === owner?.messageId);
-				const id = owner?.projectId ?? state.selectedProjectId;
-				const user: ChatMessage = {id:messageId, role:"user", text:rawText, rawText, questionRewrite, state:"done", projectId:id,
-					runId:row?.runId ?? messageId, intent:"script_generate", sourceMessageId:row?.id, productionId:row?.productionId};
-				const messages = [...next.messages, user];
-				if (route.clarifications.length) messages.push({...user, role:"assistant", id:crypto.randomUUID(),
-					sourceMessageId:messageId, questionRewrite:undefined, text:route.clarifications.join("\n")});
-				return {...next, messages};
-			}});
-			setText("");
-			await Promise.all(decisions.map(decision => dispatchQuestionDecision(accepted, decision.operationId)));
-		} catch (cause) { setError(cause instanceof Error ? cause.message : "待答操作未完成。"); }
-		return true;
-	}
-
 	async function dispatchQuestionDecision(chat: Chat, operationId: string) {
 		await navigator.locks.request("ad-question-decision:" + operationId, {ifAvailable:true}, async lock => {
 			if (!lock) return;
@@ -2277,8 +2156,8 @@ function ProjectChat({
 				const observed = readGapDecisionResult(run, question, messageId);
 				if (previous || observed?.status === "applied") {
 					await settle("applied", previous ? JSON.stringify(previous) : observed!.receipt, restored);
-					if (owner.semanticWaiting && run.track?.verifiedVersion)
-						await recover({chat:accepted, message:owner, explicit:true});
+					if (owner.semanticWaiting && !owner.continuedBy && run.track?.verifiedVersion)
+						await recover({chat:accepted, message:owner, explicit:true, turnId:messageId, decisionOperationId:operationId});
 					return;
 				}
 				const original = question.gap;
@@ -2302,7 +2181,7 @@ function ProjectChat({
 				projectId:question.projectId, taskId:question.taskId, segmentId:gap.segmentId, criteriaRevision:gap.criteriaRevision,
 				originalMessageId:prior.messageId, userMessageId:messageId
 			} : undefined;
-			const result = await recover({chat:accepted, message:owner, explicit:true, decisionOperationId:operationId, gapDecision, continuation, undoSkip,
+			const result = await recover({chat:accepted, message:owner, explicit:true, turnId:messageId, decisionOperationId:operationId, gapDecision, continuation, undoSkip,
 				approvalEventId:decision.type === "approve" ? messageId : undefined, relaxDuration:decision.type === "relax-duration"});
 			const run = await readSemanticRun(scope);
 			if (undoSkip) {
@@ -2316,82 +2195,89 @@ function ProjectChat({
 		});
 	}
 
-	async function showAnswerReceipt(chat: Chat, decision: QuestionDecision) {
-		const q = chat.questionLedger?.questions.find(item => item.id === decision.questionId);
-		if (!q) return;
-		try {
-			if (["accepted","issued","unknown"].includes(decision.status)) {
-				await dispatchQuestionDecision(chat, decision.operationId);
-				const saved = (await projectChats(chat.projectId)).find(c => c.id === chat.id);
-				decision = saved?.questionLedger?.decisions.find(d => d.operationId === decision.operationId) ?? decision;
-			}
-			const run = await readSemanticRun({projectId:q.projectId, operationId:q.sourceId});
-			const observed = readGapDecisionResult(run, q, decision.messageId);
-			const facts = observed?.status === "applied" ? observed.receipt : decision.receipt;
-			setDecisionDetail({messageId: decision.messageId, text: q.prompt + "\n" + (facts || ({
-				accepted:"答复已受理，等待执行。", issued:"已发出操作，正在核对工作轨。", unknown:"原操作结果待核对。",
-				applied:"已处理。", "not-applied":"核对后原决定未生效。", superseded:"用户已更改原决定。"
-			}[decision.status]))});
-		} catch (error) { setError(error instanceof Error ? error.message : "暂时无法读取原操作。"); }
-	}
-
-	function answerCard(chat: Chat, row: ChatMessage, action: Omit<QuestionAction,"questionId">, rawText: string) {
-		const question = chatQuestionForMessage(chat, row.id);
-		if (question) void submitQuestionAnswer(chat, crypto.randomUUID(), rawText,
-			{questionId:question.id, action:{...action, questionId:question.id}});
-	}
-
 	async function recover({
-		chat,
-		message, explicit, approvalEventId, relaxDuration, gapDecision, sourceText, continuation, undoSkip, adoptDraft, dispatchParent, decisionOperationId,
+		chat, message, explicit, approvalEventId, relaxDuration, gapDecision, continuation, undoSkip, adoptDraft,
+		displayId, turnId, decisionOperationId,
 	}: {
 		chat: Chat;
-		message: ChatMessage; explicit: boolean; approvalEventId?: string; relaxDuration?: boolean; gapDecision?: GapDecision; sourceText?: string; continuation?: ContinuationTurn; undoSkip?: UndoSkip; adoptDraft?: AdoptTaskDraft; dispatchParent?: string; decisionOperationId?: string;
+		message: ChatMessage;
+		explicit: boolean;
+		approvalEventId?: string;
+		relaxDuration?: boolean;
+		gapDecision?: GapDecision;
+		continuation?: ContinuationTurn;
+		undoSkip?: UndoSkip;
+		adoptDraft?: AdoptTaskDraft;
+		displayId?: string;
+		turnId?: string;
+		decisionOperationId?: string;
 	}): Promise<Reply | undefined> {
-		const controlId = decisionOperationId ?? message.id;
-		if (controllers.current.has(controlId) || !message.sourceMessageId) return;
-		if (!decisionOperationId && message.productionId && [...controllers.current.values()].some((run) =>
-			run.chatId === chat.id && run.productionId === message.productionId)) return;
+		const sourceId = message.sourceMessageId;
+		if (!sourceId) return;
+		const resumedRequest = explicit ? undefined : message.resumeRequest;
+		const resumeContinuation = continuation ?? resumedRequest?.continuation;
+		const resumeDraft = adoptDraft ?? resumedRequest?.adoptDraft;
+		const resultId = displayId ?? (decisionOperationId ? "result/" + decisionOperationId : undefined) ??
+			(message.state === "running" ? message.id : crypto.randomUUID());
+		if (controllers.current.has(resultId) || (!decisionOperationId && message.productionId &&
+			[...controllers.current.values()].some(run => run.chatId === chat.id && run.productionId === message.productionId))) return;
 		if (!explicit) {
 			if (automaticRecoveries.current.has(message.id)) return;
 			automaticRecoveries.current.add(message.id);
 		}
 		const runner = new AbortController();
-		controllers.current.set(controlId, {
-			controller: runner, sourceId: message.sourceMessageId, chatId: chat.id, productionId: message.productionId, rowId:message.id,
+		controllers.current.set(resultId, {
+			controller: runner, sourceId, chatId: chat.id, productionId: message.productionId,
 		});
-		reportStatus(controlId, "正在恢复项目任务…");
 		setError("");
 		try {
-			const sourceId = message.sourceMessageId;
 			const reply = await navigator.locks.request("ad-chat-turn:" + sourceId, decisionOperationId ? { signal:runner.signal } : { ifAvailable:true }, async (lock) => {
 				if (!lock) return null;
-				if (gapDecision) {
-					await save({ chat, edit: (saved) => {
-						const gap = saved.messages.find(({ id }) => id === message.id)?.semanticGap;
+				const startedAt = Date.now();
+				let completed: ChatMessage | undefined;
+				let moved = false;
+				await save({ chat, edit: saved => {
+					const owner = saved.messages.find(row => row.id === message.id);
+					const existing = saved.messages.find(row => row.id === resultId);
+					if ((decisionOperationId || resultId === message.id) && existing?.state === "done") {
+						completed = existing;
+						return saved;
+					}
+					if (!owner || owner.continuedBy && owner.continuedBy !== resultId && !undoSkip) return saved;
+					if (gapDecision) {
+						const gap = owner.semanticGap;
 						if (!gap || gap.segmentId !== gapDecision.segmentId || gap.targetId !== gapDecision.targetId ||
 							gap.criteriaRevision !== gapDecision.criteriaRevision || gap.queryId !== gapDecision.queryId ||
 							(gapDecision.type === "skip" && (!gap.canSkip && !gap.impact || !sameGapImpact(gap.impact, gapDecision.acceptedImpact))))
 							throw new Error("待补位置或筛选条件已变化，请核对最新任务。");
-						if (saved.messages.some(m => m.id === gapDecision.userMessageId)) return saved;
-						return { ...saved, messages: [...saved.messages, {
-							id: gapDecision.userMessageId, sourceMessageId: message.id, role: "user", state: "done",
-							text: sourceText ?? "", intent: message.intent, projectId: message.projectId,
-							productionId: message.productionId, runId: message.runId,
-						}] };
-					} });
-				}
+					}
+					moved = true;
+					const next: ChatMessage = {
+						...existing, id:resultId, sourceMessageId:sourceId, runId:existing?.runId ?? resultId,
+						projectId:owner.projectId, projectName:owner.projectName, productionId:owner.productionId,
+						semanticTaskId:owner.semanticTaskId,
+						continuationParentId:turnId ?? existing?.continuationParentId ?? (resultId !== owner.id ? sourceId : undefined),
+						continuationStartedAt:existing?.continuationStartedAt ?? (resultId !== owner.id ? startedAt : undefined),
+						resumeRequest: resumeContinuation || resumeDraft || decisionOperationId
+							? {continuation:resumeContinuation, adoptDraft:resumeDraft, answerId:decisionOperationId}
+							: undefined,
+						...(existing?.queryTask && { queryTask:{...existing.queryTask, issued:true, receipt:{state:"running"}} }),
+						role:"assistant", intent:owner.intent, text:"", state:"running",
+					};
+					const messages = saved.messages.map(row => row.id === resultId ? next :
+						row.id === message.id ? { ...row, continuedBy:resultId, continuedAt:startedAt } : row);
+					return { ...saved, messages:existing ? messages : [...messages,next] };
+				} });
+				if (completed) return completed;
+				if (!moved) throw new Error("原任务已继续，请按最新进度说明下一步。");
+				reportStatus(resultId, "正在恢复项目任务…");
 				if (explicit) await continueTurn(sourceId);
 				if (message.projectBatch && !(await readSemanticRun({ projectId: message.projectId, operationId: sourceId })))
-					return sendBatchTurn({ chat, item: message, signal: runner.signal });
+					return sendBatchTurn({ chat, item: message, signal: runner.signal, progressId:resultId });
 				return onResume({
-				sourceId,
-				sourceProjectId: message.projectId,
-				reportStatus: (detail) => reportStatus(controlId, detail),
-				approvalEventId,
-				relaxDuration, gapDecision, continuation, undoSkip, adoptDraft,
-				chatId: chat.id,
-				signal: runner.signal,
+					sourceId, sourceProjectId: message.projectId, chatId: chat.id, signal: runner.signal,
+					reportStatus: detail => reportStatus(resultId, detail),
+					approvalEventId, relaxDuration, gapDecision, continuation:resumeContinuation, undoSkip, adoptDraft:resumeDraft,
 				});
 			});
 			if (reply === null) {
@@ -2399,65 +2285,67 @@ function ProjectChat({
 				return;
 			}
 			if (!reply) throw new Error("未找到本对话的任务记录。");
-			if (message.projectBatch) {
-				await saveBatchTurn({ chat, item: message, result: reply });
-				return reply;
-			}
 			const recovered = await save({
 				chat,
 				edit: (saved) => {
 					const binding = saved.bindings[message.projectId];
-					const slot: WaitingSlot | undefined = reply.pendingProject
-						? {
-								field: "multiProject",
-								request: reply.pendingProject.source.text,
-							}
-						: undefined;
-					const pending = reply.pendingProject
-						? { runId: message.runId, slot, project: reply.pendingProject }
+					const slot: WaitingSlot | undefined = reply.waitingSlot ?? (reply.pendingProject
+						? { field:"multiProject", request:reply.pendingProject.source.text }
+						: undefined);
+					const pending = slot || reply.pendingBrief
+						? { runId: saved.messages.find(row => row.id === resultId)?.runId ?? resultId,
+							slot, project: reply.pendingProject, brief:reply.pendingBrief, choices:reply.choices }
 						: undefined;
 					const archived = binding?.pending && binding.pending.runId !== message.runId;
 					const production = message.productionId && saved.productions?.[message.productionId];
 					const latest = !production || production.lastTurn === sourceId;
+					const receipt = replyReceipt(reply, message.intent, undefined, undefined, message.projectId);
 					return {
 						...saved,
 						...(production && latest ? { productions: { ...saved.productions, [production.id]: {
-							...production, draftId: reply.taskId ?? production.draftId, pending,
+							...production, draftId: reply.taskId ?? production.draftId,
+							taskId: reply.semanticTaskId ?? production.taskId, pending,
 						} } } : {}),
 						bindings: binding && latest ? { ...saved.bindings, [message.projectId]: {
 							...binding, draftId: reply.taskId ?? binding.draftId,
 							pending: archived ? binding.pending : pending,
 							suspended: archived && pending ? [...(binding.suspended ?? []).filter((p) => p.runId !== pending.runId), pending] : binding.suspended,
 						} } : saved.bindings,
-						messages: saved.messages.map((item) =>
-							item.id === message.id
-								? { ...item, semanticGap: undefined, semanticWaiting: false, semanticApproval: false, semanticDurationChoice: false, ...reply, waitingSlot: slot,
-									...(item.queryTask && { queryTask: { ...item.queryTask, receipt: replyReceipt(reply, item.intent, undefined, undefined, message.projectId) } }), state: "done" }
-								: item,
-						),
+						messages: saved.messages.map(item => {
+							if (item.id === resultId && item.state === "running") return {
+								...item, semanticGap: undefined, semanticWaiting: false, semanticApproval: false, semanticDurationChoice: false,
+								...reply, waitingSlot:slot, resumeRequest:undefined, state:reply.semanticQueued ? "running" : "done",
+								...(item.queryTask && {queryTask:{ ...item.queryTask, receipt }}),
+							};
+							// The original dispatch may still own dependent steps.
+							return item.queryTask && !item.queryTask.task.continuation && item.sourceMessageId === sourceId &&
+								item.projectId === message.projectId ? { ...item, queryTask:{ ...item.queryTask, receipt }} : item;
+						}),
 					};
 				},
 			});
-			if (message.queryTask && !dispatchParent)
-				await dispatchQueryTasks(recovered, message.queryTask.parentId, runner.signal);
+			if (message.queryTask && !displayId) await dispatchQueryTasks(recovered, message.queryTask.parentId, runner.signal);
 			return reply;
 		} catch (cause) {
-			const detail = cause instanceof Error ? cause.message : "无法恢复项目任务。";
+			const stopped = runner.signal.aborted;
+			const detail = stopped ? "已停止本次续作。" : cause instanceof Error ? cause.message : "无法恢复项目任务。";
 			if (alive.current) {
-				if (explicit && !runner.signal.aborted) setError(detail);
+				if (explicit && !stopped) setError(detail);
 				await save({
 					chat,
-					edit: (saved) => ({
+					edit: saved => ({
 						...saved,
-						messages: saved.messages.map((item) => item.id === message.id && item.state === "running"
-							? { ...item, text: detail, state: "error" }
-							: item),
+						messages: saved.messages.map(item => item.id === resultId &&
+							(item.state === "running" || displayId && !item.continuationStartedAt)
+							? { ...item, text:detail, state:stopped ? "stopped" : "error",
+								...(item.queryTask && { queryTask:{...item.queryTask, receipt:{state:"failed"}} }),
+							} : item),
 					}),
 				}).catch(() => setError(detail));
 			}
-			if (dispatchParent) return { text:detail, businessState:"failed" };
+			if (displayId) return { text:detail, businessState:"failed" };
 		} finally {
-			finishRun(controlId);
+			finishRun(resultId);
 		}
 	}
 	function stopRun(id: string) {
@@ -2616,32 +2504,19 @@ function ProjectChat({
 									<p className="ad-chat-start">请开始对话</p>
 								)}
 								{current?.messages.filter((m) => !m.versionNumber || m.text || m.semanticCard).map((m) => {
-									const question = chatQuestionForMessage(current, m.id);
-									const asked = Boolean(question && question.id === displayedQuestion?.id);
-									const hideQuestion = Boolean(question && !asked);
 									const task = m.queryTask;
 									const continuation = task?.issued ? task.task.continuation : undefined;
-									const resuming = continuation && task?.receipt?.state === "running";
-									const runningId = m.id in activeRuns ? m.id : Object.keys(activeRuns).find(id => {
-										const run = controllers.current.get(id);
-										return run?.rowId === m.id || resuming && run?.sourceId === continuation.operationId;
-									});
-									const rowWorking = runningId !== undefined;
+									const rowWorking = m.state === "running" && m.id in activeRuns;
+									const coveredByContinuation = m.state === "running" && !m.continuationParentId &&
+										!!m.sourceMessageId && activeContinuationTurns.has(m.sourceMessageId);
 									const needsTarget = m.semanticQueued === true && m.projectId !== projectId && !m.productionId;
 									const waitingTask = task?.receipt?.state === "waiting";
-									const pendingDispatch = Boolean(task && !task.receipt && m.text === "待执行");
-									const registeredProduction = m.projectTurn?.receipts.some(r => r.name === "task_handoff" && r.status === "completed") &&
-										current.messages.some(row => row.queryTask?.parentId === (m.sourceMessageId ?? m.runId) &&
-											row.queryTask && isProjectProduction(row.queryTask.task));
-									const display = registeredProduction ? productionHandoffDisplay(m.text) : { text: m.text };
-									const progress = runningId === undefined ? "" : activeRuns[runningId];
+									const pendingDispatch = Boolean(task && m.text === "待执行" && (!task.receipt || task.receipt.state === "running"));
+									const progress = activeRuns[m.id] ?? "";
 									const toolProgress = progress && /^正在(?:处理 \w+|继续分派)…$/u.test(progress);
-									const logOnly = pendingDispatch || Boolean(display.receipt && !display.text && m.state === "done" && !rowWorking && !m.semanticCard && !question);
+									const logOnly = pendingDispatch || coveredByContinuation;
 									const queryContext = m.queryTurn?.input.business_context;
 									const logOriginProjectId = queryContext?.current_project?.projectId ?? queryContext?.open_project?.projectId;
-									const exclusive = task && waitingTask && current.messages.find(({ id }) => id === task.parentId)
-										?.intentRecognition?.relations?.some((relation) => relation.type === "exclusive" &&
-											!relation.selected && relation.tasks.includes(task.task.query_task_id));
 									return <article
 										className="ad-chat-message"
 										data-role={m.role}
@@ -2658,105 +2533,45 @@ function ProjectChat({
 												剪辑 Agent{m.projectName && " · " + m.projectName}
 											</small>
 										)}
-										{!logOnly && (m.state === "running" || rowWorking ? (
+										{!logOnly && (m.state === "running" ? (
 											<p className={!rowWorking && m.projectTurn && !needsTarget ? "ad-chat-text" : "ad-chat-run"}>
-												{runningId !== undefined ? (
-													<>
-														<LoaderCircle className="animate-spin" size={13} />
-														{!toolProgress && progress || "正在处理…"}
-													</>
-												) : needsTarget ? (
-													`任务等待在「${m.projectName ?? "目标项目"}」（${m.projectId.slice(0, 8)}）继续。`
-													) : persistedProjectFeedback(m.projectTurn, display.text) || "此轮尚未收到执行结果。"}
+												{rowWorking ? <>
+													<LoaderCircle className="animate-spin" size={13} />
+													{!toolProgress && progress || "正在处理…"}
+												</> : needsTarget ? `请打开「${m.projectName ?? "目标项目"}」后发送下一步需求。` :
+													persistedProjectFeedback(m.projectTurn, m.text) || "此轮尚未收到执行结果。"}
 											</p>
 										) : (
-											(display.text || resuming) && <p className="ad-chat-text">
+											(m.text || m.role === "assistant" && m.waitingSlot) && <p className="ad-chat-text">
 												{m.state === "error" && <CircleAlert size={13} />}{" "}
-												{hideQuestion && question ? ({queued:"待提问", deferred:"问题已暂缓", answered:"已受理答复", invalid:"原问题已失效", asked:"待回答"}[question.status]) : resuming ? "续作进度待核对。" : (m.state === "error" || m.state === "stopped") ? persistedProjectFeedback(m.projectTurn, display.text) : display.text}
+												{m.text}
+												{m.role === "assistant" && replyChoiceText(m)}
 											</p>
 										))}
-										{m.role === "user" && current.questionLedger?.decisions.filter(d => d.messageId === m.id).map(d =>
-											<Button type="button" key={d.operationId} size="sm" variant="outline"
-												onClick={() => void showAnswerReceipt(current, d)}>查看已受理结果</Button>)}
-										{decisionDetail?.messageId === m.id && <p className="ad-chat-text">{decisionDetail.text}</p>}
-										{m.state === "error" && m.queryTurn && !m.queryTurn.result && m.id === current.messages.at(-1)?.id && (
-											<Button size="sm" variant="outline" disabled={rowWorking} onClick={() => void send({ retryRewrite: m })}>
-												重试原请求
+										{((waitingTask && task?.openProject) || needsTarget) && m.projectId !== projectId && (
+											<Button size="sm" variant="outline" onClick={() => void openTaskProject({ chatId: current.id, targetId: m.projectId })}>
+												打开目标项目
 											</Button>
 										)}
-										{task && waitingTask && task.openProject && (
-											<Button size="sm" variant="outline" disabled={rowWorking} onClick={() =>
-												void (m.projectId === projectId ? resumeDispatch(m) : openTaskProject({ chatId: current.id, targetId: m.projectId }))}>
-												{m.projectId === projectId ? "继续调整" : "打开目标项目"}
-											</Button>
-										)}
-										{task && waitingTask && task.task.projectChoices &&
-											(task.task.projectChoices.length ? task.task.projectChoices : projects).map((project) => (
-												<Button key={project.id} size="sm" variant="outline" disabled={rowWorking}
-													onClick={() => void resumeDispatch(m, project)}>{project.name}</Button>
-											))}
-										{exclusive && (
-											<Button size="sm" variant="outline" disabled={rowWorking} onClick={() => void resumeDispatch(m, "exclusive")}>
-												选择「{task!.task.user_request}」
-											</Button>
-										)}
-										{task && waitingTask && !task.openProject && !task.task.projectChoices &&
-											(m.waitingSlot || m.pendingBrief) && current.bindings[selectedId]?.pending?.runId !== m.runId && (
-												<Button size="sm" variant="outline" disabled={rowWorking} onClick={() => void selectQueryWait(m)}>
-													继续补充这项任务
-												</Button>
-											)}
-										{m.semanticGap && !hideQuestion && m.semanticTaskId && <IndependentSearchStatus projectId={m.projectId}
-											taskId={m.semanticTaskId} segmentId={m.semanticGap.segmentId} revision={m.semanticGap.criteriaRevision} />}
-										{m.semanticGap && !hideQuestion && current && (
-											<form onSubmit={(event) => {
-												event.preventDefault();
-												const replacement = new FormData(event.currentTarget).get("replacement");
-												if (typeof replacement === "string" && replacement.trim()) answerCard(current, m, {type:"revise",text:replacement}, "该段改为：" + replacement);
-											}}>
-												{(m.semanticGap.canSkip || m.semanticGap.impact) && <Button type="button" variant="outline" size="sm" disabled={rowWorking}
-													onClick={() => answerCard(current, m, {type:"skip",acceptImpact:Boolean(m.semanticGap?.impact)}, skipGapLabel(m.semanticGap?.impact))}>{skipGapLabel(m.semanticGap.impact)}</Button>}
-												<Button type="button" variant="outline" size="sm" disabled={rowWorking}
-													onClick={() => answerCard(current,m,{type:"retry"},"已补素材，重新查片")}>已补素材，重新查片</Button>
-												<textarea name="replacement" aria-label="该段替换文案" placeholder="输入该段的完整替换文案" required maxLength={20000} />
-												<Button type="submit" variant="outline" size="sm" disabled={rowWorking}>改稿后重查</Button>
-											</form>
-										)}
-										{m.semanticWaiting && !hideQuestion && !m.semanticGap && !rowWorking && current && (
-											<Button variant="outline" size="sm" disabled={rowWorking}
-												onClick={() => {
-													if (m.semanticApproval) answerCard(current, m, {type:"approve"}, "确认生成");
-													else if (m.semanticDurationChoice) answerCard(current, m, {type:"relax-duration"}, "取消时长限制并继续");
-													else void recover({chat:current, message:m, explicit:true});
-												}}>
-												{m.semanticApproval ? "确认生成" : m.semanticDurationChoice ? "取消时长限制并继续" : "继续制作"}
-											</Button>
-										)}
-										{m.sourceMessageId &&
-											(m.state === "running" || m.state === "error" || m.state === "stopped") &&
-											!rowWorking &&
-											current && (
-												<QueueRecovery
-													projectId={m.projectId}
-															automatic={m.state === "running" && !needsTarget}
+										{m.sourceMessageId && m.state === "running" && !m.continuedBy && !m.resumeRequest?.answerId && !rowWorking && (
+											<QueueRecovery
+												projectId={m.projectId}
+												automatic={!needsTarget}
 												batchRegistered={Boolean(m.projectBatch)}
-													sourceId={m.sourceMessageId}
-													chatId={current.id}
-															disabled={rowWorking}
-															label={needsTarget ? (m.state === "running" ? "打开目标项目并继续" : "打开目标项目") : undefined}
-															onRecover={(explicit) => {
-																if (needsTarget) void openTaskProject({ chatId: current.id, targetId: m.projectId });
-																else void recover({ chat: current, message: m, explicit });
-															}}
-												/>
-											)}
-										{m.role === "assistant" && (
+												sourceId={m.sourceMessageId}
+												chatId={current.id}
+												disabled={coveredByContinuation}
+												onRecover={(explicit) => void recover({ chat: current, message: m, explicit })}
+											/>
+										)}
+										{m.role === "assistant" && !coveredByContinuation && (
 											<RuntimeEvents
 												projectId={m.projectId}
 												turnId={m.id === current.messages.at(-1)?.id ? latestTurnId : undefined}
-												modelRunId={m.sourceMessageId ?? m.runId}
-												alternateRunId={continuation?.operationId ?? m.runId}
-												alternateRunSince={continuation && task?.continuationStartedAt}
+												modelRunId={m.continuationParentId ? m.runId : m.sourceMessageId ?? m.runId}
+												alternateRunId={m.continuationParentId ? m.sourceMessageId : continuation?.operationId ?? m.runId}
+												alternateRunSince={m.continuationStartedAt ?? (continuation && task?.continuationStartedAt)}
+												modelRunBefore={m.continuedAt}
 												parentRunId={m.queryTask?.parentId ?? m.projectBatch?.parent}
 												parentTaskId={m.semanticTaskId ?? m.semanticCard?.taskId ?? m.taskId ??
 													(m.productionId ? current.productions?.[m.productionId]?.taskId : undefined)}
@@ -2765,124 +2580,10 @@ function ProjectChat({
 												active={rowWorking}
 												outcome={m.state}
 											>
-												{(toolProgress || display.receipt || (task && !task.receipt)) && <>
-													{toolProgress && <p>{progress}</p>}
-													{display.receipt && <p className="whitespace-pre-wrap wrap-anywhere">{display.receipt}</p>}
-													{task && !task.receipt && (
-														<div>
-															{pendingDispatch && <p>{m.text}</p>}
-															<Button size="sm" variant="outline" disabled={rowWorking || [...controllers.current.values()].some(run => run.sourceId === task.parentId)} onClick={() => void resumeDispatch(m)}>
-																继续分派
-															</Button>
-														</div>
-													)}
-												</>}
+												{toolProgress && <p>{progress}</p>}
+												{pendingDispatch && <p>{m.text}</p>}
 											</RuntimeEvents>
 										)}
-										{m.role === "assistant" &&
-											m.projectId === selectedId &&
-											m.waitingSlot &&
-											current?.bindings[selectedId]?.suspended?.some(
-												(p) => p.runId === m.runId,
-											) && (
-												<button
-													type="button"
-													className="ad-chat-card"
-													disabled={rowWorking}
-													onClick={() =>
-														void save({
-															chat: current,
-															edit: (saved) => {
-																const binding = saved.bindings[selectedId];
-																const resumed = binding.suspended?.find(
-																	(p) => p.runId === m.runId,
-																);
-																if (!resumed) return saved;
-																const rest =
-																	binding.suspended?.filter(
-																		(p) => p !== resumed,
-																	) ?? [];
-																if (binding.pending) rest.push(binding.pending);
-																return {
-																	...saved,
-																	bindings: {
-																		...saved.bindings,
-																		[selectedId]: {
-																			...binding,
-																			suspended: rest,
-																			pending: resumed,
-																		},
-																	},
-																};
-															},
-														})
-													}
-												>
-													继续这项任务
-												</button>
-											)}
-										{!hideQuestion && m.waitingSlot?.choices &&
-											[current?.bindings[m.projectId]?.pending, ...(current?.bindings[m.projectId]?.suspended ?? [])].some((wait) => wait?.runId === m.runId && wait.slot?.field === m.waitingSlot?.field) &&
-											m.waitingSlot.choices.map((item) => (
-												<button
-													type="button"
-													className="ad-chat-card"
-													key={item.id}
-													disabled={rowWorking}
-													onClick={() =>
-														void send({
-															selection: undefined,
-															slotSelection: item, replyTo: m,
-														})
-													}
-												>
-													{item.label}
-												</button>
-											))}
-										{m.pendingProject &&
-											(current?.bindings[selectedId]?.pending?.project?.source
-												.messageId === m.pendingProject.source.messageId ||
-												(!m.waitingSlot &&
-													m.id === current?.messages.at(-1)?.id)) &&
-											m.pendingProject.candidates.map((project) => (
-												<button
-													type="button"
-													key={project.id}
-													className="ad-chat-card"
-													disabled={rowWorking}
-													onClick={() =>
-														void send({
-															selection: {
-																pending: m.pendingProject!,
-																projectId: project.id,
-															},
-														})
-													}
-												>
-													选择项目 {project.name}（{project.id}）
-												</button>
-											))}
-										{m.pendingProject &&
-											(current?.bindings[selectedId]?.pending?.project?.source
-												.messageId === m.pendingProject.source.messageId ||
-												(!m.waitingSlot &&
-													m.id === current?.messages.at(-1)?.id)) && (
-												<button
-													type="button"
-													className="ad-chat-card"
-													disabled={rowWorking}
-													onClick={() =>
-														void send({
-															selection: {
-																pending: m.pendingProject!,
-																projectId: "cancel",
-															},
-														})
-													}
-												>
-													取消这个项目任务
-												</button>
-											)}
 										{m.images?.map((img, i) => (
 											<figure key={i} className="ad-chat-picture">
 												<img src={img.dataUrl} alt={img.name} />

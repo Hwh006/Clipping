@@ -1,5 +1,6 @@
 import { segmentLocation } from "./semantic-edit-request";
 import { requestText, requestsProjectChange } from "./chat";
+import { approvesPendingProduction } from "./pending-questions";
 import { productionRequest } from "./production-request";
 import type { Intent } from "./conversation";
 import type { IntentDispatchTask } from "./multi-intent-dispatch";
@@ -29,7 +30,7 @@ export function projectAccess(message: string, previous?: ProjectAccess): Projec
 	if (/(?:等|待|要|需要)?我(?:先)?(?:确认|同意|批准)(?:后|完|以后|之后|了)?(?:再|才能)|先(?:给我|让我)?确认(?:方案|后再)/u.test(message)) return "propose";
 	if (/(?:只|仅|先)(?:想|要|需|让我|给我)?(?:看|给|列|做|出|展示|讨论|说明)(?:看|一下|个|一份)?(?:方案|预览|计划)|(?:别|不许|请勿|不要|暂不|不用)(?:直接|实际|真的|立刻|马上)?(?:改|动|写入|执行|应用|保存|开始制作|继续制作)|仅预览/u.test(message)) return "preview";
 	// An earlier restriction applies to follow-ups until the user grants execution.
-	if (previous && previous !== "apply" && !requestsProjectChange(message) &&
+	if (previous && previous !== "apply" && !requestsProjectChange(message) && !approvesPendingProduction(message) &&
 		!/(?:确认|同意|批准|允许|可以|现在|直接|开始|请)(?:执行|应用|按.{0,12}(?:改|做)|替换|修改|保存|继续制作)|^(?:确认|同意|执行|应用)[。！!\s]*$/u.test(message)) return previous;
 	return "apply";
 }

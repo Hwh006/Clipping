@@ -8,7 +8,7 @@ import type { SemanticRun } from "./semantic-ledger";
 type Conversation = Chat & { questionLedger?: QuestionLedger };
 type Message = Chat["messages"][number] & { semanticSegmentNumber?: number; semanticQuestionRevision?: number };
 function questionFromMessage(chat: Conversation, m: Message): QuestionObservation | undefined {
-	if (m.role !== "assistant" || m.semanticCard || m.state !== "done") return;
+	if (m.role !== "assistant" || m.continuedBy || m.semanticCard || m.state !== "done") return;
 	const production = m.productionId ? chat.productions?.[m.productionId] : undefined;
 	if (production && (production.targetProjectId ?? production.projectId) !== m.projectId) return;
 	const taskId = m.semanticTaskId ?? production?.taskId ?? m.taskId;
@@ -27,7 +27,7 @@ function questionFromMessage(chat: Conversation, m: Message): QuestionObservatio
 			gap.impact?.duration, gap.impact?.narration, gap.impact?.retainSubtitles] : [m.semanticQuestionRevision ?? m.text];
 	}
 	const sourceId = m.sourceMessageId ?? m.runId;
-	const id = JSON.stringify([m.projectId, taskId ?? m.runId, sourceId, kind, revision]);
+	const id = JSON.stringify([m.projectId, taskId ?? m.runId, sourceId, kind, revision, ...(m.continuationParentId ? [m.id] : [])]);
 	const number = m.semanticSegmentNumber ?? Number(m.text.match(/第\s*(\d+)\s*段/u)?.[1]);
 	return { id, messageId: m.id, projectId: m.projectId, taskId: taskId ?? m.runId, productionId: m.productionId, sourceId,
 		kind, prompt: m.text, ...(Number.isInteger(number) && number > 0 && { segmentNumber: number }), ...(gap && { gap }) };

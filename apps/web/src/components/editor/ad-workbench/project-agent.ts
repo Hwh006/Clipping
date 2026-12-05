@@ -295,8 +295,15 @@ export async function runProjectChat(options: {
 			otherTaskCandidates: checkpoints.filter(c => !inScope(c)).slice(0,20)
 				.map(c => ({ projectId: c.projectId, taskId: c.taskId, stage: c.stage })),
 			pending: current.questionLedger?.questions.filter(q => canUse(q.projectId) &&
-				["asked", "queued", "deferred"].includes(q.status)).map(({ id, kind, projectId, taskId, gap, prompt }) =>
-				({ questionId: id, kind, projectId, taskId, gap, prompt: prompt.slice(0, 800) })),
+				["asked", "queued", "deferred"].includes(q.status)).map(q => {
+				const owner = current.messages.find(row => row.id === q.messageId && row.projectId === q.projectId);
+				const slot = q.kind === "slot" ? owner?.waitingSlot : undefined;
+				const choices = slot?.choices ?? owner?.pendingProject?.candidates.map(({ id, name }) => ({ id, label: name }));
+				return { questionId: q.id, kind: q.kind, status: q.status, projectId: q.projectId, taskId: q.taskId,
+					productionId: q.productionId, checkpointId: q.sourceId, gap: q.gap, prompt: q.prompt.slice(0, 800),
+					...(slot && { field: slot.field, requestedDetail: slot.modelField,
+						choices: choices?.map(({ id, label }, index) => ({ id, label, ordinal: index + 1 })) }) };
+			}),
 		} };
 		}
 		if (name === "task_handoff") return access === "apply" ? options.handoff(args, observations)

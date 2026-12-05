@@ -64,10 +64,9 @@ export function skipGapLabel(impact?: GapImpact) {
 }
 
 export function explicitlyRelaxesGap(text: string, impact: GapImpact) {
-	const answer = text.trim().replace(/[。！!]$/, "");
+	const answer = text.trim().replace(/[。！!]$/, "").replace(/^(?:请|(?:我)?(?:同意|确认|允许|接受))\s*/u, "");
 	if (answer === skipGapLabel(impact)) return true;
 	const clauses = answer
-		.replace(/^(?:请|同意|确认|允许)/u, "")
 		.replace(
 			/((?:省略|去掉|删除)(?:该|这|本)一?段的?)(配音|字幕)(?:和|及)(字幕|配音)/gu,
 			"$1$2，$1$3",

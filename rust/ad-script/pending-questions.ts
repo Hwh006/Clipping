@@ -147,6 +147,16 @@ export interface QuestionRoute { handled: boolean; actions: QuestionAction[]; cl
 function namesProject(name: string, project: ProjectName) {
 	return [project.id, project.name, "项目" + project.name, "项目 " + project.name, "@" + project.name, "「" + project.name + "」"].includes(name);
 }
+const productionApproval = /^(.*?)(?:确认(?:现在|开始|继续)?|(?:可以|同意)(?:现在|开始|继续)?)(?:生成|制作)了?$/u;
+const footageSupplied = /(?:我)?(?:已补素材|(?:已|已经|刚|刚刚)?(?:补了|补充了|上传了)(?:新)?素材|(?:新)?素材(?:已|已经)?(?:补齐|补好|上传好)了)/u;
+const searchAgain = /(?:重新查片|重试(?:查片|这段)?|(?:再|重新)(?:查|找)(?:一下|一遍|一次)?(?:片|素材|这段)?)/u;
+const retrySearch = new RegExp(`^(.*?)(?:${footageSupplied.source}[，, ]*)?(?:请|帮我|麻烦(?:你)?)?${searchAgain.source}$`, "u");
+const footageReady = new RegExp(`^()${footageSupplied.source}$`, "u");
+
+export function approvesPendingProduction(text: string) {
+	return productionApproval.exec(text.trim().replace(/[。！!]$/u, ""))?.[1] === "";
+}
+
 function splitExplicitAnswers(text: string, projects: ProjectName[]) {
 	const parts: string[] = [];
 	let start = 0;
@@ -198,16 +208,18 @@ function routeQuestionPart(ledger: QuestionLedger, messageId: string, projects: 
 	const text = original.trim().replace(/[。！!]$/u, "");
 	const skip = text.match(/^(.*?)(?:都|均)?(?:请|确认|同意)?跳过(?:当前|这个|这一|该|本|这)?(?:段(?:画面和字幕)?)?$/u);
 	const undo = text.match(/^(.*?)(?:先)?(?:别|不要|取消)跳过?了?$/u);
-	const revise = original.trim().match(/^(.*?)(?:的)?(?:文案)?(?:替换|改)(?:成|为)[：:]?\s*([\s\S]+)$/u);
+	const revise = original.trim().match(/^(.*?)(?:的)?(?:(?:文案|口播稿?)?(?:替换|改|换)(?:成|为)[：:]?|(?:替换稿|(?:新|替换)(?:文案|口播稿?))(?:如下)?[：:])\s*([\s\S]+)$/u);
 	const defer = text.match(/^(.*?)(?:先放着|先放一放|暂缓|先搁置)(?:[，, ]*(?:先)?问\s*(.+))?$/u);
 	const reopen = text.match(/^(?:重新处理|继续处理|回到|先问)\s*(.+)$/u);
-	const retry = text.match(/^(.*?)(?:已补素材[，, ]*)?重新查片$/u);
-	const approve = text.match(/^(.*?)(?:确认生成|确认制作)$/u);
-	const duration = text.match(/^(.*?)(?:取消时长限制并继续)$/u);
+	const requestedFootage = focus && available.some(q => q.id === focus && openQuestion(q) && q.kind === "gap" &&
+		q.gap && /补片|补素材|(?:补充|上传)[^。！？\n]{0,12}(?:素材|原片)/u.test(q.prompt));
+	const retry = retrySearch.exec(text) ?? (requestedFootage ? footageReady.exec(text) : null);
+	const approve = productionApproval.exec(text) ?? (available.some(q => q.id === focus && q.kind === "approval") ? /^()(?:确认|同意)$/u.exec(text) : null);
+	const duration = text.match(/^(.*?)(?:取消时长限制|不(?:用|必)(?:卡|限制)(?:这个|本次)?时长)了?(?:[，, ]*(?:并|再|然后)?继续(?:制作|剪辑?)?)?$/u);
 	const special = available.find(q => q.id === focus && q.gap?.impact && explicitlyRelaxesGap(text, q.gap.impact));
 	const displayedImpact = available.find(q => q.id === focus)?.gap?.impact;
 	if (!special && displayedImpact && /(?:[，,、;；]|并且?|然后|同时)(?:请|确认|同意)?跳过(?:当前|这个|该|本|这)段/u.test(text)) {
-		const clarification = "请在待处理的文案段下逐项核对配音、字幕和时长，确认展示的跳过范围，或继续等补片、改稿。";
+		const clarification = "请逐项核对配音、字幕和时长，直接说明可以接受哪些跳过影响，或告诉我继续等素材还是替换这一段的文案。";
 		return { handled:true, actions:[], clarifications:[clarification], items:[{sourceText:original, questionId:focus, type:"skip", clarification}] };
 	}
 	const command = special ? "skip" : undo ? "undo-skip" : skip ? "skip" : defer ? "defer" : reopen ? "reopen" :

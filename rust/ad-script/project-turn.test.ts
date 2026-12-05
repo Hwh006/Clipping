@@ -85,6 +85,8 @@ test("plan restrictions survive a follow-up and require an explicit grant", () =
 	expect(projectAccess("先让我看看方案")).toBe("preview");
 	expect(projectAccess("那第二段呢？", "preview")).toBe("preview");
 	expect(projectAccess("确认应用这版修改", "preview")).toBe("apply");
+	expect(projectAccess("可以开始生成了。", "propose")).toBe("apply");
+	expect(projectAccess("现在可以开始生成了吗？", "propose")).toBe("propose");
 	expect(projectAccess("等我确认后再执行")).toBe("propose");
 });
 test("an affirmative new change instruction releases the old preview, quoted text and questions do not", () => {

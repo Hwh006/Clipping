@@ -313,8 +313,14 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 				}
 			}
 			const target = segment.targets.find((t) => t.id === track.gap!.targetId);
-			return wait("footage", `已写入 ${track.writes.length} 段。第 ${index + 1} 段「${segment.text.trim()}」的目标「${target?.description ?? segment.meaning}」仍待处理。${admission.detail}\n` +
-				(canSkip ? "可以跳过该段（省略画面和字幕，后段前移），或提供该段的新文案重新查片。" : "若跳过，需要确认以下影响：" + skipGapLabel(impact) + "。也可以等补片后重查，或提供本段新文案。") + searchNotice);
+			const skipOption = impact ? `如需跳过，请在回复里说明你接受哪些影响。${skipGapLabel(impact)}。`
+				: "也可以跳过本段，省略画面和字幕，后续段前移。";
+			return wait("footage", [
+				`已写入 ${track.writes.length} 段。第 ${index + 1} 段「${segment.text.trim()}」的目标「${target?.description ?? segment.meaning}」仍待处理。${admission.detail}`,
+				"补充素材后可以直接在聊天里告诉我，也可以说明要调整的画面要求，或发来本段完整的替换文案。",
+				skipOption,
+				searchNotice,
+			].filter(Boolean).join("\n"));
 		}
 		run.workbenchWait = undefined;
 		await persist();

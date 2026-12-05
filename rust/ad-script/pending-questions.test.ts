@@ -53,7 +53,28 @@ describe("persisted workbench question ownership", () => {
 		expect(send(ledger,"wait","先等补片").route.handled).toBe(false);
 		expect(send(ledger,"short","跳过这段").route.clarifications[0]).toContain("需先处理其影响");
 		expect(send(ledger,"partial","取消硬时长并跳过该段").route.clarifications[0]).toContain("逐项核对配音、字幕和时长");
-		expect(send(ledger,"full","省略本段字幕，取消时长要求，并跳过这段").results[0].dispatch).toBe(true);
+		expect(send(ledger,"full","我同意省略本段字幕，取消时长要求，并跳过这段").results[0].dispatch).toBe(true);
+	});
+	test("text replies retry a missing segment, revise its copy, or resolve the actual production question", () => {
+		const retry = send(start(), "retry", "我已经补了新素材，麻烦再查一次。");
+		expect(retry.results.map(({ decision }) => [decision.type, decision.taskId])).toEqual([["retry", "task-A"]]);
+		const pendingFootage = syncQuestions(undefined, [{...a, prompt:"补充这个动作的素材后可以重查。"}, b]);
+		expect(send(pendingFootage, "ready", "素材补好了。").results[0].decision).toMatchObject({type:"retry", taskId:"task-A"});
+		expect(send(start(), "ready", "素材补好了。").results).toEqual([]);
+		const revise = send(start(), "revise", "把这段的口播换成：刀口一压就合上。\n松手自动回弹。");
+		expect(revise.results[0].decision).toMatchObject({type:"revise", taskId:"task-A", text:"刀口一压就合上。\n松手自动回弹。"});
+		expect(send(start(), "named-copy", "这段的新文案：松手自动回弹。").results[0].decision.text).toBe("松手自动回弹。");
+		const { gap, ...base } = a;
+		const approval = syncQuestions(undefined, [{ ...base, kind:"approval" }, b]);
+		for (const text of ["可以开始生成了。", "确认"]) {
+			expect(send(approval, text, text).results[0].decision).toMatchObject({type:"approve", taskId:"task-A"});
+			expect(send(start(), text, text).results).toEqual([]);
+		}
+		const duration = syncQuestions(undefined, [{ ...base, kind:"duration" }]);
+		expect(send(duration, "duration", "不用卡这个时长了，继续制作。").results[0].decision.type).toBe("relax-duration");
+		for (const text of ["只有素材补齐之后才能重新查片", "这个能重新查片吗？", "暂时不用再查一次", "用 IMG_5753.MP4 重新查片"]) {
+			expect(send(start(), text, text).results).toEqual([]);
+		}
 	});
 	test("postponing A explicitly asks B ahead of C, survives a reload and closes a stale revision", () => {
 		const r = send(syncQuestions(undefined, [a,c,b]), "defer", "A 先放着，先问 B");
