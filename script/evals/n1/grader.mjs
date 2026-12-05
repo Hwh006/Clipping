@@ -1,5 +1,5 @@
-import { runCodexStructured } from '../../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/luna-codex.mjs';
-import { object } from '../../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/luna-schema.mjs';
+import { runCodexStructured } from '../../ad-library/engine/luna-codex.mjs';
+import { object } from '../../ad-library/engine/luna-schema.mjs';
 
 const outputSchema = object({
 	pass: { type: 'boolean' },

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { validateSelection } from "../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/selection-rules.mjs";
+import { validateSelection } from "./engine/selection-rules.mjs";
 import { shotSelections } from "./shot-selections.mjs";
 
 const assetMatches = [

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { mkdir, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-const { chromium } = createRequire(new URL("../../../OpenFilm-Ads/packages/openfilm/package.json", import.meta.url))("playwright-core");
+const { chromium } = createRequire(import.meta.url)("playwright-core");
 const output = new URL("../../docs/v3.1/evidence/", import.meta.url);
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 try {

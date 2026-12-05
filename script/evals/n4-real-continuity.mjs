@@ -15,8 +15,7 @@ if (!sourceHome) throw Error('请提供含指定原片及已发布索引的素�
 const scratch=await mkdtemp(join(tmpdir(),'offline-frame-continuity-'));
 const home=join(scratch,'library'),bin=join(scratch,'bin');
 const out=fileURLToPath(new URL('../../docs/v3.1/evidence/',import.meta.url));
-const toolkit=new URL('../../../OpenFilm-Ads/packages/openfilm/',import.meta.url);
-const { chromium }=createRequire(new URL('package.json',toolkit))('playwright-core');
+const { chromium }=createRequire(import.meta.url)('playwright-core');
 const hash='8e113e8455a310cd3ee04195b8a921fe200977e9c0e9be3a6c0abd5d4ebb1d3f';
 const projectId='offline-continuity-eval';
 let browser;

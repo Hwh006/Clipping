@@ -10,22 +10,9 @@ import { join, resolve } from "node:path";
 const execFile = promisify(exec);
 // A local playwright-core installation is sufficient. OPENCUT_PLAYWRIGHT_MODULE may name another installed copy.
 const require = createRequire(import.meta.url);
-const toolkit = new URL(
-	"../../../OpenFilm-Ads/packages/openfilm/package.json",
-	import.meta.url,
-);
-let playwright;
-if (process.env.OPENCUT_PLAYWRIGHT_MODULE)
-	playwright = require(resolve(process.env.OPENCUT_PLAYWRIGHT_MODULE));
-else {
-	try {
-		playwright = require("playwright-core");
-	} catch (error) {
-		if (error.code !== "MODULE_NOT_FOUND") throw error;
-		playwright = createRequire(toolkit)("playwright-core");
-	}
-}
-const { chromium } = playwright;
+const { chromium } = process.env.OPENCUT_PLAYWRIGHT_MODULE
+	? require(resolve(process.env.OPENCUT_PLAYWRIGHT_MODULE))
+	: require("playwright-core");
 export async function cloneFixture(source, destination, recursive = false) {
 	if (process.platform === "darwin") {
 		try {

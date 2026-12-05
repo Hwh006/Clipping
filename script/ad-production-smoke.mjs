@@ -18,31 +18,30 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const checkout = fileURLToPath(new URL("../", import.meta.url));
 const build = resolve(process.argv[2] ?? checkout);
 const web = join(build, "apps/web");
-const toolkit = resolve(checkout, "../OpenFilm-Ads");
 const indexSmoke = process.env.OPENCUT_V03_SMOKE === "1";
 const sample = join(build, "verification/ad-workbench/kitchen-scissors.mp4");
-const ffmpeg = join(toolkit, "packages/openfilm/.dev/tools/bin/ffmpeg");
-const ffprobe = join(toolkit, "packages/openfilm/.dev/tools/bin/ffprobe");
+const ffmpeg = "ffmpeg";
+const ffprobe = "ffprobe";
 const next = createRequire(join(web, "package.json")).resolve(
 	"next/dist/bin/next",
 );
-const { chromium } = createRequire(
-	join(toolkit, "packages/openfilm/package.json"),
-)("playwright-core");
+const { chromium } = createRequire(import.meta.url)("playwright-core");
 const { initializeHome } = await import(
 	pathToFileURL(join(build, "script/ad-library/seed.mjs"))
 );
-await Promise.all([
-	access(join(web, ".next/BUILD_ID")),
-	access(indexSmoke ? ffmpeg : sample),
-]);
+await access(join(web, ".next/BUILD_ID"));
+if (indexSmoke) {
+	for (const tool of [ffmpeg, ffprobe])
+		execFileSync(tool, ["-version"], { stdio: "ignore" });
+} else {
+	await access(sample);
+}
 
 const scratch = await mkdtemp(join(tmpdir(), "opencut-production-smoke-"));
 const home = join(scratch, "library");
 const fixture = join(scratch, "empty-fixture");
 let server, serverExited, browser, cleaning, provider;
 let providerCalls = 0;
-let selectionCalls = 0;
 
 function cleanup() {
 	return (cleaning ??= (async () => {
@@ -168,150 +167,53 @@ async function acceptIndex({ origin, context, page, editorPath }) {
 		.click();
 	await detail.getByText("未分类", { exact: true }).waitFor();
 	await detail.getByRole("button", { name: "关闭素材详情" }).click();
-	await page.getByLabel("对话引擎").selectOption("local");
-	const box = page.getByLabel("给剪辑 Agent 发消息");
-	const message =
-		"请按已有脚本起草验收器具 标准款的广告分镜，侧重外观展示。\n" +
-		"0–2s 画面：铰链；字幕：部件特写；标签：展示对象/铰链";
-	await box.fill(message);
-	await box.press("Enter");
-	const answer = page.locator('[data-role="assistant"]').last();
-	await answer.waitFor();
-	await page.waitForFunction(() =>
-		["done", "error"].includes(
-			Array.from(document.querySelectorAll('[data-role="assistant"]'))
-				.at(-1)
-				?.getAttribute("data-state"),
-		),
-	);
-	const responseText = await answer.innerText();
-	if (/有现成的广告文案/.test(responseText)) {
-		await box.fill("没有文案");
-		await box.press("Enter");
-	}
-	await page
-		.getByRole("button", { name: "查看分镜脚本", exact: true })
-		.last()
-		.click({ timeout: 12000 });
-	const board = page.getByRole("dialog", { name: "分镜脚本" });
-	const read = (db, table) =>
-		page.evaluate(
-			({ db, table }) =>
-				new Promise((resolve, reject) => {
-					const open = indexedDB.open(db);
-					open.onerror = () => reject(open.error);
-					open.onsuccess = () => {
-						const value = open.result
-							.transaction(table)
-							.objectStore(table)
-							.getAll();
-						value.onsuccess = () => {
-							open.result.close();
-							resolve(value.result);
-						};
-						value.onerror = () => reject(value.error);
-					};
-				}),
-			{ db, table },
-		);
-
-	const [savedDraft] = await read("opencut-ad-storyboards", "tasks");
-	const [selectedShot] = savedDraft.shots;
-	assert.equal(selectedShot.selection.source, "skill");
-	assert.equal(selectedShot.selection.queryId, selectedShot.search.queryId);
-	assert.equal(
-		selectedShot.selection.publishRevision,
-		selectedShot.search.publishRevision,
-	);
-	assert.deepEqual(selectedShot.selectedIds, selectedShot.candidateIds);
-	assert.equal(selectedShot.selectedIds.length, 1);
-	assert.equal(selectedShot.chosenRange, undefined);
-	await page.goto(
-		origin + editorPath + "?storyboard=" + encodeURIComponent(savedDraft.id),
-	);
-	await board.waitFor();
-	const [reopenedDraft] = await read("opencut-ad-storyboards", "tasks");
-	assert.deepEqual(reopenedDraft.shots[0].selection, selectedShot.selection);
-	assert.deepEqual(
-		reopenedDraft.shots[0].selectedIds,
-		selectedShot.selectedIds,
-	);
-	await board
-		.getByRole("button", { name: /段候选/ })
-		.first()
-		.click();
-	const candidates = page.getByRole("dialog", { name: /视频候选/ });
-	await candidates.getByRole("button", { name: /代表帧/ }).waitFor();
-	const out = candidates.getByRole("slider", { name: "出点" });
-	await out.focus();
-	await out.press("ArrowLeft");
-	assert.equal(Number(await out.inputValue()), 2);
-	await candidates.getByRole("button", { name: "保存选段" }).click();
-	await candidates.waitFor({ state: "hidden" });
-	let task = (await read("opencut-ad-storyboards", "tasks"))[0];
-	assert.equal(task.shots[0].chosenRange.sourceIn, 0.5);
-	assert.equal(task.shots[0].chosenRange.sourceOut, 2);
-	await board.getByRole("button", { name: "生成", exact: true }).click();
-	await board.waitFor({ state: "hidden", timeout: 60000 });
-	task = (await read("opencut-ad-storyboards", "tasks"))[0];
-	assert.equal(task.receipt.shots[0].segments[0].sourceIn, 0.5);
-	assert.equal(task.receipt.shots[0].segments[0].sourceOut, 2);
-	await page.getByRole("button", { name: "导出", exact: true }).click();
-	const pending = page.waitForEvent("download", { timeout: 90000 });
-	await page
-		.getByRole("button", { name: "确认版本并导出", exact: true })
-		.click();
-	const output = join(scratch, "v03-output.mp4");
-	await (await pending).saveAs(output);
-	const probe = JSON.parse(
-		execFileSync(
-			ffprobe,
-			[
-				"-v",
-				"error",
-				"-of",
-				"json",
-				"-show_entries",
-				"format=duration:stream=codec_name,width,height",
-				output,
-			],
-			{ encoding: "utf8" },
-		),
-	);
-	assert.ok(
-		probe.streams.some(
-			({ codec_name, width, height }) =>
-				codec_name === "h264" && width === 1080 && height === 1920,
-		),
-		JSON.stringify(probe),
-	);
-	assert.ok(
-		probe.streams.some(({ codec_name }) => codec_name === "aac"),
-		JSON.stringify(probe),
-	);
-	assert.ok(Math.abs(Number(probe.format.duration) - 1.5) < 0.1);
-	execFileSync(ffmpeg, ["-v", "error", "-i", output, "-f", "null", "-"]);
-	const paths = await readdir(join(home, "media", "assets", "ad-library"), {
-		recursive: true,
+	const { taskId } = await command("lookup_product", { skuId: sku.skuId });
+	const scope = { protocol: "v3.2", taskId, skuId: sku.skuId };
+	const found = await command("clip_search", { ...scope, terms: ["铰链"], tags: [] });
+	assert.equal(found.candidates[0].assetId, assetId);
+	const frameResult = await command("get_frames", {
+		...scope,
+		assetId,
+		publishedRunId: asset.publishedRunId,
+		times: [0.51],
 	});
+	const frame = await request.get(origin + frameResult.frames[0].frameRef);
+	assert.equal(frame.status(), 200);
+	assert.equal(frame.headers()["content-type"], "image/jpeg");
+	assert.ok((await frame.body()).length > 0);
+
+	await tabs.getByRole("tab", { name: "产品展示" }).click();
+	await sourceCard.hover();
+	await sourceCard.getByRole("button", { name: "将v03-input.mp4添加到时间线", exact: true }).click();
+	const exportButton = page.getByRole("button", { name: "导出", exact: true });
+	await exportButton.first().click();
+	const download = page.waitForEvent("download", { timeout: 90000 });
+	await exportButton.last().click();
+	const output = join(scratch, "v03-output.mp4");
+	await (await download).saveAs(output);
+	const probe = JSON.parse(execFileSync(
+		ffprobe,
+		["-v", "error", "-show_entries", "format=duration:stream=codec_name", "-of", "json", output],
+		{ encoding: "utf8" },
+	));
+	const seconds = Number(probe.format.duration);
+	assert.ok(Math.abs(seconds - 3) < 0.15, String(seconds));
+	assert.ok(probe.streams.some(({ codec_name }) => codec_name === "h264"));
+	assert.ok(probe.streams.some(({ codec_name }) => codec_name === "aac"));
+	execFileSync(ffmpeg, ["-v", "error", "-xerror", "-i", output, "-f", "null", "-"]);
+	const paths = await readdir(join(home, "media", "assets", "ad-library"), { recursive: true });
 	const videos = paths.filter((path) => path.endsWith(".mp4"));
 	assert.equal(videos.length, 2);
 	assert.ok(videos.every((path) => path.startsWith("originals/")));
 	assert.equal(providerCalls, 1);
-	assert.equal(selectionCalls, 2);
-	const jobs = await read("opencut-confirmed-ad-exports", "jobs");
-	assert.equal(jobs.filter((job) => job.state === "rendered").length, 1);
-	console.log(
-		JSON.stringify({
-			index: asset.indexSegments.length,
-			range: [0.5, 2],
-			probe,
-			intermediateVideos: 0,
-			providerCalls,
-			selectionCalls,
-			selectionPersistedAcrossReload: true,
-		}),
-	);
+	console.log(JSON.stringify({
+		indexedSegments: asset.indexSegments.length,
+		source: found.candidates[0].sourceName,
+		frame: frame.status(),
+		nativeTimelineExportSec: seconds,
+		fullDecodeSucceeded: true,
+		providerCalls,
+	}));
 }
 
 try {
@@ -335,27 +237,6 @@ try {
 					}),
 				);
 			const payload = JSON.parse(data.input[0].content[0].text);
-			const shape = data.text.format.schema.properties;
-			if (shape.assetMatches || shape.selected) {
-				selectionCalls++;
-				assert.equal(data.input[0].content.length, 1);
-				if (shape.assetMatches)
-					return reply({
-						assetMatches: payload.assets.map(({ assetId }) => ({
-							assetId,
-							reason: "原片有铰链特写",
-						})),
-					});
-				assert.match(payload.copy, /部件特写/);
-				assert.equal(payload.shot, 1);
-				const [{ rangeId }] = payload.assets[0].segments;
-				return reply({
-					selected: [
-						{ rangeId, fromSec: 0.5, toSec: 2.5, reason: "铰链在这段清楚可见" },
-					],
-					missing: null,
-				});
-			}
 			assert.ok(data.text.format.schema.properties.segments);
 			providerCalls++;
 			const { durationSec } = payload;
@@ -366,6 +247,7 @@ try {
 					description: "主体失焦",
 					usability: "unusable",
 					reason: "刀头不清楚",
+					displayCount: null,
 				},
 				{
 					fromSec: 0.5,
@@ -373,6 +255,7 @@ try {
 					description: "铰链特写清楚",
 					usability: "usable",
 					reason: null,
+					displayCount: "single",
 				},
 			];
 			const analysis = {
@@ -397,7 +280,6 @@ try {
 				NEXT_TELEMETRY_DISABLED: "1",
 				OPENCUT_AD_HOME: home,
 				OPENCUT_AD_FIXTURE: fixture,
-				OPENCUT_AD_TOOLKIT: toolkit,
 				...(provider
 					? {
 							OPENFILM_HOME: scratch,

@@ -10,12 +10,7 @@ import {
 
 const origin = process.env.OPENCUT_AD_ORIGIN ?? "http://127.0.0.1:3117";
 assert.equal(new URL(origin).hostname, "127.0.0.1");
-const { chromium } = createRequire(
-	new URL(
-		"../../../OpenFilm-Ads/packages/openfilm/package.json",
-		import.meta.url,
-	),
-)("playwright-core");
+const { chromium } = createRequire(import.meta.url)("playwright-core");
 const sourceFile = fileURLToPath(
 	new URL(
 		"../../verification/ad-workbench/kitchen-scissors.mp4",

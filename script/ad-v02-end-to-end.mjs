@@ -4,15 +4,11 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setupLiveMediaProject } from "./ad-media-live-setup.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const mediaBin = resolve(
-	root,
-	"../OpenFilm-Ads/packages/openfilm/.dev/tools/bin",
-);
 const origin = process.env.OPENCUT_AD_ORIGIN ?? "http://127.0.0.1:3118";
 const home = process.env.OPENCUT_AD_HOME,
 	sourceDir = process.env.OPENCUT_V02_SOURCE_DIR;
@@ -23,9 +19,7 @@ assert.ok(
 const evidence =
 	process.env.OPENCUT_V02_E2E_EVIDENCE ??
 	join(root, "docs/v0.2/evidence/editor-e2e");
-const { chromium } = createRequire(
-	resolve(root, "../OpenFilm-Ads/packages/openfilm/package.json"),
-)("playwright-core");
+const { chromium } = createRequire(import.meta.url)("playwright-core");
 const context = await chromium.launchPersistentContext(
 	join(home, "e2e-browser-profile"),
 	{
@@ -219,7 +213,7 @@ try {
 	const checksum = createHash("sha256").update(file).digest("hex");
 	const probe = JSON.parse(
 		execFileSync(
-			join(mediaBin, "ffprobe"),
+			"ffprobe",
 			[
 				"-v",
 				"error",
@@ -233,7 +227,7 @@ try {
 		),
 	);
 	assert.ok(probe.streams.some((s) => s.width > 0 && s.height > 0));
-	execFileSync(join(mediaBin, "ffmpeg"), [
+	execFileSync("ffmpeg", [
 		"-v",
 		"error",
 		"-i",

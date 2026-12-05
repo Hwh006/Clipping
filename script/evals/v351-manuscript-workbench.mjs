@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
-const { chromium } = createRequire(new URL("../../../OpenFilm-Ads/packages/openfilm/package.json", import.meta.url))("playwright-core");
+const { chromium } = createRequire(import.meta.url)("playwright-core");
 const browser = await chromium.launch({channel:"chrome",headless:true});
 const context = await browser.newContext({viewport:{width:1400,height:1000}});
 const origin = process.env.OPENCUT_AD_ORIGIN ?? "http://127.0.0.1:3101";

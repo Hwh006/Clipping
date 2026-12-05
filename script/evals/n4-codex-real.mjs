@@ -7,7 +7,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, delimiter } from "node:path";
 import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { openCatalog } from "../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/catalog.mjs";
+import { openCatalog } from "../ad-library/engine/catalog.mjs";
 import { activateSkill } from "../../skills/registry.mjs";
 import { videoPreprocessingRulesVersion } from "../ad-library/video-preprocessing/load-rules.mjs";
 import { initializeHome } from "../ad-library/seed.mjs";
@@ -32,12 +32,6 @@ const model = process.argv.find((a) => a.startsWith("--model="))?.slice(8) ?? "g
 assert.ok(["gpt-5.6-luna", "gpt-5.6-sol"].includes(model));
 const out = process.env.N4_EVIDENCE_DIR || fileURLToPath(
 	new URL("../../docs/v3.1/evidence/n4-codex/", import.meta.url),
-);
-const toolkit = fileURLToPath(
-	new URL(
-		"../../../OpenFilm-Ads/packages/openfilm/.dev/tools/bin/",
-		import.meta.url,
-	),
 );
 const scratch = await mkdtemp(join(tmpdir(), "codex-n4-" + group + "-")),
 	home = join(scratch, "library");
@@ -171,7 +165,7 @@ try {
 	if (group === "static") {
 		name = "IMG_1886-static-tail.mp4";
 		const path = join(scratch, name);
-		execFileSync(join(toolkit, "ffmpeg"), [
+		execFileSync("ffmpeg", [
 			"-v",
 			"error",
 			"-i",

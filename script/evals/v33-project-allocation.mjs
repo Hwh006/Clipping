@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const web = fileURLToPath(new URL("../../apps/web/", import.meta.url));
-const require = createRequire(new URL("../../../OpenFilm-Ads/packages/openfilm/package.json", import.meta.url));
+const require = createRequire(import.meta.url);
 const { chromium } = require("playwright-core");
 const temp = await mkdtemp(join(tmpdir(), "opencut-video-project-"));
 let browser;

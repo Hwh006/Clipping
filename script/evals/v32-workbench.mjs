@@ -11,13 +11,9 @@ import { fileURLToPath } from "node:url";
 
 const origin = process.env.OPENCUT_AD_ORIGIN ?? "http://127.0.0.1:3117";
 assert.equal(new URL(origin).hostname, "127.0.0.1");
-const toolkit = new URL(
-	"../../../OpenFilm-Ads/packages/openfilm/package.json",
-	import.meta.url,
-);
-const { chromium } = createRequire(toolkit)("playwright-core");
-const ffmpeg = fileURLToPath(new URL(".dev/tools/bin/ffmpeg", toolkit));
-const ffprobe = fileURLToPath(new URL(".dev/tools/bin/ffprobe", toolkit));
+const { chromium } = createRequire(import.meta.url)("playwright-core");
+const ffmpeg = "ffmpeg";
+const ffprobe = "ffprobe";
 const original = fileURLToPath(
 	new URL(
 		"../../verification/ad-workbench/kitchen-scissors.mp4",

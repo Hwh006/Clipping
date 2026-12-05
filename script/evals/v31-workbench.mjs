@@ -15,12 +15,10 @@ const origin = process.env.OPENCUT_AD_ORIGIN || 'http://127.0.0.1:3111';
 if (new URL(origin).hostname !== '127.0.0.1' || !process.env.N1_MEDIA_DIR)
 	throw Error('This check requires an isolated local editor and reviewed source copies.');
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const toolkit = new URL('../../../OpenFilm-Ads/packages/openfilm/', import.meta.url);
 const output = join(root, 'docs/v3.1/evidence/T24');
 const scratch = await mkdtemp(join(tmpdir(), 'opencut-v31-workbench-'));
 const home = join(scratch, 'library');
-const { chromium } = createRequire(new URL('package.json', toolkit))('playwright-core');
-const bin = fileURLToPath(new URL('.dev/tools/bin/', toolkit));
+const { chromium } = createRequire(import.meta.url)('playwright-core');
 const mockUrl = 'http://127.0.0.1:1';
 Object.assign(process.env, {
 	OPENCUT_AD_HOME: home,
@@ -29,7 +27,6 @@ Object.assign(process.env, {
 	OPENFILM_OPENAI_URL: mockUrl,
 	OPENFILM_AD_LUNA_TRANSPORT: 'api',
 	OPENAI_API_KEY: 'local-fixture',
-	PATH: bin + ':' + process.env.PATH,
 });
 await initializeHome(home, scratch, false);
 await mkdir(output, { recursive: true });
@@ -526,7 +523,7 @@ try {
 	const path = join(scratch, 'result.mp4');
 	await (await download).saveAs(path);
 	const probe = JSON.parse(
-		execFileSync(join(bin, 'ffprobe'), [
+		execFileSync('ffprobe', [
 			'-v',
 			'error',
 			'-of',
@@ -536,7 +533,7 @@ try {
 			path,
 		])
 	);
-	execFileSync(join(bin, 'ffmpeg'), ['-v', 'error', '-i', path, '-f', 'null', '-']);
+	execFileSync('ffmpeg', ['-v', 'error', '-i', path, '-f', 'null', '-']);
 	trace.stages.push({
 		stage: 'rendered-export',
 		probe,

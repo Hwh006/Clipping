@@ -1,7 +1,7 @@
 // Drive a fresh browser project. The chat, resource dispatch, receipts and editor storage are real.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-const { chromium } = createRequire(new URL("../../../OpenFilm-Ads/packages/openfilm/package.json", import.meta.url))("playwright-core");
+const { chromium } = createRequire(import.meta.url)("playwright-core");
 const origin = process.env.OPENCUT_AD_ORIGIN ?? "http://127.0.0.1:3173";
 assert.equal(new URL(origin).hostname, "127.0.0.1");
 const browser = await chromium.launch({ channel: "chrome", headless: true });

@@ -3,18 +3,16 @@ import assert from "node:assert/strict";
 import { spawnSync, execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { DatabaseSync } from "node:sqlite";
 import { initializeHome } from "./ad-library/seed.mjs";
 import { activateDialogueSkill } from "../skills/registry.mjs";
 
-const root = dirname(fileURLToPath(import.meta.url));
-const engine = resolve(root, "../../OpenFilm-Ads");
-const bin = join(engine, "packages/openfilm/.dev/tools/bin");
-const ffmpeg = join(bin, "ffmpeg");
-const available = spawnSync(ffmpeg, ["-version"]).status === 0;
+const ffmpeg = "ffmpeg";
+const available = [ffmpeg, "ffprobe"].every(
+	(tool) => spawnSync(tool, ["-version"]).status === 0,
+);
 
 test(
 	"Classic publishes a new index and serves authorized original ranges and frames",
@@ -28,7 +26,6 @@ test(
 		for (const [key, value] of Object.entries({
 			OPENCUT_AD_HOME: join(scratch, "library"),
 			OPENCUT_AD_FIXTURE: fixture,
-			OPENCUT_AD_TOOLKIT: engine,
 			OPENFILM_HOME: scratch,
 			OPENFILM_AD_LUNA_TRANSPORT: "api",
 			OPENAI_API_KEY: "fixture",
@@ -57,17 +54,21 @@ test(
 				const payload = JSON.parse(content[0].text);
 				assert.match(request.instructions, /N4 文案配画面与初剪编排/);
 				const { activeTarget, candidates, images } = payload;
-				const asset = candidates.find(({ sourceName }) => sourceName === (activeTarget.id === "structure" ? "structure.mp4" : "handle.mp4"));
+				const structure = activeTarget.id === "structure";
+				const base = { action: "resolve", assetId: "", times: [], terms: [], supplement: false,
+					observation: "", gap: "", nextCheck: "", outcome: "", detail: "", candidateDecisions: [], pictures: [] };
+				if (!candidates.length)
+					return reply({ ...base, action: "clip_search", terms: [structure ? "固定部件" : "手柄开合"] });
+				const asset = candidates.find(({ sourceName }) => sourceName === (structure ? "structure.mp4" : "handle.mp4"));
+				assert.ok(asset, "The target's expected source must be in the search results");
 				const evidence = images.filter(({ assetId }) => assetId === asset.assetId);
-				const base = { action: "resolve", assetId: "", publishedRunId: "", times: [], terms: [], supplement: false,
-					outcome: "", detail: "", pictures: [] };
-				if (!evidence.length) return reply({ ...base, action: "get_frames", assetId: asset.assetId,
-					publishedRunId: asset.publishedRunId, times: [0.5, 1.1] });
+				if (!evidence.length)
+					return reply({ ...base, action: "get_frames", assetId: asset.assetId, times: [0.5, 1.1] });
 				assert.equal(content.length, images.length + 1);
 				assert.ok(content.slice(1).every((image) => image.image_url.startsWith("data:image/jpeg;base64,")));
-				return reply({ ...base, outcome: "covered", pictures: [{ assetId: asset.assetId, publishedRunId: asset.publishedRunId,
+				return reply({ ...base, outcome: "covered", pictures: [{ assetId: asset.assetId,
 					sourceIn: 0.5, sourceOut: 1.75, description: "固定回包的独立区间", reason: "宿主供给真实 JPEG",
-					evidenceIds: evidence.map(({ id }) => id), startOffsetSec: activeTarget.id === "structure" ? 0 : 1.25 }] });
+					evidenceIds: evidence.map(({ id }) => id), startOffsetSec: structure ? 0 : 1.25 }] });
 			}
 			if (requestShape.assetMatches || requestShape.selected) {
 				assert.equal(content.length, 1);

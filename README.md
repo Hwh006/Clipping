@@ -4,7 +4,7 @@ This is the original OpenCut codebase. It's archived and no longer maintained.
 
 The rewrite is happening at [opencut-app/opencut](https://github.com/opencut-app/opencut).
 
-本地广告剪辑扩展的启动、已有厨房剪刀素材和试剪步骤见[广告剪辑工作台](docs/广告剪辑工作台.md)。
+本地广告剪辑和素材引擎已集成到此仓库，无需安装 OpenFilm。启动、素材导入和试剪步骤见[广告剪辑工作台](docs/广告剪辑工作台.md)。
 
 V0.2 开发依据为 [Spec](docs/v0.2/spec.md) 与 [Plan](docs/v0.2/plan.md)。从 [Task](docs/v0.2/task.md) 可定位对应的[验收用例](docs/v0.2/checklist.md)及[实测结果](docs/v0.2/test-results.md)。
 

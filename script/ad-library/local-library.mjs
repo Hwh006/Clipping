@@ -1,11 +1,10 @@
 import { rankSegmentCandidates } from "../../rust/ad-script/segment-ranking.mjs";
 import { randomUUID, createHash } from "node:crypto";
-import { createReadStream, createWriteStream, existsSync } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
 import { readFile, mkdir, rename, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import {
 	basename,
-	delimiter,
 	dirname,
 	extname,
 	join,
@@ -13,7 +12,7 @@ import {
 } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { firstFrame } from "./thumbnail.mjs";
 import { initializeHome } from "./seed.mjs";
 import { verifiedSelection } from "./verified-selection.mjs";
@@ -25,10 +24,6 @@ import { aiRouteForRequest, deepseekCredential, resolveRunProfile } from "../ad-
 import { appendModelLog } from "../ad-runtime/model-log.mjs";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
-const toolkit = resolve(
-	process.env.OPENCUT_AD_TOOLKIT || join(repo, "..", "OpenFilm-Ads"),
-	"packages/openfilm",
-);
 const fixture = resolve(
 	process.env.OPENCUT_AD_FIXTURE ||
 		join(repo, "../../OpenFilm实拍测试数据/瑞士力康磁吸厨房剪刀"),
@@ -37,8 +32,6 @@ const home = resolve(
 	process.env.OPENCUT_AD_HOME ||
 		join(homedir(), "Library/Application Support/OpenCut/AdLibrary"),
 );
-const oldModule = (name) =>
-	import(pathToFileURL(join(toolkit, "studio/server", name + ".mjs")).href);
 const error = (message, status) =>
 	Object.assign(new Error(message), { status });
 const mediaUrl = (ref, projectId) =>
@@ -116,23 +109,20 @@ function stringList(value, field) {
 }
 
 async function openLibrary() {
-	const bin = join(toolkit, ".dev/tools/bin");
-	if (!existsSync(join(toolkit, "studio/server/ad/media.mjs")))
-		throw error(
-			"找不到广告素材工具。可用 OPENCUT_AD_TOOLKIT 指向本机 OpenFilm-Ads 目录。",
-			503,
-		);
-	if (existsSync(bin) && !process.env.PATH?.split(delimiter).includes(bin))
-		process.env.PATH = bin + delimiter + process.env.PATH;
 	process.env.OPENFILM_AD_LUNA_TRANSPORT ||= "codex";
-	const [{ openCatalog }, { createMediaService }, { inside, kindOf }, { validateSelection, validateContinuousRange }, { requestLunaStructured }] =
-		await Promise.all([
-			oldModule("ad/catalog"),
-			oldModule("ad/media"),
-			oldModule("files"),
-			oldModule("ad/selection-rules"),
-			oldModule("ad/media-analysis"),
-		]);
+	const [
+		{ openCatalog },
+		{ createMediaService },
+		{ inside, kindOf },
+		{ validateSelection, validateContinuousRange },
+		{ requestLunaStructured },
+	] = await Promise.all([
+		import("./engine/catalog.mjs"),
+		import("./engine/media.mjs"),
+		import("./engine/files.mjs"),
+		import("./engine/selection-rules.mjs"),
+		import("./engine/media-analysis.mjs"),
+	]);
 	const { projectId: id } = await initializeHome(
 		home,
 		fixture,
@@ -149,11 +139,6 @@ async function openLibrary() {
 	const library = { id, path: join(home, "media") };
 	const { db } = catalog;
 	media.recover(library);
-
-	function requirePreprocessingWorkflow() {
-		if (!media.supportsPreprocessingSkill)
-			throw error("当前 OpenFilm-Ads 素材引擎版本不支持视频预处理工作流，请更新本地素材引擎。", 503);
-	}
 
 	db.exec(`
 		CREATE TABLE IF NOT EXISTS opencut_project_asset_exclusion (
@@ -535,8 +520,6 @@ async function openLibrary() {
 			if (legacy && excluded.has(legacy.assetId))
 				throw error("片段不在本项目可用范围内", 404);
 		}
-		if (!(name === "process_footage" && body.retryOf) && ["bindAsset", "process_footage", "listAffectedAssets", "refreshAffectedAssets"].includes(name))
-			requirePreprocessingWorkflow();
 		if (name === "job_status" || name === "job_cancel" || name === "job_get") {
 			const job = await media.execute(library, "job_status", body);
 			if (excluded.has(job.assetId))
@@ -808,7 +791,6 @@ async function openLibrary() {
 				throw error("所选商品规格已不可用，请重新选择。", 422);
 			if (!skuId && !uploadCategory && skus.length === 1) skuId = skus[0].skuId;
 		}
-		if (skuId && !attachment) requirePreprocessingWorkflow();
 		const aiProfile = skuId && !attachment ? await aiProfileFor(request) : undefined;
 		const folder = attachment
 			? join(home, "ad-attachments")

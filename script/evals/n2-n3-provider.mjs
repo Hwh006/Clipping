@@ -13,7 +13,7 @@ import { adCopySkill, storyboardSkill, clipSelectionSkill } from '../../skills/r
 import { lineDuration } from '../../rust/ad-script/copy.ts';
 import { runClipSelection } from '../../rust/ad-script/clip-selection.mjs';
 import { deepseekCredential, aiRouteForRequest } from '../ad-runtime/ai-settings.mjs';
-import { requestLunaStructured } from '../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media-analysis.mjs';
+import { requestLunaStructured } from '../ad-library/engine/media-analysis.mjs';
 const scratch=await mkdtemp(join(tmpdir(),'n2-n3-synthetic-'));
 process.env.OPENCUT_AD_HOME=join(scratch,'library');
 const originalFetch=globalThis.fetch, provider='deepseek';
@@ -33,7 +33,7 @@ function reusePass(name) {
   if(old) log.cases.push(old);
   return !!old;
 }
-const ffmpeg=fileURLToPath(new URL('../../../OpenFilm-Ads/packages/openfilm/.dev/tools/bin/ffmpeg',import.meta.url));
+const ffmpeg='ffmpeg';
 function card() {
   const width=160,height=120,data=Buffer.alloc(width*height*3,255);
   for(let y=0;y<height;y++) for(let x=0;x<width;x++) if((x-width/2)**2+(y-height/2)**2<38**2) {

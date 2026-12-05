@@ -7,16 +7,9 @@ import { verifyDuration, verifyHistoryScope, verifyVersions } from "./ad-runtime
 import { verifyNativeSubtitle, verifyNativeExport, verifyDraftCase, verifyExportOutcome, verifySplitReplacement, verifyManualEdits, verifyCompoundAndStaleOrder, verifyGenerationRecovery, verifyTargetedDraft, verifyDeniedGeneration } from "./ad-editor-native-checks.mjs";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 
 const origin = process.env.OPENCUT_AD_ORIGIN ?? "http://127.0.0.1:3101";
-const toolkit =
-	process.env.OPENCUT_AD_TOOLKIT ??
-	fileURLToPath(new URL("../../OpenFilm-Ads", import.meta.url));
-const { chromium } = createRequire(
-	resolve(toolkit, "packages/openfilm/package.json"),
-)("playwright-core");
+const { chromium } = createRequire(import.meta.url)("playwright-core");
 const video = await readFile(
 	new URL("../verification/ad-workbench/kitchen-scissors.mp4", import.meta.url),
 );

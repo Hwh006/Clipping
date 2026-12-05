@@ -7,7 +7,7 @@ import { checkPiWorkbenchAdjustment } from "./pi-workbench-adjustment.mjs";
 
 const origin = process.env.OPENCUT_AD_ORIGIN ?? "http://127.0.0.1:3117";
 assert.equal(new URL(origin).hostname, "127.0.0.1");
-const { chromium } = createRequire(new URL("../../../OpenFilm-Ads/packages/openfilm/package.json", import.meta.url))("playwright-core");
+const { chromium } = createRequire(import.meta.url)("playwright-core");
 const file = fileURLToPath(new URL("../../verification/ad-workbench/kitchen-scissors.mp4", import.meta.url));
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage();

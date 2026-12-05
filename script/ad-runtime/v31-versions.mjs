@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 
 export async function verifyVersions({ page, projectId, draft, record, generation, board }) {
 	await page.route("**/api/ad-script", (route) => route.fulfill({ status: 503, json: { error: "fixture: no model" } }));
@@ -90,7 +89,7 @@ export async function verifyVersions({ page, projectId, draft, record, generatio
 	const pending = page.waitForEvent("download", { timeout: 120000 });
 	await button("确认版本并导出").click();
 	const path = await (await pending).path();
-	const probe = fileURLToPath(new URL("../../../OpenFilm-Ads/packages/openfilm/.dev/tools/bin/ffprobe", import.meta.url));
+	const probe = "ffprobe";
 	const metadata = JSON.parse(execFileSync(probe, ["-v","error","-show_entries","format=duration:stream=codec_name,width,height","-of","json",path]));
 	assert.ok(metadata.streams.some((s) => s.width === canvasBefore.width && s.height === canvasBefore.height));
 	const expected = v1.receipt.shots.reduce((sum, s) => sum + s.duration, 0);

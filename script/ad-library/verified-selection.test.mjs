@@ -8,7 +8,7 @@ import { setImmediate as nextTurn } from 'node:timers/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { verifiedSelection } from './verified-selection.mjs';
 import { runClipSelection } from '../../rust/ad-script/clip-selection.mjs';
-import { validateContinuousRange } from '../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/selection-rules.mjs';
+import { validateContinuousRange } from './engine/selection-rules.mjs';
 
 const assetId = 'asset', publishedRunId = 'run';
 const matches = [[0, 2], [2, 4], [4, 6]].map(([fromSec, toSec], i) => ({ segmentId: 'r' + i, assetId,

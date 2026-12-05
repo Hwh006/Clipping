@@ -2,17 +2,10 @@
 // Run from the Classic checkout with the local server already running.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 
 const origin = process.env.OPENCUT_AD_ORIGIN ?? "http://127.0.0.1:3101";
-const toolkit =
-	process.env.OPENCUT_AD_TOOLKIT ??
-	fileURLToPath(new URL("../../OpenFilm-Ads", import.meta.url));
-const { chromium } = createRequire(
-	resolve(toolkit, "packages/openfilm/package.json"),
-)("playwright-core");
+const { chromium } = createRequire(import.meta.url)("playwright-core");
 const product = {
 	id: "test-shears",
 	name: "验收厨房剪刀",

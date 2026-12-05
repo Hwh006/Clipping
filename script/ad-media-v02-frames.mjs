@@ -2,16 +2,10 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile, writeFile, mkdtemp, rm } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
-const root = fileURLToPath(new URL("../", import.meta.url));
-const toolkit = resolve(root, "../OpenFilm-Ads/packages/openfilm");
-const { videoFrames } = await import(
-	pathToFileURL(join(toolkit, "studio/server/ad/media-analysis.mjs"))
-);
-process.env.PATH = join(toolkit, ".dev/tools/bin") + ":" + process.env.PATH;
+import { videoFrames } from "./ad-library/engine/media-analysis.mjs";
 const args = process.argv.slice(2);
 if (!args.length || !process.env.OPENCUT_V02_FRAME_REPORT)
 	throw Error("Supply input paths and OPENCUT_V02_FRAME_REPORT");

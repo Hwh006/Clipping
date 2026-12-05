@@ -2,12 +2,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 
-const { chromium } = createRequire(
-	new URL(
-		"../../../OpenFilm-Ads/packages/openfilm/package.json",
-		import.meta.url,
-	),
-)("playwright-core");
+const { chromium } = createRequire(import.meta.url)("playwright-core");
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage();
 await page.routeWebSocket(/\/_next\/[^?]*hmr/, () => {});

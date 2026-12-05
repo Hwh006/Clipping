@@ -9,21 +9,19 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { initializeHome } from '../../ad-library/seed.mjs';
 import { loadVideoPreprocessingRules } from '../../ad-library/video-preprocessing/load-rules.mjs';
-import { openCatalog } from '../../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/catalog.mjs';
-import { createMediaService } from '../../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media.mjs';
-import { videoFrames } from '../../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media-analysis.mjs';
+import { openCatalog } from '../../ad-library/engine/catalog.mjs';
+import { createMediaService } from '../../ad-library/engine/media.mjs';
+import { videoFrames } from '../../ad-library/engine/media-analysis.mjs';
 
 const historicalLibrary = process.env.N1_HISTORICAL_ROOT;
 if (!process.env.N1_MEDIA_DIR && !historicalLibrary)
 	throw Error('Set N1_MEDIA_DIR to isolated review samples or N1_HISTORICAL_ROOT to a backed-up library.');
 const origin = process.env.OPENCUT_AD_ORIGIN || 'http://127.0.0.1:3111';
-const toolkit = new URL('../../../../OpenFilm-Ads/packages/openfilm/', import.meta.url);
 const output = fileURLToPath(new URL('../../../docs/v3.1/evidence/n1/', import.meta.url));
-const { chromium } = createRequire(new URL('package.json', toolkit))('playwright-core');
+const { chromium } = createRequire(import.meta.url)('playwright-core');
 const scratch = await mkdtemp(join(tmpdir(), 'classic-n1-browser-'));
 const home = join(scratch, 'library');
 process.env.OPENCUT_AD_HOME = home;
-process.env.PATH = fileURLToPath(new URL('.dev/tools/bin', toolkit)) + ':' + process.env.PATH;
 let { projectId } = await initializeHome(home, scratch, false);
 let oldAsset;
 if (historicalLibrary) {

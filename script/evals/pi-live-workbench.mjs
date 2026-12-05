@@ -3,7 +3,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 
 const origin = process.env.OPENCUT_AD_ORIGIN ?? "http://127.0.0.1:3118";
 assert.equal(new URL(origin).hostname, "127.0.0.1");
@@ -12,7 +11,7 @@ assert.equal((await read("/api/ad-runtime/pi")).enabled, true, "Enable the isola
 const settings = await read("/api/ai-settings");
 assert.equal(settings.provider, "deepseek", "The isolated service must use its accepted DeepSeek route.");
 assert.ok(settings.deepseekSource, "A configured DeepSeek credential is required.");
-const { chromium } = createRequire(new URL("../../../OpenFilm-Ads/packages/openfilm/package.json", import.meta.url))("playwright-core");
+const { chromium } = createRequire(import.meta.url)("playwright-core");
 const copy = process.env.OPENCUT_AD_LIVE_COPY_PATH
 	? (await readFile(process.env.OPENCUT_AD_LIVE_COPY_PATH, "utf8")).trim()
 	: "这把厨房剪刀，剪蟹壳也顺手。";

@@ -5,7 +5,6 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { chromium, file, fingerprint, fixedSelection, origin, product, state } from "./v33-production-workbench.mjs";
 
 const evidenceDir = process.env.OPENCUT_V33_EVIDENCE || await mkdtemp(join(tmpdir(), "opencut-ac33-21-"));
@@ -196,12 +195,11 @@ async function exportSaved(project, version) {
 	await page.getByRole("button", { name: "确认版本并导出", exact: true }).click();
 	const path = resolve(evidenceDir, project + "-V1.mp4");
 	await (await download).saveAs(path);
-	const tool = name => fileURLToPath(new URL("../../../OpenFilm-Ads/packages/openfilm/.dev/tools/bin/" + name, import.meta.url));
-	const probe = JSON.parse(execFileSync(tool("ffprobe"), ["-v", "error", "-show_streams", "-show_format", "-of", "json", path], { encoding: "utf8" }));
+	const probe = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-show_streams", "-show_format", "-of", "json", path], { encoding: "utf8" }));
 	assert.ok(probe.streams.some(s => s.codec_type === "video"));
 	const seconds = Number(probe.format.duration);
 	assert.ok(Math.abs(seconds - version.arrangement.segments.at(-1).timeline.endSec) < 0.25);
-	execFileSync(tool("ffmpeg"), ["-v", "error", "-xerror", "-i", path, "-f", "null", "-"]);
+	execFileSync("ffmpeg", ["-v", "error", "-xerror", "-i", path, "-f", "null", "-"]);
 	return { path, seconds, bytes: Number(probe.format.size), revision: version.revision,
 		sha256: createHash("sha256").update(await readFile(path)).digest("hex"), fullDecodeSucceeded: true };
 }

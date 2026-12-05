@@ -7,12 +7,12 @@ import { deepseekCredential } from '../../ad-runtime/ai-settings.mjs';
 import {
 	buildRule,
 	ruleInput,
-} from '../../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media-rules.mjs';
+} from '../../ad-library/engine/media-rules.mjs';
 import {
 	indexContext,
 	rawIndexResponse,
 	videoFrames,
-} from '../../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media-analysis.mjs';
+} from '../../ad-library/engine/media-analysis.mjs';
 
 const read = async (name) => JSON.parse(await readFile(new URL(name, import.meta.url), 'utf8'));
 const { product, sku } = await read('catalog.json');

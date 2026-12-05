@@ -1,9 +1,8 @@
 // A caller supplies a fresh Chrome page and a Classic server started with the same isolated OPENCUT_AD_HOME.
 import assert from "node:assert/strict";
 import { readFile, realpath } from "node:fs/promises";
-import { resolve, join } from "node:path";
+import { join } from "node:path";
 import { homedir } from "node:os";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -25,15 +24,7 @@ export async function setupLiveMediaProject({
 		realHome,
 		join(homedir(), "Library/Application Support/OpenCut/AdLibrary"),
 	);
-	const root = fileURLToPath(new URL("../", import.meta.url));
-	const { openCatalog } = await import(
-		pathToFileURL(
-			resolve(
-				root,
-				"../OpenFilm-Ads/packages/openfilm/studio/server/ad/catalog.mjs",
-			),
-		)
-	);
+	const { openCatalog } = await import("./ad-library/engine/catalog.mjs");
 	const catalog = openCatalog(realHome);
 	const { projectId: libraryId } = JSON.parse(
 		await readFile(join(home, "library.json"), "utf8"),

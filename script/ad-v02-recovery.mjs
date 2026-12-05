@@ -2,16 +2,14 @@
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const home = process.env.OPENCUT_AD_HOME;
 assert.ok(home, "Set the isolated OPENCUT_AD_HOME used by the E2E test");
 const origin = process.env.OPENCUT_AD_ORIGIN ?? "http://127.0.0.1:3118";
-const { chromium } = createRequire(
-	resolve(root, "../OpenFilm-Ads/packages/openfilm/package.json"),
-)("playwright-core");
+const { chromium } = createRequire(import.meta.url)("playwright-core");
 const ctx = await chromium.launchPersistentContext(
 	join(home, "e2e-browser-profile"),
 	{ channel: "chrome", headless: true, viewport: { width: 1500, height: 960 } },

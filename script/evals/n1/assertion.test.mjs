@@ -5,7 +5,7 @@ import check from './assertion.mjs';
 import {
 	indexAnalysisSchema,
 	previousIndexAnalysisSchema,
-} from '../../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/luna-schema.mjs';
+} from '../../ad-library/engine/luna-schema.mjs';
 
 const schema = (name) => JSON.parse(readFileSync(new URL('schemas/' + name + '.json', import.meta.url)));
 test('evaluation JSON schemas are exactly the production schemas', () => {
@@ -60,9 +60,9 @@ test('display counts use independent pieces and leave unsupported counts unknown
 
 test('both versions send the same ordered images through the normal vision request and preserve unparseable model text', async (t) => {
 	const { rawIndexResponse, indexContext } =
-		await import('../../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media-analysis.mjs');
+		await import('../../ad-library/engine/media-analysis.mjs');
 	const { buildRule, ruleInput } =
-		await import('../../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media-rules.mjs');
+		await import('../../ad-library/engine/media-rules.mjs');
 	const { loadVideoPreprocessingRules } = await import('../../ad-library/video-preprocessing/load-rules.mjs');
 	const { product, sku } = JSON.parse(readFileSync(new URL('catalog.json', import.meta.url)));
 	const frames = [0, 0.5].map((atSec, i) => ({ atSec, bytes: Buffer.from([1 + i]), mimeType: 'image/jpeg' }));

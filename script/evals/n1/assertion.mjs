@@ -1,4 +1,4 @@
-import { validateAnalysis } from '../../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media-analysis.mjs';
+import { validateAnalysis } from '../../ad-library/engine/media-analysis.mjs';
 
 export default function check(output, { vars }) {
 	try {

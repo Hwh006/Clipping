@@ -6,7 +6,6 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { initializeHome } from '../../ad-library/seed.mjs';
 import { beginAiOperation, updateAiSettings } from '../../ad-runtime/ai-settings.mjs';
@@ -20,9 +19,7 @@ process.env.OPENFILM_AD_LUNA_TRANSPORT = 'codex';
 process.env.OPENCUT_AD_CODEX_MEDIA_MODEL = 'gpt-5.6-luna';
 await initializeHome(home, scratch, false);
 const { handle } = await import('../../ad-library/local-library.mjs');
-const ffmpeg = fileURLToPath(
-	new URL('../../../../OpenFilm-Ads/packages/openfilm/.dev/tools/bin/ffmpeg', import.meta.url)
-);
+const ffmpeg = 'ffmpeg';
 const out = new URL('../../../docs/v3.1/evidence/n1/synthetic-providers.json', import.meta.url);
 const log = { fixture: '由 FFmpeg 生成 2 秒浅灰底白色纸卡，中央有红色方形。商品和规格均为虚构。', calls: [] };
 const project = 'generated-card-test';

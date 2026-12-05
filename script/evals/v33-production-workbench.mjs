@@ -7,7 +7,7 @@ import { productFactsKey } from "../../rust/ad-script/semantic-product.mjs";
 
 const origin = process.env.OPENCUT_AD_ORIGIN ?? "http://127.0.0.1:3173";
 assert.equal(new URL(origin).hostname, "127.0.0.1");
-const { chromium } = createRequire(new URL("../../../OpenFilm-Ads/packages/openfilm/package.json", import.meta.url))("playwright-core");
+const { chromium } = createRequire(import.meta.url)("playwright-core");
 const file = fileURLToPath(new URL("../../verification/ad-workbench/kitchen-scissors.mp4", import.meta.url));
 const product = { id: "p", name: "磁吸厨房剪刀", skus: [{ id: "sku", name: "白柄" }] };
 const fingerprint = "f".repeat(64);

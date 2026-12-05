@@ -2,14 +2,7 @@ import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-const ffmpeg =
-	process.env.FFMPEG_PATH ||
-	fileURLToPath(
-		new URL(
-			"../../OpenFilm-Ads/packages/openfilm/.dev/tools/bin/ffmpeg",
-			import.meta.url,
-		),
-	);
+const ffmpeg = process.env.FFMPEG_PATH || "ffmpeg";
 
 export async function sendEditorMessage(page, message, result) {
 	const done = page.locator('[data-role="assistant"][data-state="done"]');

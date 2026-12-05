@@ -6,9 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
-const { chromium } = createRequire(
-	resolve(root, "../OpenFilm-Ads/packages/openfilm/package.json"),
-)("playwright-core");
+const { chromium } = createRequire(import.meta.url)("playwright-core");
 const dir = await mkdtemp(join(tmpdir(), "opencut-editor-tests-"));
 let browser;
 try {
