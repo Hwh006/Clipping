@@ -3,6 +3,7 @@ import { eligibleProductionTools, productionActions, type ProductionStage } from
 import type { PiBusinessTool } from "./session";
 
 const descriptions = {
+	task_search_clue: "将已投递且明确适用于当前未写段目标的用户补充写入查片条件。使用补充的 messageRef 和本轮任务的段、目标、修订；terms 逐字来自用户补充，写入成功后再查片。",
 	project_memory_list: "查当前绑定项目的有效长期要求。按 nextOffset 翻页；执行与当前要求可能冲突时先记录待确认。",
 	context_get: "读取本轮任务、原话、已确认条件及当前段和目标的回执。",
 	product_list: "读取当前项目的实际商品和规格清单。",
@@ -24,6 +25,9 @@ const expectedRevision = Type.Optional(Type.String({ minLength: 1, maxLength: 25
 	description: "使用 timeline_get(selector=live) 返回的 revision。未建立的工作轨返回 empty；省略时宿主使用任务当前基线。" }));
 const scope = { taskId: optionalId };
 const parameters = {
+	task_search_clue: { messageRef: Type.String({ minLength: 1, maxLength: 256 }), segmentId: optionalId,
+		targetId: Type.String({ minLength: 1, maxLength: 256 }), criteriaRevision: Type.Integer({ minimum: 0 }),
+		terms: Type.Array(Type.String({ minLength: 1, maxLength: 100 }), { minItems: 1, maxItems: 8 }) },
 	project_memory_list: { offset: Type.Optional(Type.Integer({ minimum: 0 })) },
 	context_get: { segmentId: optionalId },
 	product_lookup: { productId: optionalId },

@@ -535,8 +535,10 @@ export async function runProjectChat(options: {
 		if (name === "project_edit" && value && typeof value === "object") {
 			if ("semanticProposal" in value && typeof value.semanticProposal === "string" && access !== "preview")
 				memory.semanticProposal = value.semanticProposal;
-			if (reply.status === "completed" && "semanticCard" in value && isCard(value.semanticCard))
+			if (reply.status === "completed" && "semanticCard" in value && isCard(value.semanticCard)) {
 				memory.semanticCard = value.semanticCard;
+				memory.taskId ??= value.semanticCard.taskId;
+			}
 		}
 		memory.receipts.push({ name, callId, status: reply.status, bytes: new TextEncoder().encode(JSON.stringify(value)).length,
 			ms: Math.round(performance.now() - start) });

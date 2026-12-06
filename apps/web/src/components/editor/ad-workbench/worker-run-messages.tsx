@@ -33,7 +33,7 @@ export function WorkerRunMessages({ chatId, projects }: { chatId: string; projec
 					{row.kind === "edit" ? "剪辑调整" : row.kind === "copy" ? "文案任务" : "视频制作"} {index + 1} · {
 						row.recoverable ? "待核实" : row.state === "starting" ? "等待启动回执" : row.state === "running" ? "剪辑 Agent 正在执行" :
 						row.state === "finished" ? "执行已结束" : row.state === "failed" ? "执行失败" : "执行中断"}
-					{row.messages.map(message => <div key={message.id}>补充信息 · {message.state === "delivered" ? "已投递" : "已记录"}
+					{row.messages.map(message => <div key={message.id}>补充信息 · {message.state === "applied" ? "已写入任务条件" : message.state === "delivered" ? "已投递" : "已记录"}
 						{message.tool && " · " + ({ cancelled: "工具已中止", completed: "工具已完成", unsupported: "该工具不能单独中止", unknown: "工具结果待核对" })[message.tool.state]}
 					</div>)}
 				</li>)}</ul>

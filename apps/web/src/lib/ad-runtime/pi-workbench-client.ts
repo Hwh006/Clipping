@@ -1,4 +1,4 @@
-import { pendingWorkerMessages, withWorkerExecution } from "@/components/editor/ad-workbench/worker-executions";
+import { workerMessagesForOperation, withWorkerExecution } from "@/components/editor/ad-workbench/worker-executions";
 import { samePiContext } from "./pi-workbench-contract";
 import { aiRequestHeaders } from "./ai-settings-client";
 import type {
@@ -35,7 +35,7 @@ async function connectPiWorkbench({ signal, execute, onAccepted, onQueued, ...in
 		await worker?.update({ state: "failed", stateDetail: "工作台入口未启用。" });
 		return;
 	}
-	const supplements = worker ? (await pendingWorkerMessages(input.context)).map(({ id, text, scope, tool }) =>
+	const supplements = worker ? (await workerMessagesForOperation(input.context)).filter(message => message.state !== "applied").slice(-12).map(({ id, text, scope, tool }) =>
 		({ id, text: text.slice(0, 700), scope: scope.slice(0, 160), tool })) : [];
 	const scope = supplements.length && input.kind === "project" ?
 		[JSON.stringify({ supplements }), input.turn?.scope].filter(Boolean).join("\n").slice(0, 16000) : undefined;

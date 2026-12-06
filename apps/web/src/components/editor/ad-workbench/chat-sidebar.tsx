@@ -778,7 +778,7 @@ function ProjectChat({
 		});
 	}
 
-	async function dispatchQueryTasks(chat: Chat, parentId: string, signal: AbortSignal, reconnect = false) {
+	async function dispatchQueryTasks(chat: Chat, parentId: string, signal: AbortSignal, reconnect = false, onlyStep?: string) {
 		await navigator.locks.request("ad-query-dispatch:" + parentId, {signal}, async lock => {
 			if (!lock || signal.aborted) return;
 			let saved = (await projectChats(chat.projectId)).find(({ id }) => id === chat.id) ?? chat;
@@ -800,6 +800,7 @@ function ProjectChat({
 				return child?.queryTask ? [child.queryTask.task] : [];
 			});
 			await dispatchIndependentTasks(childrenInOrder, plan.relations, async taskId => {
+				if (onlyStep && onlyStep !== taskId) return;
 				let snapshot = (await projectChats(chat.projectId)).find(c => c.id === chat.id) ?? chat;
 				if (signal.aborted) return;
 				const row = snapshot.messages.find(({ queryTask }) =>
@@ -880,7 +881,7 @@ function ProjectChat({
 					}) }); };
 					try {
 						const result = await EditorCore.withProject(editor, target, scopedEditor => runProjectChat({
-							editor: scopedEditor, chat: snapshot, message: task.user_request, runId: row.sourceMessageId!,
+							editor: scopedEditor, chat: snapshot, message: task.rewritten_request, runId: row.sourceMessageId!,
 							projectId: target, taskId, productionId: task.productionId, projects: projects.filter(project => project.id === target),
 							checkpoints: [], access: task.editAccess ?? "apply", signal: editSignal, references: [],
 							cards: snapshot.messages.flatMap(item => item.projectId === target && item.semanticCard ? [item.semanticCard] : []),
@@ -1157,6 +1158,7 @@ function ProjectChat({
 		const task = handoffTask(args, message, checkpoints);
 		if (conversationOnly) task.conversationOnly = true;
 		if (editing) {
+			task.rewritten_request = step;
 			const question = typeof args.questionId === "string" ? chat.messages.find(row => row.projectId === target &&
 				row.queryTask?.task.handoffAction === "edit_video" && row.queryTask.receipt?.state === "waiting" &&
 				row.projectTurn?.clarification?.id === args.questionId) : undefined;
@@ -1462,12 +1464,33 @@ function ProjectChat({
 							const original = possibleChats.find(c => c.id === row.chatIds[0]);
 							const originalRow = original?.messages.findLast(m => m.role === "assistant" && m.projectId === (row.projectId ?? "") &&
 								m.sourceMessageId === row.operationId && !m.continuedBy);
-							if (row.kind !== "production" || !original || !originalRow)
-								return { status: "waiting", value: { executionId: row.id, detail: "需保留原执行并核对其保存结果，当前没有可验证的制作检查点。" } };
-							const actual = await recover({ chat: original, message: originalRow, explicit: true, turnId: messageId });
-							if (actual) await linkWorkerRecovery(row.id, chat.id);
-							return { status: actual ? "completed" : "waiting", value: { executionId: row.id, result: actual?.text,
-								delivery: actual?.semanticCard, detail: actual ? undefined : "未取得原操作的恢复回执。" } };
+							if (!original || !originalRow)
+								return { status: "waiting", value: { executionId: row.id, detail: "未取得原聊天的任务记录。" } };
+							if (row.kind === "production") {
+								const actual = await recover({ chat: original, message: originalRow, explicit: true, turnId: messageId });
+								if (actual) await linkWorkerRecovery(row.id, chat.id);
+								return { status: actual ? "completed" : "waiting", value: { executionId: row.id, result: actual?.text,
+									delivery: actual?.semanticCard, detail: actual ? undefined : "未取得原操作的恢复回执。" } };
+							}
+							const card = originalRow.semanticCard ?? originalRow.projectTurn?.semanticCard;
+							if (card && row.projectId) {
+								const delivery = { projectId: row.projectId, ...card };
+								await verifiedDelivery(delivery);
+								await linkWorkerRecovery(row.id, chat.id);
+								return { status: "completed", value: { executionId: row.id, delivery, detail: "读回了原调整已保存的版本。" } };
+							}
+							if (!originalRow.queryTask || row.kind === "edit" && row.writeStarted)
+								return { status: "waiting", value: { executionId: row.id, detail: "原写入结果仍待核对，不能直接重新执行。" } };
+							const selected = originalRow.queryTask;
+							const resumed = await save({ chat: original, edit: saved => ({ ...saved,
+								messages: saved.messages.map(item => item.id === originalRow.id && item.queryTask
+									? { ...item, state: "done", queryTask: { ...item.queryTask, receipt: undefined, issued: false } } : item),
+							}) });
+							await dispatchQueryTasks(resumed, selected.parentId, signal, false, selected.task.query_task_id);
+							const actual = (await projectChats(original.projectId)).find(item => item.id === original.id)?.messages.find(item => item.id === originalRow.id);
+							if (actual?.queryTask?.receipt) await linkWorkerRecovery(row.id, chat.id);
+							return { status: actual?.queryTask?.receipt ? "completed" : "waiting", value: { executionId: row.id,
+								result: actual?.text, receipt: actual?.queryTask?.receipt } };
 						},
 						proposalId: previous.findLast(m => m.semanticProposal || m.semanticCard)?.semanticProposal,
 						status: detail => reportStatus(pendingId, detail), handoff, persist: async projectTurn => {

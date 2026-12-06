@@ -4,7 +4,7 @@ export interface WorkerMessage {
 	messageId: string;
 	text: string;
 	scope: string;
-	state: "recorded" | "delivered";
+	state: "recorded" | "delivered" | "applied";
 	tool?: { id: string; state: "cancelled" | "completed" | "unsupported" | "unknown" };
 }
 

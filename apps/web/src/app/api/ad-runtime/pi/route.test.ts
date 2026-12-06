@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { PUT } from "./route";
+import { PATCH, PUT } from "./route";
 
 test("a lost acknowledgement can replay the identical receipt without redelivering the tool result", async () => {
 	const context = { projectId: "p", conversationId: "chat", runId: "turn" };
@@ -31,4 +31,27 @@ test("main and editing sessions have separate write capabilities", async () => {
 	expect(editor).toContain("project_memory_list");
 	expect(editor).not.toContain("task_handoff");
 	expect(editor).not.toContain("project_memory_change");
+});
+
+test("a supplement is routed once and only to its addressed live worker", async () => {
+	const context = { projectId: "actual-a", conversationId: "chat-a", taskId: "task-a", runId: "turn-a" };
+	const token = crypto.randomUUID();
+	const key = crypto.randomUUID();
+	const state = globalThis as typeof globalThis & { openCutPiWorkbenchSessions: { active: Map<string, unknown> } };
+	const delivered: string[] = [];
+	state.openCutPiWorkbenchSessions.active.set(key, { context, token, worker: true,
+		abort: new AbortController(), inputs: new Map(),
+		steer: async (message: string) => { delivered.push(message); return true; } });
+	const input = { token, context, messageId: "supplement", text: "后面不使用近景", scope: "未写轨的段" };
+	const send = (body: unknown) => PATCH(new Request("http://127.0.0.1/api/ad-runtime/pi", {
+		method: "PATCH", headers: { "Content-Type": "application/json", host: "127.0.0.1" }, body: JSON.stringify(body),
+	}));
+	try {
+		expect((await send({ ...input, context: { ...context, projectId: "actual-b" } })).status).toBe(409);
+		expect((await send(input)).status).toBe(200);
+		expect((await send(input)).status).toBe(200);
+		expect(delivered.map(message => JSON.parse(message))).toEqual([{ messageRef: input.messageId, userSupplement: input.text, scope: input.scope }]);
+	} finally {
+		state.openCutPiWorkbenchSessions.active.delete(key);
+	}
 });

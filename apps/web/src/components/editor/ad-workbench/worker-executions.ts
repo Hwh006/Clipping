@@ -43,10 +43,15 @@ export async function workerExecutions(scope: { chatId: string } | { projectId: 
 	}));
 }
 
-export async function pendingWorkerMessages(context: PiWorkbenchContext) {
+export async function workerMessagesForOperation(context: PiWorkbenchContext) {
 	const rows = await workerExecutions(context.projectId ? { projectId: context.projectId } : { chatId: context.conversationId });
 	return rows.filter(row => row.operationId === context.runId && row.taskId === context.taskId && !row.closed)
-		.flatMap(row => row.messages.filter(message => message.state === "recorded")).slice(-12);
+		.flatMap(row => row.messages.map(message => ({ ...message, executionId: row.id }))).slice(-24);
+}
+
+export async function markWorkerMessageApplied(executionId: string, messageId: string) {
+	return updateWorker(executionId, row => row && { ...row,
+		messages: row.messages.map(message => message.id === messageId ? { ...message, state: "applied" } : message) });
 }
 
 export async function withWorkerExecution<T>(
@@ -100,11 +105,11 @@ export async function supplementWorker(id: string, message: WorkerMessage, toolI
 	const stored = await updateWorker(id, row => row && !row.closed ? recordWorkerMessage(row, message) : undefined);
 	if (!stored) return;
 	const previous = stored.messages.find(item => item.id === message.id);
-	if (previous?.state === "delivered") return previous;
+	if (previous?.state === "delivered" || previous?.state === "applied") return previous;
 	const active = liveWorkers.get(id);
 	const tool = toolId ? { id: toolId, state: await active?.cancelTool?.(toolId) ?? "unknown" as const } : undefined;
 	const delivered = await active?.steer?.({ ...message, tool }).catch(() => false);
 	const next = { ...message, tool, state: delivered ? "delivered" as const : "recorded" as const };
-	await updateWorker(id, row => row && { ...row, messages: row.messages.map(item => item.id === message.id ? next : item) });
+	await updateWorker(id, row => row && { ...row, messages: row.messages.map(item => item.id === message.id && item.state !== "applied" ? next : item) });
 	return next;
 }

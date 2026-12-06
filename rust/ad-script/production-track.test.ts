@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { eligibleProductionTools, validateGapDecision, type ProductionTrack } from "./production-track";
 
 test("ready searches allow independent reads in either order", () => {
-	expect(eligibleProductionTools("search")).toEqual(["context_get", "project_memory_list", "product_list", "product_lookup", "asset_list", "asset_get", "manuscript_get", "timeline_get", "select_semantic_segment"]);
+	expect(eligibleProductionTools("search")).toEqual(["context_get", "project_memory_list", "product_list", "product_lookup", "asset_list", "asset_get", "manuscript_get", "timeline_get", "select_semantic_segment", "task_search_clue"]);
 	expect(eligibleProductionTools("search")).not.toContain("timeline_save");
 	expect(eligibleProductionTools("verify")).toEqual(["context_get", "project_memory_list", "product_list", "product_lookup", "asset_list", "asset_get", "manuscript_get", "timeline_get"]);
 });

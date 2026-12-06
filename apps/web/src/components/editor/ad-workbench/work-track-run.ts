@@ -1,4 +1,5 @@
 import { mergeProjectAssetScope } from "../../../../../../rust/ad-script/project-slots";
+import { markWorkerMessageApplied, workerMessagesForOperation } from "./worker-executions";
 import { readProjectMemory, selectedProjectMemory } from "./project-memory-store";
 import { adoptTaskManuscript } from "./task-manuscript";
 import { restoreSkippedCheckpoint, writeRestoredTrack } from "./skip-restoration";
@@ -507,6 +508,33 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 				const value = await semanticCall<Prepared>({ input: { ...common(), taskId: run.taskId, action: "analyze", copy: run.manuscript!.copy, productionRequest: storyboardRequestForRun(run) }, signal });
 				run.prepared = { ...value, skills: [...run.manuscript!.skills, ...value.skills] };
 				await persist(); return { skills: value.skills, segments: value.segments.map(({ id, text, targets }) => ({ id, text, targets })) };
+			}
+			case "task_search_clue": {
+				const messages = await workerMessagesForOperation(context);
+				const supplement = messages.find(item => item.id === args.messageRef);
+				const terms = args.terms;
+				if (!supplement || !segment || !run.prepared || track.pending || track.finalizing || track.decision ||
+					!Array.isArray(terms) || !terms.length || terms.length > 8 ||
+					terms.some(term => typeof term !== "string" || !term.trim() || term.length > 100 || !supplement.text.includes(term)))
+					throw new Error("需要实际补充消息、原文线索和未写入的当前目标。");
+				const turn: NonNullable<RunOptions["continuation"]> = {
+					messageId: supplement.messageId, rawText: supplement.text, intent: "script_generate", action: "add_search_clue", terms,
+					checkpoint: { projectId, projectName: "", taskId, productionId, operationId, messageId: supplement.messageId,
+						stage: "search", reason: supplement.scope, copyRevision: run.copyRevision, written: track.writes.length,
+						segmentId: typeof args.segmentId === "string" ? args.segmentId : segment.id,
+						targetId: typeof args.targetId === "string" ? args.targetId : undefined,
+						criteriaRevision: Number(args.criteriaRevision) },
+				};
+				const revised = supplementTarget(segment, turn);
+				if (revised !== segment) {
+					run.prepared.segments = run.prepared.segments.map(row => row.id === revised.id ? revised : row);
+					run.selections = run.selections?.filter(row => row.segmentId !== segment.id);
+					run.conversationTurns = [...(run.conversationTurns ?? []), turn];
+					track.repair = undefined;
+					await persist();
+				}
+				await markWorkerMessageApplied(supplement.executionId, supplement.id);
+				return { messageRef: supplement.id, segmentId: revised.id, criteriaRevision: revised.criteriaRevision };
 			}
 			case "select_semantic_segment": return search(args.ifGapSearchSegmentId, signal);
 			case "task_segment_update": return editGap();

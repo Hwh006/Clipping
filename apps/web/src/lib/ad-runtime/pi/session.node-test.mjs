@@ -184,3 +184,23 @@ test("an unfinished production continues within the same SDK session and request
 	assert.deepEqual(toolLists(requests), [["read_scope"], ["read_scope"], []]);
 	assert.match(JSON.stringify(requests[1].messages), /宿主仍有后续步骤/);
 });
+
+test("a worker can receive steering after its current tool returns without replacing the session", async t => {
+	const { run, requests } = await fixture(t, (response, index) => {
+		if (index === 0) sse(response, { tool_calls: [{ index: 0, ...call("read_scope", "scope") }] }, "tool_calls", index);
+		else sse(response, { content: "已读取补充" }, "stop", index);
+	});
+	let session;
+	const clarification = "后面避开近景";
+	const result = await run({
+		onSession: current => { session = current; },
+		tools: [tool("read_scope", ["scope"], async () => {
+			assert.equal(await session.steer(clarification), "queued");
+			return { status: "completed", value: { revision: "V1" } };
+		})],
+	});
+	assert.equal(result.reason, "complete");
+	assert.equal(requests.length, 2);
+	assert.match(JSON.stringify(requests[1].messages), /后面避开近景/);
+	assert.match(JSON.stringify(requests[1].messages), /V1/);
+});
