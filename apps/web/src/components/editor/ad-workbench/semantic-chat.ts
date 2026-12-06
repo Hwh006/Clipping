@@ -375,6 +375,7 @@ export async function handleSemanticChat({
 		operationId: messageId,
 		memoryRefs: pending?.memoryRefs,
 		projectSlots,
+		taskAssetScope: pending?.productionSlots?.assetScope,
 		sceneId: crypto.randomUUID(),
 		productId: scope.product.id,
 		skuId: scope.sku.id,

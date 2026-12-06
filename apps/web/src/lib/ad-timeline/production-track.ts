@@ -77,7 +77,7 @@ export async function writeWorkTrack({
 			for (const [index, placement] of segment.pictures.entries()) {
 				const picture = segment.selection.pictures[index];
 				const { asset, tags } = await importSemanticPicture({
-					provider: { editor, projectId, mediaTaskId: arrangement.taskId, signal }, picture,
+					provider: { editor, projectId, mediaTaskId: arrangement.mediaTaskId ?? arrangement.taskId, signal }, picture,
 				});
 				pictures.push(buildSemanticPicture({ picture, rowId: segment.id, timeline: placement.timeline, asset, tags }));
 			}

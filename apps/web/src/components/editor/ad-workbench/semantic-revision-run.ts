@@ -131,7 +131,7 @@ async function scopedSelection({
 		expectedSkillFingerprint: run.n4SkillFingerprint,
 		signal,
 		input: {
-			taskId: run.taskId, skuId: run.skuId, copyRevision, manuscript, segment,
+			taskId: run.mediaTaskId ?? run.taskId, productionTaskId: run.taskId, skuId: run.skuId, copyRevision, manuscript, segment,
 			window, replaceSource, usedSources, selectionMode: "adjust",
 		},
 	});
@@ -199,7 +199,7 @@ async function prepareCopyEdit({
 					name: "inspect_semantic_picture",
 					signal,
 					input: {
-						taskId: run.taskId,
+						taskId: baseline.arrangement.mediaTaskId ?? run.taskId,
 						skuId: run.skuId,
 						source: picture.source,
 					},
@@ -336,7 +336,7 @@ async function preparePictureEdit({
 				if (availableSemanticMedia({asset,picture})) continue;
 				try {
 					await api.command({projectId:run.projectId, name:"inspect_semantic_picture", signal,
-						input:{taskId:run.taskId,skuId:run.skuId,source:picture.source}});
+						input:{taskId:run.mediaTaskId ?? run.taskId,skuId:run.skuId,source:picture.source}});
 				} catch (error) {
 					if (error instanceof ApiError) throw new Error(
 						`V${reference.number} 的文案段 ${source.id} 需要原片 ${picture.source.sourceName} 的 ${displaySecond(picture.source.sourceIn)}–${displaySecond(picture.source.sourceOut)} 秒。当前本地媒体和素材服务无法提供该区间（${error.message}）。`);
@@ -636,7 +636,8 @@ export async function executeSemanticRevision({
 		for (const segment of run.arrangement.segments) {
 			for (const { source } of segment.selection.pictures) {
 				if (!activeSources.has(canonical(source))) await api.command({
-					projectId, name: "inspect_semantic_picture", signal, input: { taskId, skuId: run.skuId, source },
+					projectId, name: "inspect_semantic_picture", signal, input: {
+						taskId: run.arrangement.mediaTaskId ?? taskId, skuId: run.arrangement.copy.skuId, source },
 				});
 			}
 		}
@@ -774,7 +775,7 @@ export async function executeSemanticRevision({
 				arrangement,
 				sceneId,
 				operationId,
-				mediaTaskId: taskId,
+				mediaTaskId: arrangement.mediaTaskId ?? taskId,
 				signal,
 				durationConstraint: run.durationConstraint,
 				...(edit.nativeTarget || edit.nativePatch ? { nativeEdit: {

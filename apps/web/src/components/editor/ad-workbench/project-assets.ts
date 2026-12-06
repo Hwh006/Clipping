@@ -38,11 +38,12 @@ export async function isCurrentProjectNoMatch(value: unknown, scope: GapScope & 
 	const gap = run?.track?.gap;
 	if (!gap || run.taskId !== taskId || scope.criteriaRevision !== gap.criteriaRevision || scope.segmentId !== gap.segmentId ||
 		gap.targetId !== scope.targetId || gap.queryId !== scope.queryId || run.prepared?.copy.revision !== v.copyRevision) return false;
+	const mediaTaskId = run.mediaTaskId ?? taskId;
 	const index = await api.command<{ projectId: string; taskId: string; targetSkuId?: string; queryStatus: string; outcome: string;
 		publishRevision?: string; unprocessedAssetIds?: string[]; productFacts?: Record<string, unknown> }>({
-		projectId, name: "clip_search", input: { protocol: "v3.2", taskId, skuId: run.skuId, terms: [], tags: [] }, signal,
+		projectId, name: "clip_search", input: { protocol: "v3.2", taskId: mediaTaskId, skuId: run.skuId, terms: [], tags: [] }, signal,
 	});
-	return index.projectId === projectId && index.taskId === taskId && index.targetSkuId === run.skuId &&
+	return index.projectId === projectId && index.taskId === mediaTaskId && index.targetSkuId === run.skuId &&
 		index.queryStatus === "succeeded" && index.outcome !== "unavailable" && !index.unprocessedAssetIds?.length &&
 		index.publishRevision === v.publishRevision && proof.selection.productFactsKey === await productFactsKey(index.productFacts);
 }
@@ -123,12 +124,13 @@ export async function readProjectAssets({ projectId, taskId, message, name, args
 		? (await api.command<{assets: Asset[]}>({projectId, name: "asset_list", signal})).assets : [];
 	const sourceScope = projectSourceScope(sourceCatalog, copy.skuId, message, args.sources);
 	if ("reason" in sourceScope) return missing(sourceScope.reason);
-	const defaults = await readProjectSlots(projectId);
-	const { allowedAssetIds, excludedAssetIds, blocked } = mergeProjectAssetScope(
-		defaults?.skuId && defaults.skuId !== copy.skuId ? undefined : defaults?.assetScope, sourceScope);
+	const defaults = run ? run.projectSlots : await readProjectSlots(projectId);
+	const prior = mergeProjectAssetScope(defaults?.skuId && defaults.skuId !== copy.skuId ? undefined : defaults?.assetScope, run?.taskAssetScope);
+	const { allowedAssetIds, excludedAssetIds, blocked } = mergeProjectAssetScope(prior, sourceScope);
 	if (blocked) return missing("本次指定素材与项目素材限制没有交集，请确认适用范围。");
 	const { selection, ...info } = await piSelectSegment<SearchResult>({ projectId, signal, input: {
-		taskId: boundTask, skuId: copy.skuId, copyRevision: copy.revision, manuscript: copy.text, segment, selectionMode: "adjust",
+		taskId: run?.mediaTaskId ?? saved?.arrangement.mediaTaskId ?? boundTask, productionTaskId: boundTask,
+		skuId: copy.skuId, copyRevision: copy.revision, manuscript: copy.text, segment, selectionMode: "adjust",
 		allowedAssetIds, excludedAssetIds,
 		window: shotSearch ? { ...shotSearch.window, requireFullCoverage: true } : row && args.coverage !== "candidate"
 			? { startSec: row.timeline.startSec, endSec: row.timeline.endSec, ...(fullWindow && {requireFullCoverage:true}) } : undefined,

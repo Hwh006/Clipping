@@ -80,6 +80,9 @@ import { EditorCore } from "@/core";
 import { navigateProjectView, useProjectTabs } from "@/editor/project-tabs";
 import { storageService } from "@/services/storage/service";
 import { fetchCatalog } from "./projection";
+import { api } from "../ad-library/client";
+import type { Asset } from "../ad-library/types";
+import { mayNameSourceFile, projectSourceScope } from "../../../../../../rust/ad-script/project-source-scope";
 import { loadTasks } from "./task-store";
 import {
 	classifyConversation,
@@ -1287,6 +1290,16 @@ function ProjectChat({
 			if (!product) return bindingFailure("skuId", "本次商品规格须使用目录中属于同一商品的实际引用。");
 			task.productionSlots = { productId: product.id, skuId: typeof args.skuId === "string" ? args.skuId : undefined };
 		}
+		if (args.action === "create_video") {
+			const sourceText = [task.user_request, args.projectQuote].filter(part => typeof part === "string").join("\n");
+			if (args.sources !== undefined || mayNameSourceFile(sourceText)) {
+				const { assets } = await api.command<{ assets: Asset[] }>({ projectId: target, name: "asset_list", signal });
+				const sourceScope = projectSourceScope(assets, task.productionSlots?.skuId, sourceText, args.sources);
+				if ("reason" in sourceScope) return bindingFailure("sources", sourceScope.reason);
+				if (sourceScope.allowedAssetIds || sourceScope.excludedAssetIds)
+					task.productionSlots = { ...task.productionSlots, assetScope: sourceScope };
+			}
+		}
 		if (conversationOnly) task.conversationOnly = true;
 		if (editing) {
 			task.rewritten_request = step;
@@ -1601,6 +1614,19 @@ function ProjectChat({
 						taskId: boundTaskId, productionId: production?.id, projects: available, binding, checkpoints, access, signal,
 						cards: chat.messages.flatMap(m => m.projectId === targetId && m.semanticCard ? [m.semanticCard] : []),
 						references, clarification: prior?.clarification, attachedFiles,
+						resumeSlotChange: async target => {
+							const original = (await projectChats(target.projectId)).find(c => c.id === target.chatId);
+							const row = original?.messages.findLast(m => m.role === "assistant" && m.projectId === target.projectId &&
+								m.sourceMessageId === target.operationId && !m.continuedBy);
+							if (!original || !row) return { status: "waiting", value: { ...target, state: "queued",
+								detail: "同步要求已登记，等待原任务恢复并核对。" } };
+							const actual = await recover({ chat: original, message: row, explicit: true, turnId: messageId });
+							return { status: actual?.semanticCard ? "completed" : "waiting", value: {
+								projectId: target.projectId, taskId: target.taskId, productionId: target.productionId,
+								state: actual?.semanticCard ? "saved" : actual ? "waiting" : "queued",
+								delivery: actual?.semanticCard, detail: actual?.text ?? "同步要求已登记，等待原任务到达可继续的检查点。",
+							} };
+						},
 						workerControl: async args => {
 							const ownerProject = typeof args.projectId === "string" ? args.projectId : undefined;
 							const rows = await workerExecutions(ownerProject ? { projectId: ownerProject } : { chatId: chat.id });

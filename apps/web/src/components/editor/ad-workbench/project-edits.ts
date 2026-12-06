@@ -420,7 +420,7 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 	const seed = {
 		projectId, taskId, chatId, operationId, sceneId: crypto.randomUUID(), instruction: message,
 		sourceUserMessageId: runId, productionId: origin.productionId, productId: origin.productId,
-		skuId: baseline.arrangement.copy.skuId, durationConstraint: origin.durationConstraint,
+		skuId: baseline.arrangement.copy.skuId, mediaTaskId: baseline.arrangement.mediaTaskId, durationConstraint: origin.durationConstraint,
 		request: { mode: "adopt" as const, copy: baseline.arrangement.copy }, edit, arrangement: verifiedArrangement,
 		...(proposal && { n4SkillVersion: proposal.n4SkillVersion, n4SkillFingerprint: proposal.n4SkillFingerprint, selectionTraces: proposal.selectionTraces }),
 		...(verification && target.segmentId && { n4SkillVersion: verification.skillVersion, n4SkillFingerprint: verification.skillFingerprint,

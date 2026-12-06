@@ -41,6 +41,7 @@ import {
 } from "./semantic-ledger";
 
 import { executeWorkTrack } from "./work-track-run";
+import { applyProductionSlotChange, readProductionSlotChange } from "./production-slot-change";
 import { delivered, isSemanticCreationEnabled, piSelectSegment, semanticCall } from "./semantic-io";
 export { delivered, isSemanticCreationEnabled, piSelectSegment, semanticCall } from "./semantic-io";
 
@@ -61,6 +62,14 @@ export type RunOptions = {
 	attempt?: PiExecutionAttempt;
 };
 export async function executeSemanticRun(options: RunOptions) {
+	const outcome = await executeSemanticAttempt(options);
+	if ("slotChangeRequested" in outcome && outcome.slotChangeRequested)
+		return executeSemanticAttempt({ ...options, undoSkip: undefined, adoptDraft: undefined,
+			approvalEventId: undefined, gapDecision: undefined, continuation: undefined, resuming: true });
+	return outcome;
+}
+
+async function executeSemanticAttempt(options: RunOptions) {
 	const { run } = options;
 	const change = options.undoSkip ?? options.adoptDraft;
 	const earlier = change && (options.undoSkip ? run.track?.skipRestorations : run.track?.manuscriptAdoptions)?.find(row => row.userMessageId === change.userMessageId);
@@ -69,10 +78,14 @@ export async function executeSemanticRun(options: RunOptions) {
 		return result ? delivered({projectId:run.projectId,card:result}) : {text:"已核对此次变更记录，制作任务随后已采用更新的决定。", semanticTaskId:run.taskId};
 	}
 	const saved = await readSemanticPublication({ ...run, operationId: workPublicationId(run) });
-	if (saved && (!options.undoSkip || run.track?.latestChangeId === options.undoSkip.userMessageId) && (!options.adoptDraft || run.track?.latestChangeId === options.adoptDraft.userMessageId)) return delivered({ projectId: run.projectId, card: saved });
+	const pendingSlots = run.productionId && await readProductionSlotChange(run);
+	if (saved && pendingSlots && pendingSlots.mode === "remaining")
+		return { text: "原任务已保存。应用新槽位需要另存新版本。", semanticWaiting: true };
+	if (saved && !pendingSlots && (!options.undoSkip || run.track?.latestChangeId === options.undoSkip.userMessageId) && (!options.adoptDraft || run.track?.latestChangeId === options.adoptDraft.userMessageId)) return delivered({ projectId: run.projectId, card: saved });
 	const attempt = run.productionId ? await claimPiAttempt({
 		projectId: run.projectId, productionId: run.productionId, runId: run.operationId,
-		ownerId: crypto.randomUUID(), mode: options.undoSkip || options.adoptDraft ? "correct" : options.resuming ? "resume" : "start",
+		ownerId: crypto.randomUUID(), mode: options.undoSkip || options.adoptDraft || saved && pendingSlots ? "correct" :
+			options.resuming || pendingSlots ? "resume" : "start",
 	}) : undefined;
 	try {
 		const outcome = await EditorCore.withProject(options.editor, run.projectId, (editor) =>
@@ -91,7 +104,20 @@ export async function executeSemanticRun(options: RunOptions) {
 
 async function executeAdmittedSemanticRun(options: RunOptions) {
 	const { run, signal, approvalEventId, relaxDuration, attempt } = options;
-	const card = await readSemanticPublication({ ...run, operationId: workPublicationId(run) });
+	let card = await readSemanticPublication({ ...run, operationId: workPublicationId(run) });
+	const slots = run.productionId && !options.undoSkip && !options.adoptDraft && !options.continuation && await readProductionSlotChange(run);
+	if (slots) {
+		try {
+			if (await applyProductionSlotChange(run, slots, options.editor, card?.number)) {
+				await saveSemanticRun(run, attempt);
+				card = undefined;
+			}
+		} catch (error) {
+			run.rejectedSlotChangeId = slots.id;
+			await saveSemanticRun(run, attempt);
+			return { semanticWaiting: true, text: error instanceof Error ? error.message : String(error) };
+		}
+	}
 	if (card && !options.undoSkip && !options.adoptDraft) return delivered({ projectId: run.projectId, card });
 	if (relaxDuration) {
 		if (run.workbenchWait?.reason !== "duration")

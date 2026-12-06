@@ -8,6 +8,7 @@ import { asksForExplanation } from "../../../../../../rust/ad-script/chat";
 import { currentProjectMemory, type ProjectMemoryChange, type ProjectMemoryRef } from "../../../../../../rust/ad-script/project-memory";
 import { readProjectMemory, selectedProjectMemory, writeProjectMemory } from "./project-memory-store";
 import { readProjectSlots, saveProjectSlots } from "./project-slot-store";
+import { affectedProductionSlots, recordProductionSlotChange } from "./production-slot-change";
 import { explicitProjectSlotScope, mergeProjectAssetScope, type ProjectSlots } from "../../../../../../rust/ad-script/project-slots";
 import { fetchCatalog } from "./projection";
 import { api } from "../ad-library/client";
@@ -66,6 +67,7 @@ export async function runProjectChat(options: {
 	sourceUserMessageId?: string;
 	attachedFiles?: File[];
 	workerControl?: (args: Record<string, unknown>) => Promise<PiWorkbenchReply>;
+	resumeSlotChange?: (target: Awaited<ReturnType<typeof affectedProductionSlots>>[number]) => Promise<PiWorkbenchReply>;
 	workerReport?: WorkerReport;
 	returnWorkerFact?: (fact: { assetId: string; sourceName: string; publishRevision: string }) => Promise<PiWorkbenchReply>;
 	status: (detail: string) => void; persist: (memory: ProjectTurnMemory) => Promise<void>; handoff: ProjectHandoff;
@@ -327,15 +329,38 @@ export async function runProjectChat(options: {
 			const failed = scopedAction && failedComparison(stepInstruction);
 			if (failed) return failed;
 		}
-		if (name === "project_slots_get" || name === "project_slots_set" && !options.actor) {
+		if (name === "project_slots_get" || (!options.actor && (name === "project_slots_set" || name === "project_slots_sync"))) {
 			const owner = resolveReadProject(projectId, readableProjectIds, args.projectId);
 			if (!owner || !options.projects.some(project => project.id === owner))
 				return { status: "unresolved", value: "项目槽位需明确实际项目。" };
 			const current = await readProjectSlots(owner);
+			if (name === "project_slots_sync") {
+				if (access !== "apply" || !options.resumeSlotChange || typeof args.quote !== "string" || !args.quote.trim() ||
+					!message.includes(args.quote) || args.mode !== "remaining" && args.mode !== "new_version")
+					return { status: "waiting", value: "需要用户选定受影响任务以及如何调整。" };
+				if (!current || current.revision !== args.revision)
+					return { status: "waiting", value: "请先核对已登记的槽位修订，并确认同步范围和方式。" };
+				const target = (await affectedProductionSlots(owner)).find(row => row.executionId === args.executionId);
+				if (!target || target.closed || target.currentRevision === current.revision)
+					return { status: "unresolved", value: "指定的原任务已关闭、已采用该修订或当前不可定位。" };
+				if (args.mode === "remaining" && (target.savedVersion || current.skuId && current.skuId !== target.skuId))
+					return { status: "waiting", value: "更换规格或调整已保存作品时，请确认保留原作品并另存新版本。" };
+				const applied = await recordProductionSlotChange({
+					id: runId, projectId: owner, taskId: target.taskId, operationId: target.operationId,
+					productionId: target.productionId, mode: args.mode, slots: current,
+					confirmation: { chatId: chat.id, messageId: runId, originalText: message },
+				});
+				if (applied.id !== runId) return { status: "expired", value: "原任务已登记更新的槽位修订。" };
+				if (target.live) return { status: "completed", value: { projectId: owner, taskId: target.taskId,
+					productionId: target.productionId, changeId: applied.id, state: "queued",
+					detail: "已交接给运行中的原任务，将在完成当前安全检查后采用。" } };
+				return options.resumeSlotChange(target);
+			}
 			const catalog = (name === "project_slots_set" || args.includeCatalog === true) && await fetchCatalog({ projectId: owner, signal });
 			const products = catalog ? catalog.products.filter(product => !product.status || product.status === "active") : [];
 			if (name === "project_slots_get") return { status: "completed", value: { projectId: owner, revision: current?.revision ?? 0,
-				slots: current ?? null, ...(catalog && { products: products.map(({ id, name, skus }) => ({ id, name, skus })) }) } };
+				slots: current ?? null, ...(catalog && { products: products.map(({ id, name, skus }) => ({ id, name, skus })) }),
+				...(!options.actor && args.includeAffected === true && { affected: await affectedProductionSlots(owner) }) } };
 			if (access !== "apply" || typeof args.quote !== "string" || !args.quote.trim() || !message.includes(args.quote) || !Number.isInteger(args.revision))
 				return { status: "waiting", value: "保存槽位需要本轮明确授权和当前修订。" };
 			if (!explicitProjectSlotScope(requestText(args.quote)))
@@ -358,7 +383,7 @@ export async function runProjectChat(options: {
 			const result = await saveProjectSlots(owner, Number(args.revision), {
 				productId: productId || (skuOwner ? skuOwner.id : undefined), skuId, assetScope,
 			}, { chatId: chat.id, messageId: runId, originalText: message });
-			return result ? { status: "completed", value: { projectId: owner, slots: result } }
+			return result ? { status: "completed", value: { projectId: owner, slots: result, affected: await affectedProductionSlots(owner) } }
 				: { status: "expired", value: "槽位已变化，请按当前修订重新核对。" };
 		}
 		if (!options.actor && (name === "asset_upload" || name === "export_start")) {
@@ -590,7 +615,7 @@ export async function runProjectChat(options: {
 			context_get: "核对项目和待办", project_locate: "定位任务和版本", project_read: "查读工程事实",
 			project_compare: "核对版本差异", project_search_assets: "查证素材和画面", manuscript_get: "核对采用稿",
 			manuscript_record: "登记用户稿件", task_handoff: "安排项目任务", project_clarify: "核对待答",
-			project_memory_change: "维护项目记忆", project_slots_set: "登记项目槽位",
+			project_memory_change: "维护项目记忆", project_slots_set: "登记项目槽位", project_slots_sync: "交接确认的项目槽位",
 			worker_control: "协调剪辑执行", worker_return_fact: "交还已核实的素材线索", asset_upload: "上传项目素材", export_start: "导出项目版本",
 		};
 		const label = labels[name];

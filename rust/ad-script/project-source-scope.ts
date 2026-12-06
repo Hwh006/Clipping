@@ -21,7 +21,7 @@ function mentions(text: string, filename: string) {
 
 export function projectSourceScope(
 	assets: CatalogAsset[],
-	skuId: string,
+	skuId: string | undefined,
 	message: string,
 	supplied: unknown,
 ):
@@ -65,7 +65,7 @@ export function projectSourceScope(
 		normalized.add(filename);
 		if (entry.role === "reference") continue;
 		const matches = relevant.filter(
-			(a) => normalize(a.filename) === filename && a.boundSkuId === skuId,
+			(a) => normalize(a.filename) === filename && (skuId === undefined || a.boundSkuId === skuId),
 		);
 		if (entry.role === "include" && !matches.some((a) => a.publishedRunId))
 			return {

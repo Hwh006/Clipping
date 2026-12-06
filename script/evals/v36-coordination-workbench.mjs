@@ -24,6 +24,9 @@ const request = "给项目「双稿甲」和项目「双稿乙」各做一条视
 const projectQuote = ({ name, skuName }) => `项目「${name}」只在这次使用${product.name}${skuName}`;
 const batch = `${request}。${projects.map(projectQuote).join("；")}。甲稿「${projects[0].copy}」；乙稿「${projects[1].copy}」。`;
 const batchReply = "项目双稿甲使用白柄和甲稿，项目双稿乙使用黑柄和乙稿。两个制作任务均已受理。";
+const slotDefault = "项目双稿甲以后默认使用黑柄规格。";
+const slotSync = "把双稿甲旧任务另存一版，采用新的黑柄规格。";
+const previous = { id: randomUUID(), taskId: randomUUID(), productionId: randomUUID(), operationId: randomUUID() };
 const settings = { provider: "deepseek", revision: "fixture", chatModel: "fixture", mediaModel: "fixture", deepseekSource: "saved" };
 await page.route("**/api/ad-runtime/**", route => route.abort());
 await page.route("**/api/ad-runtime/semantic", route => route.request().method() === "GET"
@@ -66,6 +69,16 @@ await page.route("**/api/ad-runtime/pi", async route => {
 	} else if (input.message === query) {
 		frames.push(step("project_memory_list", "read-after-reload"));
 		reply = "已读回项目的长期要求。";
+	} else if (input.message === slotDefault) {
+		frames.push(step("project_slots_set", "slot-default", { projectId: projects[0].id, skuId: "black",
+			productId: product.id, revision: 0, quote: slotDefault }));
+		reply = "双稿甲默认规格已登记。";
+	} else if (input.message === slotSync) {
+		const args = { projectId: projects[0].id, executionId: previous.id, revision: 1, quote: slotSync };
+		frames.push(step("project_slots_sync", "slot-stale", { ...args, revision: 0, mode: "new_version" }),
+			step("project_slots_sync", "slot-wrong-mode", { ...args, mode: "remaining" }),
+			step("project_slots_sync", "slot-confirmed", { ...args, mode: "new_version" }));
+		reply = "已登记双稿甲旧任务的新版本要求。";
 	} else if (input.message === batch) {
 		for (const project of projects) {
 			const scope = { projectId: project.id };
@@ -207,6 +220,61 @@ try {
 	assert.notEqual(...projects.map(project => received.get(project.stepId).value.manuscriptRef.messageId));
 	assert.notEqual(...projects.map(project => received.get(project.stepId).value.productionId));
 	console.log("V3.6 fixed Pi responses: one conversation with two accepted project handoffs, two persisted exact manuscript references, and task-only product specs.");
+
+	const readSlotChange = () => page.evaluate(async ({ projectId, operationId }) => {
+		const db = await new Promise((resolve, reject) => {
+			const request = indexedDB.open("opencut-ad-storyboards");
+			request.onsuccess = () => resolve(request.result);
+			request.onerror = () => reject(request.error);
+		});
+		const tx = db.transaction("storyboardWrites");
+		const store = tx.objectStore("storyboardWrites");
+		try {
+			return await Promise.all(["production-slot-change", "semantic-run"].map(kind => new Promise((resolve, reject) => {
+				const request = store.get([kind, projectId, operationId]);
+				request.onsuccess = () => resolve(request.result);
+				request.onerror = () => reject(request.error);
+			})));
+		} finally {
+			db.close();
+		}
+	}, { projectId: projects[0].id, operationId: previous.operationId });
+	// A saved task can have originated in another chat whose card is unavailable.
+	await page.evaluate(async ({ row, projectId }) => {
+		const save = (name, table, value, key) => new Promise((resolve, reject) => {
+			const request = indexedDB.open(name);
+			request.onsuccess = () => {
+				const db = request.result;
+				const tx = db.transaction(table, "readwrite");
+				tx.objectStore(table).put(value, key);
+				tx.oncomplete = () => { db.close(); resolve(); };
+				tx.onabort = () => { db.close(); reject(tx.error); };
+			};
+			request.onerror = () => reject(request.error);
+		});
+		const chatId = "earlier-chat";
+		await save("opencut-ad-storyboards", "storyboardWrites", { projectId, chatId, ...row, skuId: "white",
+			instruction: "原制作", track: { writes: [], skips: [], verifiedVersion: 1 } },
+			["semantic-run", projectId, row.operationId]);
+		await save("opencut-ad-conversations", "workerExecutions", { ...row, projectId, chatIds: [chatId], kind: "production",
+			state: "finished", messages: [], updatedAt: Date.now() });
+	}, { row: previous, projectId: projects[0].id });
+	await submit(slotDefault, "双稿甲默认规格已登记。");
+	assert.equal(received.get("slot-default").status, "completed");
+	assert.equal(received.get("slot-default").value.affected.find(row => row.executionId === previous.id)?.savedVersion, 1);
+	assert.deepEqual((await readSlotChange()).map(row => row?.skuId), [undefined, "white"]);
+	await submit(slotSync, "已登记双稿甲旧任务的新版本要求。");
+	assert.equal(received.get("slot-stale").status, "waiting");
+	assert.equal(received.get("slot-wrong-mode").status, "waiting");
+	assert.equal(received.get("slot-confirmed").value.state, "queued");
+	const [change, original] = await readSlotChange();
+	assert.equal(change.mode, "new_version");
+	assert.equal(change.taskId, previous.taskId);
+	assert.equal(change.projectId, projects[0].id);
+	assert.equal(change.slots.skuId, "black");
+	assert.equal(original.skuId, "white");
+	assert.equal(original.track.verifiedVersion, 1);
+	console.log("V3.6 fixed Pi responses: a project slot change leaves the original version intact and queues only the given task and revision.");
 } finally {
 	await browser.close();
 }

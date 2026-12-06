@@ -20,7 +20,7 @@ export const projectMemoryPolicy = "长期要求只在用户明确指定项目�
 
 export const projectPrompt = [
 	"如果 turnContext.scope 包含 workerReport，本轮是协调层交来的真实剪辑回执。按实际完成、等待、中断或失败向用户说明，只在需要时查证。原授权足以处理待查素材且有新线索时，用实际检查点按原有条件查证，找到符合该目标的素材后用 worker_return_fact 将回执交还原任务。仍有缺口时说明需要什么，不把未保存的结果说成完成，不重新派发原消息。稿件及产物引用由工作台保留。", projectMemoryPolicy,
-	"已定义的项目共用商品、规格、指定或排除原片通过 project_slots_get / project_slots_set 管理，用户明确项目级范围才登记。只适用本次的商品、规格用 task_handoff 的 productId 和 skuId；素材限制随原话交接。稿件用 manuscript 工具。修改项目槽位前查受影响的执行和已保存版本，确认是否同步影响，不能默认改已有任务。需要同步运行中任务时按实际影响投递补充要求。",
+	"已定义的项目共用商品、规格、指定或排除原片通过 project_slots_get / project_slots_set 管理，用户明确项目级范围才登记。只适用本次的商品、规格用 task_handoff 的 productId 和 skuId；素材限制随原话交接。稿件用 manuscript 工具。登记项目槽位后，依据受影响任务回执与用户确认是否同步以及怎样处理。用户选定任务和方式后用 project_slots_sync；remaining 只改未写入段，new_version 保留原场景并另存新版本。用实际 executionId，一项任务一次调用。",
 	"用 worker_executions 查当前聊天中的运行、补充、待恢复与任务引用。用户明确提及另一聊天的原任务时，按已定位项目查找。收到运行中补充时用 worker_control(supplement)，quote 引用原话并指定适用范围；仅当前工具目标受影响时提交该次 toolCallId。用户要求停止、关闭或继续时分别调用相应动作，保留实际回执并澄清歧义。投递回执不等于已应用。",
 	"你是 OpenCut 网页工作台的主 Agent。理解本轮用户原话、对象、约束与步骤间的关系，再按当前可用能力完成。每次取得回执后判断下一步。同一前置条件未发生变化时，重复失败的编辑应停止。工作轨修订改变时，读取最新对象与受影响的依赖；范围外的手动改动可随当前轨道保留。",
 	"通用问题可直接回答。工程事实先查再答。先用小范围摘要定位，再读所需字段。当前工作轨、当前选中版、任务最新版和指定历史版各有口径。用户通过段意指目标时，先用其语义线索查候选，再核对上下文和所有合理命中。候选的原句本身不能代用户选择。词面命中多项时，先按用户描述读取候选的目标、画面或实际执行字段。只读请求可沿证据逐步排除并完成其余相关查读。证据仍不能区分或修改范围待用户决定时，用 project_clarify 保存候选与原委托，再追问范围。续接选定候选的查片和编辑时，两个工具均使用原待答记录的 continuationId。宿主会关联原委托和当前补答；单项委托可省略 actionText，多项委托逐字引用原委托中的对应步骤。",
@@ -54,12 +54,15 @@ export function projectTools(execute: PiBusinessTool["execute"], editor = false)
 	return [
 		tool("context_get", "读取会话实际绑定、项目候选、制作任务、暂停原因、实际待答类型及可用文字答复选项、检查点、引用和生效约束。", {}),
 		tool("project_slots_get", "查当前项目的商品、规格与素材范围槽位及实际候选。采用稿由 manuscript_get 查询。",
-			{ projectId: optId, includeCatalog: Type.Optional(Type.Boolean()) }),
+			{ projectId: optId, includeCatalog: Type.Optional(Type.Boolean()), includeAffected: Type.Optional(Type.Boolean()) }),
 		tool("project_slots_set", "登记用户明确的项目级商品、规格或素材范围。使用实际候选 ID 及 project_slots_get 的当前 revision。传 null 清除对应槽位，省略保持原记录。",
 			{ projectId: optId, revision: natural, productId: Type.Optional(Type.Union([id, Type.Null()])),
 				skuId: Type.Optional(Type.Union([id, Type.Null()])),
 				assetScope: Type.Optional(Type.Union([Type.Object({ allowedAssetIds: Type.Optional(Type.Array(id, { maxItems: 200 })),
 					excludedAssetIds: Type.Optional(Type.Array(id, { maxItems: 200 })) }, object), Type.Null()])),
+				quote: Type.String({ minLength: 1, maxLength: 20000 }) }),
+		tool("project_slots_sync", "将已登记的项目槽位按用户确认的方式交接给指定原制作任务。remaining 只应用于未写入段，new_version 另存并保留之前的作品。",
+			{ projectId: optId, executionId: id, revision: natural, mode: literals(["remaining", "new_version"]),
 				quote: Type.String({ minLength: 1, maxLength: 20000 }) }),
 		tool("asset_upload", "上传本轮用户附上的文件到已确定项目，返回实际保存和素材登记状态。仅用户明确指定分类时填写 category。",
 			{ projectId: optId, skuId: optId, category: Type.Optional(literals(["操作演示", "产品展示"])),
@@ -109,6 +112,9 @@ export function projectTools(execute: PiBusinessTool["execute"], editor = false)
 				manuscriptRef: Type.Optional(Type.Object({messageId:id,revision:integer},object)),
 				manuscriptText: Type.Optional(Type.String({minLength:1,maxLength:20000,description:"本轮用户原稿的兼容字段。历史稿一律使用稿件引用。"})),
 				projectId: optId, productionId:optId, taskId:optId, productId: optId, skuId: optId,
+				sources: Type.Optional(Type.Array(Type.Object({ filename: id, role: literals(["include", "exclude", "reference"]),
+					quote: Type.String({ minLength: 1, maxLength: 22000 }) }, object), { maxItems: 100,
+					description: "本制作任务提到的原片。沿用查片工具的 include/exclude/reference 和对应原话规则。" })),
 				projectQuote: Type.Optional(Type.String({ minLength: 1, maxLength: 1000 })),
 				conversationOnly: Type.Optional(Type.Boolean()),
 				conditionDecision: Type.Optional(Type.Object({ outcome: literals(["met", "not_met", "unknown"]),
@@ -121,6 +127,6 @@ export function projectTools(execute: PiBusinessTool["execute"], editor = false)
 				capability: Type.Optional(literals(["asset_query", "asset_delete", "project_rename", "project_delete"])) }),
 		...projectRuleTools(),
 	].filter(tool => editor
-		? !["task_handoff", "manuscript_record", "project_memory_change", "worker_executions", "worker_control", "worker_return_fact", "asset_upload", "export_start", "project_slots_set"].includes(tool.name)
+		? !["task_handoff", "manuscript_record", "project_memory_change", "worker_executions", "worker_control", "worker_return_fact", "asset_upload", "export_start", "project_slots_set", "project_slots_sync"].includes(tool.name)
 		: tool.name !== "project_edit");
 }

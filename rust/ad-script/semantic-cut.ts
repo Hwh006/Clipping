@@ -171,6 +171,7 @@ export interface ArrangedSegment extends SemanticSegment {
 }
 
 export interface SemanticArrangement {
+	mediaTaskId?: string;
 	format: typeof SEMANTIC_CUT_FORMAT;
 	projectId: string;
 	taskId: string;

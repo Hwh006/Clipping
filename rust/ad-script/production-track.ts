@@ -51,9 +51,9 @@ export interface ManuscriptAdoption extends WorkChange {
 export function activeWorkChange(track?: ProductionTrack): WorkChange | undefined {
 	return track?.manuscriptAdoptions?.find(row => row.userMessageId === track.latestChangeId) ?? track?.skipRestorations?.at(-1);
 }
-export function workPublicationId(run: { operationId: string; track?: ProductionTrack }) {
+export function workPublicationId(run: { operationId: string; track?: ProductionTrack; slotChangeId?: string }) {
 	const correction = activeWorkChange(run.track);
-	if (!correction) return run.operationId;
+	if (!correction) return run.slotChangeId ? `${run.operationId}/slots/${run.slotChangeId}` : run.operationId;
 	const kind = run.track?.manuscriptAdoptions?.some(row => row.userMessageId === correction.userMessageId) ? "manuscript" : "restore";
 	return `${run.operationId}/${kind}/${correction.userMessageId}`;
 }

@@ -59,7 +59,12 @@ export interface SemanticRevisionCheckpoint {
 }
 
 export interface SemanticRun {
+	mediaTaskId?: string;
+	slotChangeId?: string;
+	rejectedSlotChangeId?: string;
+	priorSlotScenes?: { sceneId: string; productId: string; skuId: string; slotChangeId?: string; version?: number; mediaTaskId?: string; revision?: string }[];
 	projectSlots?: import("../../../../../../rust/ad-script/project-slots").ProjectSlotRevision;
+	taskAssetScope?: import("../../../../../../rust/ad-script/project-slots").ProjectSlots["assetScope"];
 	memoryRefs?: import("../../../../../../rust/ad-script/project-memory").ProjectMemoryRef[];
 	upstreamDelivery?: import("../../../../../../rust/ad-script/project-turn").DeliveryRef;
 	manuscriptSource?: { taskId: string; projectId?: string; messageId: string; revision: number };
@@ -185,6 +190,10 @@ export async function readSemanticVersionRun(version: SavedSemanticVersion) {
 	const belongs = (run: SemanticRun | undefined) => run?.projectId === projectId &&
 		run.taskId === taskId && run.skuId === version.arrangement.copy.skuId;
 	if (belongs(direct)) return direct;
+	const earlier = direct?.taskId === taskId && direct.priorSlotScenes?.find(scene =>
+		scene.sceneId === version.sceneId && scene.skuId === version.arrangement.copy.skuId && scene.version === version.number);
+	if (direct && earlier) return { ...direct, sceneId: earlier.sceneId, productId: earlier.productId, skuId: earlier.skuId,
+		mediaTaskId: earlier.mediaTaskId, slotChangeId: earlier.slotChangeId, arrangement: version.arrangement };
 	if (version.sourceOperationId) return;
 	// Older publications only carry the derived ID. Verify it against the original recorded change.
 	const split = /^(.*)\/(manuscript|restore)\/(.+)$/.exec(version.operationId);

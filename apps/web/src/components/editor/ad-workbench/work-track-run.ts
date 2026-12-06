@@ -21,6 +21,7 @@ import { requestsExistingNarration, requestsSemanticCutInstruction } from "../..
 import { api } from "../ad-library/client";
 import { assertPiAttemptActive } from "./pi-recovery";
 import { readProductionContext } from "./production-context";
+import { readProductionSlotChange } from "./production-slot-change";
 import { readWorkbenchTimeline } from "./timeline-read";
 import { readManuscript } from "./manuscript-store";
 import type { Asset } from "../ad-library/types";
@@ -33,7 +34,7 @@ import { independentSegments } from "../../../../../../rust/ad-script/independen
 import { searchWithIndependentReceipt, startIndependentSearch } from "./independent-search";
 
 type Prepared = NonNullable<SemanticRun["prepared"]>;
-type TrackReply = { text: string; semanticWaiting?: boolean; semanticCard?: SemanticCard;
+type TrackReply = { text: string; semanticWaiting?: boolean; semanticCard?: SemanticCard; slotChangeRequested?: boolean;
 	semanticGap?: NonNullable<ProductionTrack["gap"]>; semanticApproval?: boolean; semanticDurationChoice?: boolean };
 
 export async function executeWorkTrack({ run, editor, signal: parentSignal, status, attempt, gapDecision, continuation, undoSkip, adoptDraft, resuming: resumedAttempt }: RunOptions): Promise<TrackReply> {
@@ -49,6 +50,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 	}
 	if (undoSkip) await restoreSkippedCheckpoint(run, undoSkip, editor, attempt);
 	const { projectId, sceneId, taskId, operationId, skuId, productId, productionId } = run;
+	const mediaTaskId = run.mediaTaskId ?? taskId;
 	const finalOperationId = workPublicationId(run);
 	const binding = { editor, projectId, sceneId };
 	const verify = () => assertPiAttemptActive({ attempt, signal, currentProjectId: () => editor.project.getActiveOrNull()?.metadata.id });
@@ -96,7 +98,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 	};
 	const independent = () => independentSegments(run.prepared?.segments ?? [], current()?.id ?? "",
 		new Set([...track.writes, ...track.skips].map(s => s.segmentId)));
-	const facts = () => ({ taskId, projectId, sceneId, projectSlots: run.projectSlots, manuscriptRef: run.manuscriptRef ?? operationId,
+	const facts = () => ({ taskId, projectId, sceneId, projectSlots: run.projectSlots, taskAssetScope: run.taskAssetScope, manuscriptRef: run.manuscriptRef ?? operationId,
 		copyRevision: run.copyRevision, skuId, stage: stage(), current: current(), wait: rechecking && track.gap === rechecking ? undefined : run.workbenchWait,
 		independentSegmentIds: independent().map(s => s.id),
 		selection: selection() && { coverage: selection()!.coverage, sources: selection()!.pictures.map((p) => p.source),
@@ -104,6 +106,8 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		workRevision: workRevision(), written: track.writes, skipped: track.skips,
 		adoptedManuscript: run.manuscriptSource, pendingOperation: track.pending?.operationId, confirmedDecision: track.decision, version: track.verifiedVersion });
 	let outcome: TrackReply | undefined;
+	const shouldApplySlots = async () => !track.pending && !track.finalizing && !track.decision && await readProductionSlotChange(run);
+	const slotCheckpoint = { text: "原任务已到达可同步项目槽位的检查点。", semanticWaiting: true, slotChangeRequested: true };
 	const wait = async (reason: NonNullable<SemanticRun["workbenchWait"]>["reason"], detail: string) => {
 		rechecking = undefined;
 		const segment = current();
@@ -179,10 +183,10 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			const query = selected?.searches?.findLast((item) => item.targetId === decision.targetId);
 			const index = await api.command<{ projectId: string; taskId: string; targetSkuId?: string; queryStatus: string;
 				outcome: string; publishRevision?: string; productFacts?: Record<string, unknown>; unprocessedAssetIds?: string[] }>({
-				projectId, name: "clip_search", input: { protocol: "v3.2", taskId, skuId, terms: [], tags: [] }, signal,
+				projectId, name: "clip_search", input: { protocol: "v3.2", taskId: mediaTaskId, skuId, terms: [], tags: [] }, signal,
 			});
 			await verify();
-			if (index.projectId !== projectId || index.taskId !== taskId || index.targetSkuId !== skuId ||
+			if (index.projectId !== projectId || index.taskId !== mediaTaskId || index.targetSkuId !== skuId ||
 				index.queryStatus !== "succeeded" || index.outcome === "unavailable" || !index.publishRevision)
 				throw new Error("未能核对当前商品和素材发布，请恢复本任务后重试。");
 			if (query && decision.queryId === query.queryId && query.publishRevision === index.publishRevision &&
@@ -252,14 +256,14 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			run.narrationFingerprint = aligned.fingerprint;
 		}
 		const matched = await api.command<{ status: string; targetSkuId?: string; taskId: string }>({
-			projectId, name: "lookup_product", input: { taskId, productId, skuId }, signal,
+			projectId, name: "lookup_product", input: { taskId: mediaTaskId, productId, skuId }, signal,
 		});
-		if (matched.taskId !== taskId || matched.targetSkuId !== skuId || matched.status !== "resolved")
+		if (matched.taskId !== mediaTaskId || matched.targetSkuId !== skuId || matched.status !== "resolved")
 			throw new Error("商品规格与本次查片任务不一致。");
 		const windows = exactWindows();
 		if (windows && !windows.has(segment.id))
 			return wait("duration", "已写入区间与剩余段落无法同时满足指定总时长，请核对当前工作轨及交付要求。");
-		const { blocked, allowedAssetIds, excludedAssetIds } = mergeProjectAssetScope(run.projectSlots?.skuId && run.projectSlots.skuId !== skuId ? undefined : run.projectSlots?.assetScope, undefined);
+		const { blocked, allowedAssetIds, excludedAssetIds } = mergeProjectAssetScope(run.projectSlots?.skuId && run.projectSlots.skuId !== skuId ? undefined : run.projectSlots?.assetScope, run.taskAssetScope);
 		if (blocked) return wait("index-or-frames", "项目指定的素材范围没有可用原片，请核对素材限制。");
 		const searchRequest = (row: Prepared["segments"][number], searchSignal: AbortSignal) => {
 			const exact = windows?.get(row.id);
@@ -269,7 +273,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			const audio = aligned?.audioAlignment.find(s => s.segmentId === row.id);
 			if (aligned && !audio) throw new Error("请核对该段的实际配音时间窗。");
 			return { projectId, signal: searchSignal, expectedSkillFingerprint: run.n4SkillFingerprint,
-				input: { taskId, skuId, allowedAssetIds, excludedAssetIds, selectionMode: "generate", copyRevision: prepared.copy.revision,
+				input: { taskId: mediaTaskId, productionTaskId: taskId, skuId, allowedAssetIds, excludedAssetIds, selectionMode: "generate", copyRevision: prepared.copy.revision,
 					manuscript: prepared.copy.text, segment: { ...row, estimatedSeconds: estimate },
 					contextSegments: prepared.segments.filter(s => row.contextSegmentIds?.includes(s.id)),
 					repair: track.repair?.segmentId === row.id ? track.repair : undefined,
@@ -354,6 +358,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			try {
 				const arrangement = assembleSemanticTimeline({ ...input, captions: rows.map(row => row.id === segment.id ? captions[0] :
 					{ segmentId: row.id, ranges: priorById.get(row.id)!.subtitles.map(c => c.range) }) });
+				if (run.mediaTaskId) arrangement.mediaTaskId = run.mediaTaskId;
 				track.pending = { segmentId: segment.id, arrangement, operationId: finalOperationId + "/segment/" + segment.id + "/" + segment.criteriaRevision };
 			} catch (error) {
 				if (!(error instanceof SemanticTimelineError) || !["CUE_MISMATCH", "FOOTAGE_GAP", "WINDOW_CONFLICT"].includes(error.code)) throw error;
@@ -417,7 +422,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		// Validate publication identities again before releasing a saved version.
 		for (const { selection } of arrangement.segments) {
 			for (const { source } of selection.pictures) {
-				await api.command({ projectId, name: "inspect_semantic_picture", input: { taskId, skuId, source }, signal });
+				await api.command({ projectId, name: "inspect_semantic_picture", input: { taskId: mediaTaskId, skuId, source }, signal });
 			}
 		}
 		run.arrangement = arrangement;
@@ -549,12 +554,13 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 	const projectMemory = await selectedProjectMemory(projectId, run.memoryRefs);
 	const result = await runPiWorkbench({
 		kind: "production", context, initialStage, resuming, onQueued:status,
+		history: { sourceMessageId: run.sourceUserMessageId, goal: run.instruction.slice(0, 500) },
 		onAccepted: () => status("制作任务已开始执行。"), message: JSON.stringify({
 			userRequest: run.originalMessage ?? run.instruction, scopedRequest: run.instruction, sourceUserMessageId: run.sourceUserMessageId, conversationTurn: continuation, projectMemory, facts: facts(),
 		}), signal, execute: async (command, toolSignal = signal): Promise<PiWorkbenchReply> => {
 			await verify();
 			const before = stage();
-		history: { sourceMessageId: run.sourceUserMessageId, goal: run.instruction.slice(0, 500) },
+			if (!outcome && await shouldApplySlots()) outcome = slotCheckpoint;
 			if (outcome) return { status: "waiting", value: outcome.text };
 			const available = eligibleProductionTools(before);
 			if (command.stage !== before || !available.includes(command.name))
@@ -614,6 +620,8 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			return delivered({projectId,card});
 		}
 	}
+	const queuedSlots = await shouldApplySlots();
+	if (queuedSlots && (queuedSlots.mode === "new_version" || !outcome?.semanticCard)) return slotCheckpoint;
 	if (outcome) return outcome;
 	if (!result || result.type === "fallback") throw new Error("制作 Agent 暂不可用。" + (result?.reason ?? "请核对 AI 服务。"));
 	const reason = result.reason + (result.trace?.error ? "。" + result.trace.error : "");
