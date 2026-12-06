@@ -128,6 +128,7 @@ import { handleSemanticRevisionChat } from "./semantic-revision-chat";
 import { executeSemanticRevision } from "./semantic-revision-run";
 import { readSemanticRun, readSemanticVersion, type SavedSemanticVersion, type SemanticCard } from "./semantic-ledger";
 import { VideoVersionDialog } from "./video-version-dialog";
+import { useAutoHideScrollbars } from "./use-auto-hide-scrollbars";
 import "./workbench.css";
 
 const emptyCatalog: AdCatalog = { products: [], clips: [] };
@@ -186,6 +187,7 @@ export function AdWorkbench({
 	collapsed: boolean;
 	onFold: (value: boolean) => void;
 }) {
+	useAutoHideScrollbars();
 	const editor = useEditor();
 	const [catalog, setCatalog] = useState<AdCatalog>(emptyCatalog);
 	const [tasks, setTasks] = useState<AdTask[]>([]);
