@@ -1,4 +1,4 @@
-import { exceedsEstimatedSeconds, roughCutDurationIssue } from "./semantic-window.mjs";
+import { exceedsEstimatedSeconds, playbackTick, roughCutDurationIssue } from "./semantic-window.mjs";
 import {
 	durationConflict,
 	type DurationConstraint,
@@ -181,12 +181,12 @@ export function validateContinuousSemanticFootage(arrangement: SemanticArrangeme
 		};
 		let cursor = aligned ? segment.timeline.startSec : previousEnd;
 		for (const { timeline } of segment.pictures) {
-			if (timeline.startSec > cursor + 1e-8) fail(cursor, timeline.startSec);
+			if (playbackTick(timeline.startSec) > playbackTick(cursor)) fail(cursor, timeline.startSec);
 			cursor = timeline.endSec;
 		}
 		const estimate = segment.selection.outputWindowSec ?? estimateSemanticSegmentSeconds(segment);
 		if (segment.selection.protocol === "v3.3" && segment.selection.mode === "generate") {
-			if (cursor < segment.timeline.endSec - 1e-8) fail(cursor, segment.timeline.endSec);
+			if (playbackTick(cursor) < playbackTick(segment.timeline.endSec)) fail(cursor, segment.timeline.endSec);
 			const adoptedSec = segment.selection.pictures.reduce((sum, { source }) => sum + (source.sourceOut - source.sourceIn), 0);
 			if (segment.selection.outputWindowSec !== undefined && Math.abs(adoptedSec - estimate) > 1 / 120000)
 				throw new SemanticTimelineError("WINDOW_CONFLICT", "采用画面与分配的交付时长不符，请重新核对原片区间。");
@@ -195,7 +195,7 @@ export function validateContinuousSemanticFootage(arrangement: SemanticArrangeme
 				issue.detail, segment.targets.map(({ id }) => id));
 		} else {
 			const requiredEnd = Math.max(segment.timeline.endSec, segment.timeline.startSec + estimate);
-			if (cursor < requiredEnd - 1e-8) fail(cursor, requiredEnd);
+			if (playbackTick(cursor) < playbackTick(requiredEnd)) fail(cursor, requiredEnd);
 		}
 		previousEnd = segment.timeline.endSec;
 	}

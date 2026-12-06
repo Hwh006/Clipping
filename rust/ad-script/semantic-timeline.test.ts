@@ -11,6 +11,7 @@ import {
 	assembleSemanticTimeline,
 	semanticCaptionPlacements,
 	semanticTargetCueWindows,
+	validateContinuousSemanticFootage,
 	type SemanticCaptionPlan,
 	type SemanticTimelineInput,
 } from "./semantic-timeline";
@@ -154,6 +155,21 @@ test("推荐段和剪食材段分别保留 3 卡、4 卡，画面连续的语义
 	expect(demo.timeline.startSec).toBe(missing.timeline.endSec);
 	expect(demo.timeline.endSec - demo.timeline.startSec).toBeCloseTo(34 / 6);
 	expect(demo.subtitles).toHaveLength(4);
+});
+
+test("连续配音段按原生时码判断片尾覆盖，同一播放刻度的舍入差不会触发重查", () => {
+	const arrangement = assembleSemanticTimeline(fixture());
+	const segment = arrangement.segments.at(-1)!;
+	segment.timeline.basis = "audio-aligned";
+	Object.assign(segment.selection, {
+		protocol: "v3.3", mode: "generate",
+		outputWindowSec: segment.timeline.endSec - segment.timeline.startSec,
+	});
+	segment.pictures.at(-1)!.timeline.endSec = segment.timeline.endSec - 0.000001;
+	expect(() => validateContinuousSemanticFootage(arrangement)).not.toThrow();
+
+	segment.pictures.at(-1)!.timeline.endSec = segment.timeline.endSec - 1 / 120_000;
+	expect(() => validateContinuousSemanticFootage(arrangement)).toThrow("缺少连续画面");
 });
 
 test("已有配音按可靠时码保留字幕位置，缺时码、证据超窗和硬性总时长均阻断", () => {
