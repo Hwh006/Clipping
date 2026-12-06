@@ -16,7 +16,7 @@ export function VideoVersionDialog({ version, onClose }: {
 	const segments = version ? describeSemanticVersion(version) : [];
 	return (
 		<Dialog open={Boolean(version)} onOpenChange={(open) => { if (!open) onClose(); }}>
-			<DialogContent className="ad-ui max-h-[calc(100dvh-2rem)] max-w-[56rem] grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden transition-none">
+			<DialogContent className="ad-ui ad-video-version-dialog max-h-[calc(100dvh-2rem)] max-w-[56rem] grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden transition-none">
 				<DialogHeader className="flex-row items-start gap-3 space-y-0 px-5 py-4 pr-16 sm:px-7 sm:py-5 sm:pr-16">
 					<span aria-hidden="true" className="ad-heading-icon shrink-0">
 						<Clapperboard className="size-[18px]" />
@@ -59,7 +59,7 @@ export function VideoVersionDialog({ version, onClose }: {
 										</ul>
 									)}
 									{segment.gaps.map((gap) => (
-										<p key={gap.targetId} className="rounded-md border border-caution/40 bg-caution/10 px-3 py-2 text-sm wrap-anywhere">
+									<p key={gap.targetId} className="rounded-md border bg-caution/10 px-3 py-2 text-sm wrap-anywhere dark:border-caution/40">
 											<span className="mr-2 font-medium">待补</span>{[gap.description, gap.detail].filter(Boolean).join("。")}
 										</p>
 									))}
