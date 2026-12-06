@@ -97,6 +97,17 @@ test("an affirmative new change instruction releases the old preview, quoted tex
 	expect(projectAccess("把第二段换成剪鸡的，但不要保存。", "preview")).toBe("preview");
 });
 
+test("preserving the manuscript does not turn an authorized production into preview", () => {
+	const request = "用当前素材库直接生成一条视频。请不要跳过段落，也不要改文案。";
+	expect(projectAccess(request)).toBe("apply");
+	expect(() => narrowProjectAccess("apply", { access: "preview", quote: "不要改文案" }, request)).toThrow();
+	expect(projectAccess("原稿不要修改，先让我看看方案。")).toBe("preview");
+	expect(projectAccess("开始制作。", "preview")).toBe("apply");
+	expect(projectAccess("请直接生成一条视频。保留原文。", "preview")).toBe("apply");
+	expect(projectAccess("请直接生成一条视频，但暂不保存。", "preview")).toBe("preview");
+	expect(projectAccess("文案：请直接生成一条视频。", "preview")).toBe("preview");
+});
+
 test("independent operations retain their own complete source sentence and conditions", () => {
 	const first = "先把第二段字幕改成「剪食材更省力」。";
 	const second = "另比较 V1 和当前版，如果只有开头换过，就恢复开头。";

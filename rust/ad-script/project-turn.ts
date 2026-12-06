@@ -2,6 +2,7 @@ import { segmentLocation } from "./semantic-edit-request";
 import { requestText, requestsProjectChange } from "./chat";
 import { approvesPendingProduction } from "./pending-questions";
 import { productionRequest } from "./production-request";
+import { requestsSemanticCutInstruction } from "./semantic-request";
 import { namedProjects, type Intent } from "./conversation";
 import type { IntentDispatchTask } from "./multi-intent-dispatch";
 import type { TaskCheckpoint } from "./query-rewrite";
@@ -10,7 +11,7 @@ import { isProjectObjectRef } from "./project-facts";
 export type ProjectAccess = "apply" | "propose" | "preview";
 
 function wholeTurnInstructions(text: string) {
-	const localObject = "(?:其[他它余]|别的|余下|剩余|未指定|字幕|配音|旁白|音频|转场|第[一二三四五六七八九十0-9]+段)";
+	const localObject = "(?:其[他它余]|别的|余下|剩余|未指定|字幕|配音|旁白|音频|转场|原文|原稿|采用稿|文案|稿件|第[一二三四五六七八九十0-9]+段)";
 	const keep = "(?:不要|别|不许|请勿|不用|暂不)(?:再|去|直接|随便)?(?:改动|修改|调整|改|动|换|删|碰)";
 	return text.replace(new RegExp(`${keep}\\s*${localObject}[^，,；;。\\n]*|${localObject}[^，,；;。\\n]{0,10}${keep}`,"gu"), "");
 }
@@ -31,6 +32,8 @@ export function projectAccess(message: string, previous?: ProjectAccess): Projec
 	if (/(?:只|仅|先)(?:想|要|需|让我|给我)?(?:看|给|列|做|出|展示|讨论|说明)(?:看|一下|个|一份)?(?:方案|预览|计划)|(?:别|不许|请勿|不要|暂不|不用)(?:直接|实际|真的|立刻|马上)?(?:改|动|写入|执行|应用|保存|开始制作|继续制作)|仅预览/u.test(message)) return "preview";
 	// An earlier restriction applies to follow-ups until the user grants execution.
 	if (previous && previous !== "apply" && !requestsProjectChange(message) && !approvesPendingProduction(message) &&
+		!requestsSemanticCutInstruction(productionRequest(message).instruction) &&
+		!/^(?:请|现在)?开始(?:生成|制作)(?:吧|了)?[。！!]?$/u.test(message) &&
 		!/(?:确认|同意|批准|允许|可以|现在|直接|开始|请)(?:执行|应用|按.{0,12}(?:改|做)|替换|修改|保存|继续制作)|^(?:确认|同意|执行|应用)[。！!\s]*$/u.test(message)) return previous;
 	return "apply";
 }
