@@ -157,7 +157,8 @@ async function connectPiWorkbench({ options: { signal, execute, onAccepted, onQu
 					status: tool.signal.aborted ? "cancelled" : "retryable",
 					value: error instanceof Error ? error.message : "工作台工具执行失败。",
 				}));
-				toolState = reply.status === "cancelled" ? "cancelled" : reply.status === "completed" ? "completed" : "unknown";
+				toolState = reply.status === "cancelled" ? "cancelled" :
+					reply.status === "completed" || reply.status === "no-match" ? "completed" : "unknown";
 				if (worker) {
 					settle();
 					await worker.update({ currentTool: undefined });

@@ -229,7 +229,9 @@ export async function dispatchIndependentTasks(tasks: IntentDispatchTask[], rela
 				r.tasks.includes(task.query_task_id) && r.tasks.includes(prior.query_task_id));
 			const independent = [task, prior].every(t => ["script_generate", "asset_query", "project_create"].includes(t.intent)) &&
 				(task.implicitProject || prior.implicitProject || task.project?.id !== prior.project?.id);
-			return !parallel && !independent;
+			const separateProjects = task.project?.id && prior.project?.id && task.project.id !== prior.project.id &&
+				[task, prior].every(t => ["script_generate", "script_adjust", "copy_generate", "copy_adjust", "asset_query"].includes(t.intent));
+			return !parallel && !independent && !separateProjects;
 		});
 		running.set(task.query_task_id, Promise.all(dependencies.map(d => running.get(d.query_task_id))).then(() => dispatch(task.query_task_id)));
 	}

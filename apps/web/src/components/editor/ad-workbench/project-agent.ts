@@ -75,6 +75,7 @@ export async function runProjectChat(options: {
 	const { editor, chat, message, runId, projectId, taskId, productionId, signal, cards } = options;
 	let access = options.access;
 	const readableProjectIds = projectId ? [projectId] : options.binding?.explicit ?? [];
+	const currentChatTaskScope = !options.binding?.explicit.length && !options.binding?.ambiguous.length;
 	const readableProjects = options.projects.filter(p => readableProjectIds.includes(p.id));
 	const recentSources = [...chat.messages.filter(m => m.role === "user" && m.id !== runId &&
 		(!m.productionId || readableProjectIds.includes(m.projectId))), {id:runId,text:message}].slice(-5);
@@ -82,6 +83,7 @@ export async function runProjectChat(options: {
 	const memory: ProjectTurnMemory = { projectId, taskId, access, references: [], receipts: [],
 		...(!projectId && {readableProjectIds, ambiguousProjectIds:options.binding?.ambiguous.map(p => p.id)}) };
 	const observations: ProjectObservation[] = [];
+	const offeredRecoveries = new Map<string, string>();
 	const uploads = new Map<string, Promise<PiWorkbenchReply>>();
 	const pending = options.clarification;
 	const original = pending && (chat.messages.find(m => m.id === (pending.sourceMessageId ?? pending.id) &&
@@ -412,17 +414,28 @@ export async function runProjectChat(options: {
 			const owner = resolveReadProject(projectId, readableProjectIds, args.projectId);
 			if (args.projectId && !owner) return { status: "unresolved", value: "请先确定有权访问的项目。" };
 			const rows = await workerExecutions(args.projectId && owner ? { projectId: owner } : { chatId: chat.id });
-			return { status: "completed", value: rows.filter(row => row.projectId ? readableProjectIds.includes(row.projectId) :
+			const recoverableHere = !args.projectId && currentChatTaskScope;
+			for (const row of rows) {
+				if (recoverableHere && row.projectId && row.recoverable && row.chatIds.includes(chat.id) &&
+					options.projects.some(project => project.id === row.projectId)) offeredRecoveries.set(row.id, row.projectId);
+			}
+			return { status: "completed", value: rows.filter(row => row.projectId
+				? readableProjectIds.includes(row.projectId) || offeredRecoveries.has(row.id) :
 				row.chatIds.includes(chat.id)).slice(0, 30).map(({ id, projectId, taskId, productionId, operationId, kind, state, live, currentTool,
 					recoverable, closed, messages }) => ({ id, projectId, taskId, productionId, operationId, kind, state, live, currentTool,
+					projectName: options.projects.find(project => project.id === projectId)?.name,
 					recoverable, closed, messages: messages.slice(-5).map(({ messageId, state, scope, tool }) => ({ messageId, state, scope, tool })) })) };
 		}
 		if (name === "worker_control" && !options.actor && options.workerControl) {
-			const owner = resolveReadProject(projectId, readableProjectIds, args.projectId);
-			if (args.projectId && !owner || typeof args.quote !== "string" || !args.quote.trim() || !message.includes(args.quote))
+			const offered = typeof args.executionId === "string" && offeredRecoveries.get(args.executionId);
+			const recoveryProject = offered && (args.action === "resume" || args.action === "close") &&
+				(args.projectId === undefined || args.projectId === offered) ? offered : undefined;
+			const owner = recoveryProject ?? resolveReadProject(projectId, readableProjectIds, args.projectId);
+			if (args.projectId && !owner || typeof args.quote !== "string" || !args.quote.trim() || !message.includes(args.quote) ||
+				asksForExplanation(args.quote))
 				return { status: "unresolved", value: "需要实际项目及本轮用户原话。" };
 			if (access !== "apply") return { status: "waiting", value: "当前用户未授权变更任务状态。" };
-			return options.workerControl({ ...args, projectId: args.projectId ? owner : undefined });
+			return options.workerControl({ ...args, projectId: args.projectId || recoveryProject ? owner : undefined, recoveryProject });
 		}
 		if (name === "project_memory_list" || name === "project_memory_change") {
 			const target = resolveReadProject(projectId, readableProjectIds, args.projectId);
@@ -626,7 +639,8 @@ export async function runProjectChat(options: {
 		if (!options.actor && label) {
 			const body = value && typeof value === "object" ? value as Record<string, unknown> : undefined;
 			const target = typeof body?.projectId === "string" ? body.projectId : typeof args.projectId === "string" ? args.projectId : undefined;
-			const scopedTarget = target && (readableProjectIds.includes(target) || name === "task_handoff" && reply.status === "completed")
+			const scopedTarget = target && (readableProjectIds.includes(target) || name === "task_handoff" && reply.status === "completed" ||
+				name === "worker_control" && offeredRecoveries.get(String(args.executionId)) === target)
 				? target : progressScope.projectId;
 			await recordRunProgress({ scope: { ...progressScope,
 				projectId: scopedTarget,

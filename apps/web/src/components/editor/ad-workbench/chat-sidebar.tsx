@@ -1631,7 +1631,8 @@ function ProjectChat({
 							const ownerProject = typeof args.projectId === "string" ? args.projectId : undefined;
 							const rows = await workerExecutions(ownerProject ? { projectId: ownerProject } : { chatId: chat.id });
 							const row = rows.find(run => run.id === args.executionId && (!run.projectId ||
-								run.projectId === targetId || explicit.includes(run.projectId)));
+								run.projectId === targetId || explicit.includes(run.projectId) ||
+								run.projectId === args.recoveryProject && run.recoverable && run.chatIds.includes(chat.id)));
 							if (!row) return { status: "unresolved", value: "先定位可访问的剪辑执行。" };
 							const quote = String(args.quote);
 							if (args.action === "stop") {

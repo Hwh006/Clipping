@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { intentDispatchGate, planIntentDispatch } from "./multi-intent-dispatch";
+import { dispatchIndependentTasks, intentDispatchGate, planIntentDispatch } from "./multi-intent-dispatch";
 import type { IntentPlan, IntentRelation, QueryIntentTask } from "./intent-recognition";
 
 const projects = [
@@ -116,7 +116,6 @@ test("a dependent production takes the saved manuscript reference from a success
 });
 
 test("independent production starts while the other project is waiting, and a dependent waits for completion", async () => {
-	const {dispatchIndependentTasks} = await import("./multi-intent-dispatch");
 	let release!: () => void;
 	let started!: () => void;
 	const gate = new Promise<void>(resolve => {release = resolve});
@@ -134,6 +133,29 @@ test("independent production starts while the other project is waiting, and a de
 	release();
 	await run;
 	expect(log).toEqual(["a","b","c"]);
+});
+
+test("editing and copy handoffs in different projects can finish independently", async () => {
+	const first = Promise.withResolvers<void>();
+	const tasks = [
+		{ ...edit("edit-a", "调整甲"), project: projects[0] },
+		{ ...edit("copy-b", "改写乙"), intent: "copy_adjust" as const, project: projects[1] },
+		{ ...edit("edit-a-again", "再次调整甲"), project: projects[0] },
+	];
+	const started: string[] = [];
+	const run = dispatchIndependentTasks(tasks, [], async id => {
+		started.push(id);
+		if (id === "edit-a") await first.promise;
+	});
+	try {
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(started).toEqual(["edit-a", "copy-b"]);
+	} finally {
+		first.resolve();
+		await run;
+	}
+	expect(started).toEqual(["edit-a", "copy-b", "edit-a-again"]);
 });
 
 test("a project after an action verb takes precedence over the editor scope", () => {
