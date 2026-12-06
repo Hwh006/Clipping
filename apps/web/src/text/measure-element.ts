@@ -134,12 +134,17 @@ export function buildTextLayoutParamsFromElement({
 }: {
 	element: TextElement;
 }): TextLayoutParams {
+	const content = readStringParam({
+		params: element.params,
+		key: "content",
+		fallback: "默认文字",
+	});
 	return {
-		content: readStringParam({
-			params: element.params,
-			key: "content",
-			fallback: "默认文字",
-		}),
+		// A manuscript range can end with the separator before the next card.
+		content:
+			element.ad?.role === "subtitle" && element.ad.copyRange
+				? content.trimEnd()
+				: content,
 		fontSize: readNumberParam({
 			params: element.params,
 			key: "fontSize",
