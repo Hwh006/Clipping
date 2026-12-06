@@ -51,7 +51,9 @@ const { active, pending }: Sessions = server.openCutPiWorkbenchSessions ??= { ac
 const accepted = server.openCutPiAcceptedReplies ??= new Map();
 const startingEdits = server.openCutPiStartingEdits ??= new Set();
 const allowedTransitions: Record<string, readonly string[]> = {
-	adopt: ["analyze"], analyze: ["search"], search: ["write", "decision"],
+	adopt: ["analyze"], analyze: ["narration", "align", "search"],
+	narration: ["align", "search", "save"], align: ["search", "write", "save"],
+	search: ["write", "decision"],
 	write: ["search", "save"], decision: ["search", "save"], save: ["verify"], verify: ["delivered"],
 	manuscript: ["analysis"], analysis: ["selection"], selection: ["assembly"],
 	assembly: ["selection", "generate"], generate: ["delivered"], adjustment: ["proposal"],

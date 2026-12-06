@@ -306,3 +306,20 @@ test("Pi N3 retries an invented tag once with the actual directory and preserves
 	expect(result.segments[0].text).toBe(copy.text);
 	expect(result.segments[0].targets[0].tags).toEqual([]);
 });
+
+test("N3 offers only catalog tags that its result validator accepts", async () => {
+	const copy = { text: "剪鸡更顺手。", skuId: "sku", revision: 2, source: "user" as const, retain: [] };
+	const row = makeRow({ id: "chicken", text: copy.text, description: "剪开整鸡" });
+	const actionable = "内容类别/操作呈现/剪鸡";
+	const oldCategory = "内容类别/食材处理演示";
+	const result = await analyzeSemanticCopy({
+		input: { copy, criteriaRevision: 3, catalogTags: [oldCategory, actionable, "展示对象/整鸡"], shotRequests: [] },
+		product, skill, signal: new AbortController().signal,
+		model: async ({ prompt }) => {
+			expect(prompt).not.toContain(oldCategory);
+			expect(prompt).toContain(JSON.stringify([actionable, "展示对象/整鸡"]));
+			return { segments: [{ ...row, targets: [{ ...row.targets[0], tags: [actionable] }] }] };
+		},
+	});
+	expect(result.segments[0].targets[0].tags).toEqual([actionable]);
+});

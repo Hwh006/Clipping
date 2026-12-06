@@ -117,6 +117,12 @@ function string(value: unknown): string {
 	return value;
 }
 
+export function selectableSemanticCatalogTags(catalogTags: readonly string[]) {
+	return catalogTags.filter((tag) =>
+		!tag.startsWith("内容类别/") || /^内容类别\/(操作呈现|展示呈现)\/.+/u.test(tag),
+	);
+}
+
 export function readSemanticCopy(
 	raw: unknown,
 	input: SemanticCopyInput,
@@ -126,13 +132,7 @@ export function readSemanticCopy(
 	const { segments: proposed } = record(raw);
 	if (!Array.isArray(proposed) || !proposed.length || proposed.length > 150)
 		throw new Error("文案理解未返回有效的语义分段。");
-	const availableTags = new Set(
-		catalogTags.filter(
-			(tag) =>
-				!tag.startsWith("内容类别/") ||
-				/^内容类别\/(操作呈现|展示呈现)\/.+/u.test(tag),
-		),
-	);
+	const availableTags = new Set(selectableSemanticCatalogTags(catalogTags));
 	const segments: SemanticSegment[] = [];
 	let start = 0;
 	for (const value of proposed) {

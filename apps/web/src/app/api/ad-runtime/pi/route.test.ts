@@ -71,6 +71,28 @@ test("main and editing sessions have separate write capabilities", async () => {
 	expect(editor).not.toContain("project_memory_change");
 });
 
+test("production receipts can advance through narration and alignment before footage search", async () => {
+	const context = { projectId: "p", conversationId: "chat", runId: "production-with-audio" };
+	const state = globalThis as typeof globalThis & { openCutPiWorkbenchSessions: { pending: Map<string, unknown> } };
+	for (const [stage, nextStage] of [["analyze", "narration"], ["narration", "align"], ["align", "search"], ["narration", "search"]] as const) {
+		const reply = { context, token: crypto.randomUUID(), requestId: crypto.randomUUID(), status: "completed", value: {}, nextStage };
+		const key = reply.token + ":" + reply.requestId;
+		const delivered: unknown[] = [];
+		state.openCutPiWorkbenchSessions.pending.set(key, { stage, context, resolve: (result: unknown) => delivered.push(result) });
+		const send = (next: string) => PUT(new Request("http://127.0.0.1/api/ad-runtime/pi", {
+			method: "PUT", headers: { "Content-Type": "application/json", host: "127.0.0.1" },
+			body: JSON.stringify({ ...reply, nextStage: next }),
+		}));
+		try {
+			expect((await send("delivered")).status).toBe(409);
+			expect((await send(nextStage)).status).toBe(204);
+			expect(delivered).toEqual([{ status: "completed", value: {}, nextStage }]);
+		} finally {
+			state.openCutPiWorkbenchSessions.pending.delete(key);
+		}
+	}
+});
+
 test("a supplement is routed once and only to its addressed live worker", async () => {
 	const context = { projectId: "actual-a", conversationId: "chat-a", taskId: "task-a", runId: "turn-a" };
 	const token = crypto.randomUUID();

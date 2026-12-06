@@ -1,5 +1,6 @@
 import {
 	readSemanticCopy,
+	selectableSemanticCatalogTags,
 	semanticCopySchema,
 	visualNeedRanges,
 	type SemanticCopyInput,
@@ -57,7 +58,7 @@ export async function analyzeSemanticCopy({
 		visualMemory: input.visualMemory,
 		product,
 		shotRequests: input.shotRequests,
-		catalogTags: input.catalogTags,
+		catalogTags: selectableSemanticCatalogTags(input.catalogTags),
 		review,
 		visualNeeds:
 			input.copy.visualNeeds?.map((need, index) => ({
