@@ -20,6 +20,7 @@ export interface IntentDispatchTask extends QueryIntentTask {
 	editQuestionId?: string;
 	conversationOnly?: boolean;
 	editEvidence?: { name: string; callId: string; excerpt: string }[];
+	editCondition?: import("./project-edit-condition").EditCondition;
 	memoryRefs?: import("./project-memory").ProjectMemoryRef[];
 	deferredRead?: { original?: import("./project-turn").DeliveryRef };
 	project?: ProjectChoice;

@@ -18,8 +18,9 @@ import { projectChats } from "./chat-store";
 import { conversationCheckpoints } from "./conversation-checkpoints";
 import { verifiedDelivery } from "./project-delivery";
 import { isProjectObjectRef, matchesProjectRef, projectVersionRef, rebindSegmentCandidates } from "../../../../../../rust/ad-script/project-facts";
+import type { CheckedEditCondition } from "../../../../../../rust/ad-script/project-edit-condition";
 import { type projectConversationScope, projectReadScopeFailure, resolveReadProject } from "../../../../../../rust/ad-script/project-references";
-import type { EditorCore } from "@/core";
+import { EditorCore } from "@/core";
 import { timelineRevision } from "@/lib/ad-timeline/receipt";
 import { runPiWorkbench } from "@/lib/ad-runtime/pi-workbench-client";
 import type { PiWorkbenchReply } from "@/lib/ad-runtime/pi-workbench-contract";
@@ -55,6 +56,7 @@ export async function runProjectChat(options: {
 	clarification?: ProjectTurnMemory["clarification"];
 	actor?: "editor";
 	evidence?: { name: string; callId: string; excerpt: string }[];
+	editCondition?: CheckedEditCondition;
 	memoryRefs?: ProjectMemoryRef[];
 	sourceUserMessageId?: string;
 	attachedFiles?: File[];
@@ -114,7 +116,10 @@ export async function runProjectChat(options: {
 	const first = offered[0];
 	const offeredVersion = first && offered.every(ref => ref.projectId === first.projectId && ref.taskId === first.taskId &&
 		ref.version === first.version && ref.sceneId === first.sceneId && ref.revision === first.revision) ? first : undefined;
-	const scope = { attachedFiles: options.attachedFiles?.map(file => ({ name: file.name, size: file.size, type: file.type })), evidence: options.evidence, projectMemory: await selectedProjectMemory(projectId, options.memoryRefs), selected: projectId || null, open: active?.metadata.id, sceneId: openingScene,
+	const scope = { attachedFiles: options.attachedFiles?.map(file => ({ name: file.name, size: file.size, type: file.type })), evidence: options.evidence,
+		editCondition: options.editCondition && { quote: options.editCondition.quote, reason: options.editCondition.reason,
+			targetRef: options.editCondition.target, elementId: options.editCondition.elementId, workingRevision: options.editCondition.workingRevision },
+		projectMemory: await selectedProjectMemory(projectId, options.memoryRefs), selected: projectId || null, open: active?.metadata.id, sceneId: openingScene,
 		discussion: chat.discussionProjectId ? {projectId:chat.discussionProjectId,...chat.discussions?.[chat.discussionProjectId]} : undefined,
 		recentUserMessages: recentSources.map(({id,text}) => ({sourceMessageId:id, preview:text.slice(0,500)})),
 		productionId, taskId, access, ...(!projectId && {readableProjects,
@@ -506,13 +511,15 @@ export async function runProjectChat(options: {
 				return compareVerifiedDeliveries(first,second,message);
 			}
 			const scopedCards = owner === projectId ? cards : chat.messages.flatMap(m => m.projectId === owner && m.semanticCard ? [m.semanticCard] : []);
-			return readProjectFacts({projectId:owner, taskId:owner === projectId ? taskId : undefined, signal, name, args, cards:scopedCards, editor, instruction:message});
+			const read = (scopedEditor: EditorCore) => readProjectFacts({ projectId: owner, taskId: owner === projectId ? taskId : undefined,
+				signal, name, args, cards: scopedCards, editor: scopedEditor, instruction: message });
+			return name === "project_locate" && args.kind === "working_track" ? EditorCore.withProject(editor, owner, read) : read(editor);
 		}
 		if (!projectId) return { status: "waiting", value: { reason: "这个操作需要明确一个目标工程。", readableProjects, ambiguousProjects: options.binding?.ambiguous } };
 		const scoped = { projectId, taskId, signal, name, args };
 		if (name === "project_edit" && options.actor === "editor") {
 			return executeProjectEdit({ ...scoped, editor, chatId: chat.id, runId, message:source, instruction:stepInstruction, access, receipts: verifiedPosition ? [...observations,verifiedPosition] : observations,
-				status: options.status, proposalId: options.proposalId });
+				status: options.status, proposalId: options.proposalId, editCondition: options.editCondition });
 		}
 		if (["asset_get", "asset_list", "project_search_assets"].includes(name)) return readProjectAssets({ ...scoped, message:source, editor });
 		return { status: "unresolved", value: { reason: "此工程回合未登记该工具。" } };

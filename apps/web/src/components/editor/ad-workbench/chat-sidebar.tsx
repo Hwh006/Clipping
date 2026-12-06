@@ -1,7 +1,9 @@
 "use client";
 import { projectVersionRef } from "../../../../../../rust/ad-script/project-facts";
+import { bindEditCondition, hasEditCondition } from "../../../../../../rust/ad-script/project-edit-condition";
 import { runProjectChat, sourceDelivery, type ProjectHandoff, type ProjectTurnMemory } from "./project-agent";
-import { isCurrentProjectNoMatch } from "./project-assets";
+import { isCurrentProjectNoMatch, verifiedAssetSelection } from "./project-assets";
+import { verifyConditionalEditEvidence } from "./project-edits";
 import { UnavailableDeliveryProject, verifiedDelivery } from "./project-delivery";
 import { collectProjectRefs, boundProjectTask, handoffInstruction, hasProjectCondition, handoffTask, manuscriptNamedProject, persistedProjectFeedback, projectAccess, projectHandoffQuote, selectHandoffCheckpoint } from "../../../../../../rust/ad-script/project-turn";
 
@@ -807,6 +809,7 @@ function ProjectChat({
 					queryTask?.parentId === parentId && queryTask.task.query_task_id === taskId);
 				if (!row?.queryTask) return;
 				const { task, receipt } = row.queryTask;
+				if (task.editCondition && task.editCondition.outcome !== "met") return;
 				const resumeDispatch = reconnect && receipt?.state === "running";
 				const replaySourceId = resumeDispatch && isProjectProduction(task) ? row.sourceMessageId : undefined;
 				if (replaySourceId) {
@@ -868,6 +871,12 @@ function ProjectChat({
 					return;
 				}
 				if (task.handoffAction === "edit_video") {
+					const condition = task.editCondition?.outcome === "met" ? task.editCondition : undefined;
+					if (condition ? condition.target.projectId !== target || condition.target.taskId !== task.editTaskId :
+						hasEditCondition(task.rewritten_request)) {
+						await update(row, { state: "blocked" }, "该条件调整需要重新查证并记录判定。");
+						return;
+					}
 					const rowController = new AbortController();
 					controllers.current.set(row.id, { controller: rowController, sourceId: row.sourceMessageId!, chatId: snapshot.id });
 					const editSignal = AbortSignal.any([signal, rowController.signal]);
@@ -880,17 +889,28 @@ function ProjectChat({
 							queryTask: { ...m.queryTask, issued: true, receipt: { state: "running" } } } : m),
 					}) }); };
 					try {
-						const result = await EditorCore.withProject(editor, target, scopedEditor => runProjectChat({
-							editor: scopedEditor, chat: snapshot, message: task.rewritten_request, runId: row.sourceMessageId!,
-							projectId: target, taskId, productionId: task.productionId, projects: projects.filter(project => project.id === target),
-							checkpoints: [], access: task.editAccess ?? "apply", signal: editSignal, references: [],
-							cards: snapshot.messages.flatMap(item => item.projectId === target && item.semanticCard ? [item.semanticCard] : []),
-							proposalId: previous?.semanticProposal, clarification: previous?.projectTurn?.clarification,
-							actor: "editor", evidence: task.editEvidence, memoryRefs: task.memoryRefs, persist,
-							sourceUserMessageId: row.queryTask!.parentId,
-							status: detail => reportStatus(row.id, detail),
-							handoff: async () => ({ status: "unresolved", value: "此剪辑任务仅可执行已交接的调整。" }),
-						}));
+						const result = await EditorCore.withProject(editor, target, async scopedEditor => {
+							if (condition) {
+								try { await verifyConditionalEditEvidence(scopedEditor, condition, editSignal); }
+								catch (error) {
+									if (editSignal.aborted) throw error;
+									await update(row, { state: "blocked" }, "原条件所用证据已变化或不可核实，请重新查证后再调整。");
+									return;
+								}
+							}
+							return runProjectChat({
+								editor: scopedEditor, chat: snapshot, message: task.rewritten_request, runId: row.sourceMessageId!,
+								projectId: target, taskId, productionId: task.productionId, projects: projects.filter(project => project.id === target),
+								checkpoints: [], access: task.editAccess ?? "apply", signal: editSignal, references: condition ? [condition.target] : [],
+								cards: snapshot.messages.flatMap(item => item.projectId === target && item.semanticCard ? [item.semanticCard] : []),
+								proposalId: previous?.semanticProposal, clarification: previous?.projectTurn?.clarification,
+								actor: "editor", evidence: condition?.evidence ?? task.editEvidence, editCondition: condition, memoryRefs: task.memoryRefs, persist,
+								sourceUserMessageId: row.queryTask!.parentId,
+								status: detail => reportStatus(row.id, detail),
+								handoff: async () => ({ status: "unresolved", value: "此剪辑任务仅可执行已交接的调整。" }),
+							});
+						});
+						if (!result) return;
 						const delivery = result.semanticCard && { projectId: target, ...result.semanticCard };
 						if (delivery) await verifiedDelivery(delivery);
 						saved = await save({ chat: snapshot, edit: c => ({ ...c,
@@ -1075,16 +1095,9 @@ function ProjectChat({
 			if (!target || !naturallyScoped && !namedClause)
 				return {status:"waiting",value:"请在 projectQuote 引用原话里唯一指向此工程的片段；共同委托可以保留在 request。"};
 		}
-		const conditional = hasProjectCondition(step);
 		const editing = args.action === "edit_video";
-		const evidenceIds = Array.isArray(args.conditionEvidence) ? args.conditionEvidence : [];
-		const editEvidence = evidenceIds.flatMap(id => {
-			const receipt = receipts.find(item => item.callId === id && item.status === "completed" &&
-				["project_locate", "project_read", "project_compare", "project_search_assets"].includes(item.name));
-			return receipt ? [{ name: receipt.name, callId: receipt.callId, excerpt: JSON.stringify(receipt.value).slice(0, 1000) }] : [];
-		});
-		if (editing && (!target || conditional && !editEvidence.length || editEvidence.length !== evidenceIds.length))
-			return bindingFailure("conditionEvidence", "调整需明确目标项目。条件调整还需要本轮已完成的实际查证回执。");
+		const conditional = editing ? hasEditCondition(step) : hasProjectCondition(step);
+		if (editing && !target) return bindingFailure("projectId", "调整需明确目标项目。");
 		if (!editing && conditional && (args.action !== "apply_pending" || typeof args.noMatchCallId !== "string"))
 			return { status: "waiting", value: "任务推进需要覆盖原条件的宿主查证回执。" };
 		if (args.action === "apply_pending") {
@@ -1181,17 +1194,38 @@ function ProjectChat({
 			const questionTaskId = question && question.projectTurn?.taskId;
 			if (questionTaskId && requestedTask && questionTaskId !== requestedTask)
 				return bindingFailure("questionId", "答复与原剪辑任务不匹配。");
+			const originalTask = question?.queryTask?.task;
+			if (conditional || args.conditionDecision !== undefined || args.conditionEvidence !== undefined || originalTask?.editCondition ||
+				originalTask && hasEditCondition(originalTask.rewritten_request)) {
+				const condition = !conditional && args.conditionDecision === undefined && args.conditionEvidence === undefined
+					? originalTask?.editCondition
+					: bindEditCondition({ decision: args.conditionDecision, evidenceIds: args.conditionEvidence, receipts, projectId: target,
+						taskId: questionTaskId || requestedTask || ownerTask, step, message,
+						assetRevision: value => {
+							const selection = verifiedAssetSelection(value)?.selection;
+							return selection?.publishRevision ? { publishRevision: selection.publishRevision, productFactsKey: selection.productFactsKey } : undefined;
+						} });
+				if (!condition) return bindingFailure("conditionDecision", "先补查实际证据，并提交条件判断、目标引用和本轮对应的事实 callId。证据不足时登记 unknown。", "condition_evidence_required");
+				if (condition.outcome !== "unknown") {
+					try { await EditorCore.withProject(editor, target, scoped => verifyConditionalEditEvidence(scoped, condition, signal)); }
+					catch (error) {
+						if (signal.aborted) throw error;
+						return bindingFailure("conditionEvidence", "原证据的目标、保存版或工作轨修订已变化或不可核实，请重新查证。", "condition_evidence_changed");
+					}
+				}
+				task.editCondition = condition;
+			}
 			const providedRef = requestedTask && receipts.some(receipt => receipt.status === "completed" &&
 				["project_locate", "project_read", "project_compare"].includes(receipt.name) &&
 				collectProjectRefs(receipt.value, target).some(ref => ref.taskId === requestedTask));
-			if (requestedTask && !questionTaskId && !ownerTask && !providedRef && !chat.messages.some(row => row.projectId === target &&
+			if (requestedTask && !questionTaskId && !ownerTask && !providedRef && !(task.editCondition && "target" in task.editCondition) && !chat.messages.some(row => row.projectId === target &&
 				(row.taskId === requestedTask || row.semanticCard?.taskId === requestedTask)))
 				return bindingFailure("taskId", "先用实际查读定位调整的原任务。");
 			task.editQuestionId = typeof args.questionId === "string" ? args.questionId : undefined;
-			task.editTaskId = questionTaskId || requestedTask || ownerTask || chat.discussions?.[target]?.taskId;
+			task.editTaskId = task.editCondition && "target" in task.editCondition ? task.editCondition.target.taskId :
+				questionTaskId || requestedTask || ownerTask || chat.discussions?.[target]?.taskId;
 			task.productionId = owner?.id;
 			task.editAccess = args.editAccess === "propose" || args.editAccess === "preview" ? args.editAccess : "apply";
-			task.editEvidence = editEvidence;
 		}
 		if (Array.isArray(args.memoryRefs)) task.memoryRefs = args.memoryRefs;
 		if (setManuscript && !step && selectedCurrentCopy) task.manuscriptText = selectedCurrentCopy;
@@ -1242,8 +1276,17 @@ function ProjectChat({
 		const relation: IntentRelation | undefined = dependency ? args.dependency === "ordered" ?
 			{ type: "ordered", from: dependency, to: task.query_task_id } :
 			{ type: "depends_on", from: dependency, to: task.query_task_id, condition: "前项已交付", use_result: resultType } : undefined;
+		const condition = task.editCondition;
+		const checkTask: IntentDispatchTask | undefined = condition && { intent: "fallback", query_task_id: `condition/${task.query_task_id}`,
+			user_request: condition.quote, rewritten_request: "查询条件所需的项目事实" };
+		const conditionRelation: IntentRelation | undefined = condition && checkTask &&
+			{ type: "conditional", from: checkTask.query_task_id, to: task.query_task_id, condition: condition.quote };
+		const held: IntentDispatchReceipt | undefined = condition?.outcome === "unknown" ? { state: "waiting" } :
+			condition?.outcome === "not_met" ? { state: "skipped" } : undefined;
 		const reference = source ?? (args.action === "after_delivery" && args.includeReference === true ? (prior && prior.queryTask?.task.delivery) || bound : undefined);
-		const key = JSON.stringify([args.action, task.user_request, task.continuation, task.productionId, target, dependency, args.dependency, reference, acceptedDraft, task.adoptManuscript, task.editTaskId, task.editAccess, task.editQuestionId, task.memoryRefs, task.productionSlots]);
+		const key = JSON.stringify([args.action, task.user_request, task.continuation, task.productionId, target, dependency, args.dependency, reference, acceptedDraft, task.adoptManuscript, task.editTaskId, task.editAccess, task.editQuestionId, task.memoryRefs, task.productionSlots,
+			...(condition ? [condition.outcome, condition.quote, "target" in condition && [condition.target, condition.elementId,
+				condition.workingRevision, condition.versions, condition.assetRevisions]] : [])]);
 		const priorHandoff = chat.messages.find(r => r.queryTask?.parentId === parentId && r.queryTask.task.handoffKey === key);
 		if (priorHandoff?.queryTask && priorHandoff.queryTask.task.query_task_id !== task.query_task_id) return {
 			status: "completed",
@@ -1267,16 +1310,21 @@ function ProjectChat({
 				return state;
 			}
 			const old = parent.intentRecognition;
-			const tasks = [...(old?.tasks ?? []), task];
+			const tasks = [...(old?.tasks ?? []), ...(checkTask ? [checkTask] : []), task];
 			const plan: IntentRecognition = { status: "recognized", clarification_question: null,
 				intents: [tasks[0], ...tasks.slice(1)], tasks, execution_order: tasks.map(t => t.query_task_id),
-				relations: [...(old?.relations ?? []), ...(relation ? [relation] : [])], response_constraints: [] };
+				relations: [...(old?.relations ?? []), ...(relation ? [relation] : []), ...(conditionRelation ? [conditionRelation] : [])], response_constraints: [] };
+			const checkRow: ChatMessage | undefined = checkTask && condition && { id: crypto.randomUUID(), runId: parentId, projectId: target,
+				intent: checkTask.intent, role: "assistant", state: "done", text: condition.reason,
+				queryTask: { parentId, task: checkTask, receipt: condition.outcome === "unknown" ? { state: "waiting" } :
+					{ state: "succeeded", outcomes: { [condition.quote]: condition.outcome === "met" } } } };
 			const child: ChatMessage = { id: crypto.randomUUID(), sourceMessageId: sourceId, runId: sourceId, projectId: target, projectName: explicitProject ? explicitProject.name : undefined,
-				intent: task.intent, role: "assistant", text: "待执行", state: "done", queryTask: { parentId,
+				intent: task.intent, role: "assistant", text: held ? held.state === "skipped" ? "条件未满足，已跳过调整。" : "条件暂无法判断，等待查证。" : "待执行", state: "done", queryTask: { parentId,
+					receipt: held,
 					task: { ...task, handoffKey: key, delivery: source, manuscriptRef: acceptedDraft,
 						...(args.action === "after_delivery" && { deferredRead: { original: reference } }),
 						...(explicitProject && { project: explicitProject, implicitProject: !allowed.includes(target) }) } } };
-			return { ...state, messages: [...state.messages.map(m => m.id === parentId ? { ...m, intentRecognition: plan } : m), child] };
+			return { ...state, messages: [...state.messages.map(m => m.id === parentId ? { ...m, intentRecognition: plan } : m), ...(checkRow ? [checkRow] : []), child] };
 		} });
 		if (active?.queryTask) return {status:"completed",value:{state:"running",stepId:active.queryTask.task.query_task_id,
 			taskId:task.continuation?.taskId, reused:true, detail:"已有恢复请求持有此任务的执行权。"}};
@@ -1293,10 +1341,11 @@ function ProjectChat({
 		const receipt = row?.queryTask?.receipt;
 		const delivery = receipt?.result?.delivery;
 		if (delivery) await verifiedDelivery(delivery);
-		return { status: receipt?.state === "failed" || receipt?.state === "blocked" ? "unresolved" : "completed",
+		return { status: receipt?.state === "failed" || receipt?.state === "blocked" ? "unresolved" : condition?.outcome === "unknown" ? "waiting" : "completed",
 			value: { stepId: task.query_task_id, state: receipt?.state ?? "accepted", operationId: row?.sourceMessageId,
 				projectId: row?.projectId, productionId: task.productionId ?? (args.action === "create_video" ? row?.sourceMessageId : owner?.id),
-				taskId: row?.semanticTaskId ?? task.continuation?.taskId ?? ownerTask, manuscriptRef:task.adoptManuscript,
+				taskId: row?.semanticTaskId ?? task.continuation?.taskId ?? task.editTaskId ?? ownerTask, manuscriptRef:task.adoptManuscript,
+				...(checkTask && condition && { conditionCheckStepId: checkTask.query_task_id, conditionOutcome: condition.outcome, conditionReason: condition.reason }),
 				checkpointId: task.continuation?.operationId, sourceDelivery: source, result: receipt?.result,
 				detail: longRunning && !receipt ? "工作台已登记异步步骤。它负责后续执行并回写结果；当前可以交付受理状态及处理其他委托。" : row?.text } };
 	}

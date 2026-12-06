@@ -2,9 +2,11 @@ import { mayNameSourceFile } from "../../../../../../rust/ad-script/project-sour
 import type { EditorCore } from "@/core";
 import type { TScene } from "@/timeline/types";
 import type { PiWorkbenchReply } from "@/lib/ad-runtime/pi-workbench-contract";
-import { timelineRevision } from "@/lib/ad-timeline/receipt";
+import { readSceneElements, timelineRevision } from "@/lib/ad-timeline/receipt";
 import { NativeEditConflict, nativeEditTarget, nativeSegmentElements, verifyNativeEditTarget } from "@/lib/ad-timeline/native-project-edit";
 import { compareProjectPictures, isProjectObjectRef, matchesProjectRef, projectVersionRef, type ProjectObjectRef } from "../../../../../../rust/ad-script/project-facts";
+import { matchesConditionalEdit, matchesConditionWorkingTrack, type CheckedEditCondition } from "../../../../../../rust/ad-script/project-edit-condition";
+import { productFactsKey } from "../../../../../../rust/ad-script/semantic-product.mjs";
 import { canonical } from "../../../../../../rust/ad-script/tool-registry";
 import { readSemanticEdits, readSemanticEditChanges, selectSemanticEdit, type SemanticEditRecord } from "./semantic-edit-history";
 import { delivered } from "./semantic-io";
@@ -18,13 +20,14 @@ import { planSemanticPictureEdit } from "../../../../../../rust/ad-script/semant
 import { canVerifyPictureChange, checkNamedChangeScope, hasProjectCondition, projectStepInstruction } from "../../../../../../rust/ad-script/project-turn";
 import { semanticEditRequest, versionRestoreConflict } from "../../../../../../rust/ad-script/semantic-edit-request";
 import { executeSemanticRevision, nativeShotRequest } from "./semantic-revision-run";
+import { api } from "../ad-library/client";
 
 type Receipt = { name: string; callId: string; status?: string; value: unknown };
 type Mode = "apply" | "propose" | "preview";
 type Input = {
 	editor: EditorCore; projectId: string; taskId?: string; chatId: string; runId: string;
 	message: string; instruction?: string; signal: AbortSignal; status: (detail: string) => void;
-	access: Mode; args: Record<string, unknown>; receipts: readonly Receipt[]; proposalId?: string;
+	access: Mode; args: Record<string, unknown>; receipts: readonly Receipt[]; proposalId?: string; editCondition?: CheckedEditCondition;
 };
 
 class WorkingRevisionConflict extends Error {
@@ -67,6 +70,39 @@ async function versionFor(ref: ProjectObjectRef) {
 	const stored = await readSemanticVersion({ projectId: ref.projectId, taskId: ref.taskId, number: ref.version });
 	if (!stored || !matchesProjectRef(stored, ref)) throw new Error("工程引用的版本或段落已变化，请重新读取。");
 	return stored;
+}
+
+export async function verifyConditionalEditEvidence(editor: EditorCore, condition: CheckedEditCondition, signal: AbortSignal) {
+	const { target, versions, assetRevisions, ordinal, atSec, elementId } = condition;
+	const { projectId, taskId } = target;
+	const stale = () => new Error("条件查证所用的项目、目标、版本或修订已变化，请重新查询并判断条件。");
+	signal.throwIfAborted();
+	const [latest] = await Promise.all([readLatestSemanticVersion({ projectId, taskId }), ...versions.map(versionFor)]);
+	if (!latest || !matchesProjectRef(latest, target) ||
+		ordinal !== undefined && latest.arrangement.segments[ordinal - 1]?.id !== target.segmentId) throw stale();
+	if (assetRevisions.length) {
+		const skuId = latest.arrangement.copy.skuId;
+		const index = await api.command<{ projectId: string; taskId: string; targetSkuId?: string; queryStatus: string;
+			outcome: string; publishRevision?: string; unprocessedAssetIds?: string[]; productFacts?: Record<string, unknown> }>({
+			projectId, name: "clip_search", input: { protocol: "v3.2", taskId, skuId, terms: [], tags: [] }, signal,
+		});
+		const facts = await productFactsKey(index.productFacts);
+		if (index.projectId !== projectId || index.taskId !== taskId || index.targetSkuId !== skuId ||
+			index.queryStatus !== "succeeded" || index.outcome === "unavailable" || index.unprocessedAssetIds?.length ||
+			assetRevisions.some(ref => ref.publishRevision !== index.publishRevision || ref.productFactsKey !== facts)) throw stale();
+	}
+	signal.throwIfAborted();
+	const scene = editor.scenes.getActiveSceneOrNull();
+	if (!scene || !matchesConditionWorkingTrack(condition, { projectId: editor.project.getActiveOrNull()?.metadata.id,
+		sceneId: scene.id, revision: timelineRevision(scene.tracks) }) || elementId &&
+		![scene.tracks.main, ...scene.tracks.overlay].some(track => track.elements.some(el => el.id === elementId && el.ad?.rowId === target.segmentId))) throw stale();
+	if (atSec !== undefined && target.segmentId) {
+		const { shots, subtitles } = readSceneElements(scene, editor.media.getAssets());
+		const shot = shots.get(target.segmentId);
+		const elements = [...(shot?.segments ?? []), ...subtitles.filter(row => row.segmentId === target.segmentId)];
+		if (!elements.some(row => (!elementId || row.elementId === elementId) && row.start <= atSec && atSec < row.start + row.duration) &&
+			!(shot?.gap && !elementId && shot.start <= atSec && atSec < shot.start + shot.duration)) throw stale();
+	}
 }
 
 class UndoBindingError extends Error {
@@ -313,7 +349,13 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 	};
 	if (!prior?.arrangement) await verifyLiveRevision(proposal?.edit ?? prior?.edit, !confirming &&
 		["replace", "reference", "subtitle", "undo"].includes(String(args.action)));
-	const condition = proposal?.edit?.projectCondition ?? prior?.edit?.projectCondition ?? comparison(input, target, instruction);
+	const handoffCondition = prior?.edit?.handoffCondition ?? proposal?.edit?.handoffCondition ?? input.editCondition;
+	if (handoffCondition && (handoffCondition.outcome !== "met" || !matchesConditionalEdit(handoffCondition, target,
+		confirming ? proposal?.edit?.target?.elementId : args.elementId)))
+		throw new Error("操作对象超出这次条件查证绑定的范围，请重新核对项目、版本、段落与元素。");
+	const hasHandoffDecision = handoffCondition && (confirming || instruction.includes(handoffCondition.quote));
+	const condition = proposal?.edit?.projectCondition ?? prior?.edit?.projectCondition ??
+		(hasHandoffDecision && args.conditionRef === undefined && args.onlyChangedSegmentIds === undefined ? undefined : comparison(input, target, instruction));
 	const selectionOptions = input.receipts.filter(r => r.name === "project_search_assets" && r.status === "completed")
 		.map(r => ({callId:r.callId, selection:verifiedAssetSelection(r.value)}))
 		.filter(r => r.selection?.ref && canonical(r.selection.ref) === canonical(target));
@@ -336,10 +378,12 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 		if (restoring && source) await versionFor(source);
 		if (condition) await checkCondition(condition, target, source, restoring,
 			edit.nativeTarget ? () => editor.scenes.getActiveSceneOrNull() : undefined);
+		if (handoffCondition) await verifyConditionalEditEvidence(editor, handoffCondition, signal);
 	};
 	if (!prior?.arrangement) await verifyProjectGrant();
 	edit.projectStep = { messageId: runId, stepId, signature };
 	edit.projectCondition = condition;
+	edit.handoffCondition = handoffCondition;
 	edit.reviewOnly = mode === "preview";
 	let verifiedArrangement = proposal?.arrangement;
 	if (args.selectionRef !== undefined && !prior) {
