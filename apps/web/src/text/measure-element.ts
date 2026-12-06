@@ -64,21 +64,33 @@ export function getTextMeasurementContext():
 
 export function measureTextElement({
 	element,
+	canvasWidth,
 	canvasHeight,
 	localTime,
 	ctx,
 }: {
 	element: TextElement;
+	canvasWidth: number;
 	canvasHeight: number;
 	localTime: number;
 	ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 }): MeasuredTextElement {
 	const text = buildTextLayoutParamsFromElement({ element });
-	const measuredLayout = measureTextLayout({
+	let measuredLayout = measureTextLayout({
 		text,
 		canvasHeight,
 		ctx,
 	});
+	const maxSubtitleWidth = canvasWidth * 0.96;
+	if (
+		canvasWidth < canvasHeight &&
+		element.ad?.role === "subtitle" &&
+		element.ad.copyRange &&
+		measuredLayout.block.maxWidth > maxSubtitleWidth
+	) {
+		text.fontSize *= maxSubtitleWidth / measuredLayout.block.maxWidth;
+		measuredLayout = measureTextLayout({ text, canvasHeight, ctx });
+	}
 
 	const bg = buildTextBackgroundFromElement({ element });
 	const resolvedBackground: ResolvedTextBackground = {
