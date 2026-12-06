@@ -45,7 +45,7 @@ export async function workerExecutions(scope: { chatId: string } | { projectId: 
 
 export async function workerMessagesForOperation(context: PiWorkbenchContext) {
 	const rows = await workerExecutions(context.projectId ? { projectId: context.projectId } : { chatId: context.conversationId });
-	return rows.filter(row => row.operationId === context.runId && row.taskId === context.taskId && !row.closed)
+	return rows.filter(row => row.operationId === context.runId && row.taskId === context.taskId)
 		.flatMap(row => row.messages.map(message => ({ ...message, executionId: row.id }))).slice(-24);
 }
 
@@ -108,8 +108,9 @@ export async function supplementWorker(id: string, message: WorkerMessage, toolI
 	if (previous?.state === "delivered" || previous?.state === "applied") return previous;
 	const active = liveWorkers.get(id);
 	const tool = toolId ? { id: toolId, state: await active?.cancelTool?.(toolId) ?? "unknown" as const } : undefined;
-	const delivered = await active?.steer?.({ ...message, tool }).catch(() => false);
-	const next = { ...message, tool, state: delivered ? "delivered" as const : "recorded" as const };
+	const source = previous ?? message;
+	const delivered = await active?.steer?.({ ...source, tool }).catch(() => false);
+	const next = { ...source, tool, state: delivered ? "delivered" as const : "recorded" as const };
 	await updateWorker(id, row => row && { ...row, messages: row.messages.map(item => item.id === message.id && item.state !== "applied" ? next : item) });
 	return next;
 }

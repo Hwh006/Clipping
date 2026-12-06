@@ -7,7 +7,7 @@ import { asksForExplanation } from "../../../../../../rust/ad-script/chat";
 import { currentProjectMemory, type ProjectMemoryChange, type ProjectMemoryRef } from "../../../../../../rust/ad-script/project-memory";
 import { readProjectMemory, selectedProjectMemory, writeProjectMemory } from "./project-memory-store";
 import { readProjectSlots, saveProjectSlots } from "./project-slot-store";
-import { mergeProjectAssetScope, type ProjectSlots } from "../../../../../../rust/ad-script/project-slots";
+import { explicitProjectSlotScope, mergeProjectAssetScope, type ProjectSlots } from "../../../../../../rust/ad-script/project-slots";
 import { fetchCatalog } from "./projection";
 import { api } from "../ad-library/client";
 import type { Asset } from "../ad-library/types";
@@ -298,6 +298,8 @@ export async function runProjectChat(options: {
 				slots: current ?? null, ...(catalog && { products: products.map(({ id, name, skus }) => ({ id, name, skus })) }) } };
 			if (access !== "apply" || typeof args.quote !== "string" || !args.quote.trim() || !message.includes(args.quote) || !Number.isInteger(args.revision))
 				return { status: "waiting", value: "保存槽位需要本轮明确授权和当前修订。" };
+			if (!explicitProjectSlotScope(requestText(args.quote)))
+				return { status: "waiting", value: "本次商品规格请随制作任务交接。项目共用槽位须有用户明确的持续范围。" };
 			const productId = args.productId === null ? undefined : typeof args.productId === "string" ? args.productId : current?.productId;
 			const skuId = args.skuId === null ? undefined : typeof args.skuId === "string" ? args.skuId :
 				productId === current?.productId ? current?.skuId : undefined;
@@ -367,6 +369,8 @@ export async function runProjectChat(options: {
 			}) };
 			if (access !== "apply" || typeof args.quote !== "string" || !args.quote.trim() || !message.includes(args.quote))
 				return { status: "waiting", value: { detail: "保存项目要求需要本轮用户原话与实际写入授权。" } };
+			if (args.action === "add" && !explicitProjectSlotScope(requestText(args.quote)))
+				return { status: "waiting", value: "只有用户明确适用于项目后续任务的要求才能保存为长期记忆。" };
 			let change: ProjectMemoryChange | undefined;
 			const content = typeof args.content === "string" ? args.content : "";
 			const scope = typeof args.scope === "string" ? args.scope : "";

@@ -15,7 +15,21 @@ await page.addInitScript(() => {
 const record = "以后这个项目都不用近景。";
 const query = "请读回当前项目的长期要求。";
 const edit = "把这条片里不合适的镜头调整一下。";
+const projects = [
+	{ name: "双稿甲", stepId: "cut-a", skuId: "white", skuName: "白柄", copy: "刀刃轻松剪开包装。\n\n手柄贴合掌心。" },
+	{ name: "双稿乙", stepId: "cut-b", skuId: "black", skuName: "黑柄", copy: "剪刀吸附在冰箱上。\n拿取顺手，收纳方便。" },
+];
+const product = { id: "fixture-scissors", name: "磁吸厨房剪刀", skus: projects.map(({ skuId, skuName }) => ({ id: skuId, name: skuName })) };
+const request = "给项目「双稿甲」和项目「双稿乙」各做一条视频";
+const projectQuote = ({ name, skuName }) => `项目「${name}」只在这次使用${product.name}${skuName}`;
+const batch = `${request}。${projects.map(projectQuote).join("；")}。甲稿「${projects[0].copy}」；乙稿「${projects[1].copy}」。`;
+const batchReply = "项目双稿甲使用白柄和甲稿，项目双稿乙使用黑柄和乙稿。两个制作任务均已受理。";
 const settings = { provider: "deepseek", revision: "fixture", chatModel: "fixture", mediaModel: "fixture", deepseekSource: "saved" };
+await page.route("**/api/ad-runtime/**", route => route.abort());
+await page.route("**/api/ad-runtime/semantic", route => route.request().method() === "GET"
+	? route.fulfill({ json: { newTasksEnabled: true } }) : route.abort());
+await page.route("**/api/ad-library/**", route => route.abort());
+await page.route("**/api/ad-library/catalog?**", route => route.fulfill({ json: { products: [product], clips: [] } }));
 await page.route("**/api/ai-settings", route => route.fulfill({ json:
 	route.request().method() === "POST" && route.request().postDataJSON().action === "operation"
 		? { token: "fixture" } : settings,
@@ -48,6 +62,20 @@ await page.route("**/api/ad-runtime/pi", async route => {
 			step("project_memory_change", "remember", { action: "add", quote: record, content: "不使用近景", scope: "项目后续任务" }));
 	} else if (input.message === query) {
 		frames.push(step("project_memory_list", "read-after-reload"));
+	} else if (input.message === batch) {
+		for (const project of projects) {
+			const scope = { projectId: project.id };
+			const slots = { productId: product.id, skuId: project.skuId };
+			const handoff = { action: "create_video", stepId: project.stepId, request, ...scope, ...slots, manuscriptText: project.copy };
+			frames.push(
+				step("project_slots_get", `${project.stepId}-slots-before`, { ...scope, includeCatalog: true }),
+				step("project_slots_set", `${project.stepId}-reject-default`, { ...scope, ...slots, revision: 0, quote: projectQuote(project) }),
+				step("task_handoff", `${project.stepId}-reject-shared-quote`, { ...handoff, projectQuote: request }),
+				step("task_handoff", project.stepId, { ...handoff, projectQuote: projectQuote(project) }),
+				step("project_slots_get", `${project.stepId}-slots-after`, scope),
+			);
+		}
+		reply = batchReply;
 	} else if (input.actor === "editor") {
 		frames.push(step("project_memory_list", "worker-read"), step("project_memory_list", "other-project", { projectId: "unrelated" }),
 			step("project_clarify", "worker-question", { question: "需要核对要调整的镜头。", forAction: "edit" }));
@@ -63,9 +91,20 @@ await page.route("**/api/ad-runtime/pi", async route => {
 });
 
 try {
-	await page.goto(origin + "/projects", { waitUntil: "domcontentloaded" });
-	await page.getByRole("button", { name: "创建第一个项目" }).click();
-	await page.waitForURL("**/editor/**");
+	for (const [index, project] of projects.entries()) {
+		await page.goto(origin + "/projects", { waitUntil: "domcontentloaded" });
+		if (index) await page.getByRole("heading", { name: projects[0].name, exact: true }).waitFor();
+		await page.getByRole("button", { name: index ? "新建项目" : "创建第一个项目", exact: true }).click();
+		await page.waitForURL("**/editor/**");
+		project.id = new URL(page.url()).pathname.split("/").at(-1);
+		await page.getByRole("button", { name: /修改项目名称，当前为/ }).click();
+		const name = page.getByRole("textbox", { name: "项目名称" });
+		await name.fill(project.name);
+		await name.press("Enter");
+		await page.getByRole("button", { name: `修改项目名称，当前为${project.name}` }).waitFor();
+	}
+	assert.notEqual(projects[0].id, projects[1].id);
+	await page.goto(`${origin}/editor/${projects[0].id}`, { waitUntil: "domcontentloaded" });
 	const field = page.getByLabel("给剪辑 Agent 发消息");
 	const submit = async (text, result) => {
 		await field.fill(text);
@@ -92,6 +131,75 @@ try {
 	assert.equal(received.get("worker-question").status, "waiting");
 	assert.ok(JSON.parse(worker.turn.scope).projectMemory.some(requirement => requirement.id === memory.id));
 	console.log("V3.6 fixed Pi responses: durable project memory, a separate edit session, scoped reads, and a persisted worker question.");
+
+	await submit(batch, batchReply);
+	const batchTurn = turns.find(turn => turn.message === batch && !turn.actor);
+	assert.ok(batchTurn);
+	assert.equal(batchTurn.context.conversationId, main.context.conversationId);
+	for (const project of projects) {
+		const receipt = received.get(project.stepId);
+		assert.equal(receipt?.status, "completed", JSON.stringify(receipt?.value));
+		assert.equal(receipt.value.state, "accepted");
+		assert.equal(receipt.value.projectId, project.id);
+		assert.ok(receipt.value.productionId);
+		assert.ok(receipt.value.manuscriptRef?.messageId);
+		const rejected = received.get(`${project.stepId}-reject-shared-quote`);
+		assert.equal(rejected?.status, "waiting");
+		assert.match(rejected.value.result, /projectQuote/);
+		const slotsBefore = received.get(`${project.stepId}-slots-before`);
+		assert.equal(slotsBefore?.status, "completed");
+		assert.deepEqual(slotsBefore.value.products, [product]);
+		const defaultWrite = received.get(`${project.stepId}-reject-default`);
+		assert.equal(defaultWrite?.status, "waiting");
+		assert.match(defaultWrite.value.result, /项目共用槽位须有用户明确的持续范围/);
+		const slotsAfter = received.get(`${project.stepId}-slots-after`);
+		assert.equal(slotsAfter?.status, "completed");
+		assert.equal(slotsAfter.value.projectId, project.id);
+		assert.equal(slotsAfter.value.revision, 0);
+		assert.equal(slotsAfter.value.slots, null);
+	}
+
+	await page.reload({ waitUntil: "domcontentloaded" });
+	await page.getByText(batchReply, { exact: true }).last().waitFor();
+	const { chat, manuscripts, slots } = await page.evaluate(async chatId => {
+		const read = request => new Promise((resolve, reject) => {
+			request.onsuccess = () => resolve(request.result);
+			request.onerror = () => reject(request.error);
+		});
+		const conversations = await read(indexedDB.open("opencut-ad-conversations"));
+		const storyboards = await read(indexedDB.open("opencut-ad-storyboards"));
+		try {
+			return {
+				chat: await read(conversations.transaction("chats").objectStore("chats").get(chatId)),
+				slots: await read(conversations.transaction("projectSlots").objectStore("projectSlots").getAllKeys()),
+				manuscripts: await read(storyboards.transaction("storyboardWrites").objectStore("storyboardWrites").getAll()),
+			};
+		} finally {
+			conversations.close();
+			storyboards.close();
+		}
+	}, batchTurn.context.conversationId);
+	const parent = chat.messages.find(row => row.role === "user" && row.text === batch);
+	assert.ok(parent);
+	const children = chat.messages.filter(row => row.queryTask?.parentId === parent.id);
+	assert.equal(children.length, 2);
+	for (const project of projects) {
+		const { value } = received.get(project.stepId);
+		const child = children.find(row => row.queryTask.task.query_task_id === project.stepId);
+		assert.equal(child?.projectId, project.id);
+		assert.equal(child.queryTask.task.user_request, request);
+		assert.deepEqual(child.queryTask.task.productionSlots, { productId: product.id, skuId: project.skuId });
+		assert.deepEqual(child.queryTask.task.adoptManuscript, value.manuscriptRef);
+		const manuscript = manuscripts.find(row => row.messageId === value.manuscriptRef.messageId && row.copy);
+		assert.equal(manuscript?.chatId, chat.id);
+		assert.equal(manuscript.sourceMessageId, parent.id);
+		assert.equal(manuscript.revision, value.manuscriptRef.revision);
+		assert.equal(manuscript.copy.text, project.copy);
+		assert.ok(!slots.includes(project.id));
+	}
+	assert.notEqual(...projects.map(project => received.get(project.stepId).value.manuscriptRef.messageId));
+	assert.notEqual(...projects.map(project => received.get(project.stepId).value.productionId));
+	console.log("V3.6 fixed Pi responses: one conversation with two accepted project handoffs, two persisted exact manuscript references, and task-only product specs.");
 } finally {
 	await browser.close();
 }

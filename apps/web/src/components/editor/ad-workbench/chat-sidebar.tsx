@@ -3,7 +3,7 @@ import { projectVersionRef } from "../../../../../../rust/ad-script/project-fact
 import { runProjectChat, sourceDelivery, type ProjectHandoff, type ProjectTurnMemory } from "./project-agent";
 import { isCurrentProjectNoMatch } from "./project-assets";
 import { UnavailableDeliveryProject, verifiedDelivery } from "./project-delivery";
-import { collectProjectRefs, boundProjectTask, handoffInstruction, hasProjectCondition, handoffTask, persistedProjectFeedback, projectAccess, selectHandoffCheckpoint } from "../../../../../../rust/ad-script/project-turn";
+import { collectProjectRefs, boundProjectTask, handoffInstruction, hasProjectCondition, handoffTask, manuscriptNamedProject, persistedProjectFeedback, projectAccess, projectHandoffQuote, selectHandoffCheckpoint } from "../../../../../../rust/ad-script/project-turn";
 
 
 import { previewCaptionUrl } from "@/lib/ad-script/preview-caption";
@@ -1052,6 +1052,10 @@ function ProjectChat({
 		if (manuscript && (args.manuscriptText || args.sourceDeliveryCallId || args.dependsOnStepId && args.dependency !== "ordered"))
 			return bindingFailure("manuscriptRef", "本次采用稿有多个互斥来源。核对用户指定的来源后只提交一项。");
 		const selectedCurrentCopy = selectedManuscript?.sourceMessageId === parentId ? selectedManuscript.copy.text : undefined;
+		const inlineCopy = selectedCurrentCopy ?? (typeof args.manuscriptText === "string" ? args.manuscriptText : undefined);
+		const manuscriptProject = args.action === "create_video" ? manuscriptNamedProject(message, inlineCopy, available) : undefined;
+		if (manuscriptProject && manuscriptProject !== target)
+			return bindingFailure("manuscriptRef", "这份原稿在本轮关联另一个项目，请为当前项目选择对应稿件。");
 		let step: string;
 		try {
 			step = selectedCurrentCopy === message ? "" :
@@ -1065,8 +1069,11 @@ function ProjectChat({
 			const stepMentions = start < 0 ? [] : trusted.flatMap(ref => ref.start >= start && ref.end <= start + step.length
 				? [{...ref, start:ref.start - start, end:ref.end - start}] : []);
 			const binding = projectConversationScope(step, selectedId, available, stepMentions);
-			if (!target || binding.ambiguous.length || binding.explicit.length !== 1 || binding.explicit[0] !== target)
-				return {status:"waiting",value:"请明确此步骤所属的一个项目，引用原话里该项目及要执行的动作。"};
+			const naturallyScoped = !binding.ambiguous.length && binding.explicit.length === 1 && binding.explicit[0] === target;
+			const namedClause = target && allowed.includes(target) && projectHandoffQuote(message, args.projectQuote,
+				args.action === "create_video" ? inlineCopy : undefined, available, target);
+			if (!target || !naturallyScoped && !namedClause)
+				return {status:"waiting",value:"请在 projectQuote 引用原话里唯一指向此工程的片段；共同委托可以保留在 request。"};
 		}
 		const conditional = hasProjectCondition(step);
 		const editing = args.action === "edit_video";
@@ -1156,6 +1163,13 @@ function ProjectChat({
 					reason:"暂停任务已定位。把用户原话中的素材名或画面要求放入 terms，保留原 request 与 stepId 重试。"}};
 		}
 		const task = handoffTask(args, message, checkpoints);
+		if ((args.action === "create_video" || args.action === "generate_copy" || args.action === "adjust_copy") && (args.productId || args.skuId)) {
+			const products = (await fetchCatalog({ projectId: target, signal })).products.filter(p => !p.status || p.status === "active");
+			const product = products.find(p => (!args.productId || p.id === args.productId) &&
+				(!args.skuId || p.skus.some(sku => sku.id === args.skuId)));
+			if (!product) return bindingFailure("skuId", "本次商品规格须使用目录中属于同一商品的实际引用。");
+			task.productionSlots = { productId: product.id, skuId: typeof args.skuId === "string" ? args.skuId : undefined };
+		}
 		if (conversationOnly) task.conversationOnly = true;
 		if (editing) {
 			task.rewritten_request = step;
@@ -1229,7 +1243,7 @@ function ProjectChat({
 			{ type: "ordered", from: dependency, to: task.query_task_id } :
 			{ type: "depends_on", from: dependency, to: task.query_task_id, condition: "前项已交付", use_result: resultType } : undefined;
 		const reference = source ?? (args.action === "after_delivery" && args.includeReference === true ? (prior && prior.queryTask?.task.delivery) || bound : undefined);
-		const key = JSON.stringify([args.action, task.user_request, task.continuation, task.productionId, target, dependency, args.dependency, reference, acceptedDraft, task.adoptManuscript, task.editTaskId, task.editAccess, task.editQuestionId, task.memoryRefs]);
+		const key = JSON.stringify([args.action, task.user_request, task.continuation, task.productionId, target, dependency, args.dependency, reference, acceptedDraft, task.adoptManuscript, task.editTaskId, task.editAccess, task.editQuestionId, task.memoryRefs, task.productionSlots]);
 		const priorHandoff = chat.messages.find(r => r.queryTask?.parentId === parentId && r.queryTask.task.handoffKey === key);
 		if (priorHandoff?.queryTask && priorHandoff.queryTask.task.query_task_id !== task.query_task_id) return {
 			status: "completed",
@@ -2077,9 +2091,9 @@ function ProjectChat({
 					linkedTaskId: chosenDraft ?? (startsProduction ? undefined : binding?.draftId),
 					images: images.map(({ dataUrl }) => ({ dataUrl })),
 					pendingBrief: candidate && base?.brief ? base.brief :
-						(createGrant || dispatched?.upstreamDelivery || dispatched?.manuscriptRef || dispatch?.task.adoptManuscript || dispatch?.task.memoryRefs?.length) ?
+						(createGrant || dispatched?.upstreamDelivery || dispatched?.manuscriptRef || dispatch?.task.adoptManuscript || dispatch?.task.memoryRefs?.length || dispatch?.task.productionSlots) ?
 						{ ...continuationBrief, semanticCut:true, query:continuationBrief?.query ?? message,
-							memoryRefs: dispatch?.task.memoryRefs, upstreamDelivery:dispatched?.upstreamDelivery, manuscriptRef:dispatched?.manuscriptRef,
+							memoryRefs: dispatch?.task.memoryRefs, productionSlots: dispatch?.task.productionSlots, upstreamDelivery:dispatched?.upstreamDelivery, manuscriptRef:dispatched?.manuscriptRef,
 							adoptManuscript:dispatch?.task.adoptManuscript,
 							adoptManuscriptProjectIds:dispatch?.task.manuscriptProjectId ? [dispatch.task.manuscriptProjectId] : undefined,
 							projectGenerationGrant:createGrant } : undefined,

@@ -219,6 +219,7 @@ export async function handleSemanticChat({
 		upstreamDelivery: pending?.upstreamDelivery,
 		projectGenerationGrant: turn.pendingBrief?.projectGenerationGrant,
 		memoryRefs: pending?.memoryRefs,
+		productionSlots: pending?.productionSlots,
 		...fields,
 	});
 	if (!request)
@@ -235,13 +236,13 @@ export async function handleSemanticChat({
 	const productId =
 		selectedSlot?.field === "product"
 			? selectedSlot.id
-			: (pending?.productId ?? chosenDraft?.productId ?? current?.productId);
+			: (pending?.productId ?? pending?.productionSlots?.productId ?? chosenDraft?.productId ?? current?.productId);
 	const skuId =
 		selectedSlot?.field === "sku"
 			? selectedSlot.id
 			: selectedSlot?.field === "product"
 				? undefined
-				: (pending?.skuId ?? chosenDraft?.skuId ?? current?.skuId);
+				: (pending?.skuId ?? pending?.productionSlots?.skuId ?? chosenDraft?.skuId ?? current?.skuId);
 	const query =
 		selectedSlot &&
 		(selectedSlot.field === "sku" || selectedSlot.field === "product")

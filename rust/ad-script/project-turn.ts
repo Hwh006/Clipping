@@ -2,7 +2,7 @@ import { segmentLocation } from "./semantic-edit-request";
 import { requestText, requestsProjectChange } from "./chat";
 import { approvesPendingProduction } from "./pending-questions";
 import { productionRequest } from "./production-request";
-import type { Intent } from "./conversation";
+import { namedProjects, type Intent } from "./conversation";
 import type { IntentDispatchTask } from "./multi-intent-dispatch";
 import type { TaskCheckpoint } from "./query-rewrite";
 import { isProjectObjectRef } from "./project-facts";
@@ -99,6 +99,24 @@ function isManuscriptOnly(
 	manuscriptText: unknown,
 ) {
 	return !instruction && Boolean(copy?.trim()) && copy === manuscriptText;
+}
+
+export function manuscriptNamedProject(message: string, manuscript: string | undefined, projects: { id: string; name: string }[]) {
+	if (!manuscript) return undefined;
+	const start = message.indexOf(manuscript);
+	if (start === -1 || message.indexOf(manuscript, start + manuscript.length) !== -1) return undefined;
+	const before = message.slice(0, start).split(/[。！？；;\n]/u).at(-1) ?? "";
+	const matches = namedProjects(before, projects);
+	return matches.length === 1 ? matches[0].id : undefined;
+}
+
+export function projectHandoffQuote(message: string, quote: unknown, manuscript: string | undefined,
+	projects: { id: string; name: string }[], projectId: string) {
+	const manuscriptProject = manuscriptNamedProject(message, manuscript, projects);
+	if (manuscriptProject) return manuscriptProject === projectId;
+	if (typeof quote !== "string" || !quote.trim() || !message.includes(quote)) return false;
+	const matches = namedProjects(quote, projects);
+	return matches.length === 1 && matches[0].id === projectId;
 }
 
 /** Use the instruction outside the manuscript to recover conditions. Pi may

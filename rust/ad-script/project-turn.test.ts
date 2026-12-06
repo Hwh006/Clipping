@@ -258,3 +258,14 @@ test("task prerequisites follow the quoted action, separately from supplied copy
 	expect(guarded("找不到就跳过本段继续。", "跳过本段继续")).toBe(true);
 	expect(guarded("请新建春款项目。前提是如果仅开头不同。", "新建春款项目")).toBe(true);
 });
+
+test("a shared production command binds each inline manuscript to the named project's clause", async () => {
+	const { projectHandoffQuote } = await import("./project-turn");
+	const projects = [{ id: "a", name: "验收项目甲" }, { id: "b", name: "验收项目乙" }];
+	const text = "分别为验收项目甲和验收项目乙做一条短视频。项目「验收项目甲」采用原稿「剪蟹很顺手」。项目「验收项目乙」采用原稿「放回刀套」。";
+	expect(projectHandoffQuote(text, undefined, "剪蟹很顺手", projects, "a")).toBe(true);
+	expect(projectHandoffQuote(text, undefined, "剪蟹很顺手", projects, "b")).toBe(false);
+	expect(projectHandoffQuote(text, "项目「验收项目乙」", "剪蟹很顺手", projects, "b")).toBe(false);
+	expect(projectHandoffQuote(text, "项目「验收项目乙」", undefined, projects, "b")).toBe(true);
+	expect(projectHandoffQuote(text, "不存在的验收项目乙", undefined, projects, "b")).toBe(false);
+});
