@@ -5,6 +5,7 @@ import { SEMANTIC_CUT_FORMAT } from "./semantic-cut";
 import { requestsSemanticCutInstruction } from "./semantic-request";
 import { confirmsSemanticEdit, semanticEditRequest } from "./semantic-edit-request";
 import { parseTimelineReadInput, timelineReadInputSchema } from "./timeline-read";
+import { requestText, asksForExplanation } from "./chat";
 import { visualDispatchCondition } from "./visual-dispatch-condition";
 
 type FieldType = "string" | "integer" | "number" | "array" | "object";
@@ -232,7 +233,7 @@ export const toolRegistry = {
 		"按确认快照受理渲染",
 		{ snapshotId: "string" },
 		{
-			entries: ["button"],
+			entries: ["button", "chat"],
 			write: true,
 			confirm: true,
 			job: true,
@@ -307,6 +308,12 @@ export function canonical(value: unknown): string {
 		);
 	return JSON.stringify(value) ?? "null";
 }
+export function requestsChatExport(message: string) {
+	const text = requestText(message);
+	return /导出|下载.{0,8}(?:成片|视频)/u.test(text) && !asksForExplanation(message) &&
+		!/不要|别导出|不导出|暂不|先别|假如|如果|怎么|如何|预检|能否|能不能|可以吗|[？?]$/u.test(text);
+}
+
 export function acceptsConfirmation(
 	name: ToolName,
 	entry: ToolEntry,
@@ -360,6 +367,7 @@ export function acceptsConfirmation(
 				(name === "timeline_replace_shot" || name === "timeline_reorder"))
 		);
 	if (entry === "chat" && source.kind === "user-message") {
+		if (name === "export_start") return requestsChatExport(source.text ?? "");
 		const request = timelineRequest(source.text ?? "");
 		if (name === "timeline_adjust") return request?.kind === "property" || request?.kind === "undo_paused";
 		if (name === "timeline_rollback") return request?.kind === "undo_paused";

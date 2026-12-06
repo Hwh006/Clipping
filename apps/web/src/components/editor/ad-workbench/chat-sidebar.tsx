@@ -22,6 +22,7 @@ import {
 	MessageSquare,
 	PanelRightClose,
 	PanelRightOpen,
+	Paperclip,
 	Plus,
 	Square,
 	X,
@@ -148,6 +149,7 @@ interface ChatMessage extends Reply {
 	resumeRequest?: { continuation?: ContinuationTurn; adoptDraft?: AdoptTaskDraft; answerId?: string };
 	productionId?: string;
 	rawText?: string;
+	attachedFileNames?: string[];
 	queryTurn?: { input: QueryRewriteInput; result?: QueryRewriteResult };
 	intentRecognition?: IntentRecognition;
 	images?: ChatImage[];
@@ -519,6 +521,8 @@ function ProjectChat({
 	const alive = useRef(true);
 	const call = useRef(0);
 	const textarea = useRef<HTMLTextAreaElement>(null);
+	const fileInput = useRef<HTMLInputElement>(null);
+	const [attachment, setAttachment] = useState<{ chatId: string; files: File[] }>();
 	const { text, setText, projectReferences, onTextChange, insertProjectReference } = useProjectMentionDraft(textarea);
 	const scroller = useRef<HTMLDivElement>(null);
 	const pref = "opencut-ad-chat:" + projectId;
@@ -1292,6 +1296,8 @@ function ProjectChat({
 		const inputId = delegatedAnswer?.messageId ?? crypto.randomUUID();
 		const shownQuestion = activeChat && currentChatQuestion(activeChat);
 		const rawInput = delegatedAnswer?.text ?? text;
+		const attachedFiles = !dispatched && !delegatedAnswer && attachment?.chatId === activeChat?.id
+			? attachment?.files : undefined;
 		const pendingItems = Object.values(activeChat?.bindings ?? {}).flatMap((binding) =>
 			[binding.pending, ...(binding.suspended ?? [])].flatMap((wait) => wait?.slot ? [{ projectId: binding.projectId, wait }] : []));
 		const shownRow = activeChat?.messages.find(item => item.id === shownQuestion?.messageId);
@@ -1373,6 +1379,7 @@ function ProjectChat({
 				title: saved.messages.length ? saved.title : input.slice(0, 48),
 				messages: [...saved.messages, ...(!delegatedAnswer ? [{
 					id: messageId, projectId: selectedId, runId, intent, role: "user", text: input, rawText: rawInput,
+					attachedFileNames: attachedFiles?.map(file => file.name),
 					state: "done",
 				} satisfies ChatMessage] : []), { id: pendingId, projectId: selectedId, runId, intent, sourceMessageId,
 					continuationParentId:delegatedAnswer?.messageId, role: "assistant", text: "", state: "running" }],
@@ -1424,7 +1431,7 @@ function ProjectChat({
 					const result = await runProjectChat({ editor, chat, message: input, runId: messageId, projectId: targetId,
 						taskId: boundTaskId, productionId: production?.id, projects: available, binding, checkpoints, access, signal,
 						cards: chat.messages.flatMap(m => m.projectId === targetId && m.semanticCard ? [m.semanticCard] : []),
-						references, clarification: prior?.clarification,
+						references, clarification: prior?.clarification, attachedFiles,
 						workerControl: async args => {
 							const ownerProject = typeof args.projectId === "string" ? args.projectId : undefined;
 							const rows = await workerExecutions(ownerProject ? { projectId: ownerProject } : { chatId: chat.id });
@@ -1480,6 +1487,7 @@ function ProjectChat({
 							m.id === messageId ? { ...m, projectId: discussed, productionId:owner } : m) };
 					} });
 				});
+				if (attachedFiles?.length) setAttachment(current => current?.files === attachedFiles ? undefined : current);
 				if (completed.messages.some(m => m.queryTask?.parentId === messageId && !m.queryTask.receipt))
 					void dispatchQueryTasks(completed, messageId, signal).catch(err => { if (alive.current) setError(String(err)); });
 				return;
@@ -2696,6 +2704,7 @@ function ProjectChat({
 												{pendingDispatch && <p>{m.text}</p>}
 											</RuntimeEvents>
 										)}
+										{m.attachedFileNames?.length ? <p className="ad-chat-text">附件 · {m.attachedFileNames.join("、")}</p> : null}
 										{m.images?.map((img, i) => (
 											<figure key={i} className="ad-chat-picture">
 												<img src={img.dataUrl} alt={img.name} />
@@ -2812,7 +2821,19 @@ function ProjectChat({
 										}
 									}}
 								/>
+								{attachment?.chatId === current?.id && attachment?.files.length ? <p className="ad-chat-text">
+									{attachment.files.map(file => file.name).join("、")}
+									<Button variant="ghost" size="icon" type="button" aria-label="移除待发送附件" onClick={() => setAttachment(undefined)}><X size={14} /></Button>
+								</p> : null}
 								<div className="ad-chat-controls">
+									<input type="file" ref={fileInput} hidden multiple accept="image/*,video/*,audio/*" onChange={event => {
+										const files = Array.from(event.currentTarget.files ?? []);
+										if (current?.id && files.length) setAttachment({ chatId: current.id, files });
+										event.currentTarget.value = "";
+									}} />
+									<Button variant="ghost" size="icon" type="button" title="附加素材" aria-label="附加素材" onClick={() => fileInput.current?.click()}>
+										<Paperclip size={16} />
+									</Button>
 									<Button
 										variant="ghost"
 										size="icon"

@@ -6,6 +6,8 @@ import { productionTarget } from "../../../../../../rust/ad-script/production";
 import { asksForExplanation } from "../../../../../../rust/ad-script/chat";
 import { currentProjectMemory, type ProjectMemoryChange, type ProjectMemoryRef } from "../../../../../../rust/ad-script/project-memory";
 import { readProjectMemory, selectedProjectMemory, writeProjectMemory } from "./project-memory-store";
+import { exportProjectFromChat, uploadProjectFiles } from "./project-transfer";
+import { requestText } from "../../../../../../rust/ad-script/chat";
 import { workerExecutions } from "./worker-executions";
 import { projectChats } from "./chat-store";
 import { conversationCheckpoints } from "./conversation-checkpoints";
@@ -50,6 +52,7 @@ export async function runProjectChat(options: {
 	evidence?: { name: string; callId: string; excerpt: string }[];
 	memoryRefs?: ProjectMemoryRef[];
 	sourceUserMessageId?: string;
+	attachedFiles?: File[];
 	workerControl?: (args: Record<string, unknown>) => Promise<PiWorkbenchReply>;
 	status: (detail: string) => void; persist: (memory: ProjectTurnMemory) => Promise<void>; handoff: ProjectHandoff;
 }) {
@@ -63,6 +66,7 @@ export async function runProjectChat(options: {
 	const memory: ProjectTurnMemory = { projectId, taskId, access, references: [], receipts: [],
 		...(!projectId && {readableProjectIds, ambiguousProjectIds:options.binding?.ambiguous.map(p => p.id)}) };
 	const observations: ProjectObservation[] = [];
+	const uploads = new Map<string, Promise<PiWorkbenchReply>>();
 	const pending = options.clarification;
 	const original = pending && (chat.messages.find(m => m.id === (pending.sourceMessageId ?? pending.id) &&
 		m.role === "user" && (m.projectId === projectId || options.actor && m.id === pending.sourceMessageId)) ??
@@ -105,7 +109,7 @@ export async function runProjectChat(options: {
 	const first = offered[0];
 	const offeredVersion = first && offered.every(ref => ref.projectId === first.projectId && ref.taskId === first.taskId &&
 		ref.version === first.version && ref.sceneId === first.sceneId && ref.revision === first.revision) ? first : undefined;
-	const scope = { evidence: options.evidence, projectMemory: await selectedProjectMemory(projectId, options.memoryRefs), selected: projectId || null, open: active?.metadata.id, sceneId: openingScene,
+	const scope = { attachedFiles: options.attachedFiles?.map(file => ({ name: file.name, size: file.size, type: file.type })), evidence: options.evidence, projectMemory: await selectedProjectMemory(projectId, options.memoryRefs), selected: projectId || null, open: active?.metadata.id, sceneId: openingScene,
 		discussion: chat.discussionProjectId ? {projectId:chat.discussionProjectId,...chat.discussions?.[chat.discussionProjectId]} : undefined,
 		recentUserMessages: recentSources.map(({id,text}) => ({sourceMessageId:id, preview:text.slice(0,500)})),
 		productionId, taskId, access, ...(!projectId && {readableProjects,
@@ -277,6 +281,28 @@ export async function runProjectChat(options: {
 			}
 			const failed = scopedAction && failedComparison(stepInstruction);
 			if (failed) return failed;
+		}
+		if (!options.actor && (name === "asset_upload" || name === "export_start")) {
+			const owner = resolveReadProject(projectId, readableProjectIds, args.projectId);
+			if (!owner || access !== "apply" || typeof args.quote !== "string" || !args.quote.trim() || !message.includes(args.quote))
+				return { status: "waiting", value: "请先核对实际项目和本轮用户的执行授权。" };
+			const request = projectStepInstruction(message, args.quote);
+			if (name === "export_start") return exportProjectFromChat({
+				editor, projectId: owner, runId, request, ref: args.ref, format: args.format, signal,
+			});
+			const words = requestText(request);
+			if (!/上传|导入|添加.{0,10}(?:文件|素材|附件)/u.test(words) || /如果|暂不|不要|先别|怎么|如何|[？?]$/u.test(words))
+				return { status: "waiting", value: "需要用户明确委托上传附件。" };
+			const category = args.category === "操作演示" || args.category === "产品展示" ? args.category : undefined;
+			if (category && !words.includes(category)) return { status: "waiting", value: "上传类别需要来自用户的要求。" };
+			const skuId = typeof args.skuId === "string" ? args.skuId : undefined;
+			const prior = uploads.get(owner);
+			if (prior) return prior;
+			const uploading = uploadProjectFiles({ editor, projectId: owner, files: options.attachedFiles ?? [], skuId, category, signal });
+			uploads.set(owner, uploading);
+			const reply = await uploading;
+			if (reply.status !== "completed" && !(typeof reply.value === "object" && reply.value && "receipts" in reply.value)) uploads.delete(owner);
+			return reply;
 		}
 		if (name === "worker_executions" && !options.actor) {
 			const owner = resolveReadProject(projectId, readableProjectIds, args.projectId);

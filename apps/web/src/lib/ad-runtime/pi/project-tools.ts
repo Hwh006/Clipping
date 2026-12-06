@@ -50,6 +50,12 @@ export function projectTools(execute: PiBusinessTool["execute"], editor = false)
 	});
 	return [
 		tool("context_get", "读取会话实际绑定、项目候选、制作任务、暂停原因、实际待答类型及可用文字答复选项、检查点、引用和生效约束。", {}),
+		tool("asset_upload", "上传本轮用户附上的文件到已确定项目，返回实际保存和素材登记状态。仅用户明确指定分类时填写 category。",
+			{ projectId: optId, skuId: optId, category: Type.Optional(literals(["操作演示", "产品展示"])),
+				quote: Type.String({ minLength: 1, maxLength: 20000 }) }),
+		tool("export_start", "用户明确要求导出时，按已定位项目及版本冻结并渲染。指定保存版使用 project_locate 返回的完整 ref。返回实际渲染及下载发起状态。",
+			{ projectId: optId, ref: Type.Optional(savedRef), format: Type.Optional(literals(["mp4", "webm"])),
+				quote: Type.String({ minLength: 1, maxLength: 20000 }) }),
 		tool("worker_executions", "查当前聊天的剪辑执行与待恢复状态。用户明确提及跨聊天的原任务时传已定位的 projectId。", { projectId: optId }),
 		tool("worker_control", "给已定位的剪辑执行补充信息、停止、关闭跟踪或继续原任务。quote 取本轮用户原话，补充需要 scope；仅改变当前工具目标时带 toolCallId。",
 			{ action: literals(["supplement", "stop", "close", "resume"]), executionId: id, projectId: optId,
@@ -99,6 +105,6 @@ export function projectTools(execute: PiBusinessTool["execute"], editor = false)
 				capability: Type.Optional(literals(["asset_query", "asset_delete", "project_rename", "project_delete"])) }),
 		...projectRuleTools(),
 	].filter(tool => editor
-		? !["task_handoff", "manuscript_record", "project_memory_change", "worker_executions", "worker_control"].includes(tool.name)
+		? !["task_handoff", "manuscript_record", "project_memory_change", "worker_executions", "worker_control", "asset_upload", "export_start"].includes(tool.name)
 		: tool.name !== "project_edit");
 }

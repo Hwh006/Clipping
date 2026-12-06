@@ -104,21 +104,24 @@ export const api = {
 	async upload<T>({
 		file,
 		options = {},
+		signal,
 	}: {
 		file: File;
 		options?: { skuId?: string; uploadCategory?: string };
+		signal?: AbortSignal;
 	}) {
 		const params = new URLSearchParams({ name: file.name });
 		if (options.uploadCategory)
 			params.set("uploadCategory", options.uploadCategory);
 		if (options.skuId) params.set("skuId", options.skuId);
-		const headers = new Headers(await aiRequestHeaders());
+		const headers = new Headers(await aiRequestHeaders(signal));
 		headers.delete("Content-Type");
 		return checked<T>(
 			await fetch(base + "/upload?" + params, {
 				method: "POST",
 				headers,
 				body: file,
+				signal,
 			}),
 		);
 	},
