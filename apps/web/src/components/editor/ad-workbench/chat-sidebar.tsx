@@ -2397,8 +2397,10 @@ function ProjectChat({
 						return { text: "未找到符合要求的特写，换片条件未触发。", visualConditionMatched: false } satisfies Reply;
 					throw cause;
 				})));
-			signal.throwIfAborted();
-			if (resource?.businessState === "succeeded" && (intent === "project_rename" || intent === "project_delete")) await refreshProjects();
+			const exitsDeletedProject = Boolean(projectId && resource?.deletedProjectIds?.includes(projectId));
+			// Deleting the open project unmounts this sidebar before its verified receipt is saved.
+			if (!exitsDeletedProject) signal.throwIfAborted();
+			if (!exitsDeletedProject && resource?.businessState === "succeeded" && (intent === "project_rename" || intent === "project_delete")) await refreshProjects();
 			const draft = result.taskId
 				? (await loadTasks(targetId)).find((item) => item.id === result.taskId)
 				: undefined;
@@ -2479,7 +2481,7 @@ function ProjectChat({
 							selectedProjectId: c.projectIds.find((id) => !resource!.deletedProjectIds!.includes(id) && available.some((p) => p.id === id)) ?? "",
 							currentProductionId: undefined,
 						}),
-						projectIds: [...new Set([...c.projectIds, targetId])],
+						projectIds: [...new Set([...c.projectIds, targetId, ...(exitsDeletedProject ? [""] : [])])],
 						messages: c.messages.map((m) =>
 							m.id === pendingId
 								? {
@@ -2513,6 +2515,10 @@ function ProjectChat({
 					};
 				},
 			});
+			if (exitsDeletedProject) {
+				router.replace("/projects/chat?" + new URLSearchParams({ conversation: chat.id }));
+				return;
+			}
 			const resumedTask = candidate ? updated.messages.find((item) => item.queryTask && item.runId === runId) : undefined;
 			if (resumedTask?.queryTask && !dispatched)
 				await dispatchQueryTasks(updated, resumedTask.queryTask.parentId, signal);

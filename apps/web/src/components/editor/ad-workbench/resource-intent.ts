@@ -75,7 +75,7 @@ export async function handleResourceIntent({ intent, editor, projectId, runId, m
 	};
 	if (intent === "project_rename") {
 		const newName = (pending && !slot?.choices?.length ? reply : original.match(/(?:改名为?|改成|改为|重命名为?|名称(?:改成|改为))\s*[：:]?\s*(.+)$/u)?.[1])
-			?.trim().replace(/^[「“『"]|[」”』"。！!]$/gu, "").trim();
+			?.trim().replace(/[。！!]+$/u, "").trim().replace(/^[「“『"]|[」”』"]$/gu, "").trim();
 		if (!newName || newName.length > 80) return wait("这个项目要改成什么名称？", { name: intent, projectId });
 		if (newName === project.metadata.name) return { text: "项目已经名为「" + newName + "」。", businessState: "succeeded" };
 		const baseline = project.metadata.updatedAt.toISOString();
@@ -96,11 +96,14 @@ export async function handleResourceIntent({ intent, editor, projectId, runId, m
 			return wait("以下项目及其中的场景与媒体副本将被删除：\n" + scope.map((p) => p.name ?
 				p.name + " · " + p.scenes + " 个场景，" + p.media.length + " 份媒体副本" : p.id + " · 已不可访问").join("\n") +
 				"\n确认删除？", { name: intent, projectId, ids, baseline }, confirmChoices);
-		const rows: Answer[] = [];
+		const activeProjectId = editor.project.getActiveOrNull()?.metadata.id;
+		// Closing the active editor aborts the chat, so finish the other confirmed targets first.
+		const deletionOrder = [...scope].sort((a, b) => Number(a.id === activeProjectId) - Number(b.id === activeProjectId));
+		const rows = new Map<string, string>();
 		const deletedProjectIds: string[] = [];
-		for (const p of scope) {
+		for (const p of deletionOrder) {
 			signal.throwIfAborted();
-			if (!p.revision) { rows.push({ text: p.id + " · 未找到该项目。", businessState: "blocked" }); continue; }
+			if (!p.revision) { rows.set(p.id, p.id + " · 未找到该项目。"); continue; }
 			const result = await write({ baseline: JSON.stringify(p), projectIds: [p.id], confirmationMessageId: messageId },
 				() => editor.project.deleteProjects({ ids: [p.id], expectedUpdatedAt: p.revision }),
 				async () => { const actual = await inspect(p.id);
@@ -108,10 +111,10 @@ export async function handleResourceIntent({ intent, editor, projectId, runId, m
 					return actual.media.length ? { result: "partial", value: "已移除项目，仍有 " + actual.media.length + " 份媒体待清理。" } :
 						{ result: "success", value: "项目及其媒体副本均已删除。" }; },
 				async () => JSON.stringify(await inspect(p.id)) === JSON.stringify(p), p.id);
-			rows.push({ ...result, text: p.name + " · " + result.text });
+			rows.set(p.id, p.name + " · " + result.text);
 			if (result.businessState === "succeeded") deletedProjectIds.push(p.id);
 		}
-		return { deletedProjectIds, text: rows.map((row) => row.text).join("\n"),
+		return { deletedProjectIds, text: scope.map(({ id }) => rows.get(id)).join("\n"),
 			businessState: deletedProjectIds.length === ids.length ? "succeeded" : deletedProjectIds.length ? "waiting" : "blocked" };
 	}
 	const assets = await list();
