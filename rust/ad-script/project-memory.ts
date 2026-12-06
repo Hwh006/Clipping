@@ -1,3 +1,8 @@
+export interface ProjectMemoryRef {
+	id: string;
+	revision: number;
+}
+
 export interface ProjectMemorySource {
 	chatId: string;
 	messageId: string;

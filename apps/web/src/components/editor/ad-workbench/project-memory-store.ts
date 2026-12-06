@@ -1,4 +1,4 @@
-import { changeProjectMemory, currentProjectMemory, type ProjectMemory, type ProjectMemoryChange,
+import { changeProjectMemory, currentProjectMemory, type ProjectMemory, type ProjectMemoryChange, type ProjectMemoryRef,
 	type ProjectMemorySource } from "../../../../../../rust/ad-script/project-memory";
 import { chatDb } from "./chat-store";
 
@@ -37,4 +37,17 @@ export async function writeProjectMemory(projectId: string, change: ProjectMemor
 		tx.oncomplete = () => resolve(result);
 		tx.onabort = () => reject(tx.error);
 	});
+}
+
+export async function selectedProjectMemory(projectId: string, references: readonly ProjectMemoryRef[] = []) {
+	if (!projectId) return [];
+	const selected = await Promise.all(references.map(async ref => {
+		const result = await readProjectMemory(projectId, { id: ref.id });
+		return "memory" in result && result.memory?.status === "effective" && result.memory.revision === ref.revision
+			? result.memory : undefined;
+	}));
+	return selected.flatMap(memory => memory ? [{
+		id: memory.id, revision: memory.revision, content: memory.content.slice(0, 250), scope: memory.scope.slice(0, 160),
+		source: { chatId: memory.source.chatId, messageId: memory.source.messageId },
+	}] : []);
 }

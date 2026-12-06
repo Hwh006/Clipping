@@ -3,7 +3,7 @@ import { projectVersionRef } from "../../../../../../rust/ad-script/project-fact
 import { runProjectChat, sourceDelivery, type ProjectHandoff, type ProjectTurnMemory } from "./project-agent";
 import { isCurrentProjectNoMatch } from "./project-assets";
 import { UnavailableDeliveryProject, verifiedDelivery } from "./project-delivery";
-import { boundProjectTask, handoffInstruction, hasProjectCondition, handoffTask, persistedProjectFeedback, projectAccess, selectHandoffCheckpoint } from "../../../../../../rust/ad-script/project-turn";
+import { collectProjectRefs, boundProjectTask, handoffInstruction, hasProjectCondition, handoffTask, persistedProjectFeedback, projectAccess, selectHandoffCheckpoint } from "../../../../../../rust/ad-script/project-turn";
 
 
 import { previewCaptionUrl } from "@/lib/ad-script/preview-caption";
@@ -69,6 +69,7 @@ import {
 } from "../../../../../../rust/ad-script/intent-recognition";
 import { editorTurnOperation } from "@/lib/ad-runtime/host";
 import { useEditor } from "@/editor/use-editor";
+import { EditorCore } from "@/core";
 import { navigateProjectView, useProjectTabs } from "@/editor/project-tabs";
 import { storageService } from "@/services/storage/service";
 import { fetchCatalog } from "./projection";
@@ -833,7 +834,7 @@ function ProjectChat({
 					await update(row, { state: "failed" }, cause instanceof Error ? cause.message : "未能核对这项制作任务。");
 					return;
 				}
-				const target = checkpoint?.projectId ?? gate.projectId ?? task.project?.id ?? snapshot.selectedProjectId;
+				const target = task.conversationOnly ? "" : checkpoint?.projectId ?? gate.projectId ?? task.project?.id ?? snapshot.selectedProjectId;
 				if (task.unavailableProjectId || (gate.projectId && task.project && gate.projectId !== task.project.id)) {
 					await update(row, { state: "blocked" }, "任务绑定的项目已不可用或与前置回执不一致。");
 					return;
@@ -859,11 +860,48 @@ function ProjectChat({
 						error instanceof Error ? error.message : "交付后查询失败。"); }
 					return;
 				}
+				if (task.handoffAction === "edit_video") {
+					const rowController = new AbortController();
+					controllers.current.set(row.id, { controller: rowController, sourceId: row.sourceMessageId!, chatId: snapshot.id });
+					const editSignal = AbortSignal.any([signal, rowController.signal]);
+					const taskId = task.editTaskId;
+					const previous = snapshot.messages.findLast(item => item.id !== row.id && item.projectId === target &&
+						item.projectTurn?.taskId === taskId && (task.editQuestionId
+							? item.projectTurn?.clarification?.id === task.editQuestionId : Boolean(item.semanticProposal)));
+					const persist = async (projectTurn: ProjectTurnMemory) => { await save({ chat: snapshot, edit: c => ({
+						...c, messages: c.messages.map(m => m.id === row.id && m.queryTask ? { ...m, projectTurn, state: "running",
+							queryTask: { ...m.queryTask, issued: true, receipt: { state: "running" } } } : m),
+					}) }); };
+					try {
+						const result = await EditorCore.withProject(editor, target, scopedEditor => runProjectChat({
+							editor: scopedEditor, chat: snapshot, message: task.user_request, runId: row.sourceMessageId!,
+							projectId: target, taskId, productionId: task.productionId, projects: projects.filter(project => project.id === target),
+							checkpoints: [], access: task.editAccess ?? "apply", signal: editSignal, references: [],
+							cards: snapshot.messages.flatMap(item => item.projectId === target && item.semanticCard ? [item.semanticCard] : []),
+							proposalId: previous?.semanticProposal, clarification: previous?.projectTurn?.clarification,
+							actor: "editor", evidence: task.editEvidence, memoryRefs: task.memoryRefs, persist,
+							sourceUserMessageId: row.queryTask!.parentId,
+							status: detail => reportStatus(row.id, detail),
+							handoff: async () => ({ status: "unresolved", value: "此剪辑任务仅可执行已交接的调整。" }),
+						}));
+						const delivery = result.semanticCard && { projectId: target, ...result.semanticCard };
+						if (delivery) await verifiedDelivery(delivery);
+						saved = await save({ chat: snapshot, edit: c => ({ ...c,
+							messages: c.messages.map(m => m.id === row.id && m.queryTask ? { ...m, ...result, state: "done",
+								queryTask: { ...m.queryTask, receipt: delivery ? { state: "succeeded", result: { delivery } } :
+									{ state: result.complete && task.editAccess === "preview" ? "succeeded" : "waiting" } } } : m),
+						}) });
+					} catch (error) {
+						await update(row, { state: editSignal.aborted ? "waiting" : "failed" }, editSignal.aborted
+							? "调整已中断，继续前需核对原保存回执。" : error instanceof Error ? error.message : "调整失败。");
+					} finally { finishRun(row.id); }
+					return;
+				}
 				if (task.intent === "script_adjust" && target !== editor.project.getActiveOrNull()?.metadata.id) {
 					await update(row, { state: "waiting" }, "请在目标项目打开时间线后继续调整。", target);
 					return;
 				}
-				const exists = task.intent === "project_create" || (!target && task.intent === "script_generate" && !task.continuation) || await storageService.loadProject({ id: target });
+				const exists = task.intent === "project_create" || task.conversationOnly || (!target && task.intent === "script_generate" && !task.continuation) || await storageService.loadProject({ id: target });
 				if (!exists) {
 					await update(row, { state: "blocked" }, "无法核实该任务的目标项目。");
 					return;
@@ -971,7 +1009,9 @@ function ProjectChat({
 		chat: Chat; parentId: string; message: string; projectId: string; available: { id: string; name: string }[];
 		allowed: string[]; needsProject: boolean; trusted: ProjectReference[]; args: Record<string, unknown>; receipts: Parameters<ProjectHandoff>[1]; observedCheckpoints: TaskCheckpoint[]; signal: AbortSignal;
 	}): ReturnType<ProjectHandoff> {
-		const target = typeof args.projectId === "string" ? args.projectId : scope;
+		const conversationOnly = args.conversationOnly === true && args.projectId === undefined &&
+			(args.action === "generate_copy" || args.action === "adjust_copy");
+		const target = conversationOnly ? "" : typeof args.projectId === "string" ? args.projectId : scope;
 		const request = args.request;
 		const productionAction = args.action === "resume" || args.action === "update_conditions" || args.action === "set_manuscript";
 		const targetProductions = Object.values(chat.productions ?? {}).filter(record => productionTarget(record) === target);
@@ -1013,7 +1053,7 @@ function ProjectChat({
 		catch (cause) { return { status:"retryable", value:{code:"handoff_request_mismatch", field:"request", detail:cause instanceof Error ? cause.message : String(cause)} }; }
 		if (args.action === "create_video" && !step)
 			return bindingFailure("productionId", "本轮只提供了稿件。请绑定已经委托的制作并补稿，或保留候选等待制作委托。");
-		if (needsProject && args.action !== "create_project" && !createdHere) {
+		if (needsProject && !conversationOnly && args.action !== "create_project" && !createdHere) {
 			const start = message.indexOf(step);
 			const stepMentions = start < 0 ? [] : trusted.flatMap(ref => ref.start >= start && ref.end <= start + step.length
 				? [{...ref, start:ref.start - start, end:ref.end - start}] : []);
@@ -1022,7 +1062,16 @@ function ProjectChat({
 				return {status:"waiting",value:"请明确此步骤所属的一个项目，引用原话里该项目及要执行的动作。"};
 		}
 		const conditional = hasProjectCondition(step);
-		if (conditional && (args.action !== "apply_pending" || typeof args.noMatchCallId !== "string"))
+		const editing = args.action === "edit_video";
+		const evidenceIds = Array.isArray(args.conditionEvidence) ? args.conditionEvidence : [];
+		const editEvidence = evidenceIds.flatMap(id => {
+			const receipt = receipts.find(item => item.callId === id && item.status === "completed" &&
+				["project_locate", "project_read", "project_compare", "project_search_assets"].includes(item.name));
+			return receipt ? [{ name: receipt.name, callId: receipt.callId, excerpt: JSON.stringify(receipt.value).slice(0, 1000) }] : [];
+		});
+		if (editing && (!target || conditional && !editEvidence.length || editEvidence.length !== evidenceIds.length))
+			return bindingFailure("conditionEvidence", "调整需明确目标项目。条件调整还需要本轮已完成的实际查证回执。");
+		if (!editing && conditional && (args.action !== "apply_pending" || typeof args.noMatchCallId !== "string"))
 			return { status: "waiting", value: "任务推进需要覆盖原条件的宿主查证回执。" };
 		if (args.action === "apply_pending") {
 			const q = chat.questionLedger?.questions.find(q => q.id === args.questionId && q.projectId === target && ["asked","queued","deferred"].includes(q.status));
@@ -1100,6 +1149,29 @@ function ProjectChat({
 					reason:"暂停任务已定位。把用户原话中的素材名或画面要求放入 terms，保留原 request 与 stepId 重试。"}};
 		}
 		const task = handoffTask(args, message, checkpoints);
+		if (conversationOnly) task.conversationOnly = true;
+		if (editing) {
+			const question = typeof args.questionId === "string" ? chat.messages.find(row => row.projectId === target &&
+				row.queryTask?.task.handoffAction === "edit_video" && row.queryTask.receipt?.state === "waiting" &&
+				row.projectTurn?.clarification?.id === args.questionId) : undefined;
+			if (args.questionId && (!question || chat.messages.some(row => row.queryTask?.task.editQuestionId === args.questionId &&
+				row.queryTask?.parentId !== parentId))) return bindingFailure("questionId", "该剪辑待答已变化，请重查。");
+			const questionTaskId = question && question.projectTurn?.taskId;
+			if (questionTaskId && requestedTask && questionTaskId !== requestedTask)
+				return bindingFailure("questionId", "答复与原剪辑任务不匹配。");
+			const providedRef = requestedTask && receipts.some(receipt => receipt.status === "completed" &&
+				["project_locate", "project_read", "project_compare"].includes(receipt.name) &&
+				collectProjectRefs(receipt.value, target).some(ref => ref.taskId === requestedTask));
+			if (requestedTask && !questionTaskId && !ownerTask && !providedRef && !chat.messages.some(row => row.projectId === target &&
+				(row.taskId === requestedTask || row.semanticCard?.taskId === requestedTask)))
+				return bindingFailure("taskId", "先用实际查读定位调整的原任务。");
+			task.editQuestionId = typeof args.questionId === "string" ? args.questionId : undefined;
+			task.editTaskId = questionTaskId || requestedTask || ownerTask || chat.discussions?.[target]?.taskId;
+			task.productionId = owner?.id;
+			task.editAccess = args.editAccess === "propose" || args.editAccess === "preview" ? args.editAccess : "apply";
+			task.editEvidence = editEvidence;
+		}
+		if (Array.isArray(args.memoryRefs)) task.memoryRefs = args.memoryRefs;
 		if (setManuscript && !step && selectedCurrentCopy) task.manuscriptText = selectedCurrentCopy;
 		const inlineManuscript = task.manuscriptText && await saveConversationManuscript({ chatId:chat.id, sourceMessageId:parentId,
 			rawText:message, text:task.manuscriptText });
@@ -1149,7 +1221,7 @@ function ProjectChat({
 			{ type: "ordered", from: dependency, to: task.query_task_id } :
 			{ type: "depends_on", from: dependency, to: task.query_task_id, condition: "前项已交付", use_result: resultType } : undefined;
 		const reference = source ?? (args.action === "after_delivery" && args.includeReference === true ? (prior && prior.queryTask?.task.delivery) || bound : undefined);
-		const key = JSON.stringify([args.action, task.user_request, task.continuation, task.productionId, target, dependency, args.dependency, reference, acceptedDraft, task.adoptManuscript]);
+		const key = JSON.stringify([args.action, task.user_request, task.continuation, task.productionId, target, dependency, args.dependency, reference, acceptedDraft, task.adoptManuscript, task.editTaskId, task.editAccess, task.editQuestionId, task.memoryRefs]);
 		const priorHandoff = chat.messages.find(r => r.queryTask?.parentId === parentId && r.queryTask.task.handoffKey === key);
 		if (priorHandoff?.queryTask && priorHandoff.queryTask.task.query_task_id !== task.query_task_id) return {
 			status: "completed",
@@ -1187,7 +1259,7 @@ function ProjectChat({
 		if (active?.queryTask) return {status:"completed",value:{state:"running",stepId:active.queryTask.task.query_task_id,
 			taskId:task.continuation?.taskId, reused:true, detail:"已有恢复请求持有此任务的执行权。"}};
 		// The production may outlive this Pi turn. Persist the child before returning its acceptance.
-		const longRunning = args.action === "after_delivery" || (task.intent === "script_generate" &&
+		const longRunning = editing || args.action === "after_delivery" || (task.intent === "script_generate" &&
 			(!setManuscript || !!task.continuation || !!owner?.pending?.brief?.awaitingCopy || owner?.pending?.brief?.ambiguousBody !== undefined));
 		// Opening a new project disposes this editor and its Pi stream. Deliver the parent reply before dispatching.
 		const pendingProduction = registered.messages.some(m => m.queryTask?.parentId === parentId &&
@@ -1935,9 +2007,9 @@ function ProjectChat({
 					linkedTaskId: chosenDraft ?? (startsProduction ? undefined : binding?.draftId),
 					images: images.map(({ dataUrl }) => ({ dataUrl })),
 					pendingBrief: candidate && base?.brief ? base.brief :
-						(createGrant || dispatched?.upstreamDelivery || dispatched?.manuscriptRef || dispatch?.task.adoptManuscript) ?
+						(createGrant || dispatched?.upstreamDelivery || dispatched?.manuscriptRef || dispatch?.task.adoptManuscript || dispatch?.task.memoryRefs?.length) ?
 						{ ...continuationBrief, semanticCut:true, query:continuationBrief?.query ?? message,
-							upstreamDelivery:dispatched?.upstreamDelivery, manuscriptRef:dispatched?.manuscriptRef,
+							memoryRefs: dispatch?.task.memoryRefs, upstreamDelivery:dispatched?.upstreamDelivery, manuscriptRef:dispatched?.manuscriptRef,
 							adoptManuscript:dispatch?.task.adoptManuscript,
 							adoptManuscriptProjectIds:dispatch?.task.manuscriptProjectId ? [dispatch.task.manuscriptProjectId] : undefined,
 							projectGenerationGrant:createGrant } : undefined,
@@ -2530,7 +2602,7 @@ function ProjectChat({
 										{m.role === "assistant" && !logOnly && (
 											<small className="ad-chat-sender">
 												<MessageSquare size={12} />
-												剪辑 Agent{m.projectName && " · " + m.projectName}
+												主 Agent{m.projectName && " · " + m.projectName}
 											</small>
 										)}
 										{!logOnly && (m.state === "running" ? (

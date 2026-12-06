@@ -13,7 +13,13 @@ export interface IntentDispatchTask extends QueryIntentTask {
 	adoptManuscript?: { messageId: string; revision: number };
 	manuscriptProjectId?: string;
 	productionId?: string;
-	handoffAction?: "create_video" | "set_manuscript";
+	handoffAction?: "create_video" | "set_manuscript" | "edit_video";
+	editAccess?: import("./project-turn").ProjectAccess;
+	editTaskId?: string;
+	editQuestionId?: string;
+	conversationOnly?: boolean;
+	editEvidence?: { name: string; callId: string; excerpt: string }[];
+	memoryRefs?: import("./project-memory").ProjectMemoryRef[];
 	deferredRead?: { original?: import("./project-turn").DeliveryRef };
 	project?: ProjectChoice;
 	implicitProject?: boolean;

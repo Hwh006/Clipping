@@ -2,6 +2,7 @@ import { productionRequest } from "./production-request";
 import type { AdEngine, AdFocus, AdShot } from "./types";
 /** Stored with the assistant's clarification so the next reply survives reloads. */
 export interface PendingAdBrief {
+	memoryRefs?: import("./project-memory").ProjectMemoryRef[];
 	projectGenerationGrant?: import("./project-turn").ProjectGenerationGrant;
 	upstreamDelivery?: import("./project-turn").DeliveryRef;
 	query: string;

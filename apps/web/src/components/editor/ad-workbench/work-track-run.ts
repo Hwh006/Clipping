@@ -1,4 +1,4 @@
-import { readProjectMemory } from "./project-memory-store";
+import { readProjectMemory, selectedProjectMemory } from "./project-memory-store";
 import { adoptTaskManuscript } from "./task-manuscript";
 import { restoreSkippedCheckpoint, writeRestoredTrack } from "./skip-restoration";
 import { supplementTarget } from "../../../../../../rust/ad-script/task-continuation";
@@ -514,10 +514,11 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 	bindAiOperation({ signal, operationId });
 	const initialStage = stage();
 	const callsBeforeRun = track.calls?.length ?? 0;
+	const projectMemory = await selectedProjectMemory(projectId, run.memoryRefs);
 	const result = await runPiWorkbench({
 		kind: "production", context, initialStage, resuming, onQueued:status,
 		onAccepted: () => status("制作任务已开始执行。"), message: JSON.stringify({
-			userRequest: run.originalMessage ?? run.instruction, scopedRequest: run.instruction, sourceUserMessageId: run.sourceUserMessageId, conversationTurn: continuation, facts: facts(),
+			userRequest: run.originalMessage ?? run.instruction, scopedRequest: run.instruction, sourceUserMessageId: run.sourceUserMessageId, conversationTurn: continuation, projectMemory, facts: facts(),
 		}), signal, execute: async (command): Promise<PiWorkbenchReply> => {
 			await verify();
 			const before = stage();

@@ -347,7 +347,7 @@ export function collectProjectRefs(value: unknown, projectId: string): ProjectOb
 const actionIntent = {
 	create_video: "script_generate", resume: "script_generate", update_conditions: "script_generate",
 	set_manuscript: "script_generate",
-	after_delivery: "fallback", create_project: "project_create", generate_copy: "copy_generate", adjust_copy: "copy_adjust",
+	after_delivery: "fallback", edit_video: "script_adjust", create_project: "project_create", generate_copy: "copy_generate", adjust_copy: "copy_adjust",
 } as const;
 const legacyIntents = new Set(["asset_query", "asset_delete", "project_rename", "project_delete"]);
 export function handoffTask(args: Record<string, unknown>, message: string, checkpoints: TaskCheckpoint[]) {
@@ -383,6 +383,6 @@ export function handoffTask(args: Record<string, unknown>, message: string, chec
 			...(Array.isArray(terms) && { terms: terms as string[] }) };
 		task.continuationCheckpoint = checkpoint;
 	}
-	if (action === "create_video" || action === "set_manuscript") task.handoffAction = action;
+	if (action === "create_video" || action === "set_manuscript" || action === "edit_video") task.handoffAction = action;
 	return task;
 }

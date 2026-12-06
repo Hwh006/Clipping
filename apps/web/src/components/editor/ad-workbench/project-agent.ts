@@ -4,8 +4,8 @@ import { readProjectManuscript } from "./project-manuscript";
 import { saveConversationManuscript } from "./manuscript-store";
 import { productionTarget } from "../../../../../../rust/ad-script/production";
 import { asksForExplanation } from "../../../../../../rust/ad-script/chat";
-import { currentProjectMemory, type ProjectMemoryChange } from "../../../../../../rust/ad-script/project-memory";
-import { readProjectMemory, writeProjectMemory } from "./project-memory-store";
+import { currentProjectMemory, type ProjectMemoryChange, type ProjectMemoryRef } from "../../../../../../rust/ad-script/project-memory";
+import { readProjectMemory, selectedProjectMemory, writeProjectMemory } from "./project-memory-store";
 import { projectChats } from "./chat-store";
 import { conversationCheckpoints } from "./conversation-checkpoints";
 import { verifiedDelivery } from "./project-delivery";
@@ -45,6 +45,10 @@ export async function runProjectChat(options: {
 	binding?: ReturnType<typeof projectConversationScope>; deliveries?: DeliveryRef[]; projects: { id: string; name: string }[]; checkpoints: TaskCheckpoint[]; cards: SemanticCard[];
 	access: ProjectAccess; signal: AbortSignal; references: ProjectObjectRef[]; proposalId?: string;
 	clarification?: ProjectTurnMemory["clarification"];
+	actor?: "editor";
+	evidence?: { name: string; callId: string; excerpt: string }[];
+	memoryRefs?: ProjectMemoryRef[];
+	sourceUserMessageId?: string;
 	status: (detail: string) => void; persist: (memory: ProjectTurnMemory) => Promise<void>; handoff: ProjectHandoff;
 }) {
 	const { editor, chat, message, runId, projectId, taskId, productionId, signal, cards } = options;
@@ -58,7 +62,11 @@ export async function runProjectChat(options: {
 		...(!projectId && {readableProjectIds, ambiguousProjectIds:options.binding?.ambiguous.map(p => p.id)}) };
 	const observations: ProjectObservation[] = [];
 	const pending = options.clarification;
-	const original = pending && chat.messages.find(m => m.id === (pending.sourceMessageId ?? pending.id) && m.role === "user" && m.projectId === projectId);
+	const original = pending && (chat.messages.find(m => m.id === (pending.sourceMessageId ?? pending.id) &&
+		m.role === "user" && (m.projectId === projectId || options.actor && m.id === pending.sourceMessageId)) ??
+		(options.actor && chat.messages.find(m => m.projectId === projectId && m.sourceMessageId === pending.id &&
+			m.queryTask?.task.handoffAction === "edit_video")));
+	const originalText = original?.queryTask?.task.user_request ?? original?.text;
 	let changedClarification: ProjectTurnMemory["clarification"];
 	const readDeliveries = new Set<string>();
 	const inScope = scopedTaskDetails(projectId, taskId, options.deliveries);
@@ -95,7 +103,7 @@ export async function runProjectChat(options: {
 	const first = offered[0];
 	const offeredVersion = first && offered.every(ref => ref.projectId === first.projectId && ref.taskId === first.taskId &&
 		ref.version === first.version && ref.sceneId === first.sceneId && ref.revision === first.revision) ? first : undefined;
-	const scope = { selected: projectId || null, open: active?.metadata.id, sceneId: openingScene,
+	const scope = { evidence: options.evidence, projectMemory: await selectedProjectMemory(projectId, options.memoryRefs), selected: projectId || null, open: active?.metadata.id, sceneId: openingScene,
 		discussion: chat.discussionProjectId ? {projectId:chat.discussionProjectId,...chat.discussions?.[chat.discussionProjectId]} : undefined,
 		recentUserMessages: recentSources.map(({id,text}) => ({sourceMessageId:id, preview:text.slice(0,500)})),
 		productionId, taskId, access, ...(!projectId && {readableProjects,
@@ -104,7 +112,7 @@ export async function runProjectChat(options: {
 		}), checkpoints: options.checkpoints.filter(inScope).slice(0,12)
 			.map(c => ({ projectId:c.projectId,taskId:c.taskId,operationId:c.operationId,checkpointId:c.operationId,stage:c.stage,segmentId:c.segmentId })),
 		pendingClarification: original && pending ? {
-			...pending, original: original.text.slice(0,2000),
+			...pending, original: originalText?.slice(0,2000),
 			...(offeredVersion && offeredVersion.sceneId !== openingScene && {bindingStatus:"scene-changed", detail:"候选所属版本与当前工作轨不同。继续原委托时，使用原 continuationId 核对当前范围并取得确认。"}),
 		} : undefined, deliveries: options.deliveries?.map((d,index,list) => ({
 			...d, role: index === list.length - 1 ? "delivered" : "reference",
@@ -143,7 +151,7 @@ export async function runProjectChat(options: {
 			if (typeof args.question !== "string" || !args.question.trim() || !Array.isArray(refs) ||
 				!refs.every(ref => matchesProjectCandidate(ref, memory.references) || matchesProjectCandidate(ref, memory.clarification?.candidates ?? [])) || !["edit","read"].includes(String(args.forAction)))
 				return { status:"unresolved", value:"需要实际查到的候选与一个可回答的问题。" };
-			memory.clarification = { id:runId, question:clarificationQuestion(args.question, refs), candidates:refs,
+			memory.clarification = { id:runId, ...(options.sourceUserMessageId && { sourceMessageId:options.sourceUserMessageId }), question:clarificationQuestion(args.question, refs), candidates:refs,
 				forAction: args.forAction === "edit" && !asksForExplanation(message) ? "edit" : "read" };
 			return {status:"waiting",value:memory.clarification};
 		}
@@ -258,9 +266,9 @@ export async function runProjectChat(options: {
 				memory.clarification = pending;
 				return {status:"waiting",value:{...pending,reason:"补答的位置仍不能确定这个候选，请按原句或段序明确。",ordered}};
 			}
-			source = original.text + "\n用户补充：" + message;
+			source = originalText + "\n用户补充：" + message;
 			try {
-				stepInstruction = clarifiedProjectStep(original.text, message, args.actionText);
+				stepInstruction = clarifiedProjectStep(originalText ?? original.text, message, args.actionText);
 			} catch {
 				return { status: "retryable", value: { code: "clarification_step_mismatch",
 					detail: "宿主已绑定原委托和完整补答。单项委托可省略 actionText，多项委托请逐字引用原委托中的相应步骤。", continuationId: pending.id } };
@@ -320,6 +328,11 @@ export async function runProjectChat(options: {
 			})),
 			otherTaskCandidates: checkpoints.filter(c => !inScope(c)).slice(0,20)
 				.map(c => ({ projectId: c.projectId, taskId: c.taskId, stage: c.stage })),
+			workerQuestions: current.messages.flatMap(row => row.queryTask?.task.handoffAction === "edit_video" &&
+				canUse(row.projectId) && row.queryTask.receipt?.state === "waiting" && row.projectTurn?.clarification &&
+				!current.messages.some(next => next.queryTask?.task.editQuestionId === row.projectTurn?.clarification?.id)
+				? [{ questionId: row.projectTurn.clarification.id, projectId: row.projectId, taskId: row.projectTurn.taskId,
+					question: row.projectTurn.clarification.question, request: row.queryTask.task.user_request }] : []),
 			pending: current.questionLedger?.questions.filter(q => canUse(q.projectId) &&
 				["asked", "queued", "deferred"].includes(q.status)).map(q => {
 				const owner = current.messages.find(row => row.id === q.messageId && row.projectId === q.projectId);
@@ -332,7 +345,8 @@ export async function runProjectChat(options: {
 			}),
 		} };
 		}
-		if (name === "task_handoff") return access === "apply" ? options.handoff(args, observations)
+		if (name === "task_handoff") return !options.actor && (access === "apply" || args.action === "edit_video")
+			? options.handoff({ ...args, editAccess: access }, observations)
 			: { status: "waiting", value: { access, reason: "本轮只展示方案，任务保持原状态。" } };
 		if (name === "manuscript_record") {
 			const source = args.sourceMessageId === runId ? {id:runId,text:message} :
@@ -411,7 +425,7 @@ export async function runProjectChat(options: {
 		}
 		if (!projectId) return { status: "waiting", value: { reason: "这个操作需要明确一个目标工程。", readableProjects, ambiguousProjects: options.binding?.ambiguous } };
 		const scoped = { projectId, taskId, signal, name, args };
-		if (name === "project_edit") {
+		if (name === "project_edit" && options.actor === "editor") {
 			return executeProjectEdit({ ...scoped, editor, chatId: chat.id, runId, message:source, instruction:stepInstruction, access, receipts: verifiedPosition ? [...observations,verifiedPosition] : observations,
 				status: options.status, proposalId: options.proposalId });
 		}
@@ -419,7 +433,7 @@ export async function runProjectChat(options: {
 		return { status: "unresolved", value: { reason: "此工程回合未登记该工具。" } };
 	}
 	await options.persist(memory);
-	const result = await runPiWorkbench({ kind: "project", message, context, turn, signal, execute: async command => {
+	const result = await runPiWorkbench({ kind: "project", actor: options.actor, message, context, turn, signal, execute: async command => {
 		signal.throwIfAborted();
 		const { stage, name, args, callId } = command;
 		if (stage !== "project") return { status: "unresolved", value: { reason: "工具阶段与工程回合不符。" } };

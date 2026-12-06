@@ -19,3 +19,16 @@ test("a lost acknowledgement can replay the identical receipt without redeliveri
 	expect(await send({ ...reply, requestId: crypto.randomUUID() })).toBe(409);
 	expect(delivered).toBe(1);
 });
+
+test("main and editing sessions have separate write capabilities", async () => {
+	const { projectTools } = await import("@/lib/ad-runtime/pi/project-tools");
+	const execute = async () => ({ status: "completed" as const, value: null });
+	const main = projectTools(execute).map(tool => tool.name);
+	const editor = projectTools(execute, true).map(tool => tool.name);
+	expect(main).toContain("task_handoff");
+	expect(main).not.toContain("project_edit");
+	expect(editor).toContain("project_edit");
+	expect(editor).toContain("project_memory_list");
+	expect(editor).not.toContain("task_handoff");
+	expect(editor).not.toContain("project_memory_change");
+});

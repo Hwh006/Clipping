@@ -216,6 +216,7 @@ export async function handleSemanticChat({
 		adoptManuscriptProjectIds: chosenReference ? chosenSourceProjects : undefined,
 		upstreamDelivery: pending?.upstreamDelivery,
 		projectGenerationGrant: turn.pendingBrief?.projectGenerationGrant,
+		memoryRefs: pending?.memoryRefs,
 		...fields,
 	});
 	if (!request)
@@ -346,6 +347,7 @@ export async function handleSemanticChat({
 		...projectKey,
 		taskId: semanticTaskIdentity(productionId ?? draftId, scope.sku.id),
 		operationId: messageId,
+		memoryRefs: pending?.memoryRefs,
 		sceneId: crypto.randomUUID(),
 		productId: scope.product.id,
 		skuId: scope.sku.id,
