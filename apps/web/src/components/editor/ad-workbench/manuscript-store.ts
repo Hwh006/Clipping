@@ -148,7 +148,7 @@ export async function conversationManuscriptCandidates({ chatId, projectIds, rec
 	let priorUserId: string | undefined;
 	for (const row of messages) {
 		if (row.role === "user" && !row.queryTask && !row.projectBatch) priorUserId = row.id;
-		const sourceMessageId = row.sourceMessageId ?? row.queryTask?.parentId ?? row.projectBatch?.parent ?? priorUserId ?? row.id;
+		const sourceMessageId = row.queryTask?.parentId ?? row.projectBatch?.parent ?? row.sourceMessageId ?? priorUserId ?? row.id;
 		const isRecent = recent.has(sourceMessageId) || recent.has(row.id);
 		if (recentOnly && !isRecent) continue;
 		const ids = new Set([row.manuscriptRef, row.queryTask?.receipt?.result?.manuscriptRef]);

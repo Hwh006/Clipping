@@ -1884,7 +1884,7 @@ export function AdWorkbench({
 				if (copyIntent === "copy_adjust" || copyIntent === "copy_generate") {
 					const catalog = await latestCatalog(scope);
 					return await handleSemanticChat({
-						copyIntent, turn: { message, chatId, draftId, messageId, pendingBrief, selectedSlot, targetProjectId: scope, images, signal: activeSignal },
+						copyIntent, turn: { message, sourceTurn, chatId, draftId, messageId, pendingBrief, selectedSlot, targetProjectId: scope, images, signal: activeSignal },
 						projectId, catalog, engine, editor, status: showStatus,
 					}) ?? { text: "请说明本次文案目标。", businessState: "waiting" as const };
 				}

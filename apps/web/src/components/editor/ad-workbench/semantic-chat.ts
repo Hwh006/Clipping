@@ -279,9 +279,12 @@ export async function handleSemanticChat({
 		};
 	}
 	const scopedRequest = request;
+	const savedCopy = draftOnly ? await readManuscript(projectKey, `operation/${messageId}`) : undefined;
+	const editedDraft = optimizing && chosenDraft?.copy.text === original ? chosenDraft : undefined;
+	const copyTaskId = savedCopy ? manuscriptSource(savedCopy).taskId : editedDraft ? manuscriptSource(editedDraft).taskId : "copy-" + messageId;
 	if (draftOnly) return withWorkerExecution("copy", {
 		projectId: targetProjectId || undefined, conversationId: chatId, runId: messageId,
-		taskId: chosenDraft ? manuscriptSource(chosenDraft).taskId : draftId,
+		taskId: copyTaskId,
 	}, signal, async (worker, signal) => {
 		let request = scopedRequest;
 		await worker.update({ state: "running" });
@@ -291,15 +294,14 @@ export async function handleSemanticChat({
 			return result;
 		};
 		const recordCopy = async (record: ManuscriptRecord) => {
-			if (!worker.context.taskId) await worker.update({ taskId: manuscriptSource(record).taskId });
 			await worker.progress({ id: "copy-outcome", agent: "worker", label: "已保存文案 V" + record.revision, phase: "outcome",
 				state: "completed", businessState: "succeeded", resultRef: record.messageId });
 		};
 		status("正在按商品资料处理会话文案…");
-		const existing = await readManuscript(projectKey, `operation/${messageId}`);
-		if (existing) {
-			await recordCopy(existing);
-			return { text: "文案 V" + existing.revision + "\n" + existing.copy.text, manuscriptRef: existing.messageId, businessState: "succeeded" as const };
+		if (savedCopy) {
+			await recordCopy(savedCopy);
+			return { text: "文案 V" + savedCopy.revision + "\n" + savedCopy.copy.text, manuscriptRef: savedCopy.messageId,
+				semanticTaskId: copyTaskId, businessState: "succeeded" as const };
 		}
 		const revision = (latestDraft?.revision ?? 0) + 1;
 		const targetSeconds = manuscriptDuration(instruction);
@@ -347,8 +349,7 @@ export async function handleSemanticChat({
 		const stored = await saveManuscript({
 			projectId: targetProjectId, chatId, messageId, revision, copy, request: instruction,
 			productId: scope.product?.id, skuId: scope.sku?.id,
-			parentRevision: optimizing && chosenDraft?.copy.text === original ? chosenDraft?.revision : undefined,
-			taskId: optimizing && chosenDraft && chosenDraft.copy.text === original ? manuscriptSource(chosenDraft).taskId : undefined,
+			parentRevision: editedDraft?.revision, taskId: copyTaskId,
 			sources: { productName: scope.product?.name, skuName: scope.sku?.name,
 				sellingPoints: scope.product?.sellingPoints, skuDescription: scope.sku?.description,
 				clips: catalog.clips.filter((clip) => usedClips.has(clip.id) && clip.skuId === scope.sku?.id)
@@ -359,7 +360,7 @@ export async function handleSemanticChat({
 			(range ? " · 已调整原稿第 " + (range.start + 1) + " 至 " + range.end + " 个字符" : "") +
 			"\n" + (range && /只(?:看|发|要).*改动/u.test(instruction) && request.mode === "optimize"
 				? stored.copy.text.slice(range.start, stored.copy.text.length - (request.original.length - range.end)) : stored.copy.text) + (delegated === "draft-and-cut" ? "\n请确认采用这版文案后继续制作。" : ""),
-			manuscriptRef: stored.messageId, businessState: "succeeded" as const };
+			manuscriptRef: stored.messageId, semanticTaskId: copyTaskId, businessState: "succeeded" as const };
 	}, { goal: instruction.slice(0, 500), sourceMessageId: turn.sourceTurn?.id ?? messageId });
 	if (!scope.product || !scope.sku) throw new Error("缺少已核实的制作商品和规格。");
 	if (chosenDraft && request.mode === "adopt" && request.copy.text === chosenDraft.copy.text) {
