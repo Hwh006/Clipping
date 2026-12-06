@@ -1,0 +1,103 @@
+sequenceDiagram
+    actor U as 用户
+    participant UI as 工作台与运行记录
+    participant M as 主Agent
+    participant C as 协调层
+    participant W as 剪辑Agent
+    participant H as 工具宿主及Skill
+    participant D as 项目任务与产物记录
+    Note over M,D: V3.6目标交互；“协调能力”为设计用途，并非已注册的真实工具名
+    U->>UI: 一条消息提出项目A、B的诉求、文案及约束
+    UI->>M: 用户原话、聊天与可用范围
+    M->>H: context_get / project_locate 查绑定与任务
+    H->>D: 读取项目、任务、历史与待答
+    D-->>H: 实际候选、范围和状态
+    H-->>M: 对应数据或缺口
+    M->>M: 依据意图规则理解诉求、槽位、依赖与约束
+    opt 对象或必要信息不明确
+        M-->>UI: 说明候选或所缺信息
+        UI-->>U: 询问具体缺项
+        U->>UI: 自然语言补充
+        UI->>M: 原问题及用户答复
+    end
+    opt 用户要求只读查询或管理项目素材
+        M->>H: 按需调用project_read、asset_list等工具
+        H->>D: 按项目、对象及版本读取或执行管理动作
+        D-->>H: 实际记录、回执或失败
+        H-->>M: 工具结果
+        M-->>UI: 组织查询或管理结果
+        UI-->>U: 按项目反馈
+    end
+    opt 存在多个需要执行的项目任务
+        M-->>UI: 简要说明A、B各自安排
+        UI-->>U: 展示安排；无需默认额外确认
+    end
+    loop 对每个需要剪辑Agent执行的项目任务
+        M->>C: 登记或续接任务（协调能力待实现）
+        Note over M,C: 交接目标、原话、项目任务、槽位引用、用户约束与预期结果
+        C->>D: 核对归属、输入引用及实际状态
+        D-->>C: 已有任务、记录、授权及可用引用
+        C-->>M: 受理、等待或失败
+        alt 可派发
+            C->>W: 启动或续接对应剪辑Agent及独立Session
+            opt 项目记忆适用于本任务
+                M->>C: 选择可组装的项目记忆
+                C->>W: 交接记忆及来源和范围
+            end
+            opt 执行中需要查询记忆或槽位
+                W->>H: 项目记忆查询（待实现）或已有槽位工具
+                H->>D: 按绑定项目和任务读取
+                D-->>H: 当前有效信息及版本
+                H-->>W: 查询回执；无需主Agent逐次批准
+            end
+            loop 剪辑Agent依据用户目标和回执自主决策
+                W->>H: 按需调用文案、查片、取帧、剪辑或保存能力
+                Note over W,H: 现有生产工具示例：production_get_context、adopt_manuscript<br/>analyze_manuscript、select_semantic_segment<br/>assemble_timeline、timeline_generate；不构成固定顺序
+                H->>D: 按权限读写项目、素材、稿件及时间线
+                D-->>H: 实际记录、保存结果或失败
+                H-->>W: 工具回执及后续可引用依据
+                H-->>UI: 按项目和任务记录关键执行进度
+            end
+            alt 遇到无法自主解决的阻断
+                W->>C: 阻断报告（协调交接能力待实现）
+                C-->>M: 项目任务、已做工作、缺口及待决问题
+                alt 主Agent可依据现有信息及授权处理
+                    M->>C: 可核实的处理结果
+                else 需要用户决定
+                    M-->>UI: 问题及影响
+                    UI-->>U: 自然语言询问
+                    U->>UI: 自然语言回答
+                    UI->>M: 用户答复及来源
+                    M->>C: 核对项目、任务、问题后交还答复
+                end
+                C->>W: 交接处理结果或用户答复；继续原任务
+                opt 条件满足后继续执行
+                    W->>H: 根据答复和当前状态选择工具
+                    H->>D: 按任务范围查证、写入或读回
+                    D-->>H: 实际结果或新缺口
+                    H-->>W: 工具回执
+                    W->>C: 更新任务结果或下一次阻断
+                    C-->>M: 实际状态和产物引用
+                    M-->>UI: 反馈继续后的结果或缺口
+                    UI-->>U: 展示该任务最新状态
+                end
+            else 完成或失败
+                W->>C: 结果、任务执行身份、产物引用及问题
+                C->>D: 记录状态并核对实际产物或写入状态
+                D-->>C: 可核对结果或待核对状态
+                C-->>M: 本项目结果与证据
+                opt 主Agent有疑点或用户要求核实
+                    M->>H: project_locate / project_read 按需查读
+                    H->>D: 读取实际版本及相关字段
+                    D-->>H: 数据或缺项
+                    H-->>M: 查读回执
+                end
+                M-->>UI: 按项目反馈实际结果或具体问题
+                UI-->>U: 展示该项目结果；其他无依赖任务继续
+            end
+        else 缺少前置条件
+            C-->>M: 缺项及任务状态
+            M-->>UI: 说明原因或询问必要信息
+            UI-->>U: 展示反馈
+        end
+    end
