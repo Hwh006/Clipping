@@ -307,6 +307,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		const reply = await searchWithIndependentReceipt(searchRequest(segment, signal));
 		signal.throwIfAborted();
 		await verify();
+		signal.throwIfAborted();
 		validateSegmentSelection(reply.selection, { projectId, taskId, copy: prepared.copy }, segment);
 		if (!reply.skillFingerprint || (run.n4SkillVersion && run.n4SkillVersion !== reply.skillVersion))
 			throw new Error("查片规则身份不匹配。");

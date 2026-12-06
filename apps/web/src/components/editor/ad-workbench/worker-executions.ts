@@ -8,7 +8,7 @@ interface LiveWorker {
 	abort: AbortController;
 	context: PiWorkbenchContext;
 	steer?: (message: WorkerMessage) => Promise<boolean>;
-	cancelTool?: (id: string) => Promise<NonNullable<WorkerMessage["tool"]>["state"]>;
+	cancelTool?: (id: string, deliver: (state: NonNullable<WorkerMessage["tool"]>["state"]) => Promise<void>) => Promise<void>;
 }
 const liveWorkers = new Map<string, LiveWorker>();
 const workerLeasePrefix = "ad-worker-execution:";
@@ -220,12 +220,21 @@ export async function supplementWorker(id: string, message: WorkerMessage, toolI
 	const previous = stored.messages.find(item => item.id === message.id);
 	if (previous?.state === "delivered" || previous?.state === "applied") return previous;
 	const active = liveWorkers.get(id);
-	const tool = toolId ? { id: toolId, state: await active?.cancelTool?.(toolId) ?? "unknown" as const } : undefined;
 	const source = previous ?? message;
-	const delivered = await active?.steer?.({ ...source, tool }).catch(() => false);
-	const next = { ...source, tool, state: delivered ? "delivered" as const : "recorded" as const };
-	const updated = await updateWorker(id, row => row && { ...row, updatedAt: Date.now(),
-		messages: row.messages.map(item => item.id === message.id ? { ...item, tool: item.tool ?? next.tool,
-			state: item.state === "recorded" ? next.state : item.state } : item) });
-	return updated?.messages.find(item => item.id === message.id);
+	let result: WorkerMessage | undefined = source;
+	const deliver = async (tool?: WorkerMessage["tool"]) => {
+		const updateMessage = async (change: Partial<WorkerMessage>) => {
+			const row = await updateWorker(id, row => row && { ...row, updatedAt: Date.now(),
+				messages: row.messages.map(item => item.id === message.id && item.state === "recorded" ?
+					{ ...item, ...change, tool: item.tool ?? change.tool } : item) });
+			return row?.messages.find(item => item.id === message.id);
+		};
+		if (tool && !source.tool) result = await updateMessage({ tool });
+		if (result?.state !== "recorded") return;
+		if (await active?.steer?.(result).catch(() => false)) result = await updateMessage({ state: "delivered" });
+	};
+	if (toolId && !source.tool && active?.cancelTool)
+		await active.cancelTool(toolId, state => deliver({ id: toolId, state }));
+	else await deliver(source.tool ?? (toolId ? { id: toolId, state: "unknown" } : undefined));
+	return result;
 }

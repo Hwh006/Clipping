@@ -31,7 +31,7 @@ function workerReceipt({ command, reply }: { command: PiWorkbenchCommand; reply:
 	const label = workerToolLabel(name);
 	if (!label) return;
 	const state = { completed: "completed", waiting: "waiting", "no-match": "completed", expired: "unknown",
-		retryable: "failed", cancelled: "unknown", unresolved: "unknown" } as const;
+		retryable: "failed", cancelled: "completed", unresolved: "unknown" } as const;
 	const value = reply.value;
 	const card = name === "timeline_get" && reply.status === "completed" && reply.nextStage === "delivered" &&
 		value && typeof value === "object" && "card" in value ? value.card : undefined;
@@ -101,7 +101,8 @@ async function connectPiWorkbench({ options: { signal, execute, onAccepted, onQu
 	if (worker && runToken) worker.steer = async message => {
 		const result = await fetch(endpoint, { method: "PATCH", headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ token: runToken, context: input.context, messageId: message.id,
-				text: message.text, scope: message.scope, tool: message.tool }), signal });
+				text: message.text, scope: message.scope, tool: message.tool }),
+			signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]) });
 		return result.ok && (await result.json()).state === "delivered";
 	};
 	onAccepted?.();
@@ -137,17 +138,19 @@ async function connectPiWorkbench({ options: { signal, execute, onAccepted, onQu
 					["adopt", "analyze", "search", "write", "decision", "save", "verify"].includes(input.initialStage ?? "") &&
 					frame.name === "select_semantic_segment";
 				const tool = new AbortController();
-				let toolState: "completed" | "cancelled" | "unknown" = "unknown";
-				let receiptSent: Promise<void>;
-				let settle!: () => void;
+				const toolReceipt = Promise.withResolvers<"completed" | "cancelled" | "unknown">();
+				const supplementsForReceipt: Promise<void>[] = [];
+				let receiptReleased = false;
 				if (worker) {
-					receiptSent = new Promise(resolve => { settle = resolve; });
-					worker.cancelTool = async id => {
-						if (id !== frame.callId) return "unknown";
-						if (!canCancel) return "unsupported";
-						tool.abort(new DOMException("用户补充改变了此工具的目标。", "AbortError"));
-						await receiptSent;
-						return toolState;
+					worker.cancelTool = async (id, deliver) => {
+						if (id !== frame.callId) return deliver("unknown");
+						if (!canCancel) return deliver("unsupported");
+						const delivery = toolReceipt.promise.then(deliver);
+						if (!receiptReleased) {
+							supplementsForReceipt.push(delivery);
+							tool.abort(new DOMException("用户补充改变了此工具的目标。", "AbortError"));
+						}
+						await delivery;
 					};
 					await worker.update({ state: "running", currentTool: { id: frame.callId, name: frame.name },
 						...(["project_edit", "timeline_write_segment", "task_segment_update", "timeline_save", "timeline_generate"].includes(frame.name) &&
@@ -157,13 +160,15 @@ async function connectPiWorkbench({ options: { signal, execute, onAccepted, onQu
 					status: tool.signal.aborted ? "cancelled" : "retryable",
 					value: error instanceof Error ? error.message : "工作台工具执行失败。",
 				}));
-				toolState = reply.status === "cancelled" ? "cancelled" :
-					reply.status === "completed" || reply.status === "no-match" ? "completed" : "unknown";
 				if (worker) {
-					settle();
+					toolReceipt.resolve(reply.status === "cancelled" ? "cancelled" :
+						reply.status === "completed" || reply.status === "no-match" ? "completed" : "unknown");
 					await worker.update({ currentTool: undefined });
 					const entry = workerReceipt({ command: frame, reply });
 					if (entry) await worker.progress(entry);
+					// Pi can start its next model request as soon as the host replies to this tool.
+					for (const delivery of supplementsForReceipt) await delivery.catch(() => undefined);
+					receiptReleased = true;
 				}
 				signal.throwIfAborted();
 				const receiptRequest = {
