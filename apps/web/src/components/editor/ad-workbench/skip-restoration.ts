@@ -2,6 +2,7 @@ import type { EditorCore } from "@/core";
 import { readWorkTrack } from "@/lib/ad-timeline/production-track";
 import { publishSemanticRevision } from "@/lib/ad-timeline/semantic-revision";
 import { readSemanticTimeline } from "@/lib/ad-timeline/semantic";
+import { projectTimelineWriteLock } from "@/lib/ad-timeline/write-lock";
 import type { SceneTracks } from "@/timeline/types";
 import type { SemanticArrangement } from "../../../../../../rust/ad-script/semantic-cut";
 import {
@@ -281,7 +282,7 @@ export async function writeRestoredTrack(
 	const base = correction.baseline!;
 	const before = correction.baselineArrangement ?? run.track!.arrangement!;
 	return navigator.locks.request(
-		"opencut-work-track:" + run.projectId,
+		projectTimelineWriteLock(run.projectId),
 		{ signal },
 		async () => {
 			await verify();

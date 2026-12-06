@@ -10,6 +10,7 @@ import type { SegmentWrite } from "../../../../../rust/ad-script/production-trac
 import { timelineRevision } from "./receipt";
 import { buildSemanticPicture, buildSemanticSubtitle, importSemanticPicture } from "./semantic-elements";
 import { readSemanticTimeline, publishSemanticScene } from "./semantic";
+import { projectTimelineWriteLock } from "./write-lock";
 
 export interface TrackBinding {
 	editor: EditorCore;
@@ -44,7 +45,7 @@ export async function writeWorkTrack({
 	final?: boolean;
 }) {
 	const { editor, projectId, sceneId } = binding;
-	return navigator.locks.request("opencut-work-track:" + projectId, { signal }, async () => {
+	return navigator.locks.request(projectTimelineWriteLock(projectId), { signal }, async () => {
 		await verify();
 		validateSemanticArrangement(arrangement);
 		validateContinuousSemanticFootage(arrangement);
