@@ -99,6 +99,7 @@ interface BaseAudioElement extends BaseTimelineElement {
 export interface UploadAudioElement extends BaseAudioElement {
 	sourceType: "upload";
 	mediaId: string;
+	sourceVideoElementId?: string;
 }
 
 export interface LibraryAudioElement extends BaseAudioElement {
@@ -125,6 +126,7 @@ export interface VideoElement extends BaseTimelineElement {
 	type: "video";
 	mediaId: string;
 	isSourceAudioEnabled?: boolean;
+	sourceAudioStatus?: "separated" | "unavailable";
 	hidden?: boolean;
 	retime?: RetimeConfig;
 	effects?: Effect[];

@@ -135,7 +135,7 @@ async function connectPiWorkbench({ options: { signal, execute, onAccepted, onQu
 				}
 				const canCancel = input.actor === "editor" && frame.name === "project_search_assets" ||
 					input.kind === "production" && input.initialStage !== "manuscript" &&
-					["adopt", "analyze", "search", "write", "decision", "save", "verify"].includes(input.initialStage ?? "") &&
+					["adopt", "analyze", "narration", "align", "search", "write", "decision", "save", "verify"].includes(input.initialStage ?? "") &&
 					frame.name === "select_semantic_segment";
 				const tool = new AbortController();
 				const toolReceipt = Promise.withResolvers<"completed" | "cancelled" | "unknown">();

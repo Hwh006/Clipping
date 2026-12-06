@@ -2,12 +2,23 @@ import { create } from "zustand";
 import type { ModelLogScope } from "./model-log";
 
 export type AiProvider = "codex" | "deepseek";
+export type DashscopeRegion = "beijing" | "singapore";
+export type AiSettingsChange = {
+	provider?: AiProvider;
+	deepseekKey?: string;
+	dashscopeKey?: string;
+	dashscopeRegion?: DashscopeRegion;
+	defaultVoice?: string | null;
+};
 export type AiSettings = {
 	provider: AiProvider;
 	revision: string;
 	chatModel: string;
 	mediaModel: string;
 	deepseekSource: "saved" | "environment" | null;
+	dashscopeSource: "saved" | "environment" | null;
+	dashscopeRegion: DashscopeRegion;
+	defaultVoice: string | null;
 };
 
 export const aiProviderLabel = {
@@ -60,10 +71,7 @@ export async function aiSettingsCommand<T>({
 	return result;
 }
 
-export async function saveAiSettings(input: {
-	provider?: AiProvider;
-	deepseekKey?: string;
-}) {
+export async function saveAiSettings(input: AiSettingsChange) {
 	const previous =
 		useAiSettings.getState().settings ?? (await loadAiSettings());
 	const settings = await aiSettingsCommand<AiSettings>({

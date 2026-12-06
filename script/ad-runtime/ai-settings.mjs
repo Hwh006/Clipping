@@ -63,6 +63,16 @@ async function currentCredential(saved) {
 	return { key: configured, source: configured ? "environment" : null };
 }
 
+export async function dashscopeCredential(saved) {
+	const value = saved ?? (await savedSettings());
+	const region = (value.dashscopeRegion ?? process.env.DASHSCOPE_REGION) === "singapore"
+		? "singapore" : "beijing";
+	if (typeof value.dashscopeKey === "string" && value.dashscopeKey)
+		return { key: value.dashscopeKey, source: "saved", region };
+	const key = process.env.DASHSCOPE_API_KEY?.trim() || "";
+	return { key, source: key ? "environment" : null, region };
+}
+
 export function resolveRunProfile(profile) {
 	const transport = profile.transport ?? process.env.OPENFILM_AD_LUNA_TRANSPORT;
 	if (profile.providerRef !== "openai" || transport !== "codex" || profile.modelId === codexModel)
@@ -93,12 +103,16 @@ function routeFor(saved) {
 async function status(saved) {
 	const { provider, revision, chatModel, mediaModel } = routeFor(saved);
 	const { source } = await currentCredential(saved);
+	const dashscope = await dashscopeCredential(saved);
 	return {
 		provider,
 		revision,
 		chatModel,
 		mediaModel,
 		deepseekSource: source,
+		dashscopeSource: dashscope.source,
+		dashscopeRegion: dashscope.region,
+		defaultVoice: typeof saved.defaultVoice === "string" ? saved.defaultVoice : null,
 	};
 }
 
@@ -263,16 +277,23 @@ async function validateDeepSeek(key, signal) {
 }
 
 export async function updateAiSettings(
-	{ provider, deepseekKey, revision },
+	{ provider, deepseekKey, dashscopeKey, dashscopeRegion, defaultVoice, revision },
 	signal,
 ) {
 	if (provider !== undefined && provider !== "codex" && provider !== "deepseek")
 		throw failure("INVALID_PROVIDER", "请选择 Codex 或 DeepSeek。");
-	if (provider === undefined && deepseekKey === undefined)
+	if ([provider, deepseekKey, dashscopeKey, dashscopeRegion, defaultVoice].every((value) => value === undefined))
 		throw failure("EMPTY_UPDATE", "请选择服务或填写密钥。");
 	if (deepseekKey !== undefined && typeof deepseekKey !== "string")
 		throw failure("INVALID_KEY", "请粘贴 DeepSeek 密钥。");
 	const key = deepseekKey?.trim();
+	const speechKey = typeof dashscopeKey === "string" ? dashscopeKey.trim() : undefined;
+	if (dashscopeKey !== undefined && (!speechKey || speechKey.length < 8 || speechKey.length > 512 || /[\s\x00-\x1f\x7f]/.test(speechKey)))
+		throw failure("INVALID_DASHSCOPE_KEY", "请粘贴完整的单行百炼 API Key。");
+	if (dashscopeRegion !== undefined && !["beijing", "singapore"].includes(dashscopeRegion))
+		throw failure("INVALID_DASHSCOPE_REGION", "请选择有效的百炼地域。");
+	if (defaultVoice != null && (typeof defaultVoice !== "string" || !/^[a-z0-9._-]{1,100}$/i.test(defaultVoice)))
+		throw failure("INVALID_DEFAULT_VOICE", "请选择有效的默认音色。");
 	if (key !== undefined) await validateDeepSeek(key, signal);
 	if (provider === "codex") {
 		const login = await codexLoginStatus();
@@ -293,6 +314,9 @@ export async function updateAiSettings(
 			revision: randomUUID(),
 		};
 		if (key !== undefined) next.deepseekKey = key;
+		if (speechKey !== undefined) next.dashscopeKey = speechKey;
+		if (dashscopeRegion !== undefined) next.dashscopeRegion = dashscopeRegion;
+		if (defaultVoice !== undefined) next.defaultVoice = defaultVoice;
 		if (provider === "deepseek" && !(await currentCredential(next)).key)
 			throw failure(
 				"DEEPSEEK_KEY_MISSING",

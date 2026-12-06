@@ -7,6 +7,8 @@ import type {
 	TrackType,
 } from "@/timeline";
 import { generateUUID } from "@/utils/id";
+import { addAutoSourceAudio } from "@/timeline/audio-separation/automatic";
+import { findTrackInSceneTracks } from "@/timeline/track-element-update";
 import { requiresMediaId } from "@/timeline/element-utils";
 import type { MediaAsset } from "@/media/types";
 import { DEFAULT_NEW_ELEMENT_DURATION } from "@/timeline/creation";
@@ -123,7 +125,16 @@ export class InsertElementCommand extends Command {
 			}
 		}
 
-		editor.timeline.updateTracks(updatedTracks);
+		const tracksWithAudio = addAutoSourceAudio({
+			tracks: updatedTracks,
+			videoIds: newElement.type === "video" ? [newElement.id] : [],
+			assets: editor.media.getAssets(),
+		});
+		const placed = findTrackInSceneTracks({ tracks: tracksWithAudio, trackId: targetTrackId })
+			?.elements.find(({ id }) => id === newElement.id);
+		if (placed?.type === "video" && placed.sourceAudioStatus === "unavailable")
+			toast.warning(`原声解析失败：${placed.name}`);
+		editor.timeline.updateTracks(tracksWithAudio);
 
 		return {
 			skipRipple: !!adFilled,

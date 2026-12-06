@@ -16,7 +16,7 @@ export function isSourceAudioEnabled({
 }: {
 	element: VideoElement;
 }): boolean {
-	return element.isSourceAudioEnabled !== false;
+	return !element.sourceAudioStatus && element.isSourceAudioEnabled !== false;
 }
 
 export function isSourceAudioSeparated({
@@ -24,7 +24,8 @@ export function isSourceAudioSeparated({
 }: {
 	element: VideoElement;
 }): boolean {
-	return !isSourceAudioEnabled({ element });
+	return element.sourceAudioStatus === "separated" ||
+		(!element.sourceAudioStatus && element.isSourceAudioEnabled === false);
 }
 
 export function canExtractSourceAudio(
@@ -41,8 +42,9 @@ export function canExtractSourceAudio(
 
 export function canRecoverSourceAudio(
 	element: TimelineElement,
-): element is VideoElement {
-	return element.type === "video" && isSourceAudioSeparated({ element });
+): boolean {
+	return element.type === "video" && !element.sourceAudioStatus &&
+		isSourceAudioSeparated({ element });
 }
 
 export function canToggleSourceAudio(
@@ -111,6 +113,8 @@ export function getSourceAudioActionLabel({
 }: {
 	element: VideoElement;
 }): string {
+	if (element.sourceAudioStatus === "separated") return "原声已单独上轨";
+	if (element.sourceAudioStatus === "unavailable") return "原声解析失败";
 	return isSourceAudioSeparated({ element })
 		? "恢复原声"
 		: "提取音频";

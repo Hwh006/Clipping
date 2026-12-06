@@ -97,6 +97,8 @@ export const productionReadTools = ["context_get", "project_memory_list", "produ
 export const productionActions = {
 	adopt: "manuscript_adopt",
 	analyze: "analyze_manuscript",
+	narration: "narration_generate",
+	align: "narration_align",
 	search: "select_semantic_segment",
 	write: "timeline_write_segment",
 	decision: "task_segment_update",
@@ -105,5 +107,6 @@ export const productionActions = {
 } as const;
 export type ProductionStage = keyof typeof productionActions;
 export function eligibleProductionTools(stage: ProductionStage): string[] {
-	return [...new Set([...productionReadTools, "task_report_memory_conflict", productionActions[stage], ...(stage === "search" ? ["task_search_clue"] : [])])];
+	return [...new Set([...productionReadTools, "task_report_memory_conflict", productionActions[stage],
+		...(stage === "search" ? ["task_search_clue"] : []), ...(stage === "narration" ? ["narration_voices"] : [])])];
 }

@@ -137,6 +137,8 @@ const captions = z.object({
 		})
 		.optional(),
 });
+const narrationCaptions = captions.pick({ projectId: true, taskId: true, revision: true, copy: true, segments: true })
+	.extend({ action: z.literal("narration_captions") });
 const reanalyze = prepare.omit({ action: true, request: true }).extend({
 	action: z.literal("reanalyze"),
 	baseline: z.custom<SemanticArrangement>(),
@@ -160,7 +162,7 @@ export async function POST(request: Request) {
 		return Response.json({ error: "仅支持本地工作台调用。" }, { status: 403 });
 	try {
 		const input = z
-			.discriminatedUnion("action", [prepare, manuscript, topicManuscript, analyze, reanalyze, captions, revisePending])
+			.discriminatedUnion("action", [prepare, manuscript, topicManuscript, analyze, reanalyze, captions, narrationCaptions, revisePending])
 			.parse(await readJson(request));
 		if (["prepare", "analyze"].includes(input.action) && !newTasksEnabled())
 			return Response.json({ error: semanticCreationClosed }, { status: 409 });
@@ -191,6 +193,12 @@ export async function POST(request: Request) {
 			const copy = await generateSemanticManuscript({ request: input.request, model, signal,
 				clips: [], prompt: registry.modelSkillPrompt(skill) });
 			return Response.json({ copy, skills: [{ name: skill.name, version: skill.version }] });
+		}
+		if (input.action === "narration_captions") {
+			const skill = readPiSegmentSkill(undefined, "v3.3");
+			const result = await planSemanticCaptions({ input, skill: { ...skill, name: "clip-selection" }, signal,
+				model: (args) => model(args, "N4 配音字幕分卡") });
+			return Response.json({ captions: result, skillFingerprint: skill.fingerprint });
 		}
 		if (input.action !== "captions") {
 			const url = new URL("/api/ad-library/catalog", request.url);

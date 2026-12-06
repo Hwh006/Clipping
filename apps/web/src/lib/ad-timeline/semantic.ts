@@ -1,6 +1,7 @@
 import type { EditorCore } from "@/core";
 import type { MediaAsset } from "@/media/types";
 import type { TProjectSettings } from "@/project/types";
+import { addAutoSourceAudio } from "@/timeline/audio-separation/automatic";
 import { buildDefaultScene } from "@/timeline/scenes";
 import type {
 	SceneTracks,
@@ -178,6 +179,7 @@ export function readSemanticTimeline({
 			return {
 				range: card.range,
 				...(card.text !== undefined && { text: card.text }),
+				...(card.timing && { timing: card.timing }),
 				timeline: { startSec, endSec },
 				elementId: element.id,
 			};
@@ -219,6 +221,7 @@ export function readSemanticTimeline({
 		generation: marker,
 		segmentElements,
 		shots,
+		...(actual.sourceAudioWarnings && { sourceAudioWarnings: actual.sourceAudioWarnings }),
 	};
 }
 
@@ -418,6 +421,9 @@ async function writeSemanticTimeline({
 		},
 	];
 	scene.tracks.audio = audioTracks;
+	scene.tracks = addAutoSourceAudio({
+		tracks: scene.tracks, videoIds: pictures.map(({ id }) => id), assets: editor.media.getAssets(),
+	});
 	await beforePublish?.();
 	return publishSemanticScene({
 		editor,

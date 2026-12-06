@@ -78,6 +78,7 @@ export function reorderAdTracks({
 		el: TimelineElement;
 		track: TimelineTrack;
 	}) {
+		if (el.type === "audio" && el.sourceType === "upload" && el.sourceVideoElementId) return el;
 		const rowId =
 			el.ad?.rowId ??
 			(el.type === "video" || el.type === "image"

@@ -20,6 +20,8 @@ import { activeWorkChange, workPublicationId, eligibleProductionTools, nextTrack
 import { validateDistinctSemanticSources, usedSemanticSources, validateSegmentSelection, verifyRoughCutSegment, type SegmentSelection } from "../../../../../../rust/ad-script/semantic-cut";
 import { assembleSemanticTimeline, estimateSemanticSegmentSeconds, semanticCaptionPlacements, semanticTargetCueWindows, SemanticTimelineError, type SemanticCaptionPlan } from "../../../../../../rust/ad-script/semantic-timeline";
 import { requestsExistingNarration, requestsSemanticCutInstruction } from "../../../../../../rust/ad-script/semantic-request";
+import { asksNarrationPreference, asksNarrationRetry, requestsNoNarration } from "../../../../../../rust/ad-script/audio/production";
+import { prepareNarrationAlignment, productionVoices, storedProductionNarration, synthesizeProductionNarration } from "./production-narration";
 import { api } from "../ad-library/client";
 import { assertPiAttemptActive } from "./pi-recovery";
 import { readProductionContext } from "./production-context";
@@ -68,15 +70,20 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		sequence: attempt.sequence, ownerId: attempt.ownerId };
 	const current = () => nextTrackSegment(run.prepared?.segments ?? [], track);
 	const selection = () => run.selections?.find((s) => s.segmentId === current()?.id);
+	const generated = () => run.generatedNarration?.copyRevision === run.copyRevision ? run.generatedNarration : undefined;
+	const generatedAlignment = () => generated()?.continueWithoutAlignment ? undefined : generated()?.alignment;
+	const useExistingNarration = !run.regeneration && requestsExistingNarration(run.instruction);
+	const wantsGeneratedNarration = () => Boolean(generated() || (!track.writes.length && !track.pending && !useExistingNarration &&
+		(run.regeneration || !requestsNoNarration(run.instruction))));
 	const exactWindows = () => {
-		if (run.durationConstraint?.kind !== "exact" || requestsExistingNarration(run.instruction)) return;
+		if (run.durationConstraint?.kind !== "exact" || useExistingNarration || generatedAlignment()) return;
 		const done = new Set([...track.writes, ...track.skips].map(row => row.segmentId));
 		const remaining = (run.prepared?.segments ?? []).filter(row => !done.has(row.id));
 		return remainingOutputWindows(remaining.map(row => ({ id: row.id, weight: estimateSemanticSegmentSeconds(row) })),
 			track.arrangement?.segments.at(-1)?.timeline.endSec ?? 0, run.durationConstraint.seconds);
 	};
 	const admissionFor = (segment: Prepared["segments"][number], picked: SegmentSelection) => {
-		const window = exactWindows()?.get(segment.id);
+		const window = generatedAlignment()?.find(row => row.segmentId === segment.id)?.timeline ?? exactWindows()?.get(segment.id);
 		const seconds = window && window.endSec - window.startSec;
 		const checked = verifyRoughCutSegment(segment, picked, run.narrationFingerprint ? null : seconds);
 		if (checked.kind === "ready" && seconds !== undefined && (picked.outputWindowSec === undefined ||
@@ -89,6 +96,10 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		if (track.decision) return "decision";
 		if (!run.manuscript) return "adopt";
 		if (!run.prepared) return "analyze";
+		if (wantsGeneratedNarration() && !generated()?.cancelled && !generated()?.continueWithoutAlignment) {
+			if (!generated()?.assetId) return "narration";
+			if (!generated()?.alignment) return "align";
+		}
 		if (!current()) return "save";
 		if (track.pending) return "write";
 		const picked = selection();
@@ -125,6 +136,8 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			queries: selection()!.searches?.map(({ queryId, targetId }) => ({ queryId, targetId })) },
 		workRevision: workRevision(), written: track.writes, skipped: track.skips,
 		adoptedManuscript: run.manuscriptSource, pendingOperation: track.pending?.operationId, confirmedDecision: track.decision, version: track.verifiedVersion,
+		voice: generated() && { id: generated()!.voice, savedAssetId: generated()!.assetId, failed: generated()!.failure,
+			fallback: generated()!.continueWithoutAlignment, alignmentIssue: generated()!.alignmentIssue },
 		memoryDecision: memoryDecision(run.memoryConflict),
 		priorMemoryDecisions: run.memoryConflictHistory?.map(({ questionId, memory, answer }) => ({ questionId, memory, decision: answer?.decision })) });
 	let outcome: TrackReply | undefined;
@@ -174,7 +187,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		rechecking = track.gap;
 	}
 	const narration = () => {
-		if (!requestsExistingNarration(run.instruction) || !run.prepared) return;
+		if (!useExistingNarration || !run.prepared) return;
 		const original = resolveSemanticNarration({ editor, ...run.prepared, source: run.narrationSource });
 		if (original.status !== "aligned") return original;
 		if ((track.writes.length || track.skips.some(s => s.impact?.narration)) && run.narrationFingerprint && original.fingerprint !== run.narrationFingerprint)
@@ -183,7 +196,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			[{segmentId:s.segmentId, window:s.impact.narration}] : []));
 		return { ...result, originalAlignment: original.audioAlignment };
 	};
-	const authorized = () => requestsSemanticCutInstruction(run.instruction, run.sourceUserMessageId ? run.originalMessage : undefined) ||
+	const authorized = () => Boolean(run.regeneration) || requestsSemanticCutInstruction(run.instruction, run.sourceUserMessageId ? run.originalMessage : undefined) ||
 		(run.generationApproval?.sceneId === sceneId && run.generationApproval.copyRevision === run.copyRevision);
 	const checkWrite = async () => {
 		await verify();
@@ -193,6 +206,137 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			throw new Error("配音或对齐修订已变化，请重新核对。");
 	};
 	const common = () => ({ projectId, productId, skuId, copyRevision: run.copyRevision, criteriaRevision: run.copyRevision });
+	let retryInFlight: ReturnType<typeof trySynthesis> | undefined;
+	async function trySynthesis(state: NonNullable<SemanticRun["generatedNarration"]>, signal: AbortSignal) {
+		try { return { asset: await synthesizeProductionNarration({ editor, run, state, signal }) } as const; }
+		catch (error) { return { failure: error instanceof Error ? error.message : "百炼配音生成失败。" } as const; }
+	}
+	async function settleSynthesis(state: NonNullable<SemanticRun["generatedNarration"]>, result: Awaited<ReturnType<typeof trySynthesis>>, attemptNumber: 1 | 2) {
+		await verify();
+		if (generated() !== state) throw new Error("配音结果所属文案版本已经变化。");
+		if (result.asset) {
+			state.assetId = result.asset.id;
+			state.durationSec = result.asset.duration;
+			state.failure = undefined;
+			run.workbenchWait = undefined;
+		} else state.failure = { attempt: attemptNumber, reason: result.failure, retrying: false };
+		await persist();
+	}
+	async function generateNarration(args: PiWorkbenchCommand["args"], toolSignal: AbortSignal) {
+		if (!authorized()) return wait("authorization", "请确认使用采用稿生成配音并制作视频。");
+		const state = generated() ?? (run.generatedNarration = { copyRevision: run.copyRevision, requestId: crypto.randomUUID() });
+		const priorDecision = run.conversationTurns?.at(-1);
+		const followup = priorDecision?.source !== "verified-worker-fact" && priorDecision?.checkpoint.stage === "narration"
+			? priorDecision.rawText : undefined;
+		if (followup && requestsNoNarration(followup)) {
+			state.cancelled = true;
+			run.workbenchWait = undefined;
+			await persist();
+			return { status: "continued-without-narration", previousFailure: state.failure };
+		}
+		const retry = state.failure?.attempt === 2 && !state.failure.retrying;
+		if (retry && (!followup || (!asksNarrationRetry(followup) && !args.preferenceQuote)))
+			return wait("narration", `配音自动重试仍失败：${state.failure!.reason}。可以明确选择重试，或按无配音继续制作。`);
+		const listing = await productionVoices(toolSignal);
+		const text = followup ?? run.instruction;
+		const quote = typeof args.preferenceQuote === "string" ? args.preferenceQuote.trim() : undefined;
+		if (quote && !text.includes(quote)) throw new Error("音色要求须引用本任务用户原话或已经绑定的补答。");
+		const normalize = (name: string) => name.toLocaleLowerCase();
+		const names = listing.voices.filter(voice => [voice.id, voice.name, voice.name.split(/[ /（(]/u)[0]].some(name =>
+			name.length > 1 && normalize(text).includes(normalize(name))));
+		if (names.length > 1 && !args.voice)
+			return wait("narration", `本次提到了多个音色（${names.map(voice => voice.name).join("、")}）。请选择一款用于整段口播。`);
+		const preference = Boolean(quote || asksNarrationPreference(text));
+		const desiredId = names.length === 1 ? names[0].id : preference ? args.voice : state.voice ?? listing.defaultVoice;
+		if (quote && args.unavailableReason && !desiredId)
+			return wait("narration", `${String(args.unavailableReason)} 请指定其他音色。`);
+		if (preference && !desiredId) {
+			if (args.preferenceQuote) return wait("narration", "当前音色目录没有明确匹配本次要求的音色，请指定其他音色。");
+			throw new Error("本次有音色要求，请查当前音色列表，提供匹配的 voice 与偏好原话，或反馈无法匹配的原因。");
+		}
+		if (!desiredId) return wait("narration", "本次配音还没有指定音色，本机也没有默认音色。你希望选哪个音色，或使用怎样的声音？");
+		const voice = listing.voices.find(row => row.id === desiredId);
+		if (!voice || voice.unavailableReason) return wait("narration", `音色 ${desiredId} 当前不可用${voice?.unavailableReason ? `（${voice.unavailableReason}）` : ""}，请选另一款音色。`);
+		if (state.voice !== voice.id && state.voice) state.requestId = crypto.randomUUID();
+		state.voice = voice.id;
+		state.voiceName = voice.name;
+		const resumingRetry = state.failure?.retrying;
+		await persist();
+		if (!resumingRetry) {
+			status(`正在用 ${voice.name} 生成整段配音…`);
+			const first = await trySynthesis(state, toolSignal);
+			toolSignal.throwIfAborted();
+			if (first.asset) {
+				await settleSynthesis(state, first, 1);
+				return { voice: voice.name, assetId: state.assetId, durationSec: state.durationSec, state: "saved" };
+			}
+			state.failure = { attempt: 1, reason: first.failure, retrying: true };
+			await persist();
+		}
+		status(`配音首次失败：${state.failure!.reason}。正在自动重试一次，你可以选择先按无配音继续制作。`);
+		const poll = new AbortController();
+		const watchSignal = AbortSignal.any([toolSignal, poll.signal]);
+		const watchForContinue = async () => {
+			while (!watchSignal.aborted) {
+				const updates = await workerMessagesForOperation(context, "production");
+				const update = updates.findLast(row => row.state === "delivered" && requestsNoNarration(row.text));
+				if (update) return update;
+				await new Promise(resolve => setTimeout(resolve, 450));
+			}
+		};
+		const pending = trySynthesis(state, signal);
+		try {
+			const result = await Promise.race([pending.then(result => ({ result })), watchForContinue().then(message => ({ message }))]);
+			toolSignal.throwIfAborted();
+			if ("message" in result && result.message) {
+				state.continueWithoutAlignment = true;
+				run.workbenchWait = undefined;
+				retryInFlight = pending;
+				await markWorkerMessageApplied(result.message.executionId, result.message.id);
+				await persist();
+				return { status: "continued-while-retrying", firstFailure: state.failure?.reason };
+			}
+			await settleSynthesis(state, "result" in result ? result.result : await pending, 2);
+			return state.assetId ? { voice: voice.name, assetId: state.assetId, durationSec: state.durationSec, state: "retry-succeeded" } :
+				wait("narration", `配音自动重试仍失败：${state.failure!.reason}。可以明确选择重试，或按无配音继续制作。`);
+		} finally { poll.abort(); }
+	}
+	async function alignNarration(toolSignal: AbortSignal) {
+		const state = generated()!;
+		const asset = await storedProductionNarration({ editor, run, state });
+		if (!asset || !state.durationSec) throw new Error("已保存配音不可读，请核对当前工程音频。");
+		status("正在识别连续配音并对齐原文字幕…");
+		const { skillFingerprint, ...result } = await prepareNarrationAlignment({ run, prepared: run.prepared!, wav: asset.file,
+			durationSec: state.durationSec, signal: toolSignal, report: status });
+		await verify();
+		if (generated() !== state) throw new Error("对齐结果所属文案版本已经变化。");
+		Object.assign(state, result);
+		run.n4SkillFingerprint = skillFingerprint;
+		for (const segmentId of result.unplacedSegments) {
+			track.skips.push({ segmentId, criteriaRevision: run.prepared!.segments.find(row => row.id === segmentId)!.criteriaRevision,
+				userMessageId: run.sourceUserMessageId ?? run.operationId, reason: "该段字幕无可用时间窗，等待手动处理" });
+		}
+		await persist();
+		return { assetId: asset.id, durationSec: state.durationSec, ...result };
+	}
+	async function audioWrite(final = false) {
+		const state = generated();
+		if (state?.continueWithoutAlignment && state.failure?.retrying && !retryInFlight) {
+			const stored = await storedProductionNarration({ editor, run, state });
+			if (stored) await settleSynthesis(state, { asset: stored }, 2);
+			else retryInFlight = trySynthesis(state, signal);
+		}
+		if (state && retryInFlight && final) {
+			const result = await retryInFlight;
+			retryInFlight = undefined;
+			await settleSynthesis(state, result, 2);
+			status(result.asset ? "配音重试成功，将加入当前剪辑。" : `配音重试仍失败：${result.failure}。已按你选择的无配音方式继续。`);
+		}
+		if (!state?.assetId) return;
+		const asset = await storedProductionNarration({ editor, run, state });
+		if (!asset) throw new Error("配音文件未能从所属项目读回，时间线尚未保存。");
+		return { asset, requestId: state.requestId };
+	}
 	async function editGap() {
 		const decision = track.decision!;
 		validateGapDecision(track, decision);
@@ -283,6 +427,25 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		if (matched.taskId !== mediaTaskId || matched.targetSkuId !== skuId || matched.status !== "resolved")
 			throw new Error("商品规格与本次查片任务不一致。");
 		const windows = exactWindows();
+		const audioWindows = generatedAlignment();
+		const scope = run.regeneration?.pictureScope.find(entry => entry.segmentId === segment.id && !entry.replace);
+		const preserved = scope && run.regeneration?.preservedPictures[segment.id];
+		if (preserved) {
+			const targetId = segment.targets[0].id;
+			const audioWindow = audioWindows?.find(({ segmentId }) => segmentId === segment.id)?.timeline;
+			const duration = preserved.pictures.reduce((sum, picture) => sum + picture.source.sourceOut - picture.source.sourceIn, 0);
+			const required = audioWindow ? audioWindow.endSec - audioWindow.startSec : estimateSemanticSegmentSeconds(segment);
+			if (Math.abs(duration - required) > 1 / 120000) return wait("narration", `「${segment.text.trim()}」原画面区间合计 ${duration.toFixed(2)} 秒，当前口播窗需要 ${required.toFixed(2)} 秒。请明确该段是否也可调整画面。`);
+			const pictures = preserved.pictures.map(picture => ({ ...picture, targetIds: [targetId] }));
+			const picked: SegmentSelection = { ...preserved, pictures, projectId, taskId, copyRevision: prepared.copy.revision,
+				segmentId: segment.id, criteriaRevision: segment.criteriaRevision, skuId, protocol: "v3.3", mode: "generate",
+				outputWindowSec: required, coverage: [{ targetId, status: "covered", pictureIds: pictures.map(picture => picture.id) }] };
+			validateSegmentSelection(picked, { projectId, taskId, copy: prepared.copy }, segment);
+			run.selections = [...(run.selections ?? []).filter(item => item.segmentId !== segment.id), picked];
+			run.workbenchWait = undefined;
+			await persist();
+			return { segmentId: segment.id, keptCurrentPictures: pictures.map(({ source }) => source) };
+		}
 		if (windows && !windows.has(segment.id))
 			return wait("duration", "已写入区间与剩余段落无法同时满足指定总时长，请核对当前工作轨及交付要求。");
 		const { blocked, allowedAssetIds, excludedAssetIds } = mergeProjectAssetScope(run.projectSlots?.skuId && run.projectSlots.skuId !== skuId ? undefined : run.projectSlots?.assetScope, run.taskAssetScope);
@@ -292,15 +455,24 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			const estimate = exact ? exact.endSec - exact.startSec : estimateSemanticSegmentSeconds(row);
 			const earlier = new Set(prepared.segments.slice(0, prepared.segments.indexOf(row)).map(s => s.id));
 			const startSec = track.arrangement?.segments.findLast(s => earlier.has(s.id))?.timeline.endSec ?? 0;
-			const audio = aligned?.audioAlignment.find(s => s.segmentId === row.id);
-			if (aligned && !audio) throw new Error("请核对该段的实际配音时间窗。");
+			const audio = (audioWindows ?? aligned?.audioAlignment)?.find(s => s.segmentId === row.id);
+			if ((aligned || audioWindows) && !audio) throw new Error("请核对该段的实际配音时间窗。");
+			const cues = audio && audioWindows && semanticTargetCueWindows(row, audio.subtitles).map(({ targetId, startSec, endSec }) =>
+				({ targetId, startSec: startSec - audio.timeline.startSec, endSec: endSec - audio.timeline.startSec }));
+			const pictureScope = run.regeneration?.pictureScope.filter(({ range }) => range.start < row.range.end && range.end > row.range.start) ?? [];
+			const keep = new Set(pictureScope.filter(scope => !scope.replace).flatMap(scope => scope.keepAssetIds));
+			const replace = new Set(pictureScope.filter(scope => scope.replace).flatMap(scope => scope.keepAssetIds));
+			const allowed = keep.size ? [...keep].filter(id => !allowedAssetIds || allowedAssetIds.includes(id)) : allowedAssetIds;
+			const excluded = [...new Set([...(excludedAssetIds ?? []), ...[...replace].filter(id => !keep.has(id))])];
+			if (keep.size && !allowed?.length) throw new Error(`该段需要保留现有画面，但原片已超出当前素材范围：「${row.text.trim()}」。`);
 			return { projectId, signal: searchSignal, expectedSkillFingerprint: run.n4SkillFingerprint,
-				input: { taskId: mediaTaskId, productionTaskId: taskId, skuId, allowedAssetIds, excludedAssetIds, selectionMode: "generate", copyRevision: prepared.copy.revision,
+				input: { taskId: mediaTaskId, productionTaskId: taskId, skuId, allowedAssetIds: allowed, excludedAssetIds: excluded, selectionMode: "generate", copyRevision: prepared.copy.revision,
 					visualMemory,
 					manuscript: prepared.copy.text, segment: { ...row, estimatedSeconds: estimate },
 					contextSegments: prepared.segments.filter(s => row.contextSegmentIds?.includes(s.id)),
-					repair: track.repair?.segmentId === row.id ? track.repair : undefined,
-					window: audio ? { ...audio.timeline, basis: "audio-aligned" } : exact ? { ...exact, basis: "estimated", requireFullCoverage: true } : { startSec, endSec: startSec + estimate, basis: "estimated" },
+					repair: track.repair?.segmentId === row.id ? track.repair : cues?.length ?
+						{ segmentId: row.id, reason: "按连续配音的实际字幕时间窗核对画面与动作。", cues } : undefined,
+					window: audio ? { ...audio.timeline, basis: "audio-aligned", ...(audioWindows && { requireFullCoverage: true }) } : exact ? { ...exact, basis: "estimated", requireFullCoverage: true } : { startSec, endSec: startSec + estimate, basis: "estimated" },
 					usedSources: usedSemanticSources(track.arrangement?.segments.map(s => s.selection) ?? []) } };
 		};
 		status(`正在核对第 ${index + 1}/${prepared.segments.length} 段画面…`);
@@ -329,7 +501,8 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			return { action: "recheck", segmentId: segment.id, reason: admission.detail };
 		}
 		if (admission.kind === "waiting-user") {
-			const impact = gapImpact(run.instruction, run.durationConstraint, aligned?.originalAlignment[index].timeline);
+			const impact = gapImpact(run.instruction, run.durationConstraint,
+				audioWindows?.find(s => s.segmentId === segment.id)?.timeline ?? aligned?.originalAlignment[index].timeline);
 			const canSkip = !impact;
 			track.gap = { segmentId: segment.id, targetId: admission.targetIds[0], criteriaRevision: segment.criteriaRevision,
 				queryId: reply.selection.searches?.findLast((item) => item.targetId === admission.targetIds[0])?.queryId, reason: admission.detail, canSkip, impact };
@@ -366,6 +539,8 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		const prepared = run.prepared!;
 		const aligned = narration();
 		if (aligned?.status === "waiting") return wait("narration", aligned.reason);
+		const voiceState = generated();
+		const audioAlignment = generatedAlignment() ?? aligned?.audioAlignment;
 		const priorRows = track.arrangement?.segments ?? [];
 		if (!track.pending) {
 			const picked = selection()!;
@@ -375,22 +550,26 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			const priorById = new Map(priorRows.map(s => [s.id, s]));
 			const input = { projectId, taskId, copy: prepared.copy, revision: prepared.copy.revision, segments: rows, sourceSegments: prepared.segments,
 				selections: rows.map(row => row.id === segment.id ? picked : { ...priorById.get(row.id)!.selection, copyRevision: prepared.copy.revision }),
-				...(aligned && { hasNarration: true, audioAlignment: aligned.audioAlignment.filter((a) => rows.some((r) => r.id === a.segmentId)) }) };
-			const { captions, skill } = await semanticCall<{ captions: SemanticCaptionPlan[]; skill: { version: string } }>({ signal, input: {
-				...input, action: "captions", captionSegmentIds: [segment.id], skillFingerprint: run.n4SkillFingerprint } });
-			if (skill.version !== run.n4SkillVersion) throw new Error("查片与字幕使用的规则修订不一致。");
+				...(audioAlignment && { hasNarration: true, audioAlignment: audioAlignment.filter((a) => rows.some((r) => r.id === a.segmentId)) }) };
+			let segmentCaptions = generatedAlignment() && voiceState?.captions?.find(row => row.segmentId === segment.id);
+			if (!segmentCaptions) {
+				const { captions, skill } = await semanticCall<{ captions: SemanticCaptionPlan[]; skill: { version: string } }>({ signal, input: {
+					...input, action: "captions", captionSegmentIds: [segment.id], skillFingerprint: run.n4SkillFingerprint } });
+				if (skill.version !== run.n4SkillVersion) throw new Error("查片与字幕使用的规则修订不一致。");
+				segmentCaptions = captions[0];
+			}
 			try {
-				const arrangement = assembleSemanticTimeline({ ...input, captions: rows.map(row => row.id === segment.id ? captions[0] :
+				const arrangement = assembleSemanticTimeline({ ...input, captions: rows.map(row => row.id === segment.id ? segmentCaptions :
 					{ segmentId: row.id, ranges: priorById.get(row.id)!.subtitles.map(c => c.range) }) });
 				if (run.mediaTaskId) arrangement.mediaTaskId = run.mediaTaskId;
 				track.pending = { segmentId: segment.id, arrangement, operationId: finalOperationId + "/segment/" + segment.id + "/" + segment.criteriaRevision };
 			} catch (error) {
 				if (!(error instanceof SemanticTimelineError) || !["CUE_MISMATCH", "FOOTAGE_GAP", "WINDOW_CONFLICT"].includes(error.code)) throw error;
 				run.selections = run.selections?.filter((s) => s.segmentId !== segment.id);
-				const audio = aligned?.audioAlignment.find(row => row.segmentId === segment.id);
+				const audio = audioAlignment?.find(row => row.segmentId === segment.id);
 				const origin = audio?.timeline.startSec ?? 0;
-				const placements = semanticCaptionPlacements(segment, prepared.copy.text, captions[0].ranges,
-					origin, picked.outputWindowSec, audio?.subtitles);
+				const placements = audio?.subtitles ?? semanticCaptionPlacements(segment, prepared.copy.text, segmentCaptions.ranges,
+					origin, picked.outputWindowSec);
 				const cues = semanticTargetCueWindows(segment, placements).map(({targetId, startSec, endSec}) =>
 					({targetId, startSec: startSec - origin, endSec: endSec - origin}));
 				track.repair = { segmentId: segment.id, reason: error.message, cues };
@@ -405,7 +584,9 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		try {
 			written = correction?.forkPending ? await writeRestoredTrack(run, editor, pending.arrangement, pending.operationId, checkWrite, signal, aligned?.audioTracks) :
 				await writeWorkTrack({ binding, arrangement: pending.arrangement, operationId: pending.operationId,
-				previous: track.writes.at(-1), verify: checkWrite, signal, audioTracks: aligned?.audioTracks });
+				previous: track.writes.at(-1), verify: checkWrite, signal, audioTracks: aligned?.audioTracks,
+				generatedNarration: await audioWrite(), initialAudioTracks: run.regeneration?.initialAudioTracks,
+				retainedElements: run.regeneration?.retainedElements });
 		} catch (error) {
 			// The locked writer already checked the original operation and baseline before rejecting this pending cut.
 			if (!(error instanceof SemanticTimelineError) || error.code !== "DUPLICATE_PLAYBACK") throw error;
@@ -441,7 +622,9 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		};
 		const aligned = narration();
 		if (aligned?.status === "waiting") return wait("narration", aligned.reason);
-		const conflict = durationConflict([{ duration: Math.max(arrangement.segments.at(-1)!.timeline.endSec, aligned?.endSec ?? 0) }], run.durationConstraint);
+		const generatedNarration = await audioWrite(true);
+		const conflict = durationConflict([{ duration: Math.max(arrangement.segments.at(-1)!.timeline.endSec, aligned?.endSec ?? 0,
+			generated()?.durationSec ?? 0) }], run.durationConstraint);
 		if (conflict) return wait("duration", conflict + " 可确认取消本次硬性时长后继续。");
 		// Validate publication identities again before releasing a saved version.
 		for (const { selection } of arrangement.segments) {
@@ -454,8 +637,8 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		await persist();
 		const { scene, receipt } = correction?.forkPending ? await writeRestoredTrack(run, editor, arrangement, finalOperationId, checkWrite, signal, aligned?.audioTracks) :
 			await writeWorkTrack({ binding, arrangement, operationId: finalOperationId, previous: track.writes.at(-1),
-			verify: checkWrite, signal, final: true, audioTracks: aligned?.audioTracks });
-		const card = await publishSemanticVersion({ sourceOperationId: run.operationId, run: { ...run, operationId: finalOperationId, arrangement }, sourceVersionNumber: correction?.baselineVersion || undefined, attempt, revision: receipt.revision,
+			verify: checkWrite, signal, final: true, audioTracks: aligned?.audioTracks, generatedNarration });
+		const card = await publishSemanticVersion({ sourceOperationId: run.operationId, run: { ...run, operationId: finalOperationId, arrangement }, sourceVersionNumber: correction?.baselineVersion || run.regeneration?.sourceVersion, attempt, revision: receipt.revision,
 			snapshot: { scene, settings: receipt.generation.settings }, segmentElements: receipt.segmentElements });
 		if (correction) correction.forkPending = false;
 		track.finalizing = false;
@@ -575,9 +758,29 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			case "analyze_manuscript": {
 				const value = await semanticCall<Prepared>({ input: { ...common(), taskId: run.taskId, action: "analyze", copy: run.manuscript!.copy,
 					productionRequest: storyboardRequestForRun(run), visualMemory }, signal });
+				const pictureScope = run.regeneration?.pictureScope;
+				if (pictureScope?.some(row => !row.replace)) {
+					const groups: { range: { start: number; end: number }; segmentId?: string; replace: boolean }[] = [];
+					for (const row of pictureScope) {
+						const last = groups.at(-1);
+						if (last && last.segmentId === row.segmentId && last.replace === row.replace) last.range.end = row.range.end;
+						else groups.push({ ...row, range: { ...row.range } });
+					}
+					value.segments = groups.map((row, index) => {
+						const text = value.copy.text.slice(row.range.start, row.range.end);
+						const matched = value.segments.find(segment => row.range.start < segment.range.end && row.range.end > segment.range.start)!;
+						return { id: row.segmentId ?? `regenerate-${index + 1}`, criteriaRevision: run.copyRevision, text, range: row.range,
+							meaning: matched.meaning, targets: row.replace ? matched.targets.map(({ quote, ...target }) =>
+								quote && text.includes(quote) ? { ...target, quote } : target) :
+								[{ id: `${row.segmentId}/retained`, description: "保留当前时间线的画面区间", level: "must", tags: [] }] };
+					});
+				}
 				run.prepared = { ...value, skills: [...run.manuscript!.skills, ...value.skills] };
 				await persist(); return { skills: value.skills, segments: value.segments.map(({ id, text, targets }) => ({ id, text, targets })) };
 			}
+			case "narration_voices": return productionVoices(signal);
+			case "narration_generate": return generateNarration(args, signal);
+			case "narration_align": return alignNarration(signal);
 			case "task_search_clue": {
 				const messages = await workerMessagesForOperation(context);
 				const supplement = messages.find(item => item.id === args.messageRef);
@@ -673,7 +876,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			const receipt = readSemanticTimeline({ scene, arrangement:run.arrangement, operationId:finalOperationId, assets:editor.media.getAssets() });
 			const identity = { ...run, operationId:finalOperationId, arrangement:run.arrangement };
 			const card = await readSemanticPublication(identity) ?? await publishSemanticVersion({ run:identity, sourceOperationId: run.operationId, attempt,
-				sourceVersionNumber:correction?.baselineVersion || undefined, revision:receipt.revision,
+				sourceVersionNumber:correction?.baselineVersion || run.regeneration?.sourceVersion, revision:receipt.revision,
 				snapshot:{scene, settings:receipt.generation.settings}, segmentElements:receipt.segmentElements });
 			const version = await readSemanticVersion({projectId,taskId,number:card.number});
 			if (version?.revision !== receipt.revision || version.sceneId !== scene.id) throw new Error("已保存版本与当前工作轨修订不符，请核对原操作。");

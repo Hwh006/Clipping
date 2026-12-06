@@ -225,7 +225,7 @@ function getVideoConfig({
 	element: VideoElement;
 	mediaAsset: MediaAsset | undefined;
 }): ElementPropertiesConfig {
-	const showAudioTab = mediaAsset?.hasAudio !== false;
+	const showAudioTab = !element.sourceAudioStatus && mediaAsset?.hasAudio !== false;
 	return {
 		sections: [
 			buildTransformTab({ element }),
@@ -285,11 +285,22 @@ function getGraphicConfig({
 
 function getAudioConfig({
 	element,
+	mediaAsset,
 }: {
 	element: AudioElement;
+	mediaAsset?: MediaAsset;
 }): ElementPropertiesConfig {
+	const narration = mediaAsset?.generatedNarration;
 	return {
-		sections: [buildAudioTab({ element }), buildSpeedTab({ element })],
+		sections: [buildAudioTab({ element }), buildSpeedTab({ element }), ...(narration ? [{
+			id: "narration",
+			label: "生成配音",
+			content: () => <div className="grid gap-2 px-3 py-3 text-xs">
+				<h3 className="font-medium">生成配音</h3>
+				<p className="text-muted-foreground">千问实时语音合成 · {narration.voice}</p>
+				<p className="whitespace-pre-wrap break-words select-text">{narration.text}</p>
+			</div>,
+		}] : [])],
 	};
 }
 
@@ -324,7 +335,8 @@ export function getPropertiesConfig({
 		case "graphic":
 			return getGraphicConfig({ element });
 		case "audio":
-			return getAudioConfig({ element });
+			return getAudioConfig({ element, mediaAsset: element.sourceType === "upload"
+				? mediaAssets.find(({ id }) => id === element.mediaId) : undefined });
 		case "effect":
 			return getEffectConfig({ element });
 	}

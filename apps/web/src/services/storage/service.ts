@@ -179,7 +179,7 @@ class StorageService {
 			value: serializedProject,
 			validate: current => {
 				if (expectedUpdatedAt && current?.metadata.updatedAt !== expectedUpdatedAt)
-					throw new Error("项目已在其他窗口改变，请重新打开项目再删除素材。");
+					throw new Error("项目已在其他窗口改变，请重新打开项目后再操作。");
 				const expected = this.adBaselines.get(document);
 				if (current?.adCutRevision !== expected && current?.adCutRevision !== revision)
 					throw new Error("广告项目已在其他窗口更新，请重新打开项目，查看最新时间线后再应用。");
@@ -340,6 +340,7 @@ class StorageService {
 			duration: mediaAsset.duration,
 			thumbnailUrl: mediaAsset.thumbnailUrl,
 			ephemeral: mediaAsset.ephemeral,
+			...(mediaAsset.generatedNarration && { generatedNarration: mediaAsset.generatedNarration }),
 		};
 
 		try {
@@ -410,6 +411,9 @@ class StorageService {
 		]);
 
 		if (!file || !metadata) return null;
+		const mediaFile = metadata.generatedNarration && !file.type
+			? new File([file], metadata.name, { type: "audio/wav", lastModified: metadata.lastModified })
+			: file;
 
 		let url: string;
 		if (metadata.type === "image" && (!file.type || file.type === "")) {
@@ -425,7 +429,7 @@ class StorageService {
 				url = URL.createObjectURL(file);
 			}
 		} else {
-			url = URL.createObjectURL(file);
+			url = URL.createObjectURL(mediaFile);
 		}
 
 		return {
@@ -436,13 +440,14 @@ class StorageService {
 			hasAudio: metadata.hasAudio,
 			name: metadata.name,
 			type: metadata.type,
-			file,
+			file: mediaFile,
 			url,
 			width: metadata.width,
 			height: metadata.height,
 			duration: metadata.duration,
 			thumbnailUrl: metadata.thumbnailUrl,
 			ephemeral: metadata.ephemeral,
+			...(metadata.generatedNarration && { generatedNarration: metadata.generatedNarration }),
 		};
 	}
 

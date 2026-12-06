@@ -199,7 +199,10 @@ export class ProjectManager {
 		this.isLoading = false;
 	}
 
-	async saveCurrentProject({ throwOnError = false }: { throwOnError?: boolean } = {}): Promise<void> {
+	async saveCurrentProject({ throwOnError = false, expectedUpdatedAt }: {
+		throwOnError?: boolean;
+		expectedUpdatedAt?: string;
+	} = {}): Promise<void> {
 		if (!this.active) return;
 
 		try {
@@ -215,7 +218,7 @@ export class ProjectManager {
 				},
 			};
 
-			await storageService.saveProject({ project: updatedProject, expectedUpdatedAt: this.backgroundBaseline });
+			await storageService.saveProject({ project: updatedProject, expectedUpdatedAt: expectedUpdatedAt ?? this.backgroundBaseline });
 			if (this.backgroundBaseline) this.backgroundBaseline = updatedProject.metadata.updatedAt.toISOString();
 			if (this.active === snapshot) this.active = updatedProject;
 			this.updateMetadata(updatedProject);

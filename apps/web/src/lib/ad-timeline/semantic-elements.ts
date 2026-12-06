@@ -192,7 +192,7 @@ export function buildSemanticSubtitle({
 		time: mediaTime(timeline.endSec) - startTime,
 	});
 	if (duration <= 0) throw new Error(`文案段 ${rowId} 的字幕时间窗过短。`);
-	const name = `字幕 · ${content}`;
+	const name = `${card.timing === "temporary" ? "待调整字幕" : "字幕"} · ${content}`;
 	const subtitle =
 		previous ??
 		buildTextElement({

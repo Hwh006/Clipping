@@ -3,7 +3,7 @@ import { Command, type CommandResult } from "@/commands/base-command";
 import {
 	buildSeparatedAudioElement,
 	canExtractSourceAudio,
-	isSourceAudioSeparated,
+	canRecoverSourceAudio,
 } from "@/timeline/audio-separation";
 import {
 	applyPlacement,
@@ -49,7 +49,7 @@ export class ToggleSourceAudioSeparationCommand extends Command {
 		}
 		const videoElement: VideoElement = sourceElement;
 
-		if (isSourceAudioSeparated({ element: videoElement })) {
+		if (canRecoverSourceAudio(videoElement)) {
 			editor.timeline.updateTracks(
 				updateSourceAudioEnabled({
 					tracks: this.savedState,

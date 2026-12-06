@@ -1,5 +1,6 @@
+import { placeAutoSourceAudio } from "@/timeline/audio-separation/automatic";
 import { getSourceSpanAtClipTime } from "@/retime";
-import type { SceneTracks, TextElement, TScene } from "@/timeline/types";
+import type { SceneTracks, TextElement, TScene, UploadAudioElement } from "@/timeline/types";
 import { TICKS_PER_SECOND } from "@/wasm";
 import type { SemanticArrangement, SemanticVideoVersion, TimelineWindow } from "../../../../../rust/ad-script/semantic-cut";
 import { canonical } from "../../../../../rust/ad-script/tool-registry";
@@ -16,7 +17,7 @@ export type NativeEditTarget = {
 	relatedElementIds?: string[];
 };
 
-export type NativeEditPatch = { before: NativeRow[]; after: NativeRow[] };
+export type NativeEditPatch = { before: NativeRow[]; after: NativeRow[]; sourceAudio?: UploadAudioElement[] };
 
 export class NativeEditConflict extends Error {
 	constructor(readonly segmentId: string, readonly candidates: { trackId: string; elementId: string; timeline: TimelineWindow }[], message: string) {
@@ -97,7 +98,8 @@ export function applyNativeEditPatch(scene: TScene, patch: NativeEditPatch, segm
 		const added = trackElements(track.id).filter((element): element is TextElement => element.type === "text");
 		return { ...track, elements: [...track.elements.filter(({ id }) => !restore.has(id)), ...added].sort((a, b) => a.startTime - b.startTime) };
 	});
-	return { ...scene.tracks, overlay, main: affected.has(scene.tracks.main.id) ? media(scene.tracks.main) : scene.tracks.main };
+	const tracks = { ...scene.tracks, overlay, main: affected.has(scene.tracks.main.id) ? media(scene.tracks.main) : scene.tracks.main };
+	return patch.sourceAudio?.reduce(placeAutoSourceAudio, tracks) ?? tracks;
 }
 
 /** Read actual adopted captions and attributable source intervals. Manual media still lives in the full native snapshot. */

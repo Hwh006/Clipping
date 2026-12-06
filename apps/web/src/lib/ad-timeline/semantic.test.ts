@@ -785,8 +785,9 @@ describe("native semantic timeline", () => {
 		expect(reversed.segmentElements[0].subtitles[0]).toMatchObject({ elementId: captionId, text: "手工文字", timeline: { startSec: 27 / TICKS_PER_SECOND } });
 	});
 
-	test("native group replacement uses current members and preserves the other tracks", async () => {
-		const { write, current, saved, picture } = fixture();
+	test("native group replacement uses current members and preserves independently edited source audio", async () => {
+		const { write, current, saved, picture, assets } = fixture();
+		for (const asset of assets) asset.hasAudio = true;
 		const { editor } = write;
 		const receipt = await generateSemanticTimeline(write);
 		const live = structuredClone(current()[1]);
@@ -796,6 +797,9 @@ describe("native semantic timeline", () => {
 		const row = next.segments[0];
 		const removed = receipt.segmentElements[0].pictures[1].elementId;
 		live.tracks.main.elements = live.tracks.main.elements.filter(({ id }) => id !== removed);
+		const original = live.tracks.audio[0].elements[0];
+		original.startTime = mediaTime({ ticks: original.startTime + 10 });
+		original.params.muted = true;
 		live.tracks.audio.push({ id: "manual", type: "audio", name: "手工混音", muted: false, elements: [] });
 		editor.scenes.setScenes({ scenes: [current()[0], live], activeSceneId: live.id });
 		const target = nativeEditTarget(live, "picture", row.id, row.timeline);
@@ -808,6 +812,10 @@ describe("native semantic timeline", () => {
 		expect(result.segmentElements[0].pictures.map(({ source }) => source.sourceIn)).toEqual([3, 5]);
 		expect(result.segmentElements[2].pictures).toEqual(receipt.segmentElements[2].pictures);
 		expect(saved()[2].tracks.overlay).toEqual(live.tracks.overlay);
-		expect(saved()[2].tracks.audio).toEqual(live.tracks.audio);
+		const before = live.tracks.audio.flatMap(track => track.elements);
+		const after = saved()[2].tracks.audio.flatMap(track => track.elements);
+		expect(after.filter(element => before.some(({ id }) => id === element.id))).toEqual(before);
+		expect(after.filter(element => before.every(({ id }) => id !== element.id))
+			.map(({ trimStart }) => trimStart)).toEqual([mediaTime({ ticks: 3 * TICKS_PER_SECOND }), mediaTime({ ticks: 5 * TICKS_PER_SECOND })]);
 	});
 });

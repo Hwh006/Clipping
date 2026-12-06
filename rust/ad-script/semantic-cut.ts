@@ -151,6 +151,7 @@ export function validateDistinctSemanticSources(selections: readonly SegmentSele
 export interface SubtitlePlacement {
 	/** Explicit editor text. Omit to render the original manuscript range. */
 	text?: string;
+	timing?: "aligned" | "temporary";
 	range: CopyRange;
 	timeline: TimelineWindow;
 }
@@ -166,6 +167,7 @@ export function countSubtitleCharacters(text: string): number {
 export interface ArrangedSegment extends SemanticSegment {
 	timeline: TimelineWindow & { basis: "estimated" | "audio-aligned" };
 	subtitles: SubtitlePlacement[];
+	pendingSubtitles?: CopyRange[];
 	selection: SegmentSelection;
 	pictures: { pictureId: string; timeline: TimelineWindow }[];
 }
@@ -459,20 +461,25 @@ export function validateSemanticArrangement(arrangement: SemanticArrangement) {
 		endSec = segment.timeline.endSec;
 		let cursor = segment.range.start;
 		let subtitleEnd = segment.timeline.startSec;
-		for (const { range, timeline, text } of segment.subtitles) {
+		const cards = segment.pendingSubtitles?.length
+			? [...segment.subtitles, ...segment.pendingSubtitles.map(range => ({ range, pending: true as const }))]
+				.sort((a, b) => a.range.start - b.range.start)
+			: segment.subtitles;
+		for (const card of cards) {
+			const { range } = card;
+			const placed = "pending" in card ? undefined : card;
 			if (
 				range.start !== cursor ||
 				!validCopyRange(arrangement.copy.text, range) ||
 				range.end > segment.range.end ||
-				(text !== undefined && typeof text !== "string") ||
-				!inside(timeline, segment.timeline) ||
-				timeline.startSec < subtitleEnd
+				(placed && ((placed.text !== undefined && typeof placed.text !== "string") || !placed.timeline ||
+					!inside(placed.timeline, segment.timeline) || placed.timeline.startSec < subtitleEnd))
 			)
 				throw new Error(
 					`文案段 ${segment.id} 的字幕内容、原文范围或时间窗无效。`,
 				);
 			cursor = range.end;
-			subtitleEnd = timeline.endSec;
+			if (placed) subtitleEnd = placed.timeline.endSec;
 		}
 		if (cursor !== segment.range.end)
 			throw new Error(`字幕未完整覆盖文案段 ${segment.id} 的原文。`);

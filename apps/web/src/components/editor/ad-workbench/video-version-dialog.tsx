@@ -1,4 +1,7 @@
 import { ChevronDown, Film } from "lucide-react";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
 import {
 	Dialog,
 	DialogContent,
@@ -6,7 +9,9 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
-import { describeSemanticVersion, type SavedSemanticVersion } from "./semantic-ledger";
+import { useEditor } from "@/editor/use-editor";
+import { existingPendingSubtitle, locatePendingSubtitle, type PendingSubtitle } from "@/subtitles/components/pending-subtitle";
+import { describeSemanticVersion, readSemanticVersionRun, type SavedSemanticVersion } from "./semantic-ledger";
 import { seconds } from "./shot-inspector";
 
 export function VideoVersionDialog({ version, onClose }: {
@@ -24,6 +29,7 @@ export function VideoVersionDialog({ version, onClose }: {
 					</DialogDescription>
 				</DialogHeader>
 				<div role="region" aria-label="分段记录" tabIndex={0} className="min-h-0 overflow-y-auto overscroll-contain px-5 py-4 outline-offset-[-2px] focus-visible:outline-1 focus-visible:outline-ring sm:px-7 sm:py-5">
+					{version && <VersionPendingSubtitles key={version.operationId} version={version} onClose={onClose} />}
 					<ol className="space-y-4">
 						{segments.map((segment, index) => (
 							<li key={segment.id} className="overflow-hidden rounded-xl border bg-card dark:bg-[#202222]">
@@ -81,5 +87,54 @@ export function VideoVersionDialog({ version, onClose }: {
 				</div>
 			</DialogContent>
 		</Dialog>
+	);
+}
+
+function VersionPendingSubtitles({ version, onClose }: { version: SavedSemanticVersion; onClose: () => void }) {
+	const editor = useEditor();
+	const [unplaced, setUnplaced] = useState<PendingSubtitle[]>([]);
+	const { arrangement, sceneId } = version;
+	const { segments, copy, projectId } = arrangement;
+	const scene = useEditor((current) => current.scenes.getScenes().find(({ id }) => id === sceneId));
+	useEffect(() => {
+		let current = true;
+		void readSemanticVersionRun(version).then((run) => {
+			const state = run?.generatedNarration;
+			if (!current || state?.copyRevision !== copy.revision || !state.unplacedSegments?.length) return;
+			const missing = new Set(state.unplacedSegments);
+			setUnplaced((state.captions ?? []).flatMap(({ segmentId, ranges }) => missing.has(segmentId)
+				? ranges.map((range) => ({
+					projectId, sceneId, segmentId, range,
+					text: copy.text.slice(range.start, range.end),
+					anchorSec: segments.find((segment) => segment.range.start >= range.end)?.timeline.startSec ?? segments.at(-1)?.timeline.endSec ?? 0,
+				})) : []));
+		}).catch(() => {});
+		return () => { current = false; };
+	}, [version, copy, projectId, sceneId, segments]);
+	const ordered = new Map<number, PendingSubtitle>();
+	for (const item of unplaced) ordered.set(item.range.start, item);
+	for (const segment of segments) {
+		for (const range of segment.pendingSubtitles ?? []) ordered.set(range.start, {
+			projectId, sceneId, segmentId: segment.id, range,
+			text: copy.text.slice(range.start, range.end), anchorSec: segment.timeline.startSec,
+		});
+	}
+	const items = [...ordered.values()].sort((a, b) => a.range.start - b.range.start);
+	if (!items.length) return null;
+	return (
+		<section aria-labelledby="pending-video-subtitles" className="mb-4 space-y-2 rounded-lg border border-caution/40 bg-caution/10 p-3">
+			<h3 id="pending-video-subtitles" className="text-sm font-medium">字幕补录记录</h3>
+			<ul className="divide-y divide-border">
+				{items.map((item) => <li key={item.range.start} className="flex flex-wrap items-center gap-2 py-2">
+					<p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm">{item.text}</p>
+					<span className="text-xs text-muted-foreground">{scene && existingPendingSubtitle(scene, item) ? "已补录" : "待补录"}</span>
+					<Button size="sm" variant="outline" onClick={() => {
+						void locatePendingSubtitle(editor, item).then(onClose).catch((error: unknown) => {
+							toast.error(error instanceof Error ? error.message : "无法定位这条字幕。");
+						});
+					}}>定位并编辑</Button>
+				</li>)}
+			</ul>
+		</section>
 	);
 }

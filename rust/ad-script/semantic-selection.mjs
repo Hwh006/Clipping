@@ -290,7 +290,7 @@ export async function selectSemanticSegment({
 	const rechecked = (targetId) => targetSearches(targetId).some((item) => item.n3Revision);
 	const placementDurationSec = window ? window.endSec - window.startSec : null;
 	const estimated = window?.basis === "estimated";
-	const roughCut = v33 && estimated && scope.mode === "generate";
+	const roughCut = v33 && (estimated || window?.requireFullCoverage === true) && scope.mode === "generate";
 	const fixedWindow = window?.requireFullCoverage === true && (scope.mode === "adjust" || roughCut);
 	const minPlacementDurationSec = fixedWindow ? placementDurationSec : estimated ? (roughCut ? segment.estimatedSeconds ?? placementDurationSec : placementDurationSec) : null;
 	const maxPlacementDurationSec = fixedWindow ? placementDurationSec : estimated ? (v33 ? 2 * minPlacementDurationSec : null) : placementDurationSec;
@@ -329,7 +329,7 @@ export async function selectSemanticSegment({
 		const hasOffsets = byOffset.every((entry) => {
 			const valid =
 				Number.isFinite(entry.startOffsetSec) &&
-				(estimated
+				(estimated || fixedWindow
 					? Math.abs(entry.startOffsetSec - end) <= 1e-8
 					: entry.startOffsetSec + 1e-6 >= end);
 			end =
@@ -703,7 +703,7 @@ export async function selectSemanticSegment({
 						contextSegments,
 						visualMemory,
 						placementDurationSec,
-						...(fixedWindow && { placementConstraint: (roughCut ? "用户指定了成片总时长，本段分配了固定时长。" : "整段换片保留原时间窗。") + "本段所有目标的采用画面连续放置，原片时长合计须等于 placementDurationSec。可在有实帧支持的区间内选择起止秒数。", }),
+						...(fixedWindow && { placementConstraint: (roughCut && estimated ? "本段分配了固定交付时长。" : roughCut ? "按实际连续配音覆盖本段时窗。" : "整段换片保留原时间窗。") + "本段所有目标的采用画面连续放置，原片时长合计须等于 placementDurationSec。可在有实帧支持的区间内选择起止秒数。", }),
 						minPlacementDurationSec,
 						usedSources,
 						repair,

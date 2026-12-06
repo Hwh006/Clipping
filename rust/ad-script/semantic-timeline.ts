@@ -33,6 +33,7 @@ export interface SemanticTimelineInput extends Pick<
 		segmentId: string;
 		timeline: TimelineWindow;
 		subtitles: SubtitlePlacement[];
+		pendingSubtitles?: CopyRange[];
 	}[];
 }
 
@@ -104,6 +105,7 @@ export function semanticCaptionPlacements(
 			offset = range.end;
 			return {
 				range,
+				...(timing?.timing && { timing: timing.timing }),
 				timeline: timing?.timeline ?? {
 					startSec,
 					endSec: segmentStart + captionOffset(characters),
@@ -165,7 +167,8 @@ export function validateSemanticCuePlacement(arrangement: SemanticArrangement) {
 export function validateContinuousSemanticFootage(arrangement: SemanticArrangement) {
 	let previousEnd = 0;
 	for (const segment of arrangement.segments) {
-		if (segment.timeline.basis === "audio-aligned") {
+		const aligned = segment.timeline.basis === "audio-aligned";
+		if (aligned && segment.selection.outputWindowSec === undefined) {
 			previousEnd = segment.timeline.endSec;
 			continue;
 		}
@@ -176,7 +179,7 @@ export function validateContinuousSemanticFootage(arrangement: SemanticArrangeme
 				segment.targets.map(({ id }) => id),
 			);
 		};
-		let cursor = previousEnd;
+		let cursor = aligned ? segment.timeline.startSec : previousEnd;
 		for (const { timeline } of segment.pictures) {
 			if (timeline.startSec > cursor + 1e-8) fail(cursor, timeline.startSec);
 			cursor = timeline.endSec;
@@ -280,8 +283,10 @@ export function assembleSemanticTimeline(
 			);
 		const segmentStart = aligned?.timeline.startSec ?? previousEnd;
 		const outputWindow = aligned ? undefined : selection.outputWindowSec;
-		const subtitles = semanticCaptionPlacements(segment, copy.text, caption.ranges,
-			segmentStart, outputWindow, aligned?.subtitles);
+		const subtitles = aligned?.pendingSubtitles?.length
+			? aligned.subtitles
+			: semanticCaptionPlacements(segment, copy.text, caption.ranges,
+				segmentStart, outputWindow, aligned?.subtitles);
 		const estimatedSeconds = outputWindow ?? estimateSemanticSegmentSeconds(segment);
 		const timeline: ArrangedSegment["timeline"] = aligned
 			? { ...aligned.timeline, basis: "audio-aligned" }
@@ -342,7 +347,8 @@ export function assembleSemanticTimeline(
 			);
 		timeline.endSec = Math.max(timeline.endSec, pictureEnd);
 		previousEnd = timeline.endSec;
-		return { ...segment, timeline, selection, subtitles, pictures };
+		return { ...segment, timeline, selection, subtitles, pictures,
+			...(aligned?.pendingSubtitles?.length && { pendingSubtitles: aligned.pendingSubtitles }) };
 	});
 	const conflict = durationConflict(
 		[{ duration: Math.max(previousEnd, input.narrationEndSec ?? 0) }],

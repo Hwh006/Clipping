@@ -102,4 +102,5 @@ export interface AdTimelineReceipt {
 	sceneId: string;
 	revision: string;
 	shots: AdTimelineShot[];
+	sourceAudioWarnings?: string[];
 }

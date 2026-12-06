@@ -4,6 +4,7 @@ import type { TProjectSettings, TCanvasSize } from "@/project/types";
 import type { EditorCore } from "@/core";
 import { requireReadyFootage } from "../../../../../rust/ad-script/generation";
 import type { MediaAsset } from "@/media/types";
+import { addAutoSourceAudio } from "@/timeline/audio-separation/automatic";
 import { buildDefaultScene } from "@/timeline/scenes";
 import type {
 	TScene,
@@ -173,7 +174,11 @@ async function generateScene({
 			canvas,
 			asset: row.clip ? assets.get(row.clip.id) : undefined,
 		});
-		scene.tracks = addRowElements({ tracks: scene.tracks, built });
+		scene.tracks = addAutoSourceAudio({
+			tracks: addRowElements({ tracks: scene.tracks, built }),
+			videoIds: built.picture ? [built.picture.id] : [],
+			assets: editor.media.getAssets(),
+		});
 		startTicks += built.duration;
 	}
 	if (canvas !== editor.project.getActive().settings.canvasSize)
@@ -254,7 +259,11 @@ export async function replaceAdShot({
 		},
 	});
 	if (targetElementId) built.text = undefined;
-	const tracks = addRowElements({ tracks: changed, built });
+	const tracks = addAutoSourceAudio({
+		tracks: addRowElements({ tracks: changed, built }),
+		videoIds: built.picture ? [built.picture.id] : [],
+		assets: editor.media.getAssets(),
+	});
 	return publish({
 		editor,
 		scene: { ...scene, tracks, updatedAt: new Date() },

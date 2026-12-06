@@ -1,8 +1,12 @@
 import type { EditorCore } from "@/core";
+import { generatedAudioPlacement } from "@/lib/ad-runtime/generated-audio";
+import type { MediaAsset } from "@/media/types";
+import { addAutoSourceAudio, replaceNarrationTracks } from "@/timeline/audio-separation/automatic";
 import { storageService } from "@/services/storage/service";
 import { buildDefaultScene } from "@/timeline/scenes";
-import type { SceneTracks, TextTrack } from "@/timeline/types";
+import type { SceneTracks, TextTrack, VideoElement } from "@/timeline/types";
 import { generateUUID } from "@/utils/id";
+import { mediaTimeFromSeconds, ZERO_MEDIA_TIME } from "@/wasm";
 import type { SemanticArrangement } from "../../../../../rust/ad-script/semantic-cut";
 import { repeatedSegmentPicture, validateSemanticArrangement } from "../../../../../rust/ad-script/semantic-cut";
 import { SemanticTimelineError, validateContinuousSemanticFootage, validateSemanticCuePlacement } from "../../../../../rust/ad-script/semantic-timeline";
@@ -33,7 +37,7 @@ export async function readWorkTrack({ editor, projectId, sceneId }: TrackBinding
 }
 
 export async function writeWorkTrack({
-	binding, arrangement, operationId, previous, verify, signal, audioTracks, final = false,
+	binding, arrangement, operationId, previous, verify, signal, audioTracks, generatedNarration, initialAudioTracks, retainedElements, final = false,
 }: {
 	binding: TrackBinding;
 	arrangement: SemanticArrangement;
@@ -42,6 +46,9 @@ export async function writeWorkTrack({
 	verify: () => Promise<void>;
 	signal: AbortSignal;
 	audioTracks?: SceneTracks["audio"];
+	generatedNarration?: { asset: MediaAsset; requestId: string };
+	initialAudioTracks?: SceneTracks["audio"];
+	retainedElements?: VideoElement[];
 	final?: boolean;
 }) {
 	const { editor, projectId, sceneId } = binding;
@@ -58,9 +65,25 @@ export async function writeWorkTrack({
 				marker.revision !== previous.revision || timelineRevision(scene.tracks) !== previous.revision : Boolean(scene))
 				throw new Error("工作轨已被其他操作修改，请重新核对，现有轨道已保留。");
 		};
+		const generatedClips = (tracks: SceneTracks) => tracks.audio.flatMap(track => track.elements)
+			.filter(element => element.sourceType === "upload" && element.mediaId === generatedNarration?.asset.id);
 		const read = (scene: NonNullable<typeof before>) => {
-			if (audioTracks && timelineRevision({ ...scene.tracks, audio: audioTracks }) !== timelineRevision(scene.tracks))
-				throw new Error("工作轨的配音范围与已确认的版本不同。");
+			if (audioTracks) {
+				const narration = audioTracks.flatMap(expected => {
+					const actual = scene.tracks.audio.find(({ id }) => id === expected.id);
+					return actual ? [{ ...actual, elements: actual.elements.filter(element =>
+						element.sourceType !== "upload" || !element.sourceVideoElementId) }] : [];
+				});
+				if (timelineRevision({ ...scene.tracks, audio: audioTracks }) !== timelineRevision({ ...scene.tracks, audio: narration }))
+					throw new Error("工作轨的配音范围与已确认的版本不同。");
+			}
+			if (generatedNarration) {
+				const clips = generatedClips(scene.tracks);
+				const clip = clips[0];
+				const duration = mediaTimeFromSeconds({ seconds: generatedNarration.asset.duration ?? 0 });
+				if (clips.length !== 1 || clip.startTime !== 0 || clip.duration !== duration || clip.trimStart !== 0 || clip.trimEnd !== 0)
+					throw new Error("生成配音的时间线位置或时长未能通过保存读回核对。");
+			}
 			return readSemanticTimeline({ scene, arrangement, operationId, assets: editor.media.getAssets() });
 		};
 		if (before?.tracks.main.adSemanticGeneration?.operationId === operationId)
@@ -69,18 +92,29 @@ export async function writeWorkTrack({
 		const scene = before ? { ...before, tracks: { ...before.tracks } } :
 			buildDefaultScene({ name: "文案直剪", isMain: false });
 		scene.id = sceneId;
+		if (!before && initialAudioTracks) scene.tracks.audio = initialAudioTracks;
+		if (audioTracks) scene.tracks.audio = replaceNarrationTracks(scene.tracks, audioTracks);
+		if (generatedNarration && !generatedClips(scene.tracks).length) {
+			scene.tracks = generatedAudioPlacement({
+				tracks: scene.tracks, ...generatedNarration, startTime: ZERO_MEDIA_TIME,
+			}).tracks;
+		}
 		const settings = editor.project.getActive().settings;
 		if (!final) {
 			const segment = arrangement.segments.at(-1)!;
 			const duplicate = repeatedSegmentPicture(segment.selection);
 			if (duplicate) throw new SemanticTimelineError("DUPLICATE_PLAYBACK", `本段重复采用原片 ${duplicate.source.assetId} 的 [${duplicate.source.sourceIn}, ${duplicate.source.sourceOut})，请重新核对检查点后写入。`);
 			const pictures = [];
+			const insertedPictureIds: string[] = [];
 			for (const [index, placement] of segment.pictures.entries()) {
 				const picture = segment.selection.pictures[index];
 				const { asset, tags } = await importSemanticPicture({
 					provider: { editor, projectId, mediaTaskId: arrangement.mediaTaskId ?? arrangement.taskId, signal }, picture,
 				});
-				pictures.push(buildSemanticPicture({ picture, rowId: segment.id, timeline: placement.timeline, asset, tags }));
+				const retained = retainedElements?.find(element => element.ad?.rowId === segment.id && element.ad?.pictureId === picture.id);
+				const element = buildSemanticPicture({ picture, rowId: segment.id, timeline: placement.timeline, asset, tags, previous: retained });
+				pictures.push(element);
+				if (!retained) insertedPictureIds.push(element.id);
 			}
 			const track = scene.tracks.overlay.find((t): t is TextTrack => t.type === "text" && t.name === "广告字幕");
 			const subtitles = segment.subtitles.map((card) => buildSemanticSubtitle({
@@ -93,8 +127,10 @@ export async function writeWorkTrack({
 				elements: [...(track?.elements ?? []), ...subtitles] };
 			scene.tracks.overlay = track ? scene.tracks.overlay.map((t) => t.id === track.id ? updated : t)
 				: [...scene.tracks.overlay, updated];
+			scene.tracks = addAutoSourceAudio({
+				tracks: scene.tracks, videoIds: insertedPictureIds, assets: editor.media.getAssets(),
+			});
 		}
-		if (audioTracks) scene.tracks.audio = audioTracks;
 		await verify();
 		checkBaseline(await readWorkTrack(binding));
 		signal.throwIfAborted();

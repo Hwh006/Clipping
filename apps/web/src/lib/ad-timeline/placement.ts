@@ -1,3 +1,4 @@
+import { addAutoSourceAudio } from "@/timeline/audio-separation/automatic";
 import type {
 	SceneTracks,
 	TimelineElement,
@@ -26,7 +27,7 @@ export function removeAndShift({
 	};
 }): SceneTracks {
 	function shift(el: TimelineElement): TimelineElement {
-		if (!delta) return el;
+		if (!delta || (el.type === "audio" && el.sourceType === "upload" && el.sourceVideoElementId)) return el;
 		if (el.startTime >= after) {
 			if (
 				options.onlyPictures &&
@@ -187,11 +188,15 @@ export function replaceDroppedPicture({
 						),
 					}
 				: t;
-		return {
-			...changed,
-			main: patch(changed.main),
-			overlay: changed.overlay.map((t) => (t.type === "video" ? patch(t) : t)),
-		};
+		return addAutoSourceAudio({
+			tracks: {
+				...changed,
+				main: patch(changed.main),
+				overlay: changed.overlay.map((t) => (t.type === "video" ? patch(t) : t)),
+			},
+			videoIds: [elementId],
+			assets: [asset],
+		});
 	}
 	return null;
 }

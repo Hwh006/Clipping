@@ -20,6 +20,7 @@ import {
 	saveAiSettings,
 	useAiSettings,
 	type AiProvider,
+	type DashscopeRegion,
 } from "@/lib/ad-runtime/ai-settings-client";
 
 const loginMessages = {
@@ -34,12 +35,15 @@ export function AiSettingsDialog() {
 	const switchToDeepSeek = useAiSettings((state) => state.switchToDeepSeek);
 	const settings = useAiSettings((state) => state.settings);
 	const [key, setKey] = useState("");
+	const [dashscopeKey, setDashscopeKey] = useState("");
+	const [selectedRegion, setSelectedRegion] = useState<DashscopeRegion>();
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
 	const [login, setLogin] = useState<keyof typeof loginMessages>();
 	const selectedProvider = switchToDeepSeek ? "deepseek" : settings?.provider;
 	const canSaveKey =
 		selectedProvider === "deepseek" && !busy && Boolean(key.trim());
+	const dashscopeRegion = selectedRegion ?? settings?.dashscopeRegion ?? "beijing";
 
 	useEffect(() => {
 		const refresh = () => void loadAiSettings().catch(() => {});
@@ -68,6 +72,8 @@ export function AiSettingsDialog() {
 
 	function close() {
 		setKey("");
+		setDashscopeKey("");
+		setSelectedRegion(undefined);
 		setError("");
 		useAiSettings.setState({ open: false, switchToDeepSeek: false });
 	}
@@ -111,7 +117,7 @@ export function AiSettingsDialog() {
 				<DialogHeader className="shrink-0 px-5 py-5 pr-14 sm:px-6 sm:pr-14">
 					<DialogTitle>设置 · AI 服务</DialogTitle>
 					<DialogDescription>
-						此设置应用于所有项目的 AI 对话、素材解析和选段。
+						此设置应用于本机所有项目的 AI 对话、素材解析、选段和配音。
 					</DialogDescription>
 				</DialogHeader>
 				<form
@@ -238,6 +244,49 @@ export function AiSettingsDialog() {
 								)}
 							</div>
 						)}
+						<div className="grid gap-2 border-t pt-4">
+							<div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+								<label className="text-sm font-medium" htmlFor="dashscope-key">百炼配音 API Key</label>
+								<p className="text-muted-foreground text-xs" id="dashscope-status">
+									{settings?.dashscopeSource === "saved" ? "已保存密钥" : settings?.dashscopeSource === "environment" ? "使用系统配置" : "尚未添加密钥"}
+								</p>
+							</div>
+							<Input
+								id="dashscope-key"
+								aria-describedby="dashscope-status"
+								type="password"
+								autoComplete="off"
+								spellCheck={false}
+								maxLength={512}
+								value={dashscopeKey}
+								disabled={busy}
+								onChange={(event) => setDashscopeKey(event.target.value)}
+								placeholder={settings?.dashscopeSource ? "••••••••" : "粘贴密钥"}
+							/>
+							<div className="flex flex-wrap items-center gap-2">
+								<label className="text-sm" htmlFor="dashscope-region">地域</label>
+								<select
+									id="dashscope-region"
+									className="border-border bg-input h-8 rounded-md border px-2 text-sm"
+									value={dashscopeRegion}
+									disabled={busy}
+									onChange={(event) => setSelectedRegion(event.target.value === "singapore" ? "singapore" : "beijing")}
+								>
+									<option value="beijing">中国内地（北京）</option>
+									<option value="singapore">国际（新加坡）</option>
+								</select>
+								<Button
+									variant="outline"
+									size="sm"
+									disabled={busy || !settings || (!dashscopeKey.trim() && dashscopeRegion === settings.dashscopeRegion)}
+									onClick={() => void perform(async () => {
+										await saveAiSettings({ dashscopeRegion, ...(dashscopeKey.trim() && { dashscopeKey }) });
+										setDashscopeKey("");
+										setSelectedRegion(undefined);
+									})}
+								>保存百炼配置</Button>
+							</div>
+						</div>
 						{error && (
 							<p role="alert" className="text-destructive text-sm break-words">
 								{error}

@@ -18,7 +18,7 @@ export const piRequestSchema = z.strictObject({
 	resuming: z.boolean().optional(),
 	actor: z.literal("editor").optional(),
 	message: z.string().min(1).max(22_000),
-	initialStage: z.enum(["manuscript", "analysis", "selection", "assembly", "generate", "adopt", "analyze", "search", "write", "decision", "save", "verify"]).optional(),
+	initialStage: z.enum(["manuscript", "analysis", "selection", "assembly", "generate", "adopt", "analyze", "narration", "align", "search", "write", "decision", "save", "verify"]).optional(),
 
 	turn: z.strictObject({
 		history: z.array(z.strictObject({ role: z.enum(["user", "assistant"]), text: z.string().max(6000) })).max(30).optional(),
@@ -45,7 +45,7 @@ export const piReplySchema = z.strictObject({
 	context: piContextSchema,
 	status: z.enum(["completed", "waiting", "no-match", "expired", "retryable", "cancelled", "unresolved"]),
 	value: z.unknown(),
-	nextStage: z.enum(["analysis", "selection", "assembly", "generate", "delivered", "proposal", "adopt", "analyze", "search", "write", "decision", "save", "verify"]).optional(),
+	nextStage: z.enum(["analysis", "selection", "assembly", "generate", "delivered", "proposal", "adopt", "analyze", "narration", "align", "search", "write", "decision", "save", "verify"]).optional(),
 });
 
 export type PiWorkbenchRequest = z.infer<typeof piRequestSchema>;

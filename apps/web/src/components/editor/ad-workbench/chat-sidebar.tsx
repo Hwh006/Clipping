@@ -105,6 +105,8 @@ import { readDraftCheckpoint, pauseTurn, pausedAt, continueTurn } from "@/lib/ad
 import { loadProjectQueue } from "./project-queue";
 import { readSemanticVersion, readSemanticRun, type SemanticCard } from "./semantic-ledger";
 import { confirmsSemanticEdit } from "../../../../../../rust/ad-script/semantic-edit-request";
+import { requestsSubtitleRegeneration } from "../../../../../../rust/ad-script/audio/production";
+import { regenerateFromSubtitles } from "./subtitle-regeneration";
 import { ProjectMentionOptions, useProjectMentionDraft } from "./project-mention-input";
 import "./chat-sidebar.css";
 
@@ -1045,6 +1047,23 @@ function ProjectChat({
 							queryTask: { ...m.queryTask, issued: true, receipt: { state: "running" } } } : m),
 					}) }); };
 					try {
+						if ((task.editAccess ?? "apply") === "apply" && !condition && requestsSubtitleRegeneration(task.rewritten_request)) {
+							const originalText = snapshot.messages.find(message => message.id === row.queryTask!.parentId && message.role === "user")?.text;
+							if (!originalText) throw new Error("重新生成的原始用户委托已不可读。");
+							const result = await EditorCore.withProject(editor, target, scopedEditor => regenerateFromSubtitles({
+								editor: scopedEditor, projectId: target, taskId, operationId: row.sourceMessageId!, chatId: snapshot.id,
+								text: task.rewritten_request, originalText, userMessageId: row.queryTask!.parentId, signal: editSignal,
+								status: detail => reportStatus(row.id, detail),
+							}));
+							const delivery = "semanticCard" in result && result.semanticCard ? { projectId: target, ...result.semanticCard } : undefined;
+							if (delivery) await verifiedDelivery(delivery);
+							saved = await save({ chat: snapshot, edit: c => ({ ...c,
+								messages: c.messages.map(m => m.id === row.id && m.queryTask ? { ...m, ...result, state: "done",
+									semanticTaskId: taskId, productionId: task.productionId, queryTask: { ...m.queryTask, receipt: delivery ?
+										{ state: "succeeded", result: { delivery } } : { state: "waiting" } } } : m),
+							}) });
+							return;
+						}
 						const result = await EditorCore.withProject(editor, target, async scopedEditor => {
 							if (condition) {
 								try { await verifyConditionalEditEvidence(scopedEditor, condition, editSignal); }

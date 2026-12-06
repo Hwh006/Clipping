@@ -138,6 +138,7 @@ export function groupWorkerHistory<T extends WorkerExecution>(rows: T[], chatId:
 const keyWorkerTools = new Map<string, string>([
 	["manuscript_get", "读取文案"], ["manuscript_adopt", "采用文案"], ["adopt_manuscript", "采用文案"],
 	["analyze_manuscript", "分析文案与画面目标"],
+	["narration_generate", "生成连续配音"], ["narration_align", "对齐配音与字幕"],
 	["select_semantic_segment", "查找与核验素材"], ["project_search_assets", "查找与核验素材"],
 	["timeline_get", "读回工作轨或已保存版本"], ["project_read", "读取已定位的项目内容"],
 	["task_search_clue", "写入补充的查片条件"], ["task_segment_update", "处理分段调整"],

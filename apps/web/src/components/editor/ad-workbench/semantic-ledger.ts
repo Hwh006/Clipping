@@ -114,6 +114,33 @@ export interface SemanticRun {
 	selectionTraces?: Record<string, unknown>;
 	narrationSource?: SemanticNarrationSource;
 	narrationFingerprint?: string;
+	generatedNarration?: {
+		copyRevision: number;
+		requestId: string;
+		voice?: string;
+		voiceName?: string;
+		assetId?: string;
+		durationSec?: number;
+		failure?: { attempt: 1 | 2; reason: string; retrying: boolean };
+		continueWithoutAlignment?: boolean;
+		cancelled?: boolean;
+		captions?: import("../../../../../../rust/ad-script/semantic-timeline").SemanticCaptionPlan[];
+		alignment?: import("../../../../../../rust/ad-script/audio/production").ProductionAudioAlignment;
+		unplacedSegments?: string[];
+		alignmentIssue?: string;
+	};
+	regeneration?: {
+		sourceVersion: number;
+		initialAudioTracks: import("@/timeline/types").SceneTracks["audio"];
+		pictureScope: {
+			range: CopyRange;
+			keepAssetIds: string[];
+			replace: boolean;
+			segmentId?: string;
+		}[];
+		preservedPictures: Record<string, Pick<SegmentSelection, "pictures" | "publishRevision">>;
+		retainedElements: import("@/timeline/types").VideoElement[];
+	};
 	arrangement?: SemanticArrangement;
 	edit?: SemanticRevisionCheckpoint;
 }

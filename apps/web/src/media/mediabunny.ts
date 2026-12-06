@@ -16,7 +16,7 @@ export type VideoFileData = {
 	width: number;
 	height: number;
 	fps: number;
-	hasAudio: boolean;
+	hasAudio?: boolean;
 	codec: VideoCodec | null;
 	canDecode: boolean;
 	thumbnailUrl: string | null;
@@ -33,16 +33,18 @@ export async function readVideoFile({
 	});
 
 	try {
-		const duration = await input.computeDuration();
 		const videoTrack = await input.getPrimaryVideoTrack();
 
 		if (!videoTrack) {
 			throw new Error("No video track found in the file");
 		}
 
+		const duration = await input.computeDuration().catch(() => videoTrack.computeDuration());
 		const canDecode = await videoTrack.canDecode();
 		const packetStats = await videoTrack.computePacketStats(100);
-		const audioTrack = await input.getPrimaryAudioTrack();
+		const hasAudio = await input.getPrimaryAudioTrack()
+			.then(async track => track ? (await track.canDecode() || undefined) : false)
+			.catch(() => undefined);
 
 		let thumbnailUrl: string | null = null;
 		if (canDecode) {
@@ -68,7 +70,7 @@ export async function readVideoFile({
 			width: videoTrack.displayWidth,
 			height: videoTrack.displayHeight,
 			fps: packetStats.averagePacketRate,
-			hasAudio: audioTrack !== null,
+			hasAudio,
 			codec: videoTrack.codec,
 			canDecode,
 			thumbnailUrl,

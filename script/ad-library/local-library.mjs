@@ -372,7 +372,7 @@ async function openLibrary() {
 					!Number.isFinite(cue.startSec) || cue.startSec < 0 ||
 					!Number.isFinite(cue.endSec) || cue.endSec <= cue.startSec))) ||
 			(window != null && (!Number.isFinite(window.startSec) || !Number.isFinite(window.endSec) || window.startSec < 0 || window.endSec <= window.startSec ||
-				(window.requireFullCoverage !== undefined && (window.requireFullCoverage !== true || (mode !== "adjust" && !(mode === "generate" && window.basis === "estimated")))) || (window.basis != null && !["estimated", "audio-aligned"].includes(window.basis)))) ||
+				(window.requireFullCoverage !== undefined && (window.requireFullCoverage !== true || (mode !== "adjust" && !(mode === "generate" && window.basis)))) || (window.basis != null && !["estimated", "audio-aligned"].includes(window.basis)))) ||
 			(replaceSource != null && (typeof replaceSource.assetId !== "string" || !replaceSource.assetId.trim() ||
 				!Number.isFinite(replaceSource.sourceIn) || !Number.isFinite(replaceSource.sourceOut) ||
 				replaceSource.sourceIn < 0 || replaceSource.sourceOut <= replaceSource.sourceIn)))

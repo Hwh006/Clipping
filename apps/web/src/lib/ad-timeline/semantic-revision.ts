@@ -1,4 +1,5 @@
 import type { EditorCore } from "@/core";
+import { addAutoSourceAudio, prepareAutoSourceAudio, replaceNarrationTracks } from "@/timeline/audio-separation/automatic";
 import type { TProjectSettings } from "@/project/types";
 import type {
 	SceneTracks,
@@ -411,6 +412,7 @@ async function editNativeTracks({
 		({ id }) => !managedPictureIds.has(id),
 	);
 	const nextPictures: VideoElement[] = [];
+	const newPictureIds: string[] = [];
 	const usedElements = new Set<string>();
 	const canvas = editor.project.getActive().settings.canvasSize;
 	const priorSubtitles = live.tracks.overlay.flatMap((track) =>
@@ -534,6 +536,7 @@ async function editNativeTracks({
 					slot && !usedElements.has(slot.element.id) ? slot.element : undefined,
 			});
 			nextPictures.push(element);
+			if (!slot || !keptSource) newPictureIds.push(element.id);
 			usedElements.add(element.id);
 		}
 		for (const card of segment.subtitles) {
@@ -598,7 +601,7 @@ async function editNativeTracks({
 	const extra = pendingSubtitles.get(titleTrack.id);
 	if (extra?.length)
 		overlay.push({ ...titleTrack, elements: extra } satisfies TextTrack);
-	return { ...live.tracks, main, overlay };
+	return addAutoSourceAudio({ tracks: { ...live.tracks, main, overlay }, videoIds: newPictureIds, assets: editor.media.getAssets() });
 }
 
 async function prepareNativeEditPatch(input: PublishRevision, provider: SemanticClipProvider): Promise<NativeEditPatch> {
@@ -630,6 +633,7 @@ async function prepareNativeEditPatch(input: PublishRevision, provider: Semantic
 	const historic = input.reference ? originalPictures({ version: input.reference, scene: input.reference.snapshot.scene, includeOverlay: true }) : [];
 	const oldAsset = (next: VerifiedPicture) => historic.find(({ picture }) => compareSource({ before: picture.source, after: next.source }));
 	const after: NativeEditPatch["after"] = [];
+	const sourceAudio: NonNullable<NativeEditPatch["sourceAudio"]> = [];
 	for (const { pictureId, timeline } of pictures) {
 		const picture = targetRow.selection.pictures.find(({ id }) => id === pictureId)!;
 		const place = { startSec: timeline.startSec + offset, endSec: timeline.endSec + offset };
@@ -644,9 +648,11 @@ async function prepareNativeEditPatch(input: PublishRevision, provider: Semantic
 		const previous = target.elementId && current.element.type === "video" ? current.element : undefined;
 		const element = buildSemanticPicture({ ...material, picture, timeline: place, rowId: target.segmentId,
 			previous: previous && { ...previous, retime: undefined } });
-		after.push({ trackId: current.trackId, element });
+		const { video, audio } = prepareAutoSourceAudio({ element, asset: material.asset });
+		after.push({ trackId: current.trackId, element: video });
+		if (audio) sourceAudio.push(audio);
 	}
-	return { before, after };
+	return { before, after, ...(sourceAudio.length && { sourceAudio }) };
 }
 
 async function writeSemanticRevision(input: PublishRevision) {
@@ -750,7 +756,14 @@ async function writeSemanticRevision(input: PublishRevision) {
 				continue;
 			try {
 				const { asset } = await importSemanticPicture({ provider, picture });
+				const priorMediaId = element.mediaId;
 				element.mediaId = asset.id;
+				for (const track of scene.tracks.audio) {
+					for (const sound of track.elements) {
+						if (sound.sourceType === "upload" && sound.mediaId === priorMediaId && sound.sourceVideoElementId)
+							sound.mediaId = asset.id;
+					}
+				}
 			} catch (cause) {
 				signal?.throwIfAborted();
 				const where = (element.startTime / TICKS_PER_SECOND).toFixed(2);
@@ -774,7 +787,7 @@ async function writeSemanticRevision(input: PublishRevision) {
 			throw new Error("已采用画面或字幕的位置与确认目标不同，请重新核对。");
 		appliedScope({ source, arrangement, scope, live });
 		scene.tracks = await editNativeTracks({ input, live, provider });
-		if (input.correction?.audioTracks) scene.tracks.audio = input.correction.audioTracks;
+		if (input.correction?.audioTracks) scene.tracks.audio = replaceNarrationTracks(scene.tracks, input.correction.audioTracks);
 	}
 	const patch = nativeEdit ? await prepareNativeEditPatch(input, provider) : undefined;
 	if (patch) await nativeEdit!.record(patch);

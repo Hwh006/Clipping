@@ -7,6 +7,7 @@ import { type Tab, useAssetsPanelStore } from "@/components/editor/panels/assets
 import { TabBar } from "./tabbar";
 import { Captions } from "@/subtitles/components/assets-view";
 import { MediaView } from "./views/assets";
+import { NarrationView } from "./views/narration";
 import { SettingsView } from "./views/settings";
 import { SoundsView } from "@/sounds/components/assets-view";
 import { StickersView } from "@/stickers/components/assets-view";
@@ -21,6 +22,7 @@ export function AssetsPanel() {
 		media: <MediaView />,
 		"ad-library": projectId ? <ProductManagementPanel key={projectId} projectId={projectId} /> : null,
 		sounds: <SoundsView />,
+		narration: projectId ? <NarrationView key={projectId} projectId={projectId} /> : null,
 		text: <TextView />,
 		stickers: <StickersView />,
 		effects: <EffectsView />,

@@ -6,6 +6,7 @@ import test from "node:test";
 import {
 	aiRouteForRequest,
 	beginAiOperation,
+	dashscopeCredential,
 	deepseekCredential,
 	readAiSettings,
 	resolveRunProfile,
@@ -136,4 +137,34 @@ test("old Codex footage runs use Sol and retain their frozen settings", () => {
 	assert.deepEqual(resolveRunProfile(old), { ...old, modelId: "gpt-5.6-sol" });
 	const explicit = { ...old, providerRef: "deepseek", transport: "api", modelId: "deepseek-flash" };
 	assert.equal(resolveRunProfile(explicit), explicit);
+});
+
+test("DashScope credentials stay server-side and one default voice survives a restart", async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "opencut-audio-settings-"));
+	const settingsHome = join(dir, "library");
+	for (const [name, value] of Object.entries({ OPENCUT_AD_HOME: settingsHome, DASHSCOPE_API_KEY: "fixture-environment", DASHSCOPE_REGION: "beijing" })) {
+		const previous = process.env[name];
+		process.env[name] = value;
+		t.after(() => {
+			if (previous === undefined) delete process.env[name];
+			else process.env[name] = previous;
+		});
+	}
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const signal = new AbortController().signal;
+	const before = await readAiSettings();
+	assert.equal(before.dashscopeSource, "environment");
+	assert.equal(before.defaultVoice, null);
+	const saved = await updateAiSettings({ dashscopeKey: "fixture-private-key", defaultVoice: "Cherry", dashscopeRegion: "singapore", revision: before.revision }, signal);
+	assert.equal(saved.provider, before.provider);
+	assert.equal(saved.dashscopeSource, "saved");
+	assert.equal((await stat(settingsHome + ".ai-settings.json")).mode & 0o777, 0o600);
+	assert.doesNotMatch(JSON.stringify(saved), /fixture-/);
+	assert.deepEqual(await dashscopeCredential(), { key: "fixture-private-key", source: "saved", region: "singapore" });
+	const changed = await updateAiSettings({ defaultVoice: "Serena", revision: saved.revision }, signal);
+	const cold = await import("./ai-settings.mjs?cold-audio-settings");
+	assert.equal((await cold.readAiSettings()).defaultVoice, "Serena");
+	const cleared = await updateAiSettings({ defaultVoice: null, revision: changed.revision }, signal);
+	assert.equal(cleared.defaultVoice, null);
+	assert.equal(cleared.dashscopeRegion, "singapore");
 });

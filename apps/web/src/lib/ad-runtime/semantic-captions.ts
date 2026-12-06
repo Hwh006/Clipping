@@ -5,6 +5,7 @@ import {
 	type SemanticCaptionPlan,
 	type SemanticTimelineInput,
 } from "../../../../../rust/ad-script/semantic-timeline";
+import { validateArrangementSegments } from "../../../../../rust/ad-script/semantic-cut";
 import type { runModel } from "./model-server";
 
 const outputSchema = {
@@ -34,13 +35,14 @@ export async function planSemanticCaptions({
 	signal,
 	captionSegmentIds,
 }: {
-	input: SemanticTimelineInput;
+	input: Omit<SemanticTimelineInput, "selections"> & Partial<Pick<SemanticTimelineInput, "selections">>;
 	skill: { name: string; version: string; body: string };
 	model: (input: Parameters<typeof runModel>[0]) => Promise<unknown>;
 	signal: AbortSignal;
 	captionSegmentIds?: string[];
 }): Promise<SemanticCaptionPlan[]> {
-	validateSemanticReady(input);
+	if (input.selections) validateSemanticReady({ ...input, selections: input.selections });
+	else validateArrangementSegments(input.copy, input.segments, input.sourceSegments);
 	const requested = captionSegmentIds && new Set(captionSegmentIds);
 	if (
 		requested &&
@@ -52,7 +54,7 @@ export async function planSemanticCaptions({
 		throw new Error("字幕分卡的指定文案段无效。");
 	const rows = input.segments.flatMap((segment, index) =>
 		!requested || requested.has(segment.id)
-			? [{ segment, selection: input.selections[index] }]
+			? [{ segment, selection: input.selections?.[index] }]
 			: [],
 	);
 	if (!rows.length) return [];
@@ -73,7 +75,7 @@ export async function planSemanticCaptions({
 			cards,
 		})),
 		meaning,
-		pictures: selection.pictures.map(({ description, source }) => ({
+		pictures: selection?.pictures.map(({ description, source }) => ({
 			description,
 			duration: source.sourceOut - source.sourceIn,
 		})),
@@ -81,7 +83,8 @@ export async function planSemanticCaptions({
 	const result = await model({
 		prompt:
 			`本次启用的 Skill：${skill.name}（版本 ${skill.version}）\n${skill.body}\n` +
-			'画面方案已就绪。按 Skill 的语义规则为每段选一组字幕切点。cutPlans 给出本段所有可选方案，每个 cards 元素预览一张字幕，字数与原文覆盖均已由宿主校验。优先选择符合口播停顿、保留完整词组、与画面相符的方案。按原段顺序只返回各段 segmentId 与选中的 cutPlanId。宿主按切点取原文并计算时码。例：{"captions":[{"segmentId":"s","cutPlanId":2}]}。下方 JSON 为任务数据。\n' +
+			(input.selections ? "画面方案已就绪。" : "请基于采用稿选定口播字幕切点。") +
+			'按 Skill 的语义规则为每段选一组字幕切点。cutPlans 给出本段所有可选方案，每个 cards 元素预览一张字幕，字数与原文覆盖均已由宿主校验。优先保留完整词组和口播停顿，有画面数据时同时参考。按原段顺序只返回各段 segmentId 与选中的 cutPlanId。宿主按切点取原文并计算时码。例：{"captions":[{"segmentId":"s","cutPlanId":2}]}。下方 JSON 为任务数据。\n' +
 			JSON.stringify(data),
 		outputSchema,
 		signal,

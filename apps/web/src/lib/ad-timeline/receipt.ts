@@ -90,6 +90,9 @@ export function describeScene({
 	assets: MediaAsset[];
 }): AdTimelineReceipt {
 	const { shots, subtitles } = readSceneElements(scene, assets);
+	const sourceAudioWarnings = [scene.tracks.main, ...scene.tracks.overlay].flatMap(track =>
+		track.elements.flatMap(element => element.type === "video" && element.sourceAudioStatus === "unavailable"
+			? [element.name] : []));
 	for (const { segmentId, ...subtitle } of subtitles) {
 		const shot = shots.get(segmentId);
 		if (shot) (shot.subtitles ??= []).push(subtitle);
@@ -103,6 +106,7 @@ export function describeScene({
 		}),
 		revision: timelineRevision(scene.tracks),
 		shots: sorted,
+		...(sourceAudioWarnings.length && { sourceAudioWarnings: [...new Set(sourceAudioWarnings)] }),
 	};
 }
 

@@ -28,6 +28,12 @@ export interface MediaAssetData {
 	fps?: number;
 	hasAudio?: boolean;
 	ephemeral?: boolean;
+	generatedNarration?: {
+		source: "dashscope";
+		voice: string;
+		text: string;
+		requestId: string;
+	};
 	thumbnailUrl?: string;
 }
 

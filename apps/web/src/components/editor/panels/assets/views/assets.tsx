@@ -339,7 +339,7 @@ export function MediaView() {
 		const result: MediaEntry[] = [];
 		for (const local of mediaFiles) {
 			// The timeline may keep a local copy of a published clip for playback.
-			if (local.ephemeral || local.adSource?.clipId) continue;
+			if (local.ephemeral || local.adSource?.clipId || local.generatedNarration) continue;
 			const catalog =
 				byId.get(local.adLibraryAssetId ?? "") ??
 				byUrl.get(local.adSource?.sourceUrl ?? "");
