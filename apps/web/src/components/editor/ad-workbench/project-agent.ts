@@ -27,6 +27,8 @@ import type { PiWorkbenchReply } from "@/lib/ad-runtime/pi-workbench-contract";
 import { clarifiedProjectStep, clarificationText, collectProjectRefs, matchesProjectCandidate, narrowProjectAccess, projectConflictFeedback, projectStepInstruction, scopedTaskDetails, type DeliveryRef, type ProjectAccess, type ProjectObjectRef } from "../../../../../../rust/ad-script/project-turn";
 import type { TaskCheckpoint } from "../../../../../../rust/ad-script/query-rewrite";
 import { executeProjectEdit } from "./project-edits";
+import type { EditWorkerBaseline } from "../../../../../../rust/ad-script/edit-recovery";
+import { readEditWorkerBaseline } from "./edit-worker-recovery";
 import { compareVerifiedDeliveries, readProjectFacts, savedSegmentTime } from "./project-facts";
 import { readProjectAssets } from "./project-assets";
 import { readSemanticVersion, type SemanticCard } from "./semantic-ledger";
@@ -44,6 +46,7 @@ export interface ProjectTurnMemory {
 	trace?: { used: unknown; reason: string; error?: string; tools: string[]; results: { name: string; status: string; callId: string }[] };
 	semanticProposal?: string;
 	semanticCard?: SemanticCard;
+	editRecoveryBaseline?: EditWorkerBaseline;
 	handoffBindings?: { projectId:string; productionId?:string; taskId?:string }[];
 	clarification?: { id: string; sourceMessageId?: string; question: string; forAction: "read" | "edit"; candidates: ProjectObjectRef[] };
 }
@@ -55,6 +58,7 @@ export async function runProjectChat(options: {
 	access: ProjectAccess; signal: AbortSignal; references: ProjectObjectRef[]; proposalId?: string;
 	clarification?: ProjectTurnMemory["clarification"];
 	actor?: "editor";
+	editRecoveryBaseline?: EditWorkerBaseline;
 	evidence?: { name: string; callId: string; excerpt: string }[];
 	editCondition?: CheckedEditCondition;
 	memoryRefs?: ProjectMemoryRef[];
@@ -519,11 +523,14 @@ export async function runProjectChat(options: {
 		const scoped = { projectId, taskId, signal, name, args };
 		if (name === "project_edit" && options.actor === "editor") {
 			return executeProjectEdit({ ...scoped, editor, chatId: chat.id, runId, message:source, instruction:stepInstruction, access, receipts: verifiedPosition ? [...observations,verifiedPosition] : observations,
+				recoveryBaseline: memory.semanticCard ? undefined : options.editRecoveryBaseline,
 				status: options.status, proposalId: options.proposalId, editCondition: options.editCondition });
 		}
 		if (["asset_get", "asset_list", "project_search_assets"].includes(name)) return readProjectAssets({ ...scoped, message:source, editor });
 		return { status: "unresolved", value: { reason: "此工程回合未登记该工具。" } };
 	}
+	if (options.actor === "editor" && projectId && taskId)
+		memory.editRecoveryBaseline = options.editRecoveryBaseline ?? await readEditWorkerBaseline(editor, projectId, taskId);
 	await options.persist(memory);
 	const result = await runPiWorkbench({ kind: "project", actor: options.actor, message, context, turn, signal, execute: async (command, toolSignal = signal) => {
 		toolSignal.throwIfAborted();

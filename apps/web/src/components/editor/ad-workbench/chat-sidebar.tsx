@@ -5,6 +5,7 @@ import { runProjectChat, sourceDelivery, type ProjectHandoff, type ProjectTurnMe
 import { isCurrentProjectNoMatch, verifiedAssetSelection } from "./project-assets";
 import { verifyConditionalEditEvidence } from "./project-edits";
 import { UnavailableDeliveryProject, verifiedDelivery } from "./project-delivery";
+import { reconcileEditWorker } from "./edit-worker-recovery";
 import { collectProjectRefs, boundProjectTask, handoffInstruction, hasProjectCondition, handoffTask, manuscriptNamedProject, persistedProjectFeedback, projectAccess, projectHandoffQuote, selectHandoffCheckpoint } from "../../../../../../rust/ad-script/project-turn";
 
 
@@ -905,6 +906,7 @@ function ProjectChat({
 								cards: snapshot.messages.flatMap(item => item.projectId === target && item.semanticCard ? [item.semanticCard] : []),
 								proposalId: previous?.semanticProposal, clarification: previous?.projectTurn?.clarification,
 								actor: "editor", evidence: condition?.evidence ?? task.editEvidence, editCondition: condition, memoryRefs: task.memoryRefs, persist,
+								editRecoveryBaseline: task.editRecoveryBaseline,
 								sourceUserMessageId: row.queryTask!.parentId,
 								status: detail => reportStatus(row.id, detail),
 								handoff: async () => ({ status: "unresolved", value: "此剪辑任务仅可执行已交接的调整。" }),
@@ -1523,6 +1525,75 @@ function ProjectChat({
 							}
 							if (args.action !== "resume" || !(row.recoverable || row.closed) || row.live)
 								return { status: "waiting", value: { executionId: row.id, state: row.state, detail: "此执行当前不可重新启动。" } };
+							if (row.kind === "edit") {
+								const waiting = (detail: string) => ({ status: "waiting" as const, value: { executionId: row.id, detail } });
+								const projectId = row.projectId;
+								if (!projectId || !navigator.locks) return waiting("无法核对原剪辑项目或执行状态。");
+								return navigator.locks.request("ad-edit-recovery:" + row.operationId, { ifAvailable: true }, async lock => {
+									if (!lock) return waiting("原剪辑执行正在核对。");
+									const related = (await workerExecutions({ projectId })).filter(run => run.operationId === row.operationId);
+									const originalRun = related.find(run => run.id === row.id);
+									const later = originalRun && related.find(run => run.id !== originalRun.id &&
+										(run.live || (run.startedAt ?? run.updatedAt) > (originalRun.startedAt ?? originalRun.updatedAt)));
+									if (!originalRun || originalRun.live || !(originalRun.recoverable || originalRun.closed) || later)
+										return waiting(later ? "该任务已有后续执行，请核对后续执行的状态。" : "原剪辑执行当前不可恢复。");
+									const original = (await projectChats(projectId)).find(c => c.id === originalRun.chatIds[0]);
+									const originalRow = original?.messages.findLast(m => m.role === "assistant" && m.projectId === projectId &&
+										m.sourceMessageId === originalRun.operationId && !m.continuedBy);
+									const selected = originalRow?.queryTask;
+									if (!original || !originalRow || selected?.task.handoffAction !== "edit_video")
+										return waiting("未取得原剪辑任务的绑定和授权。");
+									const dispatchLock = "ad-query-dispatch:" + selected.parentId;
+									if ((await navigator.locks.query()).held?.some(item => item.name === dispatchLock))
+										return waiting("原聊天还在接收本次执行的回执。");
+									const check = await EditorCore.withProject(editor, projectId, scopedEditor => reconcileEditWorker({
+										worker: originalRun, chatId: original.id, taskId: selected.task.editTaskId, turn: originalRow.projectTurn,
+										editor: scopedEditor, signal,
+									})).catch(() => undefined);
+									if (!check) return waiting("暂未读回原剪辑执行的保存状态。");
+									if (check.state !== "restart") {
+										const detail = {
+											"unknown-write": "原调整的写入仍待核对。",
+											"saved": "已读回原调整保存的版本。",
+											"saved-prefix": "已读回原调整保存的版本。其余步骤仍待核实。",
+											"target-changed": "无法确认原稿件和工作轨仍是调整时的版本，请先重新核对修改目标。",
+											"startup-unknown": "原剪辑会话尚未确认结束，请稍后核对。",
+											"unavailable": "无法核对原项目和任务的唯一归属。",
+										}[check.state];
+										const delivery = check.deliveries.at(-1);
+										const done = check.state === "saved";
+										if (delivery) {
+											await save({ chat: original, edit: saved => ({ ...saved, messages: saved.messages.map(item =>
+												item.id === originalRow.id && item.queryTask && item.queryTask.receipt?.state !== "succeeded"
+													? { ...item, state: "done", semanticCard: delivery,
+														text: detail + " 已核对 " + check.deliveries.map(d => "V" + d.number).join("、") + "。",
+														queryTask: { ...item.queryTask, receipt: done
+															? { state: "succeeded", result: { delivery } } : { state: "waiting" } } } : item),
+											}) });
+										}
+										await linkWorkerRecovery(row.id, chat.id, done);
+										return { status: done ? "completed" : "waiting", value: { executionId: row.id,
+											detail, delivery, savedVersions: check.deliveries } };
+									}
+									if (!check.baseline) return waiting("无法确认恢复所需的目标版本。");
+									const resumed = await save({ chat: original, edit: saved => ({ ...saved,
+										messages: saved.messages.map(item => item.id === originalRow.id && item.queryTask &&
+											item.queryTask.receipt?.state !== "succeeded"
+											? { ...item, state: "done", queryTask: { ...item.queryTask, receipt: undefined, issued: false,
+												task: { ...item.queryTask.task, editAccess: originalRow.projectTurn?.access ?? item.queryTask.task.editAccess,
+													editRecoveryBaseline: check.baseline } } } : item),
+									}) });
+									await dispatchQueryTasks(resumed, selected.parentId, signal, false, selected.task.query_task_id);
+									const resumedRuns = await workerExecutions({ projectId });
+									const replacement = resumedRuns.find(run => run.operationId === row.operationId && !related.some(prior => prior.id === run.id));
+									if (replacement) await linkWorkerRecovery(replacement.id, chat.id, false);
+									await linkWorkerRecovery(row.id, chat.id, Boolean(replacement));
+									const actual = (await projectChats(original.projectId)).find(item => item.id === original.id)?.messages.find(item => item.id === originalRow.id);
+									const receipt = actual?.queryTask?.receipt;
+									return { status: receipt?.state === "succeeded" ? "completed" : "waiting", value: {
+										executionId: replacement?.id ?? row.id, result: actual?.text, receipt, delivery: receipt?.result?.delivery } };
+								});
+							}
 							const possibleChats = row.projectId ? await projectChats(row.projectId) : [chat];
 							const original = possibleChats.find(c => c.id === row.chatIds[0]);
 							const originalRow = original?.messages.findLast(m => m.role === "assistant" && m.projectId === (row.projectId ?? "") &&
@@ -1542,7 +1613,7 @@ function ProjectChat({
 								await linkWorkerRecovery(row.id, chat.id);
 								return { status: "completed", value: { executionId: row.id, delivery, detail: "读回了原调整已保存的版本。" } };
 							}
-							if (!originalRow.queryTask || row.kind === "edit" && row.writeStarted)
+							if (!originalRow.queryTask)
 								return { status: "waiting", value: { executionId: row.id, detail: "原写入结果仍待核对，不能直接重新执行。" } };
 							const selected = originalRow.queryTask;
 							const resumed = await save({ chat: original, edit: saved => ({ ...saved,

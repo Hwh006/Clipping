@@ -6,6 +6,7 @@ import { readSceneElements, timelineRevision } from "@/lib/ad-timeline/receipt";
 import { NativeEditConflict, nativeEditTarget, nativeSegmentElements, verifyNativeEditTarget } from "@/lib/ad-timeline/native-project-edit";
 import { compareProjectPictures, isProjectObjectRef, matchesProjectRef, projectVersionRef, type ProjectObjectRef } from "../../../../../../rust/ad-script/project-facts";
 import { matchesConditionalEdit, matchesConditionWorkingTrack, type CheckedEditCondition } from "../../../../../../rust/ad-script/project-edit-condition";
+import type { EditWorkerBaseline } from "../../../../../../rust/ad-script/edit-recovery";
 import { productFactsKey } from "../../../../../../rust/ad-script/semantic-product.mjs";
 import { canonical } from "../../../../../../rust/ad-script/tool-registry";
 import { readSemanticEdits, readSemanticEditChanges, selectSemanticEdit, type SemanticEditRecord } from "./semantic-edit-history";
@@ -28,6 +29,7 @@ type Input = {
 	editor: EditorCore; projectId: string; taskId?: string; chatId: string; runId: string;
 	message: string; instruction?: string; signal: AbortSignal; status: (detail: string) => void;
 	access: Mode; args: Record<string, unknown>; receipts: readonly Receipt[]; proposalId?: string; editCondition?: CheckedEditCondition;
+	recoveryBaseline?: EditWorkerBaseline;
 };
 
 class WorkingRevisionConflict extends Error {
@@ -342,6 +344,9 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 		if (editor.project.getActiveOrNull()?.metadata.id !== projectId || active?.id !== baseline.sceneId)
 			throw new Error("工作台的项目或场景已切换。请读取当前工作轨和目标归属，再核对操作范围。");
 		const liveRevision = timelineRevision(active.tracks);
+		if (input.recoveryBaseline && (!matchesProjectRef(baseline, input.recoveryBaseline.version) ||
+			liveRevision !== input.recoveryBaseline.workingRevision))
+			throw new Error("续接时确认的版本或工作轨已变化，请重新核对调整目标。");
 		if (edit?.nativeTarget) verifyNativeEditTarget(active, edit.nativeTarget);
 		else if (!edit?.nativePatch && !planningLocal && liveRevision !== target.revision) throw new WorkingRevisionConflict(target, liveRevision);
 		if ((await readLatestSemanticVersion({projectId,taskId}))?.number !== target.version)

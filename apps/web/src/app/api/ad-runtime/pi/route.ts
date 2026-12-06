@@ -45,9 +45,11 @@ type Sessions = {
 const server = globalThis as typeof globalThis & {
 	openCutPiWorkbenchSessions?: Sessions;
 	openCutPiAcceptedReplies?: Map<string, { hash: string; expiresAt: number }>;
+	openCutPiStartingEdits?: Set<string>;
 };
 const { active, pending }: Sessions = server.openCutPiWorkbenchSessions ??= { active: new Map(), pending: new Map() };
 const accepted = server.openCutPiAcceptedReplies ??= new Map();
+const startingEdits = server.openCutPiStartingEdits ??= new Set();
 const allowedTransitions: Record<string, readonly string[]> = {
 	adopt: ["analyze"], analyze: ["search"], search: ["write", "decision"],
 	write: ["search", "save"], decision: ["search", "save"], save: ["verify"], verify: ["delivered"],
@@ -66,7 +68,18 @@ function productionEnabled() {
 }
 export function GET(request: Request) {
 	if (rejectsRemoteRequest(request)) return denied();
-	return Response.json({ enabled: enabled(), projectEnabled: true, productionEnabled: productionEnabled() }, {
+	const recovery = new URL(request.url).searchParams;
+	let editExecutionActive: boolean | undefined;
+	if (recovery.has("editOperationId")) {
+		const projectId = recovery.get("projectId");
+		const chatId = recovery.get("chatId");
+		const operationId = recovery.get("editOperationId");
+		if (!projectId || !chatId || !operationId)
+			return Response.json({ error: "核对剪辑执行需绑定原项目、聊天和操作。" }, { status: 422 });
+		const binding = JSON.stringify([projectId, chatId, operationId]);
+		editExecutionActive = startingEdits.has(binding) || active.has(binding);
+	}
+	return Response.json({ enabled: enabled(), projectEnabled: true, productionEnabled: productionEnabled(), editExecutionActive }, {
 		headers: { "Cache-Control": "no-store" },
 	});
 }
@@ -121,6 +134,7 @@ export async function PATCH(request: Request) {
 
 export async function POST(request: Request) {
 	if (rejectsRemoteRequest(request)) return denied();
+	let startingEdit: string | undefined;
 	try {
 		const { message, context, kind, initialStage, resuming, turn, actor } = piRequestSchema.parse(await readJson(request));
 		if (kind === "production" ? !productionEnabled() && !resuming : kind !== "project" && !enabled())
@@ -135,6 +149,12 @@ export async function POST(request: Request) {
 			kind === "production" ? null : context.conversationId,
 			kind === "production" ? context.productionId : context.runId,
 		]);
+		if (actor === "editor") {
+			if (startingEdits.has(binding) || active.has(binding))
+				return Response.json({ error: "同一剪辑任务已有执行在启动或运行。" }, { status: 423 });
+			startingEdits.add(binding);
+			startingEdit = binding;
+		}
 		const aiRoute = await localAiSettings().aiRouteForRequest(request);
 		if (kind === "query" && aiRoute.provider === "codex")
 			return Response.json({ available: false, reason: "此工具回合仍使用 Codex CLI 的现有工作台路径。" }, { status: 409 });
@@ -145,6 +165,7 @@ export async function POST(request: Request) {
 		const model = await resolvePiModel(aiRoute, { trace });
 		if (model.status !== "ready")
 			return Response.json({ available: false, reason: model.reason }, { status: 409 });
+		request.signal.throwIfAborted();
 		const old = active.get(binding);
 		if (old && !(resuming && kind === "production" &&
 			old.context.runId === context.runId && (context.sequence ?? 0) > (old.context.sequence ?? 0)))
@@ -307,5 +328,7 @@ export async function POST(request: Request) {
 		});
 	} catch {
 		return Response.json({ error: "未能开始 Pi 工作台运行。" }, { status: 422 });
+	} finally {
+		if (startingEdit) startingEdits.delete(startingEdit);
 	}
 }

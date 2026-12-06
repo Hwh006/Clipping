@@ -1,5 +1,43 @@
 import { expect, test } from "bun:test";
-import { PATCH, PUT } from "./route";
+import { GET, PATCH, POST, PUT } from "./route";
+
+test("edit recovery checks server liveness for the exact original chat and operation", async () => {
+	const projectId = "recovery-p";
+	const chatId = "recovery-chat";
+	const operationId = "recovery-edit";
+	const key = JSON.stringify([projectId, chatId, operationId]);
+	const state = globalThis as typeof globalThis & {
+		openCutPiWorkbenchSessions: { active: Map<string, unknown> };
+		openCutPiStartingEdits: Set<string>;
+	};
+	const check = (params: URLSearchParams) => GET(new Request("http://127.0.0.1/api/ad-runtime/pi?" + params, {
+		headers: { host: "127.0.0.1" },
+	}));
+	const params = new URLSearchParams({ projectId, chatId, editOperationId: operationId });
+	expect((await check(params).json()).editExecutionActive).toBe(false);
+	state.openCutPiStartingEdits.add(key);
+	try {
+		expect((await check(params).json()).editExecutionActive).toBe(true);
+		const duplicate = await POST(new Request("http://127.0.0.1/api/ad-runtime/pi", {
+			method: "POST", headers: { host: "127.0.0.1", "Content-Type": "application/json" },
+			body: JSON.stringify({ kind: "project", actor: "editor", message: "继续",
+				context: { projectId, conversationId: chatId, runId: operationId } }),
+		}));
+		expect(duplicate.status).toBe(423);
+	} finally {
+		state.openCutPiStartingEdits.delete(key);
+	}
+	state.openCutPiWorkbenchSessions.active.set(key, {});
+	try {
+		expect((await check(params).json()).editExecutionActive).toBe(true);
+		params.set("chatId", "other-chat");
+		expect((await check(params).json()).editExecutionActive).toBe(false);
+		params.delete("projectId");
+		expect(check(params).status).toBe(422);
+	} finally {
+		state.openCutPiWorkbenchSessions.active.delete(key);
+	}
+});
 
 test("a lost acknowledgement can replay the identical receipt without redelivering the tool result", async () => {
 	const context = { projectId: "p", conversationId: "chat", runId: "turn" };

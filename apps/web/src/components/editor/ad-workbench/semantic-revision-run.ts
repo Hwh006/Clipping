@@ -1,4 +1,6 @@
 import type { EditorCore } from "@/core";
+import type { MediaAsset } from "@/media/types";
+import type { TScene } from "@/timeline/types";
 import { issueEditorConfirmation, runEditorTool } from "@/lib/ad-runtime/host";
 import { readSemanticTimeline } from "@/lib/ad-timeline/semantic";
 import { availableSemanticMedia } from "@/lib/ad-timeline/semantic-elements";
@@ -514,6 +516,20 @@ async function preparePictureEdit({
 	run.arrangement = result.arrangement;
 }
 
+export async function recordSavedSemanticRevision(run: SemanticRun, scene: TScene, assets: MediaAsset[]) {
+	const { arrangement, operationId, edit } = run;
+	if (!edit || edit.request.preview || !arrangement)
+		throw new Error("原调整缺少可核对的时间线编排。");
+	const actual = readSemanticTimeline({ scene, arrangement, operationId, assets });
+	return publishSemanticVersion({
+		run: { ...run, arrangement },
+		snapshot: { scene, settings: actual.generation.settings },
+		revision: actual.revision,
+		segmentElements: actual.segmentElements,
+		sourceVersionNumber: "sourceVersion" in edit.request ? edit.request.sourceVersion : undefined,
+	});
+}
+
 export async function executeSemanticRevision({
 	verifyProjectGrant,
 	run,
@@ -739,19 +755,7 @@ export async function executeSemanticRevision({
 			?.project;
 		const scene = project?.scenes.find(({ id }) => id === sceneId);
 		if (!scene) return;
-		const actual = readSemanticTimeline({
-			scene,
-			arrangement,
-			operationId,
-			assets: editor.media.getAssets(),
-		});
-		const value = await publishSemanticVersion({
-			run: { ...run, arrangement },
-			snapshot: { scene, settings: actual.generation.settings },
-			revision: actual.revision,
-			segmentElements: actual.segmentElements,
-			sourceVersionNumber: reference?.number,
-		});
+		const value = await recordSavedSemanticRevision(run, scene, editor.media.getAssets());
 		return { result: "success" as const, value };
 	};
 	const execute = async () => {

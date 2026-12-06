@@ -15,6 +15,7 @@ export interface IntentDispatchTask extends QueryIntentTask {
 	productionId?: string;
 	handoffAction?: "create_video" | "set_manuscript" | "edit_video";
 	editAccess?: import("./project-turn").ProjectAccess;
+	editRecoveryBaseline?: import("./edit-recovery").EditWorkerBaseline;
 	editTaskId?: string;
 	productionSlots?: import("./project-slots").ProjectSlots;
 	editQuestionId?: string;

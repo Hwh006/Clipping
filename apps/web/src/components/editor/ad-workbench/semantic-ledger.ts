@@ -160,6 +160,24 @@ export function readSemanticRun(
 	return read<SemanticRun>(runKey(identity));
 }
 
+export async function readProjectEditRecords({ projectId, taskId, chatId, operationId }:
+	Pick<SemanticRun, "projectId" | "taskId" | "chatId" | "operationId">) {
+	const db = await storyboardDatabase();
+	return new Promise<{ runs: SemanticRun[]; versions: SavedSemanticVersion[] }>((resolve, reject) => {
+		const tx = db.transaction("storyboardWrites");
+		const store = tx.objectStore("storyboardWrites");
+		const runs = store.getAll(IDBKeyRange.bound(["semantic-run", projectId], ["semantic-run", projectId, []]));
+		const versions = store.getAll(IDBKeyRange.bound(["semantic-version", projectId, taskId], ["semantic-version", projectId, taskId, []]));
+		tx.oncomplete = () => resolve({
+			runs: (runs.result as SemanticRun[]).filter(run => run.projectId === projectId && run.taskId === taskId &&
+				run.chatId === chatId && run.edit?.projectStep?.messageId === operationId),
+			versions: (versions.result as SavedSemanticVersion[]).filter(version => version.arrangement.projectId === projectId &&
+				version.arrangement.taskId === taskId && version.edit?.projectStep?.messageId === operationId),
+		});
+		tx.onabort = () => reject(tx.error);
+	});
+}
+
 /** A corrected work track can publish several versions from the same production run. */
 export async function readSemanticVersionRun(version: SavedSemanticVersion) {
 	const { projectId, taskId } = version.arrangement;
