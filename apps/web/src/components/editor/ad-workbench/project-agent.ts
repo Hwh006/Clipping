@@ -6,6 +6,7 @@ import { productionTarget } from "../../../../../../rust/ad-script/production";
 import { asksForExplanation } from "../../../../../../rust/ad-script/chat";
 import { currentProjectMemory, type ProjectMemoryChange, type ProjectMemoryRef } from "../../../../../../rust/ad-script/project-memory";
 import { readProjectMemory, selectedProjectMemory, writeProjectMemory } from "./project-memory-store";
+import { workerExecutions } from "./worker-executions";
 import { projectChats } from "./chat-store";
 import { conversationCheckpoints } from "./conversation-checkpoints";
 import { verifiedDelivery } from "./project-delivery";
@@ -49,6 +50,7 @@ export async function runProjectChat(options: {
 	evidence?: { name: string; callId: string; excerpt: string }[];
 	memoryRefs?: ProjectMemoryRef[];
 	sourceUserMessageId?: string;
+	workerControl?: (args: Record<string, unknown>) => Promise<PiWorkbenchReply>;
 	status: (detail: string) => void; persist: (memory: ProjectTurnMemory) => Promise<void>; handoff: ProjectHandoff;
 }) {
 	const { editor, chat, message, runId, projectId, taskId, productionId, signal, cards } = options;
@@ -132,7 +134,7 @@ export async function runProjectChat(options: {
 				return {status:"no-match", value:{code:"condition_false", detail:condition.detail, proofCallId:observation.callId}};
 		}
 	}
-	async function execute(name: string, args: Record<string, unknown>): Promise<PiWorkbenchReply> {
+	async function execute(name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<PiWorkbenchReply> {
 		if (name === "project_constrain") {
 			access = narrowProjectAccess(access, args, message);
 			memory.access = access;
@@ -275,6 +277,22 @@ export async function runProjectChat(options: {
 			}
 			const failed = scopedAction && failedComparison(stepInstruction);
 			if (failed) return failed;
+		}
+		if (name === "worker_executions" && !options.actor) {
+			const owner = resolveReadProject(projectId, readableProjectIds, args.projectId);
+			if (args.projectId && !owner) return { status: "unresolved", value: "请先确定有权访问的项目。" };
+			const rows = await workerExecutions(args.projectId && owner ? { projectId: owner } : { chatId: chat.id });
+			return { status: "completed", value: rows.filter(row => row.projectId ? readableProjectIds.includes(row.projectId) :
+				row.chatIds.includes(chat.id)).slice(0, 30).map(({ id, projectId, taskId, productionId, operationId, kind, state, live, currentTool,
+					recoverable, closed, messages }) => ({ id, projectId, taskId, productionId, operationId, kind, state, live, currentTool,
+					recoverable, closed, messages: messages.slice(-5).map(({ messageId, state, scope, tool }) => ({ messageId, state, scope, tool })) })) };
+		}
+		if (name === "worker_control" && !options.actor && options.workerControl) {
+			const owner = resolveReadProject(projectId, readableProjectIds, args.projectId);
+			if (args.projectId && !owner || typeof args.quote !== "string" || !args.quote.trim() || !message.includes(args.quote))
+				return { status: "unresolved", value: "需要实际项目及本轮用户原话。" };
+			if (access !== "apply") return { status: "waiting", value: "当前用户未授权变更任务状态。" };
+			return options.workerControl({ ...args, projectId: args.projectId ? owner : undefined });
 		}
 		if (name === "project_memory_list" || name === "project_memory_change") {
 			const target = resolveReadProject(projectId, readableProjectIds, args.projectId);
@@ -433,13 +451,13 @@ export async function runProjectChat(options: {
 		return { status: "unresolved", value: { reason: "此工程回合未登记该工具。" } };
 	}
 	await options.persist(memory);
-	const result = await runPiWorkbench({ kind: "project", actor: options.actor, message, context, turn, signal, execute: async command => {
-		signal.throwIfAborted();
+	const result = await runPiWorkbench({ kind: "project", actor: options.actor, message, context, turn, signal, execute: async (command, toolSignal = signal) => {
+		toolSignal.throwIfAborted();
 		const { stage, name, args, callId } = command;
 		if (stage !== "project") return { status: "unresolved", value: { reason: "工具阶段与工程回合不符。" } };
 		options.status("正在处理 " + name + "…");
 		const start = performance.now();
-		const reply = await execute(name, args);
+		const reply = await execute(name, args, toolSignal);
 		const value = reply.value;
 		observations.push({ name, callId, status: reply.status, value, args });
 		if (reply.status === "completed") {

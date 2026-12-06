@@ -30,6 +30,15 @@ export const piRequestSchema = z.strictObject({
 }).refine((request) => request.kind === "project" && !request.actor || Boolean(request.context.projectId), "已有流程需要绑定工程。")
 	.refine((request) => !request.actor || request.kind === "project", "剪辑调整角色只用于项目执行。");
 
+export const piSteerSchema = z.strictObject({
+	token: z.uuid(),
+	context: piContextSchema,
+	messageId: id,
+	text: z.string().min(1).max(22_000),
+	scope: z.string().min(1).max(1000),
+	tool: z.strictObject({ id, state: z.enum(["cancelled", "completed", "unsupported", "unknown"]) }).optional(),
+});
+
 export const piReplySchema = z.strictObject({
 	token: z.uuid(),
 	requestId: z.uuid(),

@@ -236,7 +236,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		await persist();
 		return { userMessageId: decision.userMessageId, action: decision.type, segmentId: segment.id };
 	}
-	async function search(ifGapSearchSegmentId?: unknown) {
+	async function search(ifGapSearchSegmentId?: unknown, signal = parentSignal) {
 		const later = independent().find(s => s.id === ifGapSearchSegmentId);
 		if (ifGapSearchSegmentId !== undefined && !later)
 			throw new Error("所选后段依赖未完成的前段或不属于当前任务，请读取 context_get 中的可独立查片段。");
@@ -274,6 +274,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		};
 		status(`正在核对第 ${index + 1}/${prepared.segments.length} 段画面…`);
 		const reply = await searchWithIndependentReceipt(searchRequest(segment, signal));
+		signal.throwIfAborted();
 		await verify();
 		validateSegmentSelection(reply.selection, { projectId, taskId, copy: prepared.copy }, segment);
 		if (!reply.skillFingerprint || (run.n4SkillVersion && run.n4SkillVersion !== reply.skillVersion))
@@ -430,7 +431,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		await persist();
 		return card;
 	}
-	async function action(command: PiWorkbenchCommand): Promise<unknown> {
+	async function action(command: PiWorkbenchCommand, signal: AbortSignal): Promise<unknown> {
 		const args = command.args;
 		const segment = current();
 		const expected = { taskId, sceneId, productId, segmentId: segment?.id, criteriaRevision: segment?.criteriaRevision,
@@ -504,7 +505,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 				run.prepared = { ...value, skills: [...run.manuscript!.skills, ...value.skills] };
 				await persist(); return { skills: value.skills, segments: value.segments.map(({ id, text, targets }) => ({ id, text, targets })) };
 			}
-			case "select_semantic_segment": return search(args.ifGapSearchSegmentId);
+			case "select_semantic_segment": return search(args.ifGapSearchSegmentId, signal);
 			case "task_segment_update": return editGap();
 			case "timeline_write_segment": return writeSegment();
 			case "timeline_save": return save();
@@ -519,7 +520,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		kind: "production", context, initialStage, resuming, onQueued:status,
 		onAccepted: () => status("制作任务已开始执行。"), message: JSON.stringify({
 			userRequest: run.originalMessage ?? run.instruction, scopedRequest: run.instruction, sourceUserMessageId: run.sourceUserMessageId, conversationTurn: continuation, projectMemory, facts: facts(),
-		}), signal, execute: async (command): Promise<PiWorkbenchReply> => {
+		}), signal, execute: async (command, toolSignal = signal): Promise<PiWorkbenchReply> => {
 			await verify();
 			const before = stage();
 			if (outcome) return { status: "waiting", value: outcome.text };
@@ -532,13 +533,15 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			try {
 				run.executor = "pi";
 				await persist();
-				const value = await action(command);
+				bindAiOperation({ signal: toolSignal, operationId });
+				bindModelLog(toolSignal, logScope);
+				const value = await action(command, toolSignal);
 				await verify();
 				reply = { status: outcome && !("semanticCard" in outcome) ? "waiting" : "completed",
 					nextStage: outcome && "semanticCard" in outcome ? "delivered" : stage(), value };
 			} catch (error) {
 				const message = error instanceof Error ? error.message : String(error);
-				reply = { status: track.pending || (track.finalizing && before === "save") ? "unresolved" : "retryable", value: message };
+				reply = { status: toolSignal.aborted && !signal.aborted && command.name === "select_semantic_segment" ? "cancelled" : track.pending || (track.finalizing && before === "save") ? "unresolved" : "retryable", value: message };
 				if (reply.status === "unresolved") await wait("index-or-frames", "正在核对是否写入。" + message);
 			}
 			track.calls ??= [];

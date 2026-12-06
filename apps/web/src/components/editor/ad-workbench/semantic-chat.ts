@@ -1,3 +1,4 @@
+import { withWorkerExecution } from "./worker-executions";
 import { verifiedDelivery } from "./project-delivery";
 import type { EditorCore } from "@/core";
 import { bindModelLog } from "@/lib/ad-runtime/ai-settings-client";
@@ -179,7 +180,7 @@ export async function handleSemanticChat({
 	const optimizing = !grant?.manuscriptText && !chosenReference && (copyIntent === "copy_adjust" || asksCopyOptimization(instruction));
 	const wantsNewCopy = delegated && !optimizing &&
 		(supplied === undefined && !pending?.copy);
-	let request: CopySource | undefined =
+	const request: CopySource | undefined =
 		optimizing && original
 			? {
 					mode: "optimize",
@@ -272,7 +273,13 @@ export async function handleSemanticChat({
 			choices,
 		};
 	}
-	if (draftOnly) {
+	const scopedRequest = request;
+	if (draftOnly) return withWorkerExecution("copy", {
+		projectId: targetProjectId || undefined, conversationId: chatId, runId: messageId,
+		taskId: chosenDraft ? manuscriptSource(chosenDraft).taskId : draftId,
+	}, signal, async (worker, signal) => {
+		let request = scopedRequest;
+		await worker.update({ state: "running" });
 		status("正在按商品资料处理会话文案…");
 		const existing = await readManuscript(projectKey, `operation/${messageId}`);
 		if (existing) return { text: "文案 V" + existing.revision + "\n" + existing.copy.text, manuscriptRef: existing.messageId, businessState: "succeeded" as const };
@@ -334,7 +341,7 @@ export async function handleSemanticChat({
 			"\n" + (range && /只(?:看|发|要).*改动/u.test(instruction) && request.mode === "optimize"
 				? stored.copy.text.slice(range.start, stored.copy.text.length - (request.original.length - range.end)) : stored.copy.text) + (delegated === "draft-and-cut" ? "\n请确认采用这版文案后继续制作。" : ""),
 			manuscriptRef: stored.messageId, businessState: "succeeded" as const };
-	}
+	});
 	if (!scope.product || !scope.sku) throw new Error("缺少已核实的制作商品和规格。");
 	if (chosenDraft && request.mode === "adopt" && request.copy.text === chosenDraft.copy.text) {
 		if ((chosenDraft.productId && chosenDraft.productId !== scope.product.id) || (chosenDraft.skuId && chosenDraft.skuId !== scope.sku.id))

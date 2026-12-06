@@ -34,6 +34,8 @@ import {
 import { useContainerSize } from "@/hooks/use-container-size";
 import { Button } from "@/components/ui/button";
 import { useOverlayOpenChange } from "@/components/ui/use-overlay-open-change";
+import { closeWorkerExecution, linkWorkerRecovery, stopWorkerExecution, supplementWorker, workerExecutions } from "./worker-executions";
+import { WorkerRunMessages } from "./worker-run-messages";
 import { requestsCurrentCut, type PendingAdBrief } from "@/lib/ad-script";
 import { handleResourceIntent } from "./resource-intent";
 import type { QuestionDecision, QuestionLedger } from "../../../../../../rust/ad-script/pending-questions";
@@ -586,7 +588,7 @@ function ProjectChat({
 	useEffect(() => {
 		if (!loaded || !current || (current.projectId && !projects.length)) return;
 		const parents = new Set(current.messages.flatMap(({ queryTask:q }) => q && (!q.receipt || (q.receipt.state === "waiting" && !q.issued && !q.openProject && !q.task.projectChoices) ||
-			(q.receipt.state === "running" && (q.task.intent === "project_create" || q.task.deferredRead || isProjectProduction(q.task)))) ? [q.parentId] : []));
+			(q.receipt.state === "running" && (q.task.intent === "project_create" || q.task.deferredRead))) ? [q.parentId] : []));
 		for (const parentId of parents) {
 			const fingerprint = JSON.stringify([parentId, current.messages.flatMap(m => m.queryTask?.parentId === parentId
 				? [[m.queryTask.task.query_task_id, m.queryTask.receipt?.state, m.queryTask.receipt?.result]] : [])]);
@@ -1423,6 +1425,43 @@ function ProjectChat({
 						taskId: boundTaskId, productionId: production?.id, projects: available, binding, checkpoints, access, signal,
 						cards: chat.messages.flatMap(m => m.projectId === targetId && m.semanticCard ? [m.semanticCard] : []),
 						references, clarification: prior?.clarification,
+						workerControl: async args => {
+							const ownerProject = typeof args.projectId === "string" ? args.projectId : undefined;
+							const rows = await workerExecutions(ownerProject ? { projectId: ownerProject } : { chatId: chat.id });
+							const row = rows.find(run => run.id === args.executionId && (!run.projectId ||
+								run.projectId === targetId || explicit.includes(run.projectId)));
+							if (!row) return { status: "unresolved", value: "先定位可访问的剪辑执行。" };
+							const quote = String(args.quote);
+							if (args.action === "stop") {
+								const requested = await stopWorkerExecution(row.id);
+								return { status: requested ? "completed" : "waiting", value: { executionId: row.id,
+									state: requested ? "stop_requested" : row.state } };
+							}
+							if (args.action === "close") {
+								const closed = await closeWorkerExecution(row.id, row.projectId, chat.id);
+								return { status: closed ? "completed" : "waiting", value: { executionId: row.id, closed } };
+							}
+							if (args.action === "supplement") {
+								if (typeof args.scope !== "string" || !args.scope.trim())
+									return { status: "retryable", value: "请说明补充所适用的任务范围。" };
+								const reply = await supplementWorker(row.id, { id: messageId + "/" + row.id, chatId: chat.id,
+									messageId, text: quote, scope: args.scope, state: "recorded" },
+									typeof args.toolCallId === "string" ? args.toolCallId : undefined);
+								return { status: reply ? "completed" : "waiting", value: { executionId: row.id, message: reply } };
+							}
+							if (args.action !== "resume" || !(row.recoverable || row.closed) || row.live)
+								return { status: "waiting", value: { executionId: row.id, state: row.state, detail: "此执行当前不可重新启动。" } };
+							const possibleChats = row.projectId ? await projectChats(row.projectId) : [chat];
+							const original = possibleChats.find(c => c.id === row.chatIds[0]);
+							const originalRow = original?.messages.findLast(m => m.role === "assistant" && m.projectId === (row.projectId ?? "") &&
+								m.sourceMessageId === row.operationId && !m.continuedBy);
+							if (row.kind !== "production" || !original || !originalRow)
+								return { status: "waiting", value: { executionId: row.id, detail: "需保留原执行并核对其保存结果，当前没有可验证的制作检查点。" } };
+							const actual = await recover({ chat: original, message: originalRow, explicit: true, turnId: messageId });
+							if (actual) await linkWorkerRecovery(row.id, chat.id);
+							return { status: actual ? "completed" : "waiting", value: { executionId: row.id, result: actual?.text,
+								delivery: actual?.semanticCard, detail: actual ? undefined : "未取得原操作的恢复回执。" } };
+						},
 						proposalId: previous.findLast(m => m.semanticProposal || m.semanticCard)?.semanticProposal,
 						status: detail => reportStatus(pendingId, detail), handoff, persist: async projectTurn => {
 							await save({ chat, edit: c => ({ ...c, messages: c.messages.map(m => m.id === pendingId ?
@@ -2572,6 +2611,7 @@ function ProjectChat({
 								role="log"
 								aria-label="对话消息"
 							>
+								{current?.id && <WorkerRunMessages chatId={current.id} projects={projects} />}
 								{!current?.messages.length && (
 									<p className="ad-chat-start">请开始对话</p>
 								)}
@@ -2628,7 +2668,7 @@ function ProjectChat({
 										{m.sourceMessageId && m.state === "running" && !m.continuedBy && !m.resumeRequest?.answerId && !rowWorking && (
 											<QueueRecovery
 												projectId={m.projectId}
-												automatic={!needsTarget}
+												automatic={false}
 												batchRegistered={Boolean(m.projectBatch)}
 												sourceId={m.sourceMessageId}
 												chatId={current.id}

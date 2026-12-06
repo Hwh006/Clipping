@@ -83,6 +83,7 @@ export type PiRunInput = {
 	limits?: Partial<PiRunLimits>;
 	pauseActiveTimeoutDuringTools?: boolean;
 	onEvent?: (event: PiRunEvent) => void;
+	onSession?: (session: AgentSession) => void;
 };
 
 export type PiRunResult = {
@@ -310,6 +311,7 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 			tools: names,
 		}));
 		stop.signal.throwIfAborted();
+		input.onSession?.(session);
 		session.setActiveToolsByName(activeNames());
 		unsubscribe = session.subscribe((event) => {
 			if (event.type === "message_end" && event.message.role === "assistant") {

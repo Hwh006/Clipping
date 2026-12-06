@@ -33,10 +33,14 @@ let connection: Promise<IDBDatabase> | undefined;
 export function chatDb() {
 	if (!connection)
 		connection = new Promise<IDBDatabase>((resolve, reject) => {
-			const request = indexedDB.open("opencut-ad-conversations", 3);
+			const request = indexedDB.open("opencut-ad-conversations", 4);
 			request.onupgradeneeded = (event) => {
 				const db = request.result;
-				db.createObjectStore("projectMemory", { keyPath: "id" }).createIndex("project", "projectId");
+				const runs = db.createObjectStore("workerExecutions", { keyPath: "id" });
+				runs.createIndex("chat", "chatIds", { multiEntry: true });
+				runs.createIndex("project", "projectId");
+				if (event.oldVersion < 3)
+					db.createObjectStore("projectMemory", { keyPath: "id" }).createIndex("project", "projectId");
 				if (event.oldVersion >= 2) return;
 				const store = db.objectStoreNames.contains("chats")
 					? request.transaction!.objectStore("chats")

@@ -5,6 +5,7 @@ import { readJson, rejectsRemoteRequest } from "@/lib/ad-runtime/model-server";
 import { modelTraceForRequest } from "@/lib/ad-runtime/model-log-server";
 import {
 	piReplySchema,
+	piSteerSchema,
 	samePiContext,
 	piRequestSchema,
 	piProductionTimeoutMs,
@@ -28,8 +29,16 @@ type Pending = {
 	stage: string;
 	resolve: (reply: PiWorkbenchReply) => void;
 };
+type ActiveRun = {
+	context: PiWorkbenchCommand["context"];
+	abort: AbortController;
+	token: string;
+	worker: boolean;
+	steer?: (text: string) => Promise<boolean>;
+	inputs: Map<string, Promise<boolean>>;
+};
 type Sessions = {
-	active: Map<string, { context: PiWorkbenchCommand["context"]; abort: AbortController }>;
+	active: Map<string, ActiveRun>;
 	pending: Map<string, Pending>;
 };
 // POST and later PUT requests may load different revisions of a route in the same local server.
@@ -93,6 +102,23 @@ export async function PUT(request: Request) {
 	}
 }
 
+export async function PATCH(request: Request) {
+	if (rejectsRemoteRequest(request)) return denied();
+	try {
+		const input = piSteerSchema.parse(await readJson(request));
+		const running = [...active.values()].find(run => run.token === input.token && run.worker && samePiContext(run.context, input.context));
+		if (!running?.steer || running.abort.signal.aborted) return Response.json({ state: "unavailable" }, { status: 409 });
+		const pending = running.inputs.get(input.messageId);
+		const sent = pending ?? running.steer(JSON.stringify({ userSupplement: input.text, scope: input.scope, toolReceipt: input.tool }));
+		if (!pending) running.inputs.set(input.messageId, sent);
+		const queued = await sent;
+		if (!queued && running.inputs.get(input.messageId) === sent) running.inputs.delete(input.messageId);
+		return Response.json({ state: queued ? "delivered" : "unavailable" }, { status: queued ? 200 : 409 });
+	} catch {
+		return Response.json({ error: "无效的工作台补充消息。" }, { status: 422 });
+	}
+}
+
 export async function POST(request: Request) {
 	if (rejectsRemoteRequest(request)) return denied();
 	try {
@@ -106,7 +132,7 @@ export async function POST(request: Request) {
 			return Response.json({ error: "旧制作工具仅对已有任务续跑开放。" }, { status: 409 });
 		const binding = JSON.stringify([
 			context.projectId,
-			context.conversationId,
+			kind === "production" ? null : context.conversationId,
 			kind === "production" ? context.productionId : context.runId,
 		]);
 		const aiRoute = await localAiSettings().aiRouteForRequest(request);
@@ -129,7 +155,7 @@ export async function POST(request: Request) {
 		old?.abort.abort(new Error("同一操作已由更新的工作台执行轮次接管。"));
 		const token = crypto.randomUUID();
 		const abort = new AbortController();
-		const running = { context, abort };
+		const running: ActiveRun = { context, abort, token, worker: actor === "editor" || kind === "production", inputs: new Map() };
 		active.set(binding, running);
 		const deadline = kind === "production" ? AbortSignal.timeout(piProductionTimeoutMs) : undefined;
 		const signal = AbortSignal.any(deadline
@@ -173,6 +199,9 @@ export async function POST(request: Request) {
 					try {
 						const runtimeEvents: import("@/lib/ad-runtime/pi/session").PiRunEvent[] = [];
 						const outcome = await runOpenCutPi({
+							onSession: running.worker ? session => {
+								running.steer = async text => session.isStreaming && (await session.steer(text)) === "queued";
+							} : undefined,
 							onEvent: workTrack || kind === "project" ? (event) => runtimeEvents.push(event) : undefined,
 							model: model.model,
 							modelRuntime: model.modelRuntime,
@@ -272,7 +301,7 @@ export async function POST(request: Request) {
 			},
 		});
 		return new Response(stream, {
-			headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store" },
+			headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store", "X-OpenCut-Pi-Run": token },
 		});
 	} catch {
 		return Response.json({ error: "未能开始 Pi 工作台运行。" }, { status: 422 });
