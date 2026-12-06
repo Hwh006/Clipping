@@ -1,3 +1,4 @@
+import type { WorkerReport } from "../../../../../../rust/ad-script/worker-report";
 import { segmentLocation } from "../../../../../../rust/ad-script/semantic-edit-request";
 import { unresolvedProjectTarget, verifyCandidatePosition } from "../../../../../../rust/ad-script/project-target-guard";
 import { readProjectManuscript } from "./project-manuscript";
@@ -13,7 +14,7 @@ import { api } from "../ad-library/client";
 import type { Asset } from "../ad-library/types";
 import { exportProjectFromChat, uploadProjectFiles } from "./project-transfer";
 import { requestText } from "../../../../../../rust/ad-script/chat";
-import { workerExecutions } from "./worker-executions";
+import { recordRunProgress, workerExecutions } from "./worker-executions";
 import { projectChats } from "./chat-store";
 import { conversationCheckpoints } from "./conversation-checkpoints";
 import { verifiedDelivery } from "./project-delivery";
@@ -30,7 +31,7 @@ import { executeProjectEdit } from "./project-edits";
 import type { EditWorkerBaseline } from "../../../../../../rust/ad-script/edit-recovery";
 import { readEditWorkerBaseline } from "./edit-worker-recovery";
 import { compareVerifiedDeliveries, readProjectFacts, savedSegmentTime } from "./project-facts";
-import { readProjectAssets } from "./project-assets";
+import { readProjectAssets, verifiedAssetSelection } from "./project-assets";
 import { readSemanticVersion, type SemanticCard } from "./semantic-ledger";
 import type { Chat } from "./chat-sidebar";
 
@@ -65,6 +66,8 @@ export async function runProjectChat(options: {
 	sourceUserMessageId?: string;
 	attachedFiles?: File[];
 	workerControl?: (args: Record<string, unknown>) => Promise<PiWorkbenchReply>;
+	workerReport?: WorkerReport;
+	returnWorkerFact?: (fact: { assetId: string; sourceName: string; publishRevision: string }) => Promise<PiWorkbenchReply>;
 	status: (detail: string) => void; persist: (memory: ProjectTurnMemory) => Promise<void>; handoff: ProjectHandoff;
 }) {
 	const { editor, chat, message, runId, projectId, taskId, productionId, signal, cards } = options;
@@ -120,7 +123,10 @@ export async function runProjectChat(options: {
 	const first = offered[0];
 	const offeredVersion = first && offered.every(ref => ref.projectId === first.projectId && ref.taskId === first.taskId &&
 		ref.version === first.version && ref.sceneId === first.sceneId && ref.revision === first.revision) ? first : undefined;
-	const scope = { attachedFiles: options.attachedFiles?.map(file => ({ name: file.name, size: file.size, type: file.type })), evidence: options.evidence,
+	const scope = { workerReport: options.workerReport && {
+		...options.workerReport, detail: options.workerReport.detail.slice(0, 4000),
+		question: options.workerReport.question && { ...options.workerReport.question, prompt: options.workerReport.question.prompt.slice(0, 2000) },
+	}, attachedFiles: options.attachedFiles?.map(file => ({ name: file.name, size: file.size, type: file.type })), evidence: options.evidence,
 		editCondition: options.editCondition && { quote: options.editCondition.quote, reason: options.editCondition.reason,
 			targetRef: options.editCondition.target, elementId: options.editCondition.elementId, workingRevision: options.editCondition.workingRevision },
 		projectMemory: await selectedProjectMemory(projectId, options.memoryRefs), selected: projectId || null, open: active?.metadata.id, sceneId: openingScene,
@@ -153,6 +159,31 @@ export async function runProjectChat(options: {
 		}
 	}
 	async function execute(name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<PiWorkbenchReply> {
+		if (options.workerReport && !["context_get", "project_locate", "project_read", "project_compare",
+			"project_memory_list", "project_slots_get", "asset_list", "asset_get", "manuscript_get", "worker_executions",
+			"project_search_assets", "worker_return_fact"].includes(name))
+			return { status: "unresolved", value: "此轮只核对剪辑回执和组织用户反馈。" };
+		if (name === "worker_return_fact" || options.workerReport && name === "project_search_assets") {
+			const report = options.workerReport;
+			const checkpoint = report && options.checkpoints.find(c => c.projectId === report.projectId && c.taskId === report.taskId &&
+				c.operationId === report.operationId && c.stage === "footage" && c.targetId);
+			if (!checkpoint || !options.returnWorkerFact)
+				return { status: "unresolved", value: "本回执没有可在原授权内补查的唯一画面目标。" };
+			if (name === "project_search_assets") {
+				if (args.operationId !== checkpoint.operationId || args.segmentId !== checkpoint.segmentId ||
+					args.targetId !== checkpoint.targetId || args.visual !== undefined || args.sources !== undefined || args.ref !== undefined)
+					return { status: "unresolved", value: "只可按原画面条件核对当前待查目标。" };
+				return readProjectAssets({ projectId, taskId, signal, name, args, message, editor });
+			}
+			const observation = observations.find(item => item.callId === args.callId && item.name === "project_search_assets" && item.status === "completed");
+			const proof = verifiedAssetSelection(observation?.value);
+			const source = proof?.selection.pictures.find(picture =>
+				picture.source.assetId === args.assetId && picture.targetIds.includes(checkpoint.targetId!))?.source;
+			if (!source || !proof?.selection.publishRevision)
+				return { status: "unresolved", value: "缺少当前待查目标及已核验原片的实际回执。" };
+			return options.returnWorkerFact({ assetId: source.assetId, sourceName: source.sourceName,
+				publishRevision: proof.selection.publishRevision });
+		}
 		if (name === "project_constrain") {
 			access = narrowProjectAccess(access, args, message);
 			memory.access = access;
@@ -532,7 +563,21 @@ export async function runProjectChat(options: {
 	if (options.actor === "editor" && projectId && taskId)
 		memory.editRecoveryBaseline = options.editRecoveryBaseline ?? await readEditWorkerBaseline(editor, projectId, taskId);
 	await options.persist(memory);
-	const result = await runPiWorkbench({ kind: "project", actor: options.actor, message, context, turn, signal, execute: async (command, toolSignal = signal) => {
+	let sessionRef: string | undefined;
+	const progressScope = { chatId: chat.id, projectId: projectId || undefined, taskId, productionId, runId,
+		sourceMessageId: options.sourceUserMessageId ?? (options.workerReport ? undefined : runId),
+		goal: options.workerReport ? "核对剪辑回执" : message.slice(0, 500) };
+	const recordSession = async (state: "running" | "completed" | "unknown") => {
+		if (!options.actor && sessionRef) await recordRunProgress({ scope: progressScope,
+			entry: { id: sessionRef, agent: "main", label: options.workerReport ? "核对剪辑回执" : "处理用户请求",
+				state, sessionRef } }).catch(() => undefined);
+	};
+	const result = await runPiWorkbench({ kind: "project", actor: options.actor, message, context, turn, signal,
+		history: { sourceMessageId: progressScope.sourceMessageId, goal: progressScope.goal },
+		onSession: async ref => {
+			sessionRef = ref;
+			await recordSession("running");
+		}, execute: async (command, toolSignal = signal) => {
 		toolSignal.throwIfAborted();
 		const { stage, name, args, callId } = command;
 		if (stage !== "project") return { status: "unresolved", value: { reason: "工具阶段与工程回合不符。" } };
@@ -541,6 +586,27 @@ export async function runProjectChat(options: {
 		const reply = await execute(name, args, toolSignal);
 		const value = reply.value;
 		observations.push({ name, callId, status: reply.status, value, args });
+		const labels: Record<string, string> = {
+			context_get: "核对项目和待办", project_locate: "定位任务和版本", project_read: "查读工程事实",
+			project_compare: "核对版本差异", project_search_assets: "查证素材和画面", manuscript_get: "核对采用稿",
+			manuscript_record: "登记用户稿件", task_handoff: "安排项目任务", project_clarify: "核对待答",
+			project_memory_change: "维护项目记忆", project_slots_set: "登记项目槽位",
+			worker_control: "协调剪辑执行", worker_return_fact: "交还已核实的素材线索", asset_upload: "上传项目素材", export_start: "导出项目版本",
+		};
+		const label = labels[name];
+		if (!options.actor && label) {
+			const body = value && typeof value === "object" ? value as Record<string, unknown> : undefined;
+			const target = typeof body?.projectId === "string" ? body.projectId : typeof args.projectId === "string" ? args.projectId : undefined;
+			const scopedTarget = target && (readableProjectIds.includes(target) || name === "task_handoff" && reply.status === "completed")
+				? target : progressScope.projectId;
+			await recordRunProgress({ scope: { ...progressScope,
+				projectId: scopedTarget,
+				taskId: typeof body?.taskId === "string" ? body.taskId : scopedTarget === projectId ? taskId : undefined,
+				productionId: typeof body?.productionId === "string" ? body.productionId : scopedTarget === projectId ? productionId : undefined,
+			}, entry: { id: callId, agent: "main", label, sessionRef,
+				state: reply.status === "completed" || reply.status === "no-match" ? "completed" :
+					reply.status === "waiting" ? "waiting" : reply.status === "retryable" ? "failed" : "unknown" } }).catch(() => undefined);
+		}
 		if (reply.status === "completed") {
 			const refs = readableProjectIds.flatMap(id => collectProjectRefs(value, id));
 			if (refs.length) memory.references = [...new Map([...memory.references, ...refs]
@@ -563,7 +629,11 @@ export async function runProjectChat(options: {
 		await options.persist(memory);
 		return { ...reply, value: value && typeof value === "object" && !Array.isArray(value)
 			? { ...value, callId } : { result: value, callId } };
-	} });
+	} }).catch(async error => {
+		await recordSession("unknown");
+		throw error;
+	});
+	await recordSession(result?.type === "done" && result.reason === "complete" ? "completed" : "unknown");
 	if (!result || result.type === "fallback") throw new Error(result?.reason ?? "Pi 工程会话暂时不可用。");
 	if (result.trace) {
 		const events = result.trace.events.filter((event): event is Record<string, unknown> => !!event && typeof event === "object");

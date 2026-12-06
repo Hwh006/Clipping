@@ -5,6 +5,7 @@ import type { SemanticSegment } from "./semantic-cut";
 export type ContinuationTurn = {
 	messageId: string;
 	rawText: string;
+	source?: "verified-worker-fact";
 	intent: string;
 	checkpoint: TaskCheckpoint;
 	action: "resume" | "add_search_clue" | "adopt_draft" | "answer";

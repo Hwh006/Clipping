@@ -75,6 +75,10 @@ await page.route("**/api/ad-runtime/pi", async (route) => {
 		});
 	}
 	assert.equal(packet.kind, "project");
+	const workerReport = JSON.parse(packet.turn?.scope ?? "{}").workerReport;
+	if (workerReport) return frames(route, {
+		type: "done", reason: "complete", text: workerReport.question?.prompt ?? workerReport.detail, calls: 0,
+	});
 	assert.equal(packet.message, reply);
 	const token = randomUUID();
 	const tool = (name, args) => {
@@ -130,7 +134,7 @@ const previous = feed.locator(
 const liveRows = feed
 	.locator("article[data-role=assistant]")
 	.filter({ has: page.locator("p.ad-chat-run") });
-const result = feed.getByText(new RegExp(resumedReason, "u"));
+const result = feed.locator('article[data-role="assistant"] > p.ad-chat-text').filter({ hasText: resumedReason });
 async function assertHistoricalPrompt() {
 	await previous
 		.locator("p.ad-chat-text")

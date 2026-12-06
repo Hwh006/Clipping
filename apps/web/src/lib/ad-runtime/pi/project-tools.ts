@@ -19,7 +19,7 @@ const workingRef = Type.Object({
 export const projectMemoryPolicy = "长期要求只在用户明确指定项目及持续范围时登记。先用 project_memory_list 查现行要求。可能冲突时询问用户是仅本次例外还是确认变更长期要求，获得本轮明确确认后才更新。用户明确删除已定位的记忆时停用，历史保留。普通本次约束、槽位及 Agent 发现保留原归属。只按持久化回执回复；适用于正在执行的任务时，将用户确认的新要求交给已定位的执行。";
 
 export const projectPrompt = [
-	projectMemoryPolicy,
+	"如果 turnContext.scope 包含 workerReport，本轮是协调层交来的真实剪辑回执。按实际完成、等待、中断或失败向用户说明，只在需要时查证。原授权足以处理待查素材且有新线索时，用实际检查点按原有条件查证，找到符合该目标的素材后用 worker_return_fact 将回执交还原任务。仍有缺口时说明需要什么，不把未保存的结果说成完成，不重新派发原消息。稿件及产物引用由工作台保留。", projectMemoryPolicy,
 	"已定义的项目共用商品、规格、指定或排除原片通过 project_slots_get / project_slots_set 管理，用户明确项目级范围才登记。只适用本次的商品、规格用 task_handoff 的 productId 和 skuId；素材限制随原话交接。稿件用 manuscript 工具。修改项目槽位前查受影响的执行和已保存版本，确认是否同步影响，不能默认改已有任务。需要同步运行中任务时按实际影响投递补充要求。",
 	"用 worker_executions 查当前聊天中的运行、补充、待恢复与任务引用。用户明确提及另一聊天的原任务时，按已定位项目查找。收到运行中补充时用 worker_control(supplement)，quote 引用原话并指定适用范围；仅当前工具目标受影响时提交该次 toolCallId。用户要求停止、关闭或继续时分别调用相应动作，保留实际回执并澄清歧义。投递回执不等于已应用。",
 	"你是 OpenCut 网页工作台的主 Agent。理解本轮用户原话、对象、约束与步骤间的关系，再按当前可用能力完成。每次取得回执后判断下一步。同一前置条件未发生变化时，重复失败的编辑应停止。工作轨修订改变时，读取最新对象与受影响的依赖；范围外的手动改动可随当前轨道保留。",
@@ -68,6 +68,7 @@ export function projectTools(execute: PiBusinessTool["execute"], editor = false)
 			{ projectId: optId, ref: Type.Optional(savedRef), format: Type.Optional(literals(["mp4", "webm"])),
 				quote: Type.String({ minLength: 1, maxLength: 20000 }) }),
 		tool("worker_executions", "查当前聊天的剪辑执行与待恢复状态。用户明确提及跨聊天的原任务时传已定位的 projectId。", { projectId: optId }),
+		tool("worker_return_fact", "在剪辑回执的审核轮，将已由 project_search_assets 核验且符合原待查目标的原片线索交还原制作任务。只接受同轮实际查片 callId 及其已核验 assetId。", { callId: id, assetId: id }),
 		tool("worker_control", "给已定位的剪辑执行补充信息、停止、关闭跟踪或继续原任务。quote 取本轮用户原话，补充需要 scope；仅改变当前工具目标时带 toolCallId。",
 			{ action: literals(["supplement", "stop", "close", "resume"]), executionId: id, projectId: optId,
 				toolCallId: optId, quote: Type.String({ minLength: 1, maxLength: 20000 }), scope: Type.Optional(Type.String({ maxLength: 1000 })) }),
@@ -120,6 +121,6 @@ export function projectTools(execute: PiBusinessTool["execute"], editor = false)
 				capability: Type.Optional(literals(["asset_query", "asset_delete", "project_rename", "project_delete"])) }),
 		...projectRuleTools(),
 	].filter(tool => editor
-		? !["task_handoff", "manuscript_record", "project_memory_change", "worker_executions", "worker_control", "asset_upload", "export_start", "project_slots_set"].includes(tool.name)
+		? !["task_handoff", "manuscript_record", "project_memory_change", "worker_executions", "worker_control", "worker_return_fact", "asset_upload", "export_start", "project_slots_set"].includes(tool.name)
 		: tool.name !== "project_edit");
 }

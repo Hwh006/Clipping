@@ -57,11 +57,15 @@ await page.route("**/api/ad-runtime/pi", async route => {
 	};
 	const frames = [];
 	let reply = "主 Agent 已查读。";
-	if (input.message === record) {
+	const workerReport = input.turn?.scope && JSON.parse(input.turn.scope).workerReport;
+	if (workerReport) {
+		reply = workerReport.question?.prompt ?? workerReport.detail;
+	} else if (input.message === record) {
 		frames.push(step("project_memory_list", "read-before-save"),
 			step("project_memory_change", "remember", { action: "add", quote: record, content: "不使用近景", scope: "项目后续任务" }));
 	} else if (input.message === query) {
 		frames.push(step("project_memory_list", "read-after-reload"));
+		reply = "已读回项目的长期要求。";
 	} else if (input.message === batch) {
 		for (const project of projects) {
 			const scope = { projectId: project.id };
@@ -115,11 +119,12 @@ try {
 	assert.equal(received.get("remember").status, "completed");
 	assert.equal(memory.source.originalText, record);
 	await page.reload({ waitUntil: "domcontentloaded" });
-	await field.fill(query);
-	await page.getByRole("button", { name: "发送消息" }).click();
-	await page.waitForFunction(() => document.querySelectorAll('[data-role="assistant"][data-state="done"]').length >= 2);
+	await submit(query, "已读回项目的长期要求。");
 	assert.equal(received.get("read-after-reload").value.memories[0].id, memory.id);
+	const firstReview = page.waitForRequest(req => req.method() === "POST" && req.url().endsWith("/api/ad-runtime/pi") &&
+		JSON.parse(req.postDataJSON().turn?.scope ?? "{}").workerReport?.state === "waiting");
 	await submit(edit, "需要核对要调整的镜头。");
+	await firstReview;
 	const main = turns.find(turn => turn.message === edit && !turn.actor);
 	const worker = turns.find(turn => turn.actor === "editor");
 	assert.ok(main && worker);
@@ -130,7 +135,9 @@ try {
 	assert.equal(received.get("other-project").status, "unresolved");
 	assert.equal(received.get("worker-question").status, "waiting");
 	assert.ok(JSON.parse(worker.turn.scope).projectMemory.some(requirement => requirement.id === memory.id));
-	console.log("V3.6 fixed Pi responses: durable project memory, a separate edit session, scoped reads, and a persisted worker question.");
+	assert.ok(turns.some(turn => !turn.actor && turn.context.projectId === worker.context.projectId &&
+		turn.context.runId !== worker.context.runId && turn.turn?.scope && JSON.parse(turn.turn.scope).workerReport?.state === "waiting"));
+	console.log("V3.6 fixed Pi responses: durable project memory, separate edit and coordinator sessions, scoped reads, and a persisted worker question.");
 
 	await submit(batch, batchReply);
 	const batchTurn = turns.find(turn => turn.message === batch && !turn.actor);

@@ -38,7 +38,8 @@ import {
 import { useContainerSize } from "@/hooks/use-container-size";
 import { Button } from "@/components/ui/button";
 import { useOverlayOpenChange } from "@/components/ui/use-overlay-open-change";
-import { closeWorkerExecution, linkWorkerRecovery, stopWorkerExecution, supplementWorker, workerExecutions } from "./worker-executions";
+import { recordRunProgress, closeWorkerExecution, linkWorkerRecovery, stopWorkerExecution, supplementWorker, workerExecutions } from "./worker-executions";
+import { workerReportKey, workerReportText, type WorkerReport } from "../../../../../../rust/ad-script/worker-report";
 import { WorkerRunMessages } from "./worker-run-messages";
 import { requestsCurrentCut, type PendingAdBrief } from "@/lib/ad-script";
 import { handleResourceIntent } from "./resource-intent";
@@ -137,6 +138,7 @@ interface ChatImage {
 	name: string;
 }
 interface ChatMessage extends Reply {
+	projectAgentReview?: { key: string; runId: string; text: string; turn?: ProjectTurnMemory };
 	projectBatch?: { message: string; order: number; parent: string; intent: "fallback" | "script_generate" };
 	queryTask?: { parentId: string; task: IntentDispatchTask; receipt?: IntentDispatchReceipt; openProject?: boolean; issued?: boolean; continuationStartedAt?: number };
 	versionNumber?: number;
@@ -230,6 +232,24 @@ function replyChoiceText(message: ChatMessage) {
 	if (message.semanticApproval && !message.text.includes("确认生成")) return "\n可以直接回复「确认生成」。";
 	if (message.semanticDurationChoice && !message.text.includes("取消时长限制")) return "\n如果接受放宽时长，可以直接回复「取消时长限制并继续」。";
 	return "";
+}
+
+function workerReportFor(chat: Chat, row: ChatMessage): WorkerReport | undefined {
+	if (row.role !== "assistant" || row.state === "running" || row.continuedBy || !row.sourceMessageId || !row.text.trim()) return;
+	const task = row.queryTask?.task;
+	const dispatched = row.queryTask?.issued || row.projectBatch || row.continuationParentId;
+	if ((!dispatched && !row.semanticTaskId) || row.queryTask?.openProject ||
+		!["script_generate", "script_adjust", "copy_generate", "copy_adjust"].includes(task?.intent ?? row.intent)) return;
+	const ledgerQuestion = chat.questionLedger?.questions.findLast(question => question.messageId === row.id &&
+		!["answered", "invalid"].includes(question.status));
+	const question = ledgerQuestion ? { id: ledgerQuestion.id, prompt: ledgerQuestion.prompt } :
+		row.projectTurn?.clarification && { id: row.projectTurn.clarification.id, prompt: row.projectTurn.clarification.question };
+	const state = row.state === "stopped" ? "interrupted" : row.state === "error" || row.queryTask?.receipt?.state === "failed" ? "failed" :
+		question || row.semanticWaiting || row.queryTask?.receipt?.state === "waiting" ? "waiting" :
+			row.semanticCard || row.manuscriptRef || row.queryTask?.receipt?.state === "succeeded" ? "completed" : "waiting";
+	return { projectId: row.projectId, taskId: row.semanticTaskId ?? row.semanticCard?.taskId ?? row.projectTurn?.taskId ?? row.taskId,
+		productionId: row.productionId, sourceId: row.id, operationId: row.sourceMessageId, state,
+		detail: row.text, delivery: row.semanticCard, manuscriptRef: row.manuscriptRef, question };
 }
 
 function replyReceipt(result: Reply, intent: Intent, createdId?: string, conditions?: DispatchedTurn["outcomeConditions"], projectId?: string): IntentDispatchReceipt {
@@ -609,6 +629,15 @@ function ProjectChat({
 		}
 	}, [loaded, current, projects]);
 
+	useEffect(() => {
+		if (!loaded || !aiSettings) return;
+		for (const chat of chats) for (const row of chat.messages) {
+			const report = workerReportFor(chat, row);
+			if (!report || row.projectAgentReview?.key === workerReportKey(report) || controllers.current.has("review/" + row.id)) continue;
+			void reviewWorkerReport(chat, row, report).catch(e => { if (alive.current) setError(String(e)); });
+		}
+	}, [loaded, aiSettings, chats, projects]);
+
 	const latestTurnId = current?.messages.findLast((item) => item.role === "user")?.id;
 	const selectedId = projectForProductionView(current, projectId);
 	async function openTaskProject({ chatId, targetId, automatic = false, card }: {
@@ -779,6 +808,79 @@ function ProjectChat({
 				};
 			},
 		});
+	}
+
+	async function reviewWorkerReport(chat: Chat, row: ChatMessage, report: WorkerReport) {
+		const runId = "review/" + row.id;
+		const abort = new AbortController();
+		controllers.current.set(runId, { controller: abort, sourceId: row.sourceMessageId!, chatId: chat.id });
+		const key = workerReportKey(report);
+		try {
+			await navigator.locks.request("ad-worker-review:" + row.id, { signal: abort.signal }, async () => {
+				const live = (await projectChats(chat.projectId)).find(item => item.id === chat.id);
+				const current = live?.messages.find(item => item.id === row.id);
+				const latest = live && current && workerReportFor(live, current);
+				if (!live || !latest || workerReportKey(latest) !== key || current?.projectAgentReview?.key === key) return;
+				const source = live.messages.find(item => item.role === "user" &&
+					item.id === (row.queryTask?.parentId ?? row.projectBatch?.parent ?? row.continuationParentId ?? row.sourceMessageId));
+				const executions = await workerExecutions({ chatId: chat.id });
+				const execution = executions.find(item => (item.projectId ?? "") === report.projectId && item.operationId === report.operationId &&
+					item.kind !== "coordination");
+				const version = report.delivery && { projectId: report.projectId, ...report.delivery };
+				const checkpoint = report.state === "waiting" && current?.semanticGap && source && execution?.kind === "production"
+					? (await conversationCheckpoints(live, projects)).find(c => c.projectId === report.projectId && c.taskId === report.taskId &&
+						c.operationId === report.operationId && c.stage === "footage" && c.targetId) : undefined;
+				let review = "";
+				let turn: ProjectTurnMemory | undefined;
+				try {
+					const result = await runProjectChat({
+						editor, chat: live, message: source?.text ?? row.queryTask?.task.user_request ?? "请核对本项剪辑回执。",
+						runId: crypto.randomUUID(), sourceUserMessageId: source?.id, projectId: report.projectId, taskId: report.taskId, productionId: report.productionId,
+						projects: projects.filter(item => item.id === report.projectId),
+						checkpoints: checkpoint ? [checkpoint] : [], access: "preview", signal: abort.signal, references: [], cards: version ? [version] : [],
+						workerReport: { ...report, executionId: execution?.id },
+						returnWorkerFact: checkpoint && current ? async fact => {
+							const run = await readSemanticRun(checkpoint);
+							const factId = JSON.stringify(["verified-worker-fact", report.operationId, checkpoint.segmentId, checkpoint.targetId,
+								fact.assetId, fact.publishRevision]);
+							if (!run || run.conversationTurns?.some(turn => turn.messageId === factId) || run.track?.gap?.targetId !== checkpoint.targetId ||
+								run.track?.gap?.criteriaRevision !== checkpoint.criteriaRevision)
+								return { status: "expired", value: "原画面缺口已变化，或原任务已收到该素材证据。" };
+							const reply = await recover({ chat: live, message: current, explicit: true, turnId: source?.id,
+								continuation: { messageId: factId, source: "verified-worker-fact", rawText: fact.sourceName,
+									intent: "script_generate", checkpoint, action: "add_search_clue", terms: [fact.sourceName] } });
+							return { status: reply?.semanticCard ? "completed" : "waiting", value: { projectId: report.projectId,
+								taskId: report.taskId, delivery: reply?.semanticCard, detail: reply?.text ?? "原任务尚未返回续作回执。" } };
+						} : undefined,
+						status: () => {}, persist: async memory => { turn = memory; },
+						handoff: async () => ({ status: "waiting", value: "回执审核不派发新任务。" }),
+					});
+					if (result.complete) review = result.text;
+				} catch {
+					abort.signal.throwIfAborted();
+				}
+				const reviewed = await save({ chat: live, edit: saved => ({
+					...saved, messages: saved.messages.map(item => {
+						if (item.id !== row.id) return item;
+						const outcome = workerReportFor(saved, item);
+						if (!outcome || workerReportKey(outcome) !== key) return item;
+						return { ...item, projectAgentReview: { key, runId, text: workerReportText(report, review), turn } };
+					}),
+				}) });
+				const accepted = reviewed.messages.find(item => item.id === row.id)?.projectAgentReview;
+				if (accepted?.key === key)
+					await recordRunProgress({ scope: { chatId: chat.id, projectId: report.projectId || undefined, taskId: execution?.taskId ?? report.taskId,
+						productionId: execution?.productionId ?? report.productionId, runId: report.operationId, executionId: execution?.id,
+						sourceMessageId: source?.id, goal: source?.text.slice(0, 400) }, entry: {
+						id: runId, agent: "main", phase: "outcome", label: "反馈剪辑 Agent 回执",
+						state: report.state === "interrupted" ? "unknown" : report.state, detail: accepted.text.slice(0, 1200),
+						businessState: report.state === "completed" ? "succeeded" : report.state === "waiting" && report.question ? "waiting-user" : report.state,
+						resultRef: report.delivery?.operationId ?? report.manuscriptRef, questionRef: report.question?.id, resultMessageId: row.id,
+					} }).catch(() => undefined);
+			});
+		} finally {
+			finishRun(runId);
+		}
 	}
 
 	async function dispatchQueryTasks(chat: Chat, parentId: string, signal: AbortSignal, reconnect = false, onlyStep?: string) {
@@ -2792,11 +2894,15 @@ function ProjectChat({
 									const progress = activeRuns[m.id] ?? "";
 									const toolProgress = progress && /^正在(?:处理 \w+|继续分派)…$/u.test(progress);
 									const logOnly = pendingDispatch || coveredByContinuation;
+									const report = workerReportFor(current, m);
+									const review = report && m.projectAgentReview?.key === workerReportKey(report) ? m.projectAgentReview : undefined;
+									const displayText = review?.text ?? (report ? "主 Agent 正在核对本项执行回执…" : m.text);
 									const queryContext = m.queryTurn?.input.business_context;
 									const logOriginProjectId = queryContext?.current_project?.projectId ?? queryContext?.open_project?.projectId;
 									return <article
 										className="ad-chat-message"
 										data-role={m.role}
+										id={"chat-message-" + m.id}
 										data-project-id={m.projectId}
 										data-run-id={m.runId}
 										data-intent={m.intent}
@@ -2819,9 +2925,9 @@ function ProjectChat({
 													persistedProjectFeedback(m.projectTurn, m.text) || "此轮尚未收到执行结果。"}
 											</p>
 										) : (
-											(m.text || m.role === "assistant" && m.waitingSlot) && <p className="ad-chat-text">
+											(displayText || m.role === "assistant" && m.waitingSlot) && <p className="ad-chat-text">
 												{m.state === "error" && <CircleAlert size={13} />}{" "}
-												{m.text}
+												{displayText}
 												{m.role === "assistant" && replyChoiceText(m)}
 											</p>
 										))}
@@ -2858,7 +2964,7 @@ function ProjectChat({
 												outcome={m.state}
 											>
 												{toolProgress && <p>{progress}</p>}
-												{pendingDispatch && <p>{m.text}</p>}
+												{(pendingDispatch || review && review.text !== m.text) && <p>{m.text}</p>}
 											</RuntimeEvents>
 										)}
 										{m.attachedFileNames?.length ? <p className="ad-chat-text">附件 · {m.attachedFileNames.join("、")}</p> : null}
