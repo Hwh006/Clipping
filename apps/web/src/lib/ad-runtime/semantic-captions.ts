@@ -84,7 +84,7 @@ export async function planSemanticCaptions({
 		prompt:
 			`本次启用的 Skill：${skill.name}（版本 ${skill.version}）\n${skill.body}\n` +
 			(input.selections ? "画面方案已就绪。" : "请基于采用稿选定口播字幕切点。") +
-			'按 Skill 的语义规则为每段选一组字幕切点。cutPlans 给出本段所有可选方案，每个 cards 元素预览一张字幕，字数与原文覆盖均已由宿主校验。优先保留完整词组和口播停顿，有画面数据时同时参考。按原段顺序只返回各段 segmentId 与选中的 cutPlanId。宿主按切点取原文并计算时码。例：{"captions":[{"segmentId":"s","cutPlanId":2}]}。下方 JSON 为任务数据。\n' +
+			'按 Skill 的语义规则为每段选一组字幕切点。cutPlans 给出本段所有可选方案，每个 cards 元素预览一张字幕，字数与原文覆盖均已由宿主校验。优先保留原换行、口播停顿、完整品牌名和词组。让承接下文的连接词与下文同卡，让修饰语与被修饰的词同卡。有画面数据时同时参考。按原段顺序只返回各段 segmentId 与选中的 cutPlanId。宿主按切点取原文并计算时码。例：{"captions":[{"segmentId":"s","cutPlanId":2}]}。下方 JSON 为任务数据。\n' +
 			JSON.stringify(data),
 		outputSchema,
 		signal,
