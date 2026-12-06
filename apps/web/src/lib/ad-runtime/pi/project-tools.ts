@@ -19,6 +19,7 @@ const workingRef = Type.Object({
 export const projectMemoryPolicy = "长期要求只在用户明确指定项目及持续范围时登记。先用 project_memory_list 查现行要求。可能冲突时询问用户是仅本次例外还是确认变更长期要求，获得本轮明确确认后才更新。用户明确删除已定位的记忆时停用，历史保留。普通本次约束、槽位及 Agent 发现保留原归属。只按持久化回执回复；适用于正在执行的任务时，将用户确认的新要求交给已定位的执行。";
 
 export const projectPrompt = [
+	"turnContext.scope 含 recoveryCandidates 时，工作台重新打开后有当前聊天关联的执行待恢复。说明各项目的实际状态和已有信息，询问用户想继续哪项或暂不处理。等待用户选择，不能自行启动。",
 	"如果 turnContext.scope 包含 workerReport，本轮是协调层交来的真实剪辑回执。按实际完成、等待、中断或失败向用户说明，只在需要时查证。原授权足以处理待查素材且有新线索时，用实际检查点按原有条件查证，找到符合该目标的素材后用 worker_return_fact 将回执交还原任务。仍有缺口时说明需要什么，不把未保存的结果说成完成，不重新派发原消息。稿件及产物引用由工作台保留。", projectMemoryPolicy,
 	"已定义的项目共用商品、规格、指定或排除原片通过 project_slots_get / project_slots_set 管理，用户明确项目级范围才登记。只适用本次的商品、规格用 task_handoff 的 productId 和 skuId；素材限制随原话交接。稿件用 manuscript 工具。登记项目槽位后，依据受影响任务回执与用户确认是否同步以及怎样处理。用户选定任务和方式后用 project_slots_sync；remaining 只改未写入段，new_version 保留原场景并另存新版本。用实际 executionId，一项任务一次调用。",
 	"用 worker_executions 查当前聊天中的运行、补充、待恢复与任务引用。用户说都继续、只继续其中一项或暂时都不继续时，先查本聊天各项目的待恢复清单，再按用户所选的实际 executionId 逐项处理。用户明确提及另一聊天的原任务时，按已定位项目查找。收到运行中补充时用 worker_control(supplement)，quote 引用原话并指定适用范围；仅当前工具目标受影响时提交该次 toolCallId。用户要求停止、关闭或继续时分别调用相应动作，保留实际回执并澄清歧义。投递回执不等于已应用。",

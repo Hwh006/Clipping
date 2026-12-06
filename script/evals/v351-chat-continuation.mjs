@@ -75,9 +75,13 @@ await page.route("**/api/ad-runtime/pi", async (route) => {
 		});
 	}
 	assert.equal(packet.kind, "project");
-	const workerReport = JSON.parse(packet.turn?.scope ?? "{}").workerReport;
+	const scope = JSON.parse(packet.turn?.scope ?? "{}");
+	const workerReport = scope.workerReport;
 	if (workerReport) return frames(route, {
 		type: "done", reason: "complete", text: workerReport.question?.prompt ?? workerReport.detail, calls: 0,
+	});
+	if (scope.recoveryCandidates) return frames(route, {
+		type: "done", reason: "complete", text: "有任务待恢复。你想继续哪项？", calls: 0,
 	});
 	assert.equal(packet.message, reply);
 	const token = randomUUID();

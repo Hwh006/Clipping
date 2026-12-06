@@ -40,7 +40,7 @@ import { Button } from "@/components/ui/button";
 import { useOverlayOpenChange } from "@/components/ui/use-overlay-open-change";
 import { recordRunProgress, closeWorkerExecution, linkWorkerRecovery, stopWorkerExecution, supplementWorker, workerExecutions } from "./worker-executions";
 import { workerReportKey, workerReportText, type WorkerReport } from "../../../../../../rust/ad-script/worker-report";
-import { WorkerRunMessages } from "./worker-run-messages";
+import { WorkerRunMessages, type RecoveryCandidate, type RecoveryFeedback } from "./worker-run-messages";
 import { requestsCurrentCut, type PendingAdBrief } from "@/lib/ad-script";
 import { handleResourceIntent } from "./resource-intent";
 import type { QuestionDecision, QuestionLedger } from "../../../../../../rust/ad-script/pending-questions";
@@ -191,6 +191,7 @@ interface Production extends ProductionBinding {
 }
 export interface Chat {
 	questionLedger?: QuestionLedger;
+	recoveryFeedback?: RecoveryFeedback;
 	productions?: Record<string, Production>;
 	currentProductionId?: string;
 	discussionProjectId?: string;
@@ -883,6 +884,37 @@ function ProjectChat({
 			});
 		} finally {
 			finishRun(runId);
+		}
+	}
+
+	async function requestRecoveryFeedback(chat: Chat, key: string, candidates: RecoveryCandidate[]) {
+		const id = "recovery-summary/" + chat.id;
+		if (!aiSettings || controllers.current.has(id)) return;
+		const controller = new AbortController();
+		controllers.current.set(id, { controller, sourceId: id, chatId: chat.id });
+		try {
+			await navigator.locks.request(id, { signal: controller.signal }, async () => {
+				const saved = (await projectChats(chat.projectId)).find(item => item.id === chat.id);
+				if (!saved || saved.recoveryFeedback?.key === key) return;
+				const explicit = [...new Set(candidates.flatMap(candidate => candidate.projectId ? [candidate.projectId] : []))];
+				let text = "";
+				try {
+					const result = await runProjectChat({
+						editor, chat: saved, projectId: "", projects, runId: crypto.randomUUID(),
+						binding: { projectId: "", explicit, ambiguous: [] }, taskId: undefined,
+						message: "请向用户说明本聊天待恢复的任务，并询问想继续哪项。",
+						checkpoints: [], access: "preview", signal: controller.signal, references: [], cards: [],
+						recoveryCandidates: candidates.slice(0, 16), status: () => {}, persist: async () => {},
+						handoff: async () => ({ status: "waiting", value: "等待用户选择原任务。" }),
+					});
+					if (result.complete) text = result.text;
+				} catch {
+					controller.signal.throwIfAborted();
+				}
+				await save({ chat: saved, edit: current => ({ ...current, recoveryFeedback: { key, text } }) });
+			});
+		} finally {
+			finishRun(id);
 		}
 	}
 
@@ -2905,7 +2937,10 @@ function ProjectChat({
 								role="log"
 								aria-label="对话消息"
 							>
-								{current?.id && <WorkerRunMessages chatId={current.id} projects={projects} />}
+								{current?.id && <WorkerRunMessages chatId={current.id} projects={projects} recoveryFeedback={current.recoveryFeedback}
+									requestRecoveryFeedback={(key, candidates) => void requestRecoveryFeedback(current, key, candidates).catch(error => {
+										if (alive.current && !(error instanceof DOMException && error.name === "AbortError")) setError(String(error));
+									})} />}
 								{!current?.messages.length && (
 									<p className="ad-chat-start">请开始对话</p>
 								)}

@@ -4,6 +4,9 @@ import { onWorkerHistoryChange, workerRunHistory } from "./worker-executions";
 
 type Group = Awaited<ReturnType<typeof workerRunHistory>>[number];
 type Row = Group["attempts"][number];
+export type RecoveryCandidate = Pick<WorkerExecution, "id" | "projectId" | "taskId" | "operationId" | "state" | "stateDetail"> &
+	{ title: string; projectName: string };
+export type RecoveryFeedback = { key: string; text: string };
 
 const taskNames: Record<WorkerExecution["kind"], string> = {
 	edit: "剪辑调整", copy: "文案任务", production: "视频制作", coordination: "项目处理",
@@ -56,7 +59,12 @@ function keyProgress(row: Row) {
 	return [...byLabel.values()].sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
 }
 
-export function WorkerRunMessages({ chatId, projects }: { chatId: string; projects: { id: string; name: string }[] }) {
+export function WorkerRunMessages({ chatId, projects, recoveryFeedback, requestRecoveryFeedback }: {
+	chatId: string;
+	projects: { id: string; name: string }[];
+	recoveryFeedback?: RecoveryFeedback;
+	requestRecoveryFeedback: (key: string, candidates: RecoveryCandidate[]) => void;
+}) {
 	const [history, setHistory] = useState<{ chatId: string; rows: Group[] }>();
 	useEffect(() => {
 		let generation = 0;
@@ -71,14 +79,21 @@ export function WorkerRunMessages({ chatId, projects }: { chatId: string; projec
 		return () => { generation++; unsubscribe(); };
 	}, [chatId, projects]);
 	const groups = history?.chatId === chatId ? history.rows : [];
-	if (!groups.length) return null;
 	const projectName = (id?: string) => id ? projects.find(project => project.id === id)?.name ?? "其他项目" : "会话文案";
 	const tasks = groups.map(group => ({ ...group, ...taskHistory(group) }));
-	const recoverable = tasks.filter(group => group.worker?.recoverable);
+	const recoverable = tasks.flatMap(({ worker, title, projectId }) =>
+		worker?.recoverable && worker.chatIds.includes(chatId) ? [{ id: worker.id, projectId, taskId: worker.taskId,
+			operationId: worker.operationId, state: worker.state, stateDetail: worker.stateDetail, title, projectName: projectName(projectId) }] : []);
+	const recoveryKey = JSON.stringify(recoverable.map(({ id, state }) => [id, state]).sort());
+	useEffect(() => {
+		if (recoverable.length && recoveryFeedback?.key !== recoveryKey) requestRecoveryFeedback(recoveryKey, recoverable);
+	}, [recoverable, recoveryFeedback?.key, recoveryKey, requestRecoveryFeedback]);
+	if (!groups.length) return null;
 	return <article className="ad-chat-message" data-role="assistant" data-state="done">
 		{recoverable.length > 0 && <p className="ad-chat-text">
-			{recoverable.map(group => `「${projectName(group.projectId)}」${group.title}`).join("、")}
-			 有执行结果待核对。可以在聊天里告诉我想继续或关闭哪项任务。
+			{recoveryFeedback?.key === recoveryKey && recoveryFeedback.text || (
+				`${recoverable.map(({ projectName, title }) => `「${projectName}」${title}`).join("、")} 有执行结果待核对。可以在聊天里告诉我想继续或关闭哪项任务。`
+			)}
 		</p>}
 		{[...new Set(groups.map(group => group.projectId))].map(projectId => <details className="ad-chat-runtime" key={projectId ?? "copy"}>
 			<summary>【{projectName(projectId)}】运行记录</summary>

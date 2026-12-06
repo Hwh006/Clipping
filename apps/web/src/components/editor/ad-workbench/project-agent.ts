@@ -35,6 +35,7 @@ import { compareVerifiedDeliveries, readProjectFacts, savedSegmentTime } from ".
 import { readProjectAssets, verifiedAssetSelection } from "./project-assets";
 import { readSemanticVersion, type SemanticCard } from "./semantic-ledger";
 import type { Chat } from "./chat-sidebar";
+import type { RecoveryCandidate } from "./worker-run-messages";
 
 export type ProjectObservation = { name: string; callId: string; status: PiWorkbenchReply["status"]; value: unknown; args?:Record<string,unknown> };
 export interface ProjectTurnMemory {
@@ -69,6 +70,7 @@ export async function runProjectChat(options: {
 	workerControl?: (args: Record<string, unknown>) => Promise<PiWorkbenchReply>;
 	resumeSlotChange?: (target: Awaited<ReturnType<typeof affectedProductionSlots>>[number]) => Promise<PiWorkbenchReply>;
 	workerReport?: WorkerReport;
+	recoveryCandidates?: RecoveryCandidate[];
 	returnWorkerFact?: (fact: { assetId: string; sourceName: string; publishRevision: string }) => Promise<PiWorkbenchReply>;
 	status: (detail: string) => void; persist: (memory: ProjectTurnMemory) => Promise<void>; handoff: ProjectHandoff;
 }) {
@@ -127,7 +129,9 @@ export async function runProjectChat(options: {
 	const first = offered[0];
 	const offeredVersion = first && offered.every(ref => ref.projectId === first.projectId && ref.taskId === first.taskId &&
 		ref.version === first.version && ref.sceneId === first.sceneId && ref.revision === first.revision) ? first : undefined;
-	const scope = { workerReport: options.workerReport && {
+	const scope = { recoveryCandidates: options.recoveryCandidates?.map(candidate => ({ ...candidate,
+		title: candidate.title.slice(0, 300), stateDetail: candidate.stateDetail?.slice(0, 500) })),
+		workerReport: options.workerReport && {
 		...options.workerReport, detail: options.workerReport.detail.slice(0, 4000),
 		question: options.workerReport.question && { ...options.workerReport.question, prompt: options.workerReport.question.prompt.slice(0, 2000) },
 	}, attachedFiles: options.attachedFiles?.map(file => ({ name: file.name, size: file.size, type: file.type })), evidence: options.evidence,
@@ -163,6 +167,8 @@ export async function runProjectChat(options: {
 		}
 	}
 	async function execute(name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<PiWorkbenchReply> {
+		if (options.recoveryCandidates && !["context_get", "worker_executions"].includes(name))
+			return { status: "waiting", value: "等待用户选择需要继续或关闭跟踪的原执行。" };
 		if (options.workerReport && !["context_get", "project_locate", "project_read", "project_compare",
 			"project_memory_list", "project_slots_get", "asset_list", "asset_get", "manuscript_get", "worker_executions",
 			"project_search_assets", "worker_return_fact"].includes(name))
@@ -607,8 +613,8 @@ export async function runProjectChat(options: {
 	await options.persist(memory);
 	let sessionRef: string | undefined;
 	const progressScope = { chatId: chat.id, projectId: projectId || undefined, taskId, productionId, runId,
-		sourceMessageId: options.sourceUserMessageId ?? (options.workerReport ? undefined : runId),
-		goal: options.workerReport ? "核对剪辑回执" : message.slice(0, 500) };
+		sourceMessageId: options.sourceUserMessageId ?? (options.workerReport || options.recoveryCandidates ? undefined : runId),
+		goal: options.workerReport ? "核对剪辑回执" : options.recoveryCandidates ? "核对待恢复任务" : message.slice(0, 500) };
 	const recordSession = async (state: "running" | "completed" | "unknown") => {
 		if (!options.actor && sessionRef) await recordRunProgress({ scope: progressScope,
 			entry: { id: sessionRef, agent: "main", label: options.workerReport ? "核对剪辑回执" : "处理用户请求",
