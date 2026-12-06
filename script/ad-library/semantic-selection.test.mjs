@@ -728,6 +728,34 @@ test("AC341-05 a missing cached image cannot alias a new frame when resuming", a
 	assert.equal(resumed.selection.coverage[0].status, "covered");
 });
 
+test("a zero-hit reword keeps verified candidates under the same published scope", async () => {
+	const catalog = publication([directAsset]);
+	const picked = cover({ ...pick(directAsset, [0, 1]), sourceIn: 1.05, sourceOut: 1.85 });
+	let query = 0;
+	const result = await replay33({
+		catalog, scope: directScope,
+		steps: [
+			searchWith("下剪"), exactRead("range-1", [1.1, 1.7]),
+			searchWith("分离结果"), searchWith("寻找另一角度"), picked,
+		],
+		search: async () => ({
+			...catalog, queryId: "query-" + (++query),
+			candidates: query === 1 ? catalog.candidates : [],
+		}),
+	});
+
+	assert.deepEqual(result.selection.searches[1].candidates, []);
+	assert.deepEqual(result.contexts.at(-1).activeFrameIds, [0, 1]);
+	assert.equal(result.selection.coverage[0].status, "covered");
+
+	const checkpoint = result.checkpoints.find(({ searches }) => searches.length === 2);
+	const resumed = await replay33({ catalog, scope: directScope, prior: checkpoint, steps: [picked] });
+	assert.equal(resumed.selection.coverage[0].status, "covered");
+	const revoked = await replay33({ catalog: publication([]), scope: directScope, prior: checkpoint, steps: [] });
+	assert.deepEqual(revoked.contexts[0].activeFrameIds, []);
+	assert.deepEqual(revoked.selection.pictures, []);
+});
+
 test("a mistyped candidate ID is rejected with the exact current source of the cited frames", async () => {
 	const asset = candidate("original-uuid");
 	const picture = pick(asset, [0, 1]);

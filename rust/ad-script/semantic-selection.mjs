@@ -285,6 +285,9 @@ export async function selectSemanticSegment({
 	const resumePoints = new Map();
 	const searches = [];
 	const frameReads = [];
+	const hasTargetFrames = (targetId, queryId, asset) => frameReads.some((read) =>
+		read.targetId === targetId && read.queryId === queryId &&
+		sameSource(read, asset) && read.frames.some(({ id }) => frames.has(id)));
 	const queryTermsKey = (terms) => JSON.stringify([...new Set(terms.map((term) => term.normalize("NFKC").trim().toLowerCase()))].sort());
 	const targetSearches = (targetId) => searches.filter((item) => item.targetId === targetId);
 	const rechecked = (targetId) => targetSearches(targetId).some((item) => item.n3Revision);
@@ -417,7 +420,15 @@ export async function selectSemanticSegment({
 			),
 			unprocessed: result.coverage?.unprocessedDetails ?? [],
 		});
-		index = result;
+		// An empty reworded query does not invalidate frames already read for this target.
+		const previousQuery = index && targetSearches(targetId).find((query) => query.queryId === index.queryId);
+		const retained = directClip && !candidates.length && previousQuery
+			? (index.candidates ?? []).filter((asset) =>
+				hasTargetFrames(targetId, previousQuery.queryId, asset) &&
+				asset.ranges.every(({ rangeId }) => raw.matches?.some((match) =>
+					match.assetId === asset.assetId && match.publishRevision === asset.publishedRunId && match.segmentId === rangeId)))
+			: [];
+		index = retained.length ? { ...result, queryId: previousQuery.queryId, candidates: retained } : result;
 		if (v33) {
 			if (!usableText(result.queryId)) throw problem("查询未返回可核对的 queryId。", "INDEX_UNAVAILABLE");
 			searches.push({
@@ -431,6 +442,7 @@ export async function selectSemanticSegment({
 				})),
 			});
 		}
+		return result.queryId;
 	};
 	// Only completed semantic checks can enter timing repair. Keep unrelated targets and source evidence.
 	const durationIssue = (items) => {
@@ -649,7 +661,13 @@ export async function selectSemanticSegment({
 			let searched = Boolean(restored);
 			if (restored) {
 				const catalog = await validateIndex(await readIndex({ signal }));
-				index = { ...catalog, candidates: restored.candidates.flatMap((saved) => {
+				const evidenceQuery = directClip && !restored.candidates.length
+					? targetSearches(target.id).findLast((query) => query.candidates.some((asset) =>
+						hasTargetFrames(target.id, query.queryId, asset)))
+					: undefined;
+				const activeQuery = evidenceQuery ?? restored;
+				index = { ...catalog, queryId: activeQuery.queryId, candidates: activeQuery.candidates.flatMap((saved) => {
+					if (evidenceQuery && !hasTargetFrames(target.id, activeQuery.queryId, saved)) return [];
 					const asset = catalog.candidates.find((item) => sameSource(saved, item));
 					if (!asset) return [];
 					const ranges = saved.ranges.flatMap(({ rangeId, ranking }) => {
@@ -820,13 +838,13 @@ export async function selectSemanticSegment({
 							const storyboardTerms = !searched && v33 ? target.searchTerms ?? [] : [];
 							const visibleTerms = [...new Set([...clues, ...storyboardTerms, ...step.terms])].slice(0, 12);
 							const terms = [...new Set([...sourceTerms, ...visibleTerms])];
-							await searchIndex({ targetId: target.id, terms, tags: target.tags, n3Revision: n3Review });
+							const queryId = await searchIndex({ targetId: target.id, terms, tags: target.tags, n3Revision: n3Review });
 							searched = true;
 							searchFailure = undefined;
 							if (v33) {
-								if (n3Review) trace.push({ tool: "n3_rewrite_applied", ...n3Review, queryId: index.queryId, terms: step.terms });
+								if (n3Review) trace.push({ tool: "n3_rewrite_applied", ...n3Review, queryId, terms: step.terms });
 								n3Review = undefined;
-								rememberPosition({ queryId: index.queryId, n3Review: undefined });
+								rememberPosition({ queryId, n3Review: undefined });
 								checkpoint?.(makeReceipt());
 							}
 						} catch (failure) {
@@ -858,7 +876,7 @@ export async function selectSemanticSegment({
 						let readScope;
 						if (directClip) {
 							const { rangeId, direction } = step;
-							const queryId = queries.at(-1).queryId;
+							const queryId = index.queryId;
 							selectedRange = asset.ranges.find((range) => range.rangeId === rangeId);
 							if (direction != null) {
 								const adjacent = frameReads.some((read) => read.targetId === target.id && read.queryId === queryId &&
