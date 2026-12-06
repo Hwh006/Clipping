@@ -155,7 +155,7 @@ export async function POST(request: Request) {
 		old?.abort.abort(new Error("同一操作已由更新的工作台执行轮次接管。"));
 		const token = crypto.randomUUID();
 		const abort = new AbortController();
-		const running: ActiveRun = { context, abort, token, worker: actor === "editor" || kind === "production", inputs: new Map() };
+		const running: ActiveRun = { context, abort, token, worker: actor === "editor" || kind === "production" || kind === "adjustment", inputs: new Map() };
 		active.set(binding, running);
 		const deadline = kind === "production" ? AbortSignal.timeout(piProductionTimeoutMs) : undefined;
 		const signal = AbortSignal.any(deadline
@@ -199,9 +199,11 @@ export async function POST(request: Request) {
 					try {
 						const runtimeEvents: import("@/lib/ad-runtime/pi/session").PiRunEvent[] = [];
 						const outcome = await runOpenCutPi({
-							onSession: running.worker ? session => {
-								running.steer = async text => session.isStreaming && (await session.steer(text)) === "queued";
-							} : undefined,
+							onSession: session => {
+								if (running.worker)
+									running.steer = async text => session.isStreaming && (await session.steer(text)) === "queued";
+								send({ type: "session", context, sessionRef: session.sessionId });
+							},
 							onEvent: workTrack || kind === "project" ? (event) => runtimeEvents.push(event) : undefined,
 							model: model.model,
 							modelRuntime: model.modelRuntime,

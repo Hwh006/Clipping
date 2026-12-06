@@ -1,5 +1,7 @@
-import { needsWorkerRecovery, recordWorkerMessage, type WorkerExecution, type WorkerMessage } from "../../../../../../rust/ad-script/worker-execution";
+import { groupWorkerHistory, needsWorkerRecovery, recordWorkerMessage, recordWorkerProgress, type WorkerExecution,
+	type WorkerMessage, type WorkerRunProgress, type WorkerRunScope } from "../../../../../../rust/ad-script/worker-execution";
 import { chatDb } from "./chat-store";
+import type { Chat } from "./chat-sidebar";
 import type { PiWorkbenchContext } from "@/lib/ad-runtime/pi-workbench-contract";
 
 interface LiveWorker {
@@ -9,6 +11,12 @@ interface LiveWorker {
 	cancelTool?: (id: string) => Promise<NonNullable<WorkerMessage["tool"]>["state"]>;
 }
 const liveWorkers = new Map<string, LiveWorker>();
+const workerLeasePrefix = "ad-worker-execution:";
+
+async function workerLiveness() {
+	const held = new Set((await navigator.locks?.query())?.held?.map(lock => lock.name));
+	return (id: string) => liveWorkers.has(id) || held.has(workerLeasePrefix + id);
+}
 
 async function updateWorker(id: string, change: (previous?: WorkerExecution) => WorkerExecution | undefined) {
 	const db = await chatDb();
@@ -24,80 +32,173 @@ async function updateWorker(id: string, change: (previous?: WorkerExecution) => 
 		tx.oncomplete = () => resolve(result);
 		tx.onabort = () => reject(tx.error);
 	});
-	if (execution) window.dispatchEvent(new Event("opencut-worker-execution"));
+	if (execution) notifyWorkerHistory();
 	return execution;
 }
 
-export async function workerExecutions(scope: { chatId: string } | { projectId: string }) {
+const changeEvent = "opencut-worker-execution";
+let broadcast: BroadcastChannel | undefined;
+function historyChannel() {
+	if (typeof BroadcastChannel !== "undefined" && !broadcast) {
+		broadcast = new BroadcastChannel(changeEvent);
+		broadcast.onmessage = () => window.dispatchEvent(new Event(changeEvent));
+	}
+	return broadcast;
+}
+
+function notifyWorkerHistory() {
+	window.dispatchEvent(new Event(changeEvent));
+	historyChannel()?.postMessage(null);
+}
+
+export function onWorkerHistoryChange(listener: () => void) {
+	historyChannel();
+	window.addEventListener(changeEvent, listener);
+	return () => window.removeEventListener(changeEvent, listener);
+}
+
+async function readWorkerRows(scope: { chatId: string } | { projectId: string }) {
 	const db = await chatDb();
-	const rows = await new Promise<WorkerExecution[]>((resolve, reject) => {
+	return new Promise<WorkerExecution[]>((resolve, reject) => {
 		const index = db.transaction("workerExecutions").objectStore("workerExecutions")
 			.index("projectId" in scope ? "project" : "chat");
 		const query = index.getAll("projectId" in scope ? scope.projectId : scope.chatId);
 		query.onsuccess = () => resolve(query.result);
 		query.onerror = () => reject(query.error);
 	});
-	return rows.sort((a, b) => b.updatedAt - a.updatedAt).map(row => ({
-		...row, recoverable: needsWorkerRecovery(row, liveWorkers.has(row.id)),
-		live: liveWorkers.has(row.id),
-	}));
+}
+
+async function unfinishedEditReceipts(rows: WorkerExecution[]) {
+	const candidates = rows.filter(row => row.kind === "edit" && row.state === "finished" && !row.closed && !row.resumedAt);
+	if (!candidates.length) return new Set<string>();
+	const db = await chatDb();
+	const chats = db.transaction("chats").objectStore("chats");
+	const byId = new Map(await Promise.all([...new Set(candidates.map(row => row.chatIds[0]))].map(id =>
+		new Promise<[string, Chat | undefined]>((resolve, reject) => {
+			const request = chats.get(id);
+			request.onsuccess = () => resolve([id, request.result]);
+			request.onerror = () => reject(request.error);
+		}))));
+	return new Set(candidates.filter(row => byId.get(row.chatIds[0])?.messages.some(message =>
+		message.sourceMessageId === row.operationId && message.projectId === row.projectId &&
+		message.queryTask?.task.handoffAction === "edit_video" && message.queryTask.receipt?.state === "running"))
+		.map(row => row.id));
+}
+
+async function workerRowsWithStatus(rows: WorkerExecution[]) {
+	const [isLive, unreported] = await Promise.all([workerLiveness(), unfinishedEditReceipts(rows)]);
+	return rows.map(row => ({ ...row, live: isLive(row.id), recoverable: !isLive(row.id) &&
+		(needsWorkerRecovery(row, false) || unreported.has(row.id)) }));
+}
+
+export async function workerExecutions(scope: { chatId: string } | { projectId: string }) {
+	const rows = (await readWorkerRows(scope)).filter(row => row.kind !== "coordination");
+	return workerRowsWithStatus(rows.sort((a, b) => b.updatedAt - a.updatedAt));
+}
+
+export async function workerRunHistory({ chatId, projectIds }: { chatId: string; projectIds: string[] }) {
+	const direct = (await readWorkerRows({ chatId })).filter(row => !row.projectId || projectIds.includes(row.projectId));
+	const projects = [...new Set(direct.flatMap(row => row.projectId ?? []))];
+	const related = (await Promise.all(projects.map(projectId => readWorkerRows({ projectId })))).flat();
+	const rows = [...new Map([...direct, ...related].map(row => [row.id, row])).values()].sort((a, b) => b.updatedAt - a.updatedAt);
+	return groupWorkerHistory(await workerRowsWithStatus(rows), chatId);
+}
+
+export async function recordRunProgress({ scope, entry }: { scope: WorkerRunScope; entry: WorkerRunProgress }) {
+	const { chatId, projectId, taskId, productionId, runId, executionId } = scope;
+	const id = executionId ?? JSON.stringify(["coordination", projectId, chatId, runId, taskId, productionId]);
+	return updateWorker(id, previous => {
+		if (executionId && (!previous || previous.projectId !== projectId || previous.operationId !== runId ||
+			(taskId !== undefined && previous.taskId !== taskId) ||
+			(productionId !== undefined && previous.productionId !== productionId))) return;
+		const now = Date.now();
+		const row = previous ?? { id, kind: "coordination", state: "finished", projectId, taskId, productionId,
+			chatIds: [chatId], operationId: runId, messages: [], startedAt: now, updatedAt: now };
+		return recordWorkerProgress(row, scope, entry, now);
+	});
 }
 
 export async function workerMessagesForOperation(context: PiWorkbenchContext) {
-	const rows = await workerExecutions(context.projectId ? { projectId: context.projectId } : { chatId: context.conversationId });
+	const rows = await readWorkerRows(context.projectId ? { projectId: context.projectId } : { chatId: context.conversationId });
 	return rows.filter(row => row.operationId === context.runId && row.taskId === context.taskId)
+		.sort((a, b) => (a.startedAt ?? a.updatedAt) - (b.startedAt ?? b.updatedAt))
 		.flatMap(row => row.messages.map(message => ({ ...message, executionId: row.id }))).slice(-24);
 }
 
 export async function markWorkerMessageApplied(executionId: string, messageId: string) {
-	return updateWorker(executionId, row => row && { ...row,
-		messages: row.messages.map(message => message.id === messageId ? { ...message, state: "applied" } : message) });
+	return updateWorker(executionId, row => row?.messages.some(message => message.id === messageId) ? { ...row, updatedAt: Date.now(),
+		messages: row.messages.map(message => message.id === messageId ? { ...message, state: "applied" } : message) } : undefined);
 }
 
 export async function withWorkerExecution<T>(
-	kind: WorkerExecution["kind"], context: PiWorkbenchContext, signal: AbortSignal,
-	work: (worker: LiveWorker & { id: string; update(change: Partial<WorkerExecution>): Promise<unknown> }, signal: AbortSignal) => Promise<T>,
+	kind: Exclude<WorkerExecution["kind"], "coordination">, context: PiWorkbenchContext, signal: AbortSignal,
+	work: (worker: LiveWorker & { id: string; update(change: Partial<WorkerExecution>): Promise<unknown>;
+		progress(entry: WorkerRunProgress): Promise<unknown> }, signal: AbortSignal) => Promise<T>,
+	history?: Pick<WorkerRunScope, "sourceMessageId" | "goal">,
 ) {
 	const id = crypto.randomUUID();
 	const abort = new AbortController();
 	const scope = { id, kind, projectId: context.projectId, taskId: context.taskId, productionId: context.productionId,
-		chatIds: [context.conversationId], operationId: context.runId, messages: [] };
+		chatIds: [context.conversationId], operationId: context.runId, messages: [], sequence: context.sequence, ownerId: context.ownerId,
+		...history };
 	const update = (change: Partial<WorkerExecution>) => updateWorker(id, previous =>
 		previous && { ...previous, ...change, updatedAt: Date.now() });
-	const worker = { id, abort, context, update };
-	await updateWorker(id, previous => previous ?? { ...scope, state: "starting", updatedAt: Date.now() });
-	liveWorkers.set(id, worker);
-	const activeSignal = AbortSignal.any([signal, abort.signal]);
+	const worker = { id, abort, context, update, progress: (entry: WorkerRunProgress) => recordRunProgress({
+		scope: { chatId: context.conversationId, projectId: context.projectId, taskId: context.taskId,
+			productionId: context.productionId, runId: context.runId, executionId: id },
+		entry,
+	}) };
+	const run = async () => {
+		const startedAt = Date.now();
+		liveWorkers.set(id, worker);
+		const activeSignal = AbortSignal.any([signal, abort.signal]);
+		try {
+			await updateWorker(id, previous => previous ?? { ...scope, state: "starting", startedAt, updatedAt: startedAt });
+			activeSignal.throwIfAborted();
+			const result = await work(worker, activeSignal);
+			await updateWorker(id, previous => previous && { ...previous, currentTool: undefined, updatedAt: Date.now(),
+				state: activeSignal.aborted ? "interrupted" : previous.state === "running" || previous.state === "starting" ? "finished" : previous.state });
+			return result;
+		} catch (error) {
+			await updateWorker(id, previous => previous && { ...previous, currentTool: undefined, updatedAt: Date.now(),
+				state: activeSignal.aborted ? "interrupted" : previous.state === "failed" ? "failed" : "unknown",
+				stateDetail: error instanceof Error ? error.message : previous.stateDetail });
+			throw error;
+		} finally {
+			liveWorkers.delete(id);
+		}
+	};
 	try {
-		activeSignal.throwIfAborted();
-		const result = await work(worker, activeSignal);
-		await updateWorker(id, previous => previous && { ...previous, currentTool: undefined, updatedAt: Date.now(),
-			state: activeSignal.aborted ? "interrupted" : previous.state === "running" || previous.state === "starting" ? "finished" : previous.state });
-		return result;
-	} catch (error) {
-		await update({ state: activeSignal.aborted ? "interrupted" : "unknown", currentTool: undefined,
-			stateDetail: error instanceof Error ? error.message : undefined });
-		throw error;
+		return navigator.locks ? await navigator.locks.request(workerLeasePrefix + id, run) : await run();
 	} finally {
-		liveWorkers.delete(id);
-		window.dispatchEvent(new Event("opencut-worker-execution"));
+		notifyWorkerHistory();
 	}
 }
 
 export async function closeWorkerExecution(id: string, projectId: string | undefined, chatId: string) {
-	const saved = await updateWorker(id, row => row && row.projectId === projectId && needsWorkerRecovery(row, liveWorkers.has(id))
-		? { ...row, closed: true, chatIds: [...new Set([...row.chatIds, chatId])] } : undefined);
-	return Boolean(saved);
+	const close = async () => {
+		const rows = await readWorkerRows(projectId ? { projectId } : { chatId });
+		const unreported = await unfinishedEditReceipts(rows.filter(row => row.id === id));
+		return Boolean(await updateWorker(id, row => row && row.projectId === projectId &&
+			(needsWorkerRecovery(row, liveWorkers.has(id)) || !row.closed && !row.resumedAt && unreported.has(row.id))
+			? { ...row, closed: true, chatIds: [...new Set([...row.chatIds, chatId])] } : undefined));
+	};
+	if (!navigator.locks) return close();
+	const saved = await navigator.locks.request(workerLeasePrefix + id, { ifAvailable: true }, lock => lock ? close() : false);
+	if (saved) notifyWorkerHistory();
+	return saved;
 }
 
-export async function linkWorkerRecovery(id: string, chatId: string) {
-	return updateWorker(id, row => row && { ...row, closed: false, resumedAt: Date.now(), chatIds: [...new Set([...row.chatIds, chatId])] });
+export async function linkWorkerRecovery(id: string, chatId: string, resumed = true) {
+	return updateWorker(id, row => row && { ...row, closed: false, ...(resumed && { resumedAt: Date.now() }),
+		chatIds: [...new Set([...row.chatIds, chatId])] });
 }
 
 export async function stopWorkerExecution(id: string) {
 	const worker = liveWorkers.get(id);
 	if (!worker) return false;
 	worker.abort.abort(new DOMException("用户请求停止此项剪辑任务。", "AbortError"));
+	await updateWorker(id, row => row && { ...row, stopRequestedAt: row.stopRequestedAt ?? Date.now() });
 	return true;
 }
 
@@ -111,6 +212,8 @@ export async function supplementWorker(id: string, message: WorkerMessage, toolI
 	const source = previous ?? message;
 	const delivered = await active?.steer?.({ ...source, tool }).catch(() => false);
 	const next = { ...source, tool, state: delivered ? "delivered" as const : "recorded" as const };
-	await updateWorker(id, row => row && { ...row, messages: row.messages.map(item => item.id === message.id && item.state !== "applied" ? next : item) });
-	return next;
+	const updated = await updateWorker(id, row => row && { ...row, updatedAt: Date.now(),
+		messages: row.messages.map(item => item.id === message.id ? { ...item, tool: item.tool ?? next.tool,
+			state: item.state === "recorded" ? next.state : item.state } : item) });
+	return updated?.messages.find(item => item.id === message.id);
 }

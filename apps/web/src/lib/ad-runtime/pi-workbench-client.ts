@@ -1,6 +1,7 @@
 import { workerMessagesForOperation, withWorkerExecution } from "@/components/editor/ad-workbench/worker-executions";
 import { samePiContext } from "./pi-workbench-contract";
 import { aiRequestHeaders } from "./ai-settings-client";
+import { workerToolLabel, type WorkerRunProgress, type WorkerRunScope } from "../../../../../rust/ad-script/worker-execution";
 import type {
 	PiWorkbenchCommand,
 	PiWorkbenchFrame,
@@ -12,17 +13,40 @@ type ClientOptions = PiWorkbenchRequest & {
 	signal: AbortSignal;
 	onAccepted?: () => void;
 	onQueued?: (reason: string) => void;
+	onSession?: (sessionRef: string) => void | Promise<void>;
+	history?: Pick<WorkerRunScope, "sourceMessageId" | "goal">;
 	execute: (command: PiWorkbenchCommand, toolSignal?: AbortSignal) => Promise<PiWorkbenchReply>;
 };
 type Worker = Parameters<Parameters<typeof withWorkerExecution>[3]>[0];
 
 export function runPiWorkbench(options: ClientOptions) {
-	const kind = options.actor === "editor" ? "edit" : options.kind === "production" ? "production" : undefined;
+	const kind = options.actor === "editor" || options.kind === "adjustment" ? "edit" : options.kind === "production" ? "production" : undefined;
 	return kind ? withWorkerExecution(kind, options.context, options.signal, (worker, signal) =>
-		connectPiWorkbench({ ...options, signal }, worker, options.signal)) : connectPiWorkbench(options);
+		connectPiWorkbench({ options: { ...options, signal }, worker, headersSignal: options.signal }), options.history ??
+		(kind === "edit" ? { goal: options.message.slice(0, 500) } : undefined)) : connectPiWorkbench({ options });
 }
 
-async function connectPiWorkbench({ signal, execute, onAccepted, onQueued, ...input }: ClientOptions, worker?: Worker, headersSignal = signal) {
+function workerReceipt({ command, reply }: { command: PiWorkbenchCommand; reply: PiWorkbenchReply }): WorkerRunProgress | undefined {
+	const { name, callId, context } = command;
+	const label = workerToolLabel(name);
+	if (!label) return;
+	const state = { completed: "completed", waiting: "waiting", "no-match": "completed", expired: "unknown",
+		retryable: "failed", cancelled: "unknown", unresolved: "unknown" } as const;
+	const value = reply.value;
+	const card = name === "timeline_get" && reply.status === "completed" && reply.nextStage === "delivered" &&
+		value && typeof value === "object" && "card" in value ? value.card : undefined;
+	if (card && typeof card === "object" && "taskId" in card && card.taskId === context.taskId &&
+		"number" in card && typeof card.number === "number" && "operationId" in card && typeof card.operationId === "string")
+		return { id: callId, agent: "worker", label: `读回已保存视频 V${card.number}`, phase: "outcome",
+			state: "completed", businessState: "succeeded", resultRef: card.operationId };
+	const reason = typeof value === "string" ? value : value && typeof value === "object" && "reason" in value ? value.reason : undefined;
+	const detail = reply.status === "no-match" ? "没有匹配结果。" : reply.status === "cancelled" ? "工具已中止。" :
+		reply.status !== "completed" && typeof reason === "string" ? reason.slice(0, 500) : undefined;
+	return { id: callId, agent: "worker", label, state: state[reply.status], detail };
+}
+
+async function connectPiWorkbench({ options: { signal, execute, onAccepted, onQueued, onSession, history: _history, ...input },
+	worker, headersSignal = signal }: { options: ClientOptions; worker?: Worker; headersSignal?: AbortSignal }) {
 	const endpoint = "/api/ad-runtime/pi";
 	const configuration = await fetch(endpoint, { cache: "no-store", signal });
 	if (!configuration.ok) {
@@ -45,10 +69,13 @@ async function connectPiWorkbench({ signal, execute, onAccepted, onQueued, ...in
 		...input, message: message.length <= 22000 ? message : input.message, ...(scope && { turn: { ...input.turn, scope } }),
 	}), signal };
 	let response = await fetch(endpoint, request);
+	let queued = false;
 	while (response.status === 429 && input.kind === "production") {
 		const limit = await response.json().catch(() => null);
 		if (limit?.code !== "workbench_capacity") throw new Error(limit?.error ?? "Pi 工作台请求受限。");
 		onQueued?.(limit.error);
+		if (!queued) await worker?.progress({ id: "capacity", agent: "worker", label: "等待可用执行位置", state: "waiting", detail: limit.error });
+		queued = true;
 		const retryAfter = Number(response.headers.get("Retry-After")) || 2;
 		await new Promise<void>((resolve, reject) => {
 			signal.throwIfAborted();
@@ -63,12 +90,13 @@ async function connectPiWorkbench({ signal, execute, onAccepted, onQueued, ...in
 	}
 	if (!response.ok) {
 		const result = await response.json();
-		if (response.status === 409 && result.available === false)
-			return { type: "fallback" as const, reason: String(result.reason) };
-		throw new Error(result.error ?? "Pi 工作台运行失败。");
+		const fallback = response.status === 409 && result.available === false;
+		const reason = fallback ? String(result.reason) : result.error ?? "Pi 工作台运行失败。";
+		await worker?.update({ state: "failed", stateDetail: reason });
+		if (fallback) return { type: "fallback" as const, reason };
+		throw new Error(reason);
 	}
 	if (!response.body) throw new Error("Pi 工作台未返回运行事件。");
-	await worker?.update({ state: "running" });
 	const runToken = response.headers.get("X-OpenCut-Pi-Run");
 	if (worker && runToken) worker.steer = async message => {
 		const result = await fetch(endpoint, { method: "PATCH", headers: { "Content-Type": "application/json" },
@@ -90,13 +118,20 @@ async function connectPiWorkbench({ signal, execute, onAccepted, onQueued, ...in
 				buffer = buffer.slice(end + 1);
 				if (frame.type === "done") {
 					if (frame.reason !== "complete") await worker?.update({ state: frame.reason === "model-error" ? "failed" : "interrupted",
-						stateDetail: frame.trace?.error ?? frame.reason });
+						stateDetail: frame.trace?.error ?? (frame.reason === "timeout" ? "达到本次执行时限。" : frame.reason) });
 					return frame;
 				}
 				if (frame.type === "error") throw new Error(frame.message);
 				if (!samePiContext(frame.context, input.context))
 					throw new Error("Pi 命令与当前工作台任务不符。");
 				signal.throwIfAborted();
+				if (frame.type === "session") {
+					if (typeof frame.sessionRef !== "string" || !frame.sessionRef) throw new Error("Pi 未返回可核对的会话引用。");
+					await worker?.update({ state: "running", workerSessionRef: frame.sessionRef });
+					if (queued) await worker?.progress({ id: "capacity", agent: "worker", label: "已获得执行位置", state: "completed", detail: undefined });
+					await onSession?.(frame.sessionRef);
+					continue;
+				}
 				const canCancel = input.actor === "editor" && frame.name === "project_search_assets" ||
 					input.kind === "production" && input.initialStage !== "manuscript" &&
 					["adopt", "analyze", "search", "write", "decision", "save", "verify"].includes(input.initialStage ?? "") &&
@@ -114,7 +149,7 @@ async function connectPiWorkbench({ signal, execute, onAccepted, onQueued, ...in
 						await receiptSent;
 						return toolState;
 					};
-					await worker.update({ currentTool: { id: frame.callId, name: frame.name },
+					await worker.update({ state: "running", currentTool: { id: frame.callId, name: frame.name },
 						...(["project_edit", "timeline_write_segment", "task_segment_update", "timeline_save", "timeline_generate"].includes(frame.name) &&
 							{ writeStarted: true }) });
 				}
@@ -126,6 +161,8 @@ async function connectPiWorkbench({ signal, execute, onAccepted, onQueued, ...in
 				if (worker) {
 					settle();
 					await worker.update({ currentTool: undefined });
+					const entry = workerReceipt({ command: frame, reply });
+					if (entry) await worker.progress(entry);
 				}
 				signal.throwIfAborted();
 				const receiptRequest = {

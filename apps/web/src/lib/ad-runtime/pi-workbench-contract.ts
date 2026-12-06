@@ -63,6 +63,7 @@ export type PiWorkbenchCommand = {
 };
 export type PiWorkbenchFrame =
 	| PiWorkbenchCommand
+	| { type: "session"; context: PiWorkbenchContext; sessionRef: string }
 	| { type: "done"; text: string; reason: string; calls: number; trace?: { events: unknown[]; used: unknown; error?: string; reason: string } }
 	| { type: "error"; message: string };
 

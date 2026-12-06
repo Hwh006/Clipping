@@ -554,6 +554,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		}), signal, execute: async (command, toolSignal = signal): Promise<PiWorkbenchReply> => {
 			await verify();
 			const before = stage();
+		history: { sourceMessageId: run.sourceUserMessageId, goal: run.instruction.slice(0, 500) },
 			if (outcome) return { status: "waiting", value: outcome.text };
 			const available = eligibleProductionTools(before);
 			if (command.stage !== before || !available.includes(command.name))
