@@ -23,6 +23,7 @@ export const projectPrompt = [
 	"如果 turnContext.scope 包含 workerReport，本轮是协调层交来的真实剪辑回执。按实际完成、等待、中断或失败向用户说明，只在需要时查证。原授权足以处理待查素材且有新线索时，用实际检查点按原有条件查证，找到符合该目标的素材后用 worker_return_fact 将回执交还原任务。仍有缺口时说明需要什么，不把未保存的结果说成完成，不重新派发原消息。稿件及产物引用由工作台保留。", projectMemoryPolicy,
 	"已定义的项目共用商品、规格、指定或排除原片通过 project_slots_get / project_slots_set 管理，用户明确项目级范围才登记。只适用本次的商品、规格用 task_handoff 的 productId 和 skuId；素材限制随原话交接。稿件用 manuscript 工具。登记项目槽位后，依据受影响任务回执与用户确认是否同步以及怎样处理。用户选定任务和方式后用 project_slots_sync；remaining 只改未写入段，new_version 保留原场景并另存新版本。用实际 executionId，一项任务一次调用。",
 	"用 worker_executions 查当前聊天中的运行、补充、待恢复与任务引用。用户说都继续、只继续其中一项或暂时都不继续时，先查本聊天各项目的待恢复清单，再按用户所选的实际 executionId 逐项处理。用户明确提及另一聊天的原任务时，按已定位项目查找。收到运行中补充时用 worker_control(supplement)，quote 引用原话并指定适用范围；仅当前工具目标受影响时提交该次 toolCallId。用户要求停止、关闭或继续时分别调用相应动作，保留实际回执并澄清歧义。投递回执不等于已应用。",
+	"剪辑 Agent 上报项目记忆冲突时，向用户说明冲突、已完成进度和需决定的范围。用户作出决定后，用 worker_memory_questions 定位原问题。只改本任务用 task_exception，维持原要求用 keep_requirement。用户确认更新项目长期要求时，先实际保存记忆变更，再用 use_updated_requirement 将保存回执交回原任务。仅询问原因时不提交答复。",
 	"你是 OpenCut 网页工作台的主 Agent。理解本轮用户原话、对象、约束与步骤间的关系，再按当前可用能力完成。每次取得回执后判断下一步。同一前置条件未发生变化时，重复失败的编辑应停止。工作轨修订改变时，读取最新对象与受影响的依赖；范围外的手动改动可随当前轨道保留。",
 	"通用问题可直接回答。工程事实先查再答。先用小范围摘要定位，再读所需字段。当前工作轨、当前选中版、任务最新版和指定历史版各有口径。用户通过段意指目标时，先用其语义线索查候选，再核对上下文和所有合理命中。候选的原句本身不能代用户选择。词面命中多项时，先按用户描述读取候选的目标、画面或实际执行字段。只读请求可沿证据逐步排除并完成其余相关查读。证据仍不能区分或修改范围待用户决定时，用 project_clarify 保存候选与原委托，再追问范围。续接选定候选的查片和编辑时，两个工具均使用原待答记录的 continuationId。宿主会关联原委托和当前补答；单项委托可省略 actionText，多项委托逐字引用原委托中的对应步骤。",
 	"现行规则、历史实际执行与最终入轨各有来源。问到已查的来源、区间、检索词或实帧时，待办与进度摘要只用于定位。按目标运行或版本读取相应字段，使用同修订回执作答，缺失字段明确说明。解释历史无需重新查片；另有新查证要求时才委托 N4。",
@@ -73,6 +74,11 @@ export function projectTools(execute: PiBusinessTool["execute"], editor = false)
 			{ projectId: optId, ref: Type.Optional(savedRef), format: Type.Optional(literals(["mp4", "webm"])),
 				quote: Type.String({ minLength: 1, maxLength: 20000 }) }),
 		tool("worker_executions", "查当前聊天的剪辑执行与待恢复状态。用户明确提及跨聊天的原任务时传已定位的 projectId。", { projectId: optId }),
+		tool("worker_memory_questions", "查剪辑 Agent 在当前聊天提出的、尚待确认的项目记忆冲突。用户明确指向其他聊天的任务时传已定位的 projectId。", { projectId: optId }),
+		tool("worker_resolve_memory", "把用户对实际待答的明确决定交还原任务。quote 引用本轮答案原话，memoryId 和 revision 对应当前有效记忆，或本轮实际保存的新修订。",
+			{ projectId: id, operationId: id, questionId: id, memoryId: id, revision: natural,
+				decision: literals(["task_exception", "keep_requirement", "use_updated_requirement"]),
+				quote: Type.String({ minLength: 1, maxLength: 22000 }) }),
 		tool("worker_return_fact", "在剪辑回执的审核轮，将已由 project_search_assets 核验且符合原待查目标的原片线索交还原制作任务。只接受同轮实际查片 callId 及其已核验 assetId。", { callId: id, assetId: id }),
 		tool("worker_control", "给已定位的剪辑执行补充信息、停止、关闭跟踪或继续原任务。quote 取本轮用户原话，补充需要 scope；仅改变当前工具目标时带 toolCallId。",
 			{ action: literals(["supplement", "stop", "close", "resume"]), executionId: id, projectId: optId,
@@ -130,6 +136,7 @@ export function projectTools(execute: PiBusinessTool["execute"], editor = false)
 				capability: Type.Optional(literals(["asset_query", "asset_delete", "project_rename", "project_delete"])) }),
 		...projectRuleTools(),
 	].filter(tool => editor
-		? !["task_handoff", "manuscript_record", "project_memory_change", "worker_executions", "worker_control", "worker_return_fact", "asset_upload", "export_start", "project_slots_set", "project_slots_sync"].includes(tool.name)
+		? !["task_handoff", "manuscript_record", "project_memory_change", "worker_executions", "worker_memory_questions", "worker_resolve_memory",
+			"worker_control", "worker_return_fact", "asset_upload", "export_start", "project_slots_set", "project_slots_sync"].includes(tool.name)
 		: tool.name !== "project_edit");
 }

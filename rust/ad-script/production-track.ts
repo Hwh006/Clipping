@@ -105,5 +105,5 @@ export const productionActions = {
 } as const;
 export type ProductionStage = keyof typeof productionActions;
 export function eligibleProductionTools(stage: ProductionStage): string[] {
-	return [...new Set([...productionReadTools, productionActions[stage], ...(stage === "search" ? ["task_search_clue"] : [])])];
+	return [...new Set([...productionReadTools, "task_report_memory_conflict", productionActions[stage], ...(stage === "search" ? ["task_search_clue"] : [])])];
 }

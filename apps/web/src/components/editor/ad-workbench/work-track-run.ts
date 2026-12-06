@@ -1,6 +1,8 @@
 import { mergeProjectAssetScope } from "../../../../../../rust/ad-script/project-slots";
 import { markWorkerMessageApplied, workerMessagesForOperation } from "./worker-executions";
 import { readProjectMemory, selectedProjectMemory } from "./project-memory-store";
+import { productionMemoryWait, type ProductionMemoryConflict } from "./production-memory-conflict";
+import type { ProductionVisualMemory } from "../../../../../../rust/ad-script/production-memory-conflict";
 import { adoptTaskManuscript } from "./task-manuscript";
 import { restoreSkippedCheckpoint, writeRestoredTrack } from "./skip-restoration";
 import { supplementTarget } from "../../../../../../rust/ad-script/task-continuation";
@@ -35,7 +37,8 @@ import { searchWithIndependentReceipt, startIndependentSearch } from "./independ
 
 type Prepared = NonNullable<SemanticRun["prepared"]>;
 type TrackReply = { text: string; semanticWaiting?: boolean; semanticCard?: SemanticCard; slotChangeRequested?: boolean;
-	semanticGap?: NonNullable<ProductionTrack["gap"]>; semanticApproval?: boolean; semanticDurationChoice?: boolean };
+	semanticGap?: NonNullable<ProductionTrack["gap"]>; semanticApproval?: boolean; semanticDurationChoice?: boolean;
+	memoryConflict?: ProductionMemoryConflict };
 
 export async function executeWorkTrack({ run, editor, signal: parentSignal, status, attempt, gapDecision, continuation, undoSkip, adoptDraft, resuming: resumedAttempt }: RunOptions): Promise<TrackReply> {
 	if (!attempt || !run.productionId) throw new Error("制作缺少可核实的任务和执行身份。");
@@ -54,7 +57,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 	const finalOperationId = workPublicationId(run);
 	const binding = { editor, projectId, sceneId };
 	const verify = () => assertPiAttemptActive({ attempt, signal, currentProjectId: () => editor.project.getActiveOrNull()?.metadata.id });
-	const persist = () => saveSemanticRun(run, attempt);
+	const persist = (snapshot = run) => saveSemanticRun(snapshot, attempt);
 	// Refresh can claim the original operation again before its first track checkpoint.
 	const resuming = Boolean(resumedAttempt || run.track);
 	const track = run.track ??= { writes: [], skips: [] };
@@ -98,13 +101,32 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 	};
 	const independent = () => independentSegments(run.prepared?.segments ?? [], current()?.id ?? "",
 		new Set([...track.writes, ...track.skips].map(s => s.segmentId)));
+	const memoryConflicts = () => [...(run.memoryConflictHistory ?? []), ...(run.memoryConflict ? [run.memoryConflict] : [])];
+	const projectMemory = await selectedProjectMemory(projectId, run.memoryRefs);
+	const memoryDecision = (conflict?: ProductionMemoryConflict) => {
+		if (!conflict?.answer) return;
+		const { requirement, ...answer } = conflict.answer;
+		return { ...answer, text: answer.text.slice(0, 1000), requestQuote: conflict.requestQuote,
+			requirement: { id: requirement.id, revision: requirement.revision, status: requirement.status,
+				content: requirement.content.slice(0, 1000), scope: requirement.scope.slice(0, 500),
+				source: { chatId: requirement.source.chatId, messageId: requirement.source.messageId } } };
+	};
+	const confirmedDecisions = memoryConflicts().flatMap(conflict => {
+		const decision = memoryDecision(conflict);
+		return decision ? [{ questionId: decision.questionId, decision: decision.decision, requestQuote: decision.requestQuote,
+			answerText: decision.text, requirement: decision.requirement }] : [];
+	});
+	const visualMemory: ProductionVisualMemory | undefined = projectMemory.length || confirmedDecisions.length
+		? { taskId, effectiveRequirements: projectMemory, confirmedDecisions } : undefined;
 	const facts = () => ({ taskId, projectId, sceneId, projectSlots: run.projectSlots, taskAssetScope: run.taskAssetScope, manuscriptRef: run.manuscriptRef ?? operationId,
 		copyRevision: run.copyRevision, skuId, stage: stage(), current: current(), wait: rechecking && track.gap === rechecking ? undefined : run.workbenchWait,
 		independentSegmentIds: independent().map(s => s.id),
 		selection: selection() && { coverage: selection()!.coverage, sources: selection()!.pictures.map((p) => p.source),
 			queries: selection()!.searches?.map(({ queryId, targetId }) => ({ queryId, targetId })) },
 		workRevision: workRevision(), written: track.writes, skipped: track.skips,
-		adoptedManuscript: run.manuscriptSource, pendingOperation: track.pending?.operationId, confirmedDecision: track.decision, version: track.verifiedVersion });
+		adoptedManuscript: run.manuscriptSource, pendingOperation: track.pending?.operationId, confirmedDecision: track.decision, version: track.verifiedVersion,
+		memoryDecision: memoryDecision(run.memoryConflict),
+		priorMemoryDecisions: run.memoryConflictHistory?.map(({ questionId, memory, answer }) => ({ questionId, memory, decision: answer?.decision })) });
 	let outcome: TrackReply | undefined;
 	const shouldApplySlots = async () => !track.pending && !track.finalizing && !track.decision && await readProductionSlotChange(run);
 	const slotCheckpoint = { text: "原任务已到达可同步项目槽位的检查点。", semanticWaiting: true, slotChangeRequested: true };
@@ -274,6 +296,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			if (aligned && !audio) throw new Error("请核对该段的实际配音时间窗。");
 			return { projectId, signal: searchSignal, expectedSkillFingerprint: run.n4SkillFingerprint,
 				input: { taskId: mediaTaskId, productionTaskId: taskId, skuId, allowedAssetIds, excludedAssetIds, selectionMode: "generate", copyRevision: prepared.copy.revision,
+					visualMemory,
 					manuscript: prepared.copy.text, segment: { ...row, estimatedSeconds: estimate },
 					contextSegments: prepared.segments.filter(s => row.contextSegmentIds?.includes(s.id)),
 					repair: track.repair?.segmentId === row.id ? track.repair : undefined,
@@ -458,6 +481,11 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			throw new Error("段处理请求与用户的原始补答不一致。");
 		switch (command.name) {
 			case "context_get": {
+				if (typeof args.questionId === "string") {
+					const decision = memoryDecision(memoryConflicts().find(conflict => conflict.questionId === args.questionId));
+					if (!decision) throw new Error("当前任务中找不到该问题的确认记录。");
+					return decision;
+				}
 				if (args.segmentId) {
 					const row = run.prepared?.segments.find((s) => s.id === args.segmentId);
 					if (!row) throw new Error("当前任务中找不到所请求的段。");
@@ -465,7 +493,41 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 				}
 				return { ...facts(), context: await readProductionContext({ ...context, skuId, signal }) };
 			}
-			case "project_memory_list": return readProjectMemory(projectId, { offset: Number(args.offset ?? 0) });
+			case "project_memory_list": return readProjectMemory(projectId, { id: typeof args.memoryId === "string" ? args.memoryId : undefined,
+				offset: Number(args.offset ?? 0) });
+			case "task_report_memory_conflict": {
+				const { memoryId, revision, requestQuote, reason } = args;
+				if (typeof memoryId !== "string" || !Number.isInteger(revision) || typeof requestQuote !== "string" ||
+					!requestQuote.trim() || typeof reason !== "string" || !reason.trim())
+					throw new Error("请提供项目记忆的实际引用、本任务用户原话及具体冲突。");
+				const { memory: requirement } = await readProjectMemory(projectId, { id: memoryId });
+				if (!requirement || requirement.projectId !== projectId || requirement.revision !== revision || requirement.status !== "effective")
+					throw new Error("项目记忆不存在、失效或修订已变化，请读回当前要求。");
+				const supplements = await workerMessagesForOperation(context);
+				const supplement = supplements.findLast(message => message.state !== "recorded" && message.text.includes(requestQuote));
+				const source = supplement ? { chatId: supplement.chatId, messageId: supplement.messageId } :
+					run.sourceUserMessageId && run.instruction.includes(requestQuote) && (run.originalMessage ?? run.instruction).includes(requestQuote)
+						? { chatId: run.chatId, messageId: run.sourceUserMessageId } : undefined;
+				if (!source) throw new Error("冲突必须引用本制作原话或已投递到该任务的用户补充。");
+				const resolved = memoryConflicts().findLast(conflict => conflict.answer?.memoryRef.id === memoryId &&
+					conflict.answer.memoryRef.revision === requirement.revision && conflict.requestQuote === requestQuote &&
+					conflict.source.chatId === source.chatId && conflict.source.messageId === source.messageId);
+				if (resolved) return { status: "answered", decision: memoryDecision(resolved) };
+				const completedWork = `已写入 ${track.writes.length} 段，已按决定跳过 ${track.skips.length} 段。`;
+				const prompt = `${completedWork} 本次要求「${requestQuote}」与项目长期要求「${requirement.content}」可能冲突。` +
+					`请确认仅本次例外、按现行要求继续，还是调整项目长期要求。`;
+				const memoryConflict: ProductionMemoryConflict = { projectId, taskId, productionId, operationId,
+					questionId: crypto.randomUUID(), memory: { id: memoryId, revision: requirement.revision }, requirement,
+					requestQuote, source, prompt, reason: reason.trim(), completedWork, reportedAt: Date.now(),
+					sequence: context.sequence, ownerId: context.ownerId };
+				const memoryConflictHistory = run.memoryConflict ? [...(run.memoryConflictHistory ?? []), run.memoryConflict] : undefined;
+				const workbenchWait = { reason: "memory-conflict" as const, detail: prompt, segments: segment ? [segment.id] : [] };
+				await persist({ ...run, memoryConflict, memoryConflictHistory, workbenchWait });
+				Object.assign(run, { memoryConflict, memoryConflictHistory, workbenchWait });
+				rechecking = undefined;
+				outcome = productionMemoryWait(memoryConflict);
+				return { status: "waiting-for-user", reason: prompt, memoryConflict };
+			}
 			case "product_list": return (await fetchCatalog({ projectId, signal })).products.filter((p) => !p.status || p.status === "active");
 			case "asset_list":
 			case "asset_get": {
@@ -510,7 +572,8 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 				await persist(); return { revision: run.copyRevision, manuscriptRef: run.manuscriptRef ?? operationId };
 			}
 			case "analyze_manuscript": {
-				const value = await semanticCall<Prepared>({ input: { ...common(), taskId: run.taskId, action: "analyze", copy: run.manuscript!.copy, productionRequest: storyboardRequestForRun(run) }, signal });
+				const value = await semanticCall<Prepared>({ input: { ...common(), taskId: run.taskId, action: "analyze", copy: run.manuscript!.copy,
+					productionRequest: storyboardRequestForRun(run), visualMemory }, signal });
 				run.prepared = { ...value, skills: [...run.manuscript!.skills, ...value.skills] };
 				await persist(); return { skills: value.skills, segments: value.segments.map(({ id, text, targets }) => ({ id, text, targets })) };
 			}
@@ -551,7 +614,6 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 	bindAiOperation({ signal, operationId });
 	const initialStage = stage();
 	const callsBeforeRun = track.calls?.length ?? 0;
-	const projectMemory = await selectedProjectMemory(projectId, run.memoryRefs);
 	const result = await runPiWorkbench({
 		kind: "production", context, initialStage, resuming, onQueued:status,
 		history: { sourceMessageId: run.sourceUserMessageId, goal: run.instruction.slice(0, 500) },
@@ -601,6 +663,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		track.runs.push({ sequence: attempt.sequence, ...result.trace });
 		await persist();
 	}
+	if (outcome?.memoryConflict) return outcome;
 	// A lost acknowledgement can follow a completed native save. Reconcile that operation before offering recovery.
 	if ((track.finalizing || track.verifiedVersion) && !outcome?.semanticCard && run.arrangement) {
 		status("正在核对是否写入，读取原操作的时间轴和版本。");

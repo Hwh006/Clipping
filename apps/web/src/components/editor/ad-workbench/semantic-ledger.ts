@@ -67,6 +67,8 @@ export interface SemanticRun {
 	projectSlots?: import("../../../../../../rust/ad-script/project-slots").ProjectSlotRevision;
 	taskAssetScope?: import("../../../../../../rust/ad-script/project-slots").ProjectSlots["assetScope"];
 	memoryRefs?: import("../../../../../../rust/ad-script/project-memory").ProjectMemoryRef[];
+	memoryConflict?: import("../../../../../../rust/ad-script/production-memory-conflict").ProductionMemoryConflict;
+	memoryConflictHistory?: import("../../../../../../rust/ad-script/production-memory-conflict").ProductionMemoryConflict[];
 	upstreamDelivery?: import("../../../../../../rust/ad-script/project-turn").DeliveryRef;
 	manuscriptSource?: { taskId: string; projectId?: string; messageId: string; revision: number };
 	conversationTurns?: import("../../../../../../rust/ad-script/task-continuation").ContinuationTurn[];
@@ -76,7 +78,7 @@ export interface SemanticRun {
 	executor?: "semantic" | "pi";
 	manuscript?: { copy: SemanticCopy; skills: { name: string; version: string }[] };
 	workbenchWait?: {
-		reason: "footage" | "duration" | "narration" | "index-or-frames" | "authorization";
+		reason: "footage" | "duration" | "narration" | "index-or-frames" | "authorization" | "memory-conflict";
 		detail: string;
 		segments: string[];
 	};
@@ -135,6 +137,8 @@ function runKey({
 }: Pick<SemanticRun, "projectId" | "operationId">) {
 	return ["semantic-run", projectId, operationId];
 }
+
+export { runKey as semanticRunKey };
 
 function versionKey({
 	projectId,

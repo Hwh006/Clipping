@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { VisualNeedLocationError } from "../../../../../rust/ad-script/semantic-copy";
 import { analyzeSemanticCopy } from "./semantic-copy-analysis";
+import type { ProductionVisualMemory } from "../../../../../rust/ad-script/production-memory-conflict";
 
 const product = { name: "厨房剪刀", skuId: "sku", skuName: "白柄" };
 const skill = {
@@ -28,6 +29,21 @@ const makeRow = ({
 	duration: null,
 	contextSegmentIds,
 	targets: [{ description, level: "support", tags: [] }],
+});
+
+test("N3 receives the confirmed visual decision separately from the unchanged adopted manuscript", async () => {
+	const copy = { text: "展示剪切过程。", skuId: "sku", revision: 3, source: "user" as const, retain: [] };
+	const requirement = { id: "rule", revision: 3, content: "采用平视全景", scope: "开头", status: "effective" as const };
+	const visualMemory: ProductionVisualMemory = { taskId: "task-a", effectiveRequirements: [requirement],
+		confirmedDecisions: [{ questionId: "question", decision: "keep_requirement", requestQuote: "开头用近景",
+			answerText: "按长期要求用平视全景", requirement }] };
+	const result = await analyzeSemanticCopy({ input: { copy, criteriaRevision: 1, catalogTags: [], shotRequests: [], visualMemory },
+		product, skill, signal: new AbortController().signal, model: async ({ prompt }) => {
+			expect(prompt).toContain(JSON.stringify(visualMemory));
+			expect(prompt).toContain(JSON.stringify(copy.text));
+			return { segments: [makeRow({ id: "intro", text: copy.text, description: requirement.content })] };
+		} });
+	expect(result.segments[0].text).toBe(copy.text);
 });
 
 test("一个采用段保留原文，各细分目标带自己的检索词", async () => {

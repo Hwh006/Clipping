@@ -15,6 +15,7 @@ import {
 import { skillRegistry } from "@/lib/ad-runtime/skills-server";
 import { planSemanticCaptions } from "@/lib/ad-runtime/semantic-captions";
 import { readPiSegmentSkill } from "@/lib/ad-runtime/pi/segment-skill";
+import { productionVisualMemorySchema } from "@/lib/ad-runtime/production-visual-memory";
 import {
 	validateSegmentSelection,
 	validateArrangementSegments,
@@ -106,6 +107,7 @@ const manuscript = prepare.extend({ action: z.literal("manuscript"), projectId: 
 const analyze = prepare.omit({ request: true }).extend({
 	action: z.literal("analyze"),
 	copy: copyData.extend({ skuId: id, revision }),
+	visualMemory: productionVisualMemorySchema.optional(),
 });
 const captions = z.object({
 	action: z.literal("captions"),
@@ -205,6 +207,8 @@ export async function POST(request: Request) {
 			if (input.action === "analyze") {
 				if (input.copy.revision !== input.copyRevision)
 					throw new Error("N3 请求与采用稿修订不符。");
+				if (input.visualMemory && input.visualMemory.taskId !== input.taskId)
+					throw new Error("画面记忆与当前制作任务不符。");
 				return Response.json(await analyzeAdoptedManuscript({ ...input, ...services, repairInvalidOutput: true }));
 			}
 			return Response.json(await prepareSemanticCopy({ ...input, ...services }));

@@ -35,6 +35,7 @@ import {
 	storyboardRequestForRun,
 	publishSemanticVersion,
 	readSemanticPublication,
+	readSemanticRun,
 	saveSemanticRun,
 	type SemanticCard,
 	type SemanticRun,
@@ -42,6 +43,7 @@ import {
 
 import { executeWorkTrack } from "./work-track-run";
 import { applyProductionSlotChange, readProductionSlotChange } from "./production-slot-change";
+import { productionMemoryWait, readProductionMemoryAnswer } from "./production-memory-conflict";
 import { delivered, isSemanticCreationEnabled, piSelectSegment, semanticCall } from "./semantic-io";
 export { delivered, isSemanticCreationEnabled, piSelectSegment, semanticCall } from "./semantic-io";
 
@@ -69,8 +71,20 @@ export async function executeSemanticRun(options: RunOptions) {
 	return outcome;
 }
 
+async function refreshTaskMemoryConflict(run: SemanticRun) {
+	if (!run.productionId) return;
+	const stored = await readSemanticRun(run);
+	if (!stored?.memoryConflict || stored.taskId !== run.taskId || stored.productionId !== run.productionId) return;
+	run.memoryConflict = stored.memoryConflict;
+	run.memoryConflictHistory = stored.memoryConflictHistory;
+	if (stored.workbenchWait?.reason === "memory-conflict") run.workbenchWait = stored.workbenchWait;
+}
+
 async function executeSemanticAttempt(options: RunOptions) {
 	const { run } = options;
+	await refreshTaskMemoryConflict(run);
+	if (run.memoryConflict && !run.memoryConflict.answer && !await readProductionMemoryAnswer(run, run.memoryConflict))
+		return productionMemoryWait(run.memoryConflict);
 	const change = options.undoSkip ?? options.adoptDraft;
 	const earlier = change && (options.undoSkip ? run.track?.skipRestorations : run.track?.manuscriptAdoptions)?.find(row => row.userMessageId === change.userMessageId);
 	if (earlier && run.track?.latestChangeId && earlier.userMessageId !== run.track.latestChangeId) {
@@ -78,14 +92,15 @@ async function executeSemanticAttempt(options: RunOptions) {
 		return result ? delivered({projectId:run.projectId,card:result}) : {text:"已核对此次变更记录，制作任务随后已采用更新的决定。", semanticTaskId:run.taskId};
 	}
 	const saved = await readSemanticPublication({ ...run, operationId: workPublicationId(run) });
+	const pendingMemory = run.memoryConflict && !run.memoryConflict.answer;
 	const pendingSlots = run.productionId && await readProductionSlotChange(run);
-	if (saved && pendingSlots && pendingSlots.mode === "remaining")
+	if (!pendingMemory && saved && pendingSlots && pendingSlots.mode === "remaining")
 		return { text: "原任务已保存。应用新槽位需要另存新版本。", semanticWaiting: true };
-	if (saved && !pendingSlots && (!options.undoSkip || run.track?.latestChangeId === options.undoSkip.userMessageId) && (!options.adoptDraft || run.track?.latestChangeId === options.adoptDraft.userMessageId)) return delivered({ projectId: run.projectId, card: saved });
+	if (!pendingMemory && saved && !pendingSlots && (!options.undoSkip || run.track?.latestChangeId === options.undoSkip.userMessageId) && (!options.adoptDraft || run.track?.latestChangeId === options.adoptDraft.userMessageId)) return delivered({ projectId: run.projectId, card: saved });
 	const attempt = run.productionId ? await claimPiAttempt({
 		projectId: run.projectId, productionId: run.productionId, runId: run.operationId,
-		ownerId: crypto.randomUUID(), mode: options.undoSkip || options.adoptDraft || saved && pendingSlots ? "correct" :
-			options.resuming || pendingSlots ? "resume" : "start",
+		ownerId: crypto.randomUUID(), mode: options.undoSkip || options.adoptDraft || saved && (pendingSlots || pendingMemory) ? "correct" :
+			options.resuming || pendingSlots || pendingMemory ? "resume" : "start",
 	}) : undefined;
 	try {
 		const outcome = await EditorCore.withProject(options.editor, run.projectId, (editor) =>
@@ -104,6 +119,24 @@ async function executeSemanticAttempt(options: RunOptions) {
 
 async function executeAdmittedSemanticRun(options: RunOptions) {
 	const { run, signal, approvalEventId, relaxDuration, attempt } = options;
+	await refreshTaskMemoryConflict(run);
+	if (run.memoryConflict && !run.memoryConflict.answer) {
+		const confirmation = await readProductionMemoryAnswer(run, run.memoryConflict);
+		if (!confirmation) return productionMemoryWait(run.memoryConflict);
+		signal.throwIfAborted();
+		run.memoryConflict = { ...run.memoryConflict, answer: confirmation.answer };
+		if (run.workbenchWait?.reason === "memory-conflict") run.workbenchWait = undefined;
+		const memoryRef = confirmation.answer.memoryRef;
+		run.memoryRefs = (run.memoryRefs ?? []).filter(ref => ref.id !== memoryRef.id);
+		if (confirmation.current.status === "effective") run.memoryRefs.push(memoryRef);
+		if (run.track && confirmation.answer.decision !== "task_exception") {
+			const retained = new Set([...run.track.writes, ...run.track.skips].map(row => row.segmentId));
+			if (run.track.pending) retained.add(run.track.pending.segmentId);
+			run.selections = run.selections?.filter(selection => retained.has(selection.segmentId));
+			if (run.track.repair && !retained.has(run.track.repair.segmentId)) run.track.repair = undefined;
+		}
+		await saveSemanticRun(run, attempt);
+	}
 	let card = await readSemanticPublication({ ...run, operationId: workPublicationId(run) });
 	const slots = run.productionId && !options.undoSkip && !options.adoptDraft && !options.continuation && await readProductionSlotChange(run);
 	if (slots) {

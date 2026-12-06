@@ -59,6 +59,7 @@ export interface StoryboardProductionRequest {
 
 export interface SemanticCopyInput {
 	productionRequest?: StoryboardProductionRequest;
+	visualMemory?: import("./production-memory-conflict").ProductionVisualMemory;
 	copy: SemanticCopy;
 	criteriaRevision: number;
 	catalogTags: string[];

@@ -54,6 +54,7 @@ export async function analyzeSemanticCopy({
 	const data = {
 		manuscript: input.copy.text,
 		productionRequest: input.productionRequest,
+		visualMemory: input.visualMemory,
 		product,
 		shotRequests: input.shotRequests,
 		catalogTags: input.catalogTags,
@@ -70,6 +71,7 @@ export async function analyzeSemanticCopy({
 			(input.productionRequest
 				? "productionRequest 是本制作任务已核定来源的用户委托。仅采用其中与分段及画面目标有关的要求。区分指定必需的画面和允许任选的替代画面：可选项体现为同一可满足的目标，按用户要求保留其适用范围。manuscript 是采用稿原文。拍摄条件与允许替代的描述都不能充当查片、实帧或入轨证据。\n"
 				: "") +
+			(input.visualMemory ? "visualMemory 是本任务的画面要求与确认。按适用范围使用有效要求；确认的单次例外只作用于答复明确覆盖的画面，保留或更新要求则按已确认版本处理，已停用的要求不再适用。确认决定优先于本轮请求中与之冲突的画面要求，采用稿仍逐字保留。\n" : "") +
 			(review
 				? "这是局部改稿。按 adjustedSegments 的顺序、id 和准确 text 返回完整段序。只核对 reviewSegmentIds 对应的文案与它对依赖段的影响；其他段的 meaning、targets（含 description、level、标签及顺序）和 contextSegmentIds 逐项沿用 priorSegments。依赖段没有发生实际语义变化时也沿用。依赖段确实受到影响时更新其描述、目标或引用，不扩展原稿修改范围。\n"
 				: "") +

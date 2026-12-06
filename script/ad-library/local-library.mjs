@@ -328,6 +328,7 @@ async function openLibrary() {
 	async function selectSegment(body, projectId, signal, aiProfile, orchestration) {
 		const scope = semanticScope(body, projectId);
 		const { segment, manuscript, copyRevision, contextSegments, window, replaceSource, usedSources = [], repair } = body;
+		const visualMemory = orchestration ? body.visualMemory : undefined;
 		const sourceTerms = [];
 		if (scope.allowedAssetIds) {
 			const hidden = excludedAssets(projectId);
@@ -390,6 +391,7 @@ async function openLibrary() {
 			const profile = await media.execute(library, "getMediaProfile", {}, { aiProfile });
 			const hashFor = subject => createHash("sha256").update(JSON.stringify([scope, copyRevision, manuscript, subject, contextSegments, window, replaceSource, usedSources, repair,
 				skill.version, skill.body, profile.modelId, profile.aiRevision,
+				...(visualMemory ? [visualMemory] : []),
 				...(window?.requireFullCoverage ? ["native-playback-window-v1"] : []),
 				...(orchestration ? [orchestration.decisionIdentity, "v3.3", mode] : [])])).digest("hex");
 			const inputHash = hashFor(segment);
@@ -414,7 +416,7 @@ async function openLibrary() {
 			}
 			const run = (decide, activeSignal = signal) => selectSemanticSegment({
 				scope: { projectId, taskId, copyRevision, ...(orchestration && { protocol: "v3.3", directClip: true, skuId: scope.skuId, mode, storyboardVersion: orchestration.storyboardVersion }) }, segment, manuscript, contextSegments, window, replaceSource, usedSources, repair, sourceTerms, signal: activeSignal, skill,
-				prior,
+				prior, visualMemory,
 				checkpoint: (receipt) => saveSemanticSelection.run(...key, inputHash, JSON.stringify(receipt)),
 				search: ({ terms, tags, signal }) => command("clip_search", { ...scope, terms, tags, rankedOnly: Boolean(orchestration) }, projectId, signal),
 				readIndex: ({ signal }) => command("browseClips", scope, projectId, signal),

@@ -27,6 +27,11 @@ const batchReply = "项目双稿甲使用白柄和甲稿，项目双稿乙使用
 const slotDefault = "项目双稿甲以后默认使用黑柄规格。";
 const slotSync = "把双稿甲旧任务另存一版，采用新的黑柄规格。";
 const previous = { id: randomUUID(), taskId: randomUUID(), productionId: randomUUID(), operationId: randomUUID() };
+const blocked = { id: randomUUID(), taskId: randomUUID(), productionId: randomUUID(), operationId: randomUUID() };
+const memoryResume = "请继续双稿甲刚才暂停的制作。";
+const memoryAnswer = "双稿甲的近景只对这次制作例外，长期要求继续生效。";
+const closeBoth = "刚才两项待恢复任务都不再跟踪。";
+const recoveries = projects.map(() => ({ id: randomUUID(), taskId: randomUUID(), productionId: randomUUID(), operationId: randomUUID() }));
 const settings = { provider: "deepseek", revision: "fixture", chatModel: "fixture", mediaModel: "fixture", deepseekSource: "saved" };
 await page.route("**/api/ad-runtime/**", route => route.abort());
 await page.route("**/api/ad-runtime/semantic", route => route.request().method() === "GET"
@@ -60,9 +65,25 @@ await page.route("**/api/ad-runtime/pi", async route => {
 	};
 	const frames = [];
 	let reply = "主 Agent 已查读。";
-	const workerReport = input.turn?.scope && JSON.parse(input.turn.scope).workerReport;
-	if (workerReport) {
+	const scope = input.turn?.scope && JSON.parse(input.turn.scope);
+	const workerReport = scope?.workerReport;
+	if (input.kind === "production") {
+		const request = JSON.parse(input.message);
+		if (input.context.runId === blocked.operationId) {
+			assert.equal(input.context.taskId, blocked.taskId);
+			if (request.facts.memoryDecision) {
+				assert.equal(request.facts.memoryDecision.decision, "task_exception");
+				reply = "已收到原任务的近景例外。";
+			} else {
+				frames.push({ ...step("task_report_memory_conflict", "worker-memory-conflict", { memoryId: memory.id, revision: memory.revision,
+					requestQuote: "开头用近景", reason: "与项目的近景限制冲突" }), stage: "analyze" });
+				reply = "等待主 Agent 转交项目记忆待答。";
+			}
+		}
+	} else if (workerReport) {
 		reply = workerReport.question?.prompt ?? workerReport.detail;
+	} else if (scope?.recoveryCandidates) {
+		reply = "有待恢复的任务。你想继续哪项？";
 	} else if (input.message === record) {
 		frames.push(step("project_memory_list", "read-before-save"),
 			step("project_memory_change", "remember", { action: "add", quote: record, content: "不使用近景", scope: "项目后续任务" }));
@@ -79,6 +100,23 @@ await page.route("**/api/ad-runtime/pi", async route => {
 			step("project_slots_sync", "slot-wrong-mode", { ...args, mode: "remaining" }),
 			step("project_slots_sync", "slot-confirmed", { ...args, mode: "new_version" }));
 		reply = "已登记双稿甲旧任务的新版本要求。";
+	} else if (input.message === memoryResume) {
+		frames.push(step("worker_control", "resume-memory", { action: "resume", executionId: blocked.id, projectId: projects[0].id, quote: memoryResume }));
+		reply = "已核对原任务。";
+	} else if (input.message === memoryAnswer) {
+		const { questionId } = received.get("worker-memory-conflict").value.memoryConflict;
+		const args = { projectId: projects[0].id, operationId: blocked.operationId, questionId,
+			memoryId: memory.id, revision: memory.revision, decision: "task_exception", quote: memoryAnswer };
+		frames.push(step("worker_memory_questions", "read-memory-question"),
+			step("worker_resolve_memory", "stale-memory-question", { ...args, questionId: "stale-id" }),
+			step("worker_resolve_memory", "resolve-memory-question", args));
+		reply = "近景例外已交回原任务。";
+	} else if (input.message === closeBoth) {
+		frames.push(step("worker_executions", "multiple-recoveries"));
+		for (const [index, row] of recoveries.entries())
+			frames.push(step("worker_control", "closed-" + index, { action: "close", executionId: row.id,
+				projectId: projects[index].id, quote: closeBoth }));
+		reply = "两项待恢复任务均已关闭跟踪。";
 	} else if (input.message === batch) {
 		for (const project of projects) {
 			const scope = { projectId: project.id };
@@ -275,6 +313,82 @@ try {
 	assert.equal(original.skuId, "white");
 	assert.equal(original.track.verifiedVersion, 1);
 	console.log("V3.6 fixed Pi responses: a project slot change leaves the original version intact and queues only the given task and revision.");
+
+	await page.evaluate(async ({ row, chatId, projectId }) => {
+		const open = name => new Promise((resolve, reject) => {
+			const request = indexedDB.open(name);
+			request.onsuccess = () => resolve(request.result);
+			request.onerror = () => reject(request.error);
+		});
+		const write = (db, table, action) => new Promise((resolve, reject) => {
+			const tx = db.transaction(table, "readwrite");
+			action(tx.objectStore(table));
+			tx.oncomplete = resolve;
+			tx.onabort = () => reject(tx.error);
+		});
+		const db = await open("opencut-ad-conversations");
+		const work = await open("opencut-ad-storyboards");
+		try {
+			const { operationId, taskId, productionId } = row;
+			const original = "开头用近景";
+			const copy = { text: "沿着线条剪。", source: "user", retain: [], skuId: "white", revision: 1 };
+			await write(work, "storyboardWrites", store => store.put({ projectId, chatId, operationId, taskId, productionId,
+				instruction: original, originalMessage: original, sourceUserMessageId: operationId, sceneId: "fixture-memory-scene", copyRevision: 1,
+				productId: "fixture-scissors", skuId: "white", request: { mode: "adopt", copy },
+				manuscript: { copy, skills: [] }, track: { writes: [], skips: [] } }, ["semantic-run", projectId, operationId]));
+			await write(db, "workerExecutions", store => store.put({ ...row, projectId, chatIds: [chatId], kind: "production",
+				state: "interrupted", messages: [], updatedAt: Date.now() }));
+			await write(db, "chats", store => {
+				const request = store.get(chatId);
+				request.onsuccess = () => store.put({ ...request.result, messages: [...request.result.messages,
+					{ projectId, productionId, id: operationId, runId: operationId, role: "user", intent: "script_generate", state: "done", text: original },
+					{ projectId, productionId, id: row.id, runId: operationId, sourceMessageId: operationId,
+						role: "assistant", intent: "script_generate", state: "stopped", semanticTaskId: taskId, text: "原任务已暂停。" }] });
+			});
+		} finally {
+			db.close();
+			work.close();
+		}
+	}, { row: blocked, chatId: chat.id, projectId: projects[0].id });
+	await page.reload({ waitUntil: "domcontentloaded" });
+	await submit(memoryResume, "已核对原任务。");
+	const { memoryConflict } = received.get("worker-memory-conflict").value;
+	assert.equal(received.get("worker-memory-conflict").status, "waiting");
+	assert.equal(memoryConflict.projectId, projects[0].id);
+	assert.equal(memoryConflict.source.messageId, blocked.operationId);
+	await page.getByText(memoryConflict.prompt, { exact: true }).last().waitFor();
+	await submit(memoryAnswer, "近景例外已交回原任务。");
+	assert.equal(received.get("read-memory-question").value.questions[0]?.questionId, memoryConflict.questionId);
+	assert.equal(received.get("stale-memory-question").status, "unresolved");
+	assert.equal(received.get("resolve-memory-question").value.taskId, blocked.taskId);
+	assert.equal(turns.filter(turn => turn.kind === "production" && turn.context.runId === blocked.operationId).length, 2);
+	console.log("V3.6 fixed Pi responses: memory decision rejects a stale question and returns to the original production.");
+
+	await page.evaluate(async rows => new Promise((resolve, reject) => {
+		const request = indexedDB.open("opencut-ad-conversations");
+		request.onsuccess = () => {
+			const db = request.result;
+			const tx = db.transaction("workerExecutions", "readwrite");
+			for (const row of rows) tx.objectStore("workerExecutions").put(row);
+			tx.oncomplete = () => { db.close(); resolve(); };
+			tx.onabort = () => { db.close(); reject(tx.error); };
+		};
+		request.onerror = () => reject(request.error);
+	}), recoveries.map((row, i) => ({ ...row, projectId: projects[i].id, chatIds: [chat.id], kind: "production",
+		state: "interrupted", messages: [], updatedAt: Date.now() })));
+	await page.reload({ waitUntil: "domcontentloaded" });
+	await page.getByText("有待恢复的任务。你想继续哪项？", { exact: true }).waitFor();
+	assert.ok(turns.some(turn => {
+		const candidates = JSON.parse(turn.turn?.scope ?? "{}").recoveryCandidates;
+		return recoveries.every(row => candidates?.some(candidate => candidate.id === row.id));
+	}));
+	await submit(closeBoth, "两项待恢复任务均已关闭跟踪。");
+	for (const [index, row] of recoveries.entries()) {
+		assert.ok(received.get("multiple-recoveries").value.result.some(item => item.id === row.id && item.recoverable));
+		assert.equal(received.get("closed-" + index).status, "completed");
+		assert.equal(received.get("closed-" + index).value.closed, true);
+	}
+	console.log("V3.6 fixed Pi responses: one natural-language reply reaches the two verified recoverable workers in the current chat.");
 } finally {
 	await browser.close();
 }

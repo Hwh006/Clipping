@@ -9,6 +9,7 @@ import { currentProjectMemory, type ProjectMemoryChange, type ProjectMemoryRef }
 import { readProjectMemory, selectedProjectMemory, writeProjectMemory } from "./project-memory-store";
 import { readProjectSlots, saveProjectSlots } from "./project-slot-store";
 import { affectedProductionSlots, recordProductionSlotChange } from "./production-slot-change";
+import { recordProductionMemoryAnswer } from "./production-memory-conflict";
 import { explicitProjectSlotScope, mergeProjectAssetScope, type ProjectSlots } from "../../../../../../rust/ad-script/project-slots";
 import { fetchCatalog } from "./projection";
 import { api } from "../ad-library/client";
@@ -33,7 +34,7 @@ import type { EditWorkerBaseline } from "../../../../../../rust/ad-script/edit-r
 import { readEditWorkerBaseline } from "./edit-worker-recovery";
 import { compareVerifiedDeliveries, readProjectFacts, savedSegmentTime } from "./project-facts";
 import { readProjectAssets, verifiedAssetSelection } from "./project-assets";
-import { readSemanticVersion, type SemanticCard } from "./semantic-ledger";
+import { readSemanticRun, readSemanticVersion, type SemanticCard, type SemanticRun } from "./semantic-ledger";
 import type { Chat } from "./chat-sidebar";
 import type { RecoveryCandidate } from "./worker-run-messages";
 
@@ -69,6 +70,7 @@ export async function runProjectChat(options: {
 	attachedFiles?: File[];
 	workerControl?: (args: Record<string, unknown>) => Promise<PiWorkbenchReply>;
 	resumeSlotChange?: (target: Awaited<ReturnType<typeof affectedProductionSlots>>[number]) => Promise<PiWorkbenchReply>;
+	resumeMemoryConflict?: (run: SemanticRun) => Promise<PiWorkbenchReply>;
 	workerReport?: WorkerReport;
 	recoveryCandidates?: RecoveryCandidate[];
 	returnWorkerFact?: (fact: { assetId: string; sourceName: string; publishRevision: string }) => Promise<PiWorkbenchReply>;
@@ -85,6 +87,7 @@ export async function runProjectChat(options: {
 	const memory: ProjectTurnMemory = { projectId, taskId, access, references: [], receipts: [],
 		...(!projectId && {readableProjectIds, ambiguousProjectIds:options.binding?.ambiguous.map(p => p.id)}) };
 	const observations: ProjectObservation[] = [];
+	const offeredMemoryQuestions = new Map<string, { projectId: string; operationId: string }>();
 	const offeredRecoveries = new Map<string, string>();
 	const uploads = new Map<string, Promise<PiWorkbenchReply>>();
 	const pending = options.clarification;
@@ -171,7 +174,7 @@ export async function runProjectChat(options: {
 			return { status: "waiting", value: "等待用户选择需要继续或关闭跟踪的原执行。" };
 		if (options.workerReport && !["context_get", "project_locate", "project_read", "project_compare",
 			"project_memory_list", "project_slots_get", "asset_list", "asset_get", "manuscript_get", "worker_executions",
-			"project_search_assets", "worker_return_fact"].includes(name))
+			"project_search_assets", "worker_return_fact", "worker_memory_questions"].includes(name))
 			return { status: "unresolved", value: "此轮只核对剪辑回执和组织用户反馈。" };
 		if (name === "worker_return_fact" || options.workerReport && name === "project_search_assets") {
 			const report = options.workerReport;
@@ -416,6 +419,44 @@ export async function runProjectChat(options: {
 			if (reply.status !== "completed" && !(typeof reply.value === "object" && reply.value && "receipts" in reply.value)) uploads.delete(owner);
 			return reply;
 		}
+		if (name === "worker_memory_questions" && !options.actor) {
+			const owner = resolveReadProject(projectId, readableProjectIds, args.projectId);
+			if (args.projectId && !owner) return { status: "unresolved", value: "请先定位原任务所属的项目。" };
+			const rows = (await workerExecutions(args.projectId && owner ? { projectId: owner } : { chatId: chat.id }))
+				.filter(row => !row.live && !row.closed && row.kind === "production" &&
+					row.projectId && (readableProjectIds.includes(row.projectId) || !args.projectId && currentChatTaskScope &&
+						row.chatIds.includes(chat.id) && options.projects.some(project => project.id === row.projectId)));
+			const unique = [...new Map(rows.map(row => [JSON.stringify([row.projectId, row.operationId]), row])).values()].slice(0, 30);
+			const questions = await Promise.all(unique.map(async row => {
+				const run = await readSemanticRun({ projectId: row.projectId!, operationId: row.operationId });
+				const conflict = run?.memoryConflict;
+				if (!run || !conflict || conflict.answer || run.taskId !== row.taskId || run.productionId !== row.productionId) return;
+				offeredMemoryQuestions.set(conflict.questionId, { projectId: run.projectId, operationId: run.operationId });
+				return { questionId: conflict.questionId, projectId: run.projectId, taskId: run.taskId, productionId: run.productionId,
+					operationId: run.operationId, goal: run.instruction.slice(0, 300), memory: conflict.memory, requirement: conflict.requirement,
+					requestQuote: conflict.requestQuote, prompt: conflict.prompt, reason: conflict.reason, completedWork: conflict.completedWork };
+			}));
+			return { status: "completed", value: { questions: questions.filter(Boolean) } };
+		}
+		if (name === "worker_resolve_memory" && !options.actor) {
+			const offered = typeof args.questionId === "string" && offeredMemoryQuestions.get(args.questionId);
+			const owner = offered && offered.projectId === args.projectId ? offered.projectId : undefined;
+			const decision = args.decision;
+			if (!owner || !offered || offered.projectId !== owner || offered.operationId !== args.operationId ||
+				typeof args.questionId !== "string" || typeof args.memoryId !== "string" || !Number.isInteger(args.revision) ||
+				decision !== "task_exception" && decision !== "keep_requirement" && decision !== "use_updated_requirement")
+				return { status: "unresolved", value: "需使用本轮读到的原待答和实际项目记忆修订。" };
+			if (access !== "apply" || !options.resumeMemoryConflict || typeof args.quote !== "string" ||
+				!args.quote.trim() || !message.includes(args.quote) || asksForExplanation(args.quote))
+				return { status: "waiting", value: "需要用户对这项待答给出实际决定。" };
+			const target = await readSemanticRun(offered);
+			if (!target || target.memoryConflict?.questionId !== args.questionId || target.memoryConflict.memory.id !== args.memoryId)
+				return { status: "expired", value: "原记忆待答已发生变化，请重新核对。" };
+			const answer = await recordProductionMemoryAnswer(target, { questionId: args.questionId, decision, chatId: chat.id,
+				messageId: runId, text: message, memoryRef: { id: args.memoryId, revision: Number(args.revision) } });
+			if (answer.status !== "accepted") return { status: "expired", value: answer.reason ?? "原记忆待答已发生变化。" };
+			return options.resumeMemoryConflict(target);
+		}
 		if (name === "worker_executions" && !options.actor) {
 			const owner = resolveReadProject(projectId, readableProjectIds, args.projectId);
 			if (args.projectId && !owner) return { status: "unresolved", value: "请先确定有权访问的项目。" };
@@ -639,14 +680,16 @@ export async function runProjectChat(options: {
 			project_compare: "核对版本差异", project_search_assets: "查证素材和画面", manuscript_get: "核对采用稿",
 			manuscript_record: "登记用户稿件", task_handoff: "安排项目任务", project_clarify: "核对待答",
 			project_memory_change: "维护项目记忆", project_slots_set: "登记项目槽位", project_slots_sync: "交接确认的项目槽位",
-			worker_control: "协调剪辑执行", worker_return_fact: "交还已核实的素材线索", asset_upload: "上传项目素材", export_start: "导出项目版本",
+			worker_control: "协调剪辑执行", worker_return_fact: "交还已核实的素材线索", worker_memory_questions: "定位项目记忆待答",
+			worker_resolve_memory: "交还项目记忆待答", asset_upload: "上传项目素材", export_start: "导出项目版本",
 		};
 		const label = labels[name];
 		if (!options.actor && label) {
 			const body = value && typeof value === "object" ? value as Record<string, unknown> : undefined;
 			const target = typeof body?.projectId === "string" ? body.projectId : typeof args.projectId === "string" ? args.projectId : undefined;
 			const scopedTarget = target && (readableProjectIds.includes(target) || name === "task_handoff" && reply.status === "completed" ||
-				name === "worker_control" && offeredRecoveries.get(String(args.executionId)) === target)
+				name === "worker_control" && offeredRecoveries.get(String(args.executionId)) === target ||
+				name === "worker_resolve_memory" && offeredMemoryQuestions.get(String(args.questionId))?.projectId === target)
 				? target : progressScope.projectId;
 			await recordRunProgress({ scope: { ...progressScope,
 				projectId: scopedTarget,

@@ -244,6 +244,7 @@ export async function selectSemanticSegment({
 	segment,
 	manuscript,
 	contextSegments,
+	visualMemory = /** @type {import("./production-memory-conflict").ProductionVisualMemory | undefined} */ (undefined),
 	window,
 	usedSources = [],
 	sourceTerms = [],
@@ -268,7 +269,8 @@ export async function selectSemanticSegment({
 	const frameProtocol = directClip ? protocol.replace(/^选择 get_frames .*$/m, directFrameProtocol)
 		.replace("操作画面交 covered 前", "目标要求完整动作时，交 covered 前") : protocol;
 	const instructions = skill.body.replaceAll("、`publishedRunId`", "") + "\n" +
-		(v33 ? frameProtocol.replace(/usedSources 是[^\n]+?可继续取帧和选用。/, "").replace(/evidenceIds 填[^\n]+?留作上下文。/, "") + "\n" + v33Protocol : frameProtocol);
+		(v33 ? frameProtocol.replace(/usedSources 是[^\n]+?可继续取帧和选用。/, "").replace(/evidenceIds 填[^\n]+?留作上下文。/, "") + "\n" + v33Protocol : frameProtocol) +
+		(visualMemory ? "\nvisualMemory 是本任务已确认的画面限制。确认决定优先于既有目标描述中与之冲突的画面条件，单次例外仅限确认范围。按有效要求查找和验收画面，已停用要求不再适用。原文、素材与实帧证据要求仍按本轮契约执行。" : "");
 	const trace = [];
 	const pictures = [];
 	const coverage = new Map();
@@ -699,6 +701,7 @@ export async function selectSemanticSegment({
 						segment,
 						activeTarget: target,
 						contextSegments,
+						visualMemory,
 						placementDurationSec,
 						...(fixedWindow && { placementConstraint: (roughCut ? "用户指定了成片总时长，本段分配了固定时长。" : "整段换片保留原时间窗。") + "本段所有目标的采用画面连续放置，原片时长合计须等于 placementDurationSec。可在有实帧支持的区间内选择起止秒数。", }),
 						minPlacementDurationSec,

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { InMemoryCredentialStore, fauxAssistantMessage, fauxProvider, fauxToolCall, type FauxResponseStep, type JsonObject } from "@earendil-works/pi-ai";
 import type { SegmentSelection, UsedSemanticSource } from "../../../../../../rust/ad-script/semantic-cut";
+import type { ProductionVisualMemory } from "../../../../../../rust/ad-script/production-memory-conflict";
 import { semanticSource, selectSemanticSegment } from "../../../../../../rust/ad-script/semantic-selection.mjs";
 import { createCodexPiModel } from "./codex-provider";
 import { drivePiSegment } from "./segment";
@@ -26,12 +27,13 @@ const read = (times: number[], supplement: boolean, id: string) =>
 const resolve = (evidenceIds: number[], id: string) =>
 	functionCall("resolve", { outcome: "covered", detail: "", pictures: [{ ...picked, evidenceIds }] }, id);
 
-async function fixture({ steps, segmentId = "A", prior, usedSources, v33 = false, directClip = false, hits = 1, targetCount = 1, optionalSupport = false, codex }: {
+async function fixture({ steps, segmentId = "A", prior, usedSources, v33 = false, directClip = false, hits = 1, targetCount = 1, optionalSupport = false, codex, visualMemory }: {
 	v33?: boolean; directClip?: boolean; hits?: number; targetCount?: number; optionalSupport?: boolean;
 	codex?: NonNullable<Parameters<typeof createCodexPiModel>[0]["invoke"]>;
 	steps: FauxResponseStep[]; segmentId?: string;
 	prior?: SegmentSelection;
 	usedSources?: UsedSemanticSource[];
+	visualMemory?: ProductionVisualMemory;
 }) {
 	const modelRuntime = await ModelRuntime.create({ credentials: new InMemoryCredentialStore(), modelsPath: null, refreshOnCreate: false });
 	const faux = fauxProvider();
@@ -64,7 +66,7 @@ async function fixture({ steps, segmentId = "A", prior, usedSources, v33 = false
 				name: "clip-selection", version: "18", body: "用本次查片返回的 `assetId`、`publishedRunId` 和原片时码调用 `get_frames`。",
 			},
 			decide, prior, usedSources: usedSources as Parameters<typeof selectSemanticSegment>[0]["usedSources"],
-			contextSegments: [], window: optionalSupport ? { startSec: 0, endSec: 0.75, basis: "estimated" } : undefined,
+			contextSegments: [], visualMemory, window: optionalSupport ? { startSec: 0, endSec: 0.75, basis: "estimated" } : undefined,
 			repair: undefined, replaceSource: undefined,
 			search: async ({ terms }: { terms: string[] }) => { searches.push(terms); return { ...catalog, queryId: "query-v" + searches.length }; },
 			readIndex: async () => catalog,
@@ -82,6 +84,25 @@ async function fixture({ steps, segmentId = "A", prior, usedSources, v33 = false
 	});
 	return { result, searches, reads, checkpoints, modelRequests: faux.state.callCount };
 }
+
+test("N4's first search sees the scoped visual decision and unchanged manuscript", async () => {
+	const requirement = { id: "rule", revision: 2, content: "仅使用平视全景", scope: "开头", status: "effective" as const };
+	const data = await fixture({ v33: true, visualMemory: { taskId: "T", effectiveRequirements: [requirement],
+		confirmedDecisions: [{ questionId: "question", decision: "keep_requirement", requestQuote: "开头用近景",
+			answerText: "确认沿用平视全景", requirement }] }, steps: [
+		(context) => {
+			const prompt = JSON.stringify(context.messages);
+			expect(prompt).toContain("仅使用平视全景");
+			expect(prompt).toContain("keep_requirement");
+			expect(prompt).toContain("剪开蟹壳。");
+			return functionCall("clip_search", { terms: ["切开蟹壳", "平视全景"] }, "query");
+		},
+		read([0.6, 0.85, 1.1], false, "read"),
+		resolve([0, 1, 2], "resolve"),
+		fauxAssistantMessage("查证完成"),
+	] });
+	expect(data.searches[0]).toEqual(["切开蟹壳", "平视全景"]);
+});
 
 test("Pi calls the actual segment engine one action at a time and sees validated frame bytes", async () => {
 	const data = await fixture({ steps: [

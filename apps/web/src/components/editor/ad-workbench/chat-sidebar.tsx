@@ -831,6 +831,9 @@ function ProjectChat({
 				const execution = executions.find(item => (item.projectId ?? "") === report.projectId && item.operationId === report.operationId &&
 					item.kind !== "coordination");
 				const version = report.delivery && { projectId: report.projectId, ...report.delivery };
+				const conflict = report.state === "waiting" && execution?.kind === "production" && report.projectId
+					? (await readSemanticRun({ projectId: report.projectId, operationId: report.operationId }))?.memoryConflict : undefined;
+				if (conflict && !conflict.answer) report = { ...report, question: { id: conflict.questionId, prompt: conflict.prompt } };
 				const checkpoint = report.state === "waiting" && current?.semanticGap && source && execution?.kind === "production"
 					? (await conversationCheckpoints(live, projects)).find(c => c.projectId === report.projectId && c.taskId === report.taskId &&
 						c.operationId === report.operationId && c.stage === "footage" && c.targetId) : undefined;
@@ -885,6 +888,21 @@ function ProjectChat({
 		} finally {
 			finishRun(runId);
 		}
+	}
+
+	async function resumeProductionHandoff({ target, turnId, queuedText }: {
+		target: { projectId: string; chatId: string; operationId: string; taskId: string; productionId?: string };
+		turnId: string; queuedText: string;
+	}): Promise<import("@/lib/ad-runtime/pi-workbench-contract").PiWorkbenchReply> {
+		const original = (await projectChats(target.projectId)).find(c => c.id === target.chatId);
+		const row = original?.messages.findLast(m => m.role === "assistant" && m.projectId === target.projectId &&
+			m.sourceMessageId === target.operationId && !m.continuedBy);
+		const actual = original && row ? await recover({ chat: original, message: row, explicit: true, turnId }) : undefined;
+		return { status: actual?.semanticCard ? "completed" : "waiting", value: {
+			projectId: target.projectId, taskId: target.taskId, productionId: target.productionId,
+			state: actual?.semanticCard ? "saved" : actual ? "waiting" : "queued", delivery: actual?.semanticCard,
+			detail: actual?.text ?? queuedText,
+		} };
 	}
 
 	async function requestRecoveryFeedback(chat: Chat, key: string, candidates: RecoveryCandidate[]) {
@@ -1646,19 +1664,10 @@ function ProjectChat({
 						taskId: boundTaskId, productionId: production?.id, projects: available, binding, checkpoints, access, signal,
 						cards: chat.messages.flatMap(m => m.projectId === targetId && m.semanticCard ? [m.semanticCard] : []),
 						references, clarification: prior?.clarification, attachedFiles,
-						resumeSlotChange: async target => {
-							const original = (await projectChats(target.projectId)).find(c => c.id === target.chatId);
-							const row = original?.messages.findLast(m => m.role === "assistant" && m.projectId === target.projectId &&
-								m.sourceMessageId === target.operationId && !m.continuedBy);
-							if (!original || !row) return { status: "waiting", value: { ...target, state: "queued",
-								detail: "同步要求已登记，等待原任务恢复并核对。" } };
-							const actual = await recover({ chat: original, message: row, explicit: true, turnId: messageId });
-							return { status: actual?.semanticCard ? "completed" : "waiting", value: {
-								projectId: target.projectId, taskId: target.taskId, productionId: target.productionId,
-								state: actual?.semanticCard ? "saved" : actual ? "waiting" : "queued",
-								delivery: actual?.semanticCard, detail: actual?.text ?? "同步要求已登记，等待原任务到达可继续的检查点。",
-							} };
-						},
+						resumeSlotChange: target => resumeProductionHandoff({ target, turnId: messageId,
+							queuedText: "同步要求已登记，等待原任务到达可继续的检查点。" }),
+						resumeMemoryConflict: target => resumeProductionHandoff({ target, turnId: messageId,
+							queuedText: "项目记忆决定已登记，等待原任务恢复并核对。" }),
 						workerControl: async args => {
 							const ownerProject = typeof args.projectId === "string" ? args.projectId : undefined;
 							const rows = await workerExecutions(ownerProject ? { projectId: ownerProject } : { chatId: chat.id });

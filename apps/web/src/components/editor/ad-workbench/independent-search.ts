@@ -18,6 +18,7 @@ export interface SearchInput {
 	skuId: string;
 	copyRevision: number;
 	segment: SemanticSegment;
+	visualMemory?: import("../../../../../../rust/ad-script/production-memory-conflict").ProductionVisualMemory;
 }
 type Conditions = { projectId: string; input: SearchInput; expectedSkillFingerprint?: string; signal: AbortSignal };
 interface Job {
