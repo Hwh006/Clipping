@@ -756,6 +756,20 @@ test("a zero-hit reword keeps verified candidates under the same published scope
 	assert.deepEqual(revoked.selection.pictures, []);
 });
 
+test("the newest search clues survive the first query's term limit", async () => {
+	const segmentWithClues = {
+		...singleTarget,
+		searchClues: [
+			{ targetId: "edge", terms: Array.from({ length: 8 }, (_, i) => `旧线索甲 ${i}`) },
+			{ targetId: "edge", terms: Array.from({ length: 8 }, (_, i) => `旧线索乙 ${i}`) },
+			{ targetId: "edge", terms: ["新线索甲.mp4", "新线索乙.mp4"] },
+		],
+	};
+	const result = await replay33({ catalog: publication([directAsset]), segment: segmentWithClues, steps: [searchWith("下剪")] });
+	assert.equal(result.selection.searches[0].terms.length, 12);
+	assert.deepEqual(result.selection.searches[0].terms.slice(0, 2), ["新线索甲.mp4", "新线索乙.mp4"]);
+});
+
 test("a mistyped candidate ID is rejected with the exact current source of the cited frames", async () => {
 	const asset = candidate("original-uuid");
 	const picture = pick(asset, [0, 1]);

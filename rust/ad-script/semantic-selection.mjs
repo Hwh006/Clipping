@@ -834,7 +834,10 @@ export async function selectSemanticSegment({
 								throw problem("N3 换词需要不同于初查的可见词项，不能重复相同词或只调整顺序。", "N3_TERMS_UNCHANGED");
 						}
 						try {
-							const clues = !searched && v33 ? (segment.searchClues ?? []).filter(clue => clue.targetId === target.id).flatMap(clue => clue.terms) : [];
+							const clues = !searched && v33
+								? (segment.searchClues ?? []).filter((clue) => clue.targetId === target.id)
+									.reverse().flatMap((clue) => clue.terms)
+								: [];
 							const storyboardTerms = !searched && v33 ? target.searchTerms ?? [] : [];
 							const visibleTerms = [...new Set([...clues, ...storyboardTerms, ...step.terms])].slice(0, 12);
 							const terms = [...new Set([...sourceTerms, ...visibleTerms])];
