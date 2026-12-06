@@ -126,7 +126,8 @@ import { confirmsSemanticEdit, semanticEditRequest } from "../../../../../../rus
 import { executeSemanticRun } from "./semantic-run";
 import { handleSemanticRevisionChat } from "./semantic-revision-chat";
 import { executeSemanticRevision } from "./semantic-revision-run";
-import { describeSemanticVersion, readSemanticRun, readSemanticVersion, type SavedSemanticVersion, type SemanticCard } from "./semantic-ledger";
+import { readSemanticRun, readSemanticVersion, type SavedSemanticVersion, type SemanticCard } from "./semantic-ledger";
+import { VideoVersionDialog } from "./video-version-dialog";
 import "./workbench.css";
 
 const emptyCatalog: AdCatalog = { products: [], clips: [] };
@@ -3196,26 +3197,7 @@ export function AdWorkbench({
 				collapsed={collapsed}
 				onFold={onFold}
 			/>
-			<Dialog open={Boolean(semanticVersion)} onOpenChange={(value) => { if (!value) setSemanticVersion(undefined); }}>
-				<DialogContent className="ad-ui ad-board overflow-y-auto max-h-[85vh]">
-					<DialogTitle>视频 V{semanticVersion?.number} · 文案与画面来源</DialogTitle>
-					<DialogDescription>打开版本后可在工程时间线播放和编辑，以下是该版本实际保存的画面与字幕记录。</DialogDescription>
-					{semanticVersion && describeSemanticVersion(semanticVersion).map((segment) => (
-						<section key={segment.id} className="grid gap-2 border-t py-3">
-							<h3>{seconds(segment.timeline.startSec)}–{seconds(segment.timeline.endSec)} 秒</h3>
-							<p className="whitespace-pre-wrap">{segment.text}</p>
-							{segment.pictures.map((picture) => (
-								<div key={picture.elementId} className="grid gap-1 text-sm">
-									<p>{picture.description}</p>
-									<p>{picture.sourceName} · 原片 {seconds(picture.sourceIn)}–{seconds(picture.sourceOut)} 秒 · 成片 {seconds(picture.timeline.startSec)}–{seconds(picture.timeline.endSec)} 秒</p>
-									<p>{picture.reason}</p>
-								</div>
-							))}
-							{segment.gaps.map((gap, index) => <p key={index} className="text-sm">待补：{gap.description}。{gap.detail}</p>)}
-						</section>
-					))}
-				</DialogContent>
-			</Dialog>
+			<VideoVersionDialog version={semanticVersion} onClose={() => setSemanticVersion(undefined)} />
 			<Dialog open={open} onOpenChange={setOpen}>
 				<DialogContent className="ad-ui ad-board">
 					<DialogTitle>历史工程记录{openedVersion ? ` V${openedVersion.version.number}` : ""}</DialogTitle>
