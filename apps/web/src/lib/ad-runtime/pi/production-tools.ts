@@ -3,6 +3,7 @@ import { eligibleProductionTools, productionActions, type ProductionStage } from
 import type { PiBusinessTool } from "./session";
 
 const descriptions = {
+	project_memory_list: "查当前绑定项目的有效长期要求。按 nextOffset 翻页；执行与当前要求可能冲突时先记录待确认。",
 	context_get: "读取本轮任务、原话、已确认条件及当前段和目标的回执。",
 	product_list: "读取当前项目的实际商品和规格清单。",
 	asset_list: "读取绑定规格的可用原片和发布状态。",
@@ -23,6 +24,7 @@ const expectedRevision = Type.Optional(Type.String({ minLength: 1, maxLength: 25
 	description: "使用 timeline_get(selector=live) 返回的 revision。未建立的工作轨返回 empty；省略时宿主使用任务当前基线。" }));
 const scope = { taskId: optionalId };
 const parameters = {
+	project_memory_list: { offset: Type.Optional(Type.Integer({ minimum: 0 })) },
 	context_get: { segmentId: optionalId },
 	product_lookup: { productId: optionalId },
 	asset_get: { assetId: Type.String({ minLength: 1 }) },

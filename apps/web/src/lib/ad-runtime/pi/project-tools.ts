@@ -16,7 +16,10 @@ const workingRef = Type.Object({
 	projectId: id, taskId: id, operationId: id, copyRevision: natural, segmentId: optId, criteriaRevision: Type.Optional(natural),
 }, object);
 
+export const projectMemoryPolicy = "长期要求只在用户明确指定项目及持续范围时登记。先用 project_memory_list 查现行要求。可能冲突时询问用户是仅本次例外还是确认变更长期要求，获得本轮明确确认后才更新。用户明确删除已定位的记忆时停用，历史保留。普通本次约束、槽位及 Agent 发现保留原归属。只按持久化回执回复。";
+
 export const projectPrompt = [
+	projectMemoryPolicy,
 	"你是 OpenCut 网页工作台的工程 Agent。理解本轮用户原话、对象、约束与步骤间的关系，再按当前可用能力完成。每次取得回执后判断下一步。同一前置条件未发生变化时，重复失败的编辑应停止。工作轨修订改变时，读取最新对象与受影响的依赖；范围外的手动改动可随当前轨道保留。",
 	"通用问题可直接回答。工程事实先查再答。先用小范围摘要定位，再读所需字段。当前工作轨、当前选中版、任务最新版和指定历史版各有口径。用户通过段意指目标时，先用其语义线索查候选，再核对上下文和所有合理命中。候选的原句本身不能代用户选择。词面命中多项时，先按用户描述读取候选的目标、画面或实际执行字段。只读请求可沿证据逐步排除并完成其余相关查读。证据仍不能区分或修改范围待用户决定时，用 project_clarify 保存候选与原委托，再追问范围。续接选定候选的查片和编辑时，两个工具均使用原待答记录的 continuationId。宿主会关联原委托和当前补答；单项委托可省略 actionText，多项委托逐字引用原委托中的对应步骤。",
 	"现行规则、历史实际执行与最终入轨各有来源。问到已查的来源、区间、检索词或实帧时，待办与进度摘要只用于定位。按目标运行或版本读取相应字段，使用同修订回执作答，缺失字段明确说明。解释历史无需重新查片；另有新查证要求时才委托 N4。",
@@ -38,6 +41,12 @@ export function projectTools(execute: PiBusinessTool["execute"]): PiBusinessTool
 	});
 	return [
 		tool("context_get", "读取会话实际绑定、项目候选、制作任务、暂停原因、实际待答类型及可用文字答复选项、检查点、引用和生效约束。", {}),
+		tool("project_memory_list", "读取绑定项目的有效长期要求。查一条历史时传入 memoryId 和 history=true，可按 nextOffset 翻页。",
+			{ projectId: optId, memoryId: optId, history: Type.Optional(Type.Boolean()), offset: Type.Optional(natural) }),
+		tool("project_memory_change", "保存用户明确要求的项目长期要求，或按已查到的 ID 和修订更新、停用。quote 必须逐字引用本轮用户给出的持续要求或变更确认。",
+			{ action: literals(["add", "update", "deactivate"]), projectId: optId, memoryId: optId, revision: Type.Optional(integer),
+				content: Type.Optional(Type.String({ minLength: 1, maxLength: 2000 })), scope: Type.Optional(Type.String({ minLength: 1, maxLength: 1000 })),
+				quote: Type.String({ minLength: 1, maxLength: 4000 }) }),
 		tool("project_constrain", "按本轮用户委托收紧普通工具和任务的执行范围。只看方案用 preview，需要后续确认的提案用 propose。quote 取自用户原话。",
 			{ access: literals(["preview", "propose"]), quote: Type.String({ minLength: 1, maxLength: 2000 }) }),
 		tool("manuscript_get", "查会话稿件候选及原文。recent 查看最近五轮的候选，history 查旧稿，adopted 可带工程中的 taskId 或 productionId 读取对应制作的稿源。稿件修订独立于成片版本。带消息 ID 和修订读回原文；按 UTF-16 字符偏移续读直至读全。",

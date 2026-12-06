@@ -4,6 +4,8 @@ import { readProjectManuscript } from "./project-manuscript";
 import { saveConversationManuscript } from "./manuscript-store";
 import { productionTarget } from "../../../../../../rust/ad-script/production";
 import { asksForExplanation } from "../../../../../../rust/ad-script/chat";
+import { currentProjectMemory, type ProjectMemoryChange } from "../../../../../../rust/ad-script/project-memory";
+import { readProjectMemory, writeProjectMemory } from "./project-memory-store";
 import { projectChats } from "./chat-store";
 import { conversationCheckpoints } from "./conversation-checkpoints";
 import { verifiedDelivery } from "./project-delivery";
@@ -265,6 +267,30 @@ export async function runProjectChat(options: {
 			}
 			const failed = scopedAction && failedComparison(stepInstruction);
 			if (failed) return failed;
+		}
+		if (name === "project_memory_list" || name === "project_memory_change") {
+			const target = resolveReadProject(projectId, readableProjectIds, args.projectId);
+			if (!target || !options.projects.some(project => project.id === target))
+				return { status: "unresolved", value: { detail: "请先唯一确定可访问的项目。" } };
+			if (name === "project_memory_list") return { status: "completed", value: await readProjectMemory(target, {
+				id: typeof args.memoryId === "string" ? args.memoryId : undefined,
+				history: args.history === true, offset: Number(args.offset ?? 0),
+			}) };
+			if (access !== "apply" || typeof args.quote !== "string" || !args.quote.trim() || !message.includes(args.quote))
+				return { status: "waiting", value: { detail: "保存项目要求需要本轮用户原话与实际写入授权。" } };
+			let change: ProjectMemoryChange | undefined;
+			const content = typeof args.content === "string" ? args.content : "";
+			const scope = typeof args.scope === "string" ? args.scope : "";
+			if (args.action === "add" && content && scope) change = { action: "add", content, scope };
+			if (typeof args.memoryId === "string" && typeof args.revision === "number" && Number.isInteger(args.revision)) {
+				const ref = { id: args.memoryId, revision: args.revision };
+				if (args.action === "update" && content && scope) change = { action: "update", ...ref, content, scope };
+				if (args.action === "deactivate") change = { action: "deactivate", ...ref };
+			}
+			if (!change) return { status: "retryable", value: { detail: "还需提供记忆内容及范围，或实际记忆 ID 与当前修订。" } };
+			const result = await writeProjectMemory(target, change, { chatId: chat.id, messageId: runId, originalText: message });
+			return "record" in result ? { status: "completed", value: currentProjectMemory(result.record) }
+				: { status: "retryable", value: { ...result, detail: "未保存变更，请重新核对当前项目记忆。" } };
 		}
 		if (name === "context_get") {
 			const current = (await projectChats(chat.projectId)).find(c => c.id === chat.id) ?? chat;

@@ -1,3 +1,4 @@
+import { readProjectMemory } from "./project-memory-store";
 import { adoptTaskManuscript } from "./task-manuscript";
 import { restoreSkippedCheckpoint, writeRestoredTrack } from "./skip-restoration";
 import { supplementTarget } from "../../../../../../rust/ad-script/task-continuation";
@@ -454,6 +455,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 				}
 				return { ...facts(), context: await readProductionContext({ ...context, skuId, signal }) };
 			}
+			case "project_memory_list": return readProjectMemory(projectId, { offset: Number(args.offset ?? 0) });
 			case "product_list": return (await fetchCatalog({ projectId, signal })).products.filter((p) => !p.status || p.status === "active");
 			case "asset_list":
 			case "asset_get": {
@@ -541,7 +543,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			track.calls ??= [];
 			track.calls.push({ callId: command.callId, name: command.name, stage: before, target, available, args: command.args, status: reply.status,
 				nextStage: reply.nextStage, elapsedMs: Date.now() - started, value: reply.status === "completed" && available.includes(command.name) &&
-					["context_get", "product_lookup", "manuscript_get", "timeline_get"].includes(command.name) ? { taskId, sceneId } : reply.value });
+					["context_get", "product_lookup", "manuscript_get", "timeline_get", "project_memory_list"].includes(command.name) ? { taskId, sceneId } : reply.value });
 			await persist();
 			return reply;
 		},

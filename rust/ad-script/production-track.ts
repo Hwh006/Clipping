@@ -93,7 +93,7 @@ export function validateGapDecision(track: ProductionTrack, decision: GapDecisio
 		throw new Error("请给出当前段的完整替换文案。");
 }
 
-export const productionReadTools = ["context_get", "product_list", "product_lookup", "asset_list", "asset_get", "manuscript_get", "timeline_get"] as const;
+export const productionReadTools = ["context_get", "project_memory_list", "product_list", "product_lookup", "asset_list", "asset_get", "manuscript_get", "timeline_get"] as const;
 export const productionActions = {
 	adopt: "manuscript_adopt",
 	analyze: "analyze_manuscript",
