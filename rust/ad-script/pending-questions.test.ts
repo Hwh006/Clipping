@@ -38,6 +38,11 @@ describe("persisted workbench question ownership", () => {
 		expect(r.results.map(x => [x.decision.messageId, x.decision.taskId, x.dispatch])).toEqual([["multi","task-A",true],["multi","task-B",true]]);
 		expect(shown(r.ledger)).toBeUndefined();
 	});
+	test("a project name quoted in a reply selects its queued question and leaves the shown one open", () => {
+		const r = send(start(), "b-only", "项目「B」第 3 段重新查片。");
+		expect(r.results.map(x => [x.decision.taskId, x.decision.type])).toEqual([["task-B", "retry"]]);
+		expect(shown(r.ledger)).toBe("A");
+	});
 	test("one constrained task stays pending; unknown scope or negation cannot authorize a skip", () => {
 		const constrained = { ...b, gap: { ...b.gap!, canSkip: false, impact: { retainSubtitles: true as const } } };
 		const r = send(syncQuestions(undefined, [a, constrained]), "multi", "A 第 8 段和 B 第 3 段都跳过");

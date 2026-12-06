@@ -145,7 +145,9 @@ export interface QuestionRouteItem {
 export interface QuestionRoute { handled: boolean; actions: QuestionAction[]; clarifications: string[]; items: QuestionRouteItem[] }
 /** A restricted grammar for immediate decisions. General requests go to the Query/intent pipeline. */
 function namesProject(name: string, project: ProjectName) {
-	return [project.id, project.name, "项目" + project.name, "项目 " + project.name, "@" + project.name, "「" + project.name + "」"].includes(name);
+	const quoted = `「${project.name}」`;
+	const selector = name.replace(/^项目\s*/u, "");
+	return [project.id, project.name, "@" + project.name].includes(name) || selector === project.name || selector === quoted;
 }
 const productionApproval = /^(.*?)(?:确认(?:现在|开始|继续)?|(?:可以|同意)(?:现在|开始|继续)?)(?:生成|制作)了?$/u;
 const footageSupplied = /(?:我)?(?:已补素材|(?:已|已经|刚|刚刚)?(?:补了|补充了|上传了)(?:新)?素材|(?:新)?素材(?:已|已经)?(?:补齐|补好|上传好)了)/u;
