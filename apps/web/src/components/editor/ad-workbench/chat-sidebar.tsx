@@ -1771,8 +1771,19 @@ function ProjectChat({
 							if (!original || !originalRow)
 								return { status: "waiting", value: { executionId: row.id, detail: "未取得原聊天的任务记录。" } };
 							if (row.kind === "production") {
+								const crossChatProject = original.id !== chat.id ? row.projectId : undefined;
+								const knownExecutions = crossChatProject && new Set((ownerProject === crossChatProject
+									? rows : await workerExecutions({ projectId: crossChatProject })).map(run => run.id));
 								const actual = await recover({ chat: original, message: originalRow, explicit: true, turnId: messageId });
-								if (actual) await linkWorkerRecovery(row.id, chat.id);
+								if (actual) {
+									if (crossChatProject && knownExecutions) {
+										const replacements = (await workerExecutions({ projectId: crossChatProject })).filter(run =>
+											run.kind === "production" && run.taskId === row.taskId && run.operationId === row.operationId &&
+											run.chatIds[0] === original.id && !knownExecutions.has(run.id));
+										if (replacements.length === 1) await linkWorkerRecovery(replacements[0].id, chat.id, false);
+									}
+									await linkWorkerRecovery(row.id, chat.id);
+								}
 								return { status: actual ? "completed" : "waiting", value: { executionId: row.id, result: actual?.text,
 									delivery: actual?.semanticCard, detail: actual ? undefined : "未取得原操作的恢复回执。" } };
 							}
