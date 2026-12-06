@@ -8,6 +8,7 @@ import { compareProjectPictures, isProjectObjectRef, matchesProjectRef, projectV
 import { matchesConditionalEdit, matchesConditionWorkingTrack, type CheckedEditCondition } from "../../../../../../rust/ad-script/project-edit-condition";
 import type { EditWorkerBaseline } from "../../../../../../rust/ad-script/edit-recovery";
 import { productFactsKey } from "../../../../../../rust/ad-script/semantic-product.mjs";
+import type { EditSupplementRef } from "../../../../../../rust/ad-script/worker-execution";
 import { canonical } from "../../../../../../rust/ad-script/tool-registry";
 import { readSemanticEdits, readSemanticEditChanges, selectSemanticEdit, type SemanticEditRecord } from "./semantic-edit-history";
 import { delivered } from "./semantic-io";
@@ -22,6 +23,7 @@ import { canVerifyPictureChange, checkNamedChangeScope, hasProjectCondition, pro
 import { semanticEditRequest, versionRestoreConflict } from "../../../../../../rust/ad-script/semantic-edit-request";
 import { executeSemanticRevision, nativeShotRequest } from "./semantic-revision-run";
 import { api } from "../ad-library/client";
+import { saveEditSupplementReceipt } from "./worker-executions";
 
 type Receipt = { name: string; callId: string; status?: string; value: unknown };
 type Mode = "apply" | "propose" | "preview";
@@ -29,6 +31,7 @@ type Input = {
 	editor: EditorCore; projectId: string; taskId?: string; chatId: string; runId: string;
 	message: string; instruction?: string; signal: AbortSignal; status: (detail: string) => void;
 	access: Mode; args: Record<string, unknown>; receipts: readonly Receipt[]; proposalId?: string; editCondition?: CheckedEditCondition;
+	editSupplement?: EditSupplementRef;
 	recoveryBaseline?: EditWorkerBaseline;
 };
 
@@ -307,8 +310,13 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 	const result = async (card: NonNullable<Awaited<ReturnType<typeof readSemanticPublication>>>) => {
 		const version = await readSemanticVersion({projectId, taskId, number:card.number});
 		if (!version?.edit || version.operationId !== operationId) throw new Error("该操作的历史影响尚未核对。");
-		return { ...await delivered({projectId,card}), operationId, edit: await readSemanticEditChanges({projectId,taskId},
-			{operationId, version:card.number, baselineVersion:version.edit.baselineVersion}) };
+		const delivery = await delivered({projectId,card});
+		const edit = await readSemanticEditChanges({projectId,taskId},
+			{operationId, version:card.number, baselineVersion:version.edit.baselineVersion});
+		const supplement = version.edit.editSupplement;
+		const applied = supplement && edit.changes.length > 0 && await saveEditSupplementReceipt(supplement,
+			{ projectId, taskId, operationId, sceneId: card.sceneId, version: card.number }).catch(() => undefined);
+		return { ...delivery, operationId, edit, ...(applied && supplement && { appliedSupplementRef: supplement.messageId }) };
 	};
 	const saved = prior && await readSemanticPublication({ projectId, operationId });
 	if (saved) return { status: "completed", value: await result(saved) };
@@ -389,6 +397,7 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 	edit.projectStep = { messageId: runId, stepId, signature };
 	edit.projectCondition = condition;
 	edit.handoffCondition = handoffCondition;
+	if (!prior && !proposal && input.editSupplement) edit.editSupplement = input.editSupplement;
 	edit.reviewOnly = mode === "preview";
 	let verifiedArrangement = proposal?.arrangement;
 	if (args.selectionRef !== undefined && !prior) {

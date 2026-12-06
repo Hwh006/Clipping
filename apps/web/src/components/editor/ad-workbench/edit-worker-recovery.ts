@@ -9,8 +9,10 @@ import { isProjectObjectRef, matchesProjectRef, projectVersionRef } from "../../
 import type { DeliveryRef } from "../../../../../../rust/ad-script/project-turn";
 import type { WorkerExecution } from "../../../../../../rust/ad-script/worker-execution";
 import type { ProjectTurnMemory } from "./project-agent";
-import { readLatestSemanticVersion, readProjectEditRecords, type SemanticCard } from "./semantic-ledger";
+import { readLatestSemanticVersion, readProjectEditRecords, readSemanticVersion, type SemanticCard } from "./semantic-ledger";
+import { readSemanticEditChanges } from "./semantic-edit-history";
 import { recordSavedSemanticRevision } from "./semantic-revision-run";
+import { saveEditSupplementReceipt } from "./worker-executions";
 
 export async function readEditWorkerBaseline(editor: EditorCore, projectId: string, taskId: string) {
 	const saved = await readLatestSemanticVersion({ projectId, taskId });
@@ -82,6 +84,14 @@ export async function reconcileEditWorker({
 		if (receipt.status === "completed" && receipt.value?.operationId === run.operationId &&
 			receipt.value.sceneId === run.sceneId && receipt.value.taskId === taskId)
 			deliveries.set(run.operationId, { projectId, ...receipt.value });
+	}
+	for (const delivery of deliveries.values()) {
+		const version = await readSemanticVersion({ projectId, taskId, number: delivery.number });
+		const edit = version?.operationId === delivery.operationId ? version.edit : undefined;
+		if (!edit?.editSupplement) continue;
+		const changes = await readSemanticEditChanges({ projectId, taskId }, { operationId: delivery.operationId,
+			version: delivery.number, baselineVersion: edit.baselineVersion }).catch(() => undefined);
+		if (changes?.changes.length) await saveEditSupplementReceipt(edit.editSupplement, { ...delivery, version: delivery.number }).catch(() => undefined);
 	}
 	const unverifiedWrites = versions.some(version => !deliveries.has(version.operationId)) ||
 		journal.some(row => !deliveries.has(row.receipt.runId)) ||

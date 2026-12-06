@@ -1,5 +1,5 @@
-import { groupWorkerHistory, needsWorkerRecovery, recordWorkerMessage, recordWorkerProgress, type WorkerExecution,
-	type WorkerMessage, type WorkerRunProgress, type WorkerRunScope } from "../../../../../../rust/ad-script/worker-execution";
+import { groupWorkerHistory, needsWorkerRecovery, recordEditSupplementReceipt, recordWorkerMessage, recordWorkerProgress,
+	type EditSupplementRef, type WorkerExecution, type WorkerMessage, type WorkerRunProgress, type WorkerRunScope } from "../../../../../../rust/ad-script/worker-execution";
 import { chatDb } from "./chat-store";
 import type { Chat } from "./chat-sidebar";
 import type { PiWorkbenchContext } from "@/lib/ad-runtime/pi-workbench-contract";
@@ -118,9 +118,10 @@ export async function recordRunProgress({ scope, entry }: { scope: WorkerRunScop
 	});
 }
 
-export async function workerMessagesForOperation(context: PiWorkbenchContext) {
+export async function workerMessagesForOperation(context: PiWorkbenchContext, kind?: WorkerExecution["kind"]) {
 	const rows = await readWorkerRows(context.projectId ? { projectId: context.projectId } : { chatId: context.conversationId });
-	return rows.filter(row => row.operationId === context.runId && row.taskId === context.taskId)
+	return rows.filter(row => row.operationId === context.runId && row.taskId === context.taskId &&
+		(!kind || row.kind === kind && row.chatIds.includes(context.conversationId)))
 		.sort((a, b) => (a.startedAt ?? a.updatedAt) - (b.startedAt ?? b.updatedAt))
 		.flatMap(row => row.messages.map(message => ({ ...message, executionId: row.id }))).slice(-24);
 }
@@ -128,6 +129,17 @@ export async function workerMessagesForOperation(context: PiWorkbenchContext) {
 export async function markWorkerMessageApplied(executionId: string, messageId: string) {
 	return updateWorker(executionId, row => row?.messages.some(message => message.id === messageId) ? { ...row, updatedAt: Date.now(),
 		messages: row.messages.map(message => message.id === messageId ? { ...message, state: "applied" } : message) } : undefined);
+}
+
+export async function readEditSupplement(context: PiWorkbenchContext, messageId: unknown): Promise<EditSupplementRef | undefined> {
+	if (!context.projectId || !context.taskId || typeof messageId !== "string" || !messageId) return;
+	const messages = await workerMessagesForOperation(context, "edit");
+	const message = messages.find(item => item.id === messageId);
+	return message && { executionId: message.executionId, messageId, runId: context.runId };
+}
+
+export async function saveEditSupplementReceipt(ref: EditSupplementRef, saved: Parameters<typeof recordEditSupplementReceipt>[2]) {
+	return updateWorker(ref.executionId, row => row && recordEditSupplementReceipt(row, ref, saved, Date.now()));
 }
 
 export async function withWorkerExecution<T>(

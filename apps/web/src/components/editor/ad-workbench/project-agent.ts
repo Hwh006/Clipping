@@ -15,7 +15,7 @@ import { api } from "../ad-library/client";
 import type { Asset } from "../ad-library/types";
 import { exportProjectFromChat, uploadProjectFiles } from "./project-transfer";
 import { requestText } from "../../../../../../rust/ad-script/chat";
-import { recordRunProgress, workerExecutions } from "./worker-executions";
+import { readEditSupplement, recordRunProgress, workerExecutions } from "./worker-executions";
 import { projectChats } from "./chat-store";
 import { conversationCheckpoints } from "./conversation-checkpoints";
 import { verifiedDelivery } from "./project-delivery";
@@ -578,9 +578,13 @@ export async function runProjectChat(options: {
 		if (!projectId) return { status: "waiting", value: { reason: "这个操作需要明确一个目标工程。", readableProjects, ambiguousProjects: options.binding?.ambiguous } };
 		const scoped = { projectId, taskId, signal, name, args };
 		if (name === "project_edit" && options.actor === "editor") {
+			const editSupplement = args.supplementRef === undefined ? undefined : await readEditSupplement(context, args.supplementRef);
+			if (args.supplementRef !== undefined && (!editSupplement || args.action === "confirm"))
+				return { status: "retryable", value: { code: "edit_supplement_unresolved",
+					detail: "只能在使用本任务实际补充的编辑步骤引用该消息。确认已有提案时沿用原提案的补充引用。" } };
 			return executeProjectEdit({ ...scoped, editor, chatId: chat.id, runId, message:source, instruction:stepInstruction, access, receipts: verifiedPosition ? [...observations,verifiedPosition] : observations,
 				recoveryBaseline: memory.semanticCard ? undefined : options.editRecoveryBaseline,
-				status: options.status, proposalId: options.proposalId, editCondition: options.editCondition });
+				status: options.status, proposalId: options.proposalId, editCondition: options.editCondition, editSupplement });
 		}
 		if (["asset_get", "asset_list", "project_search_assets"].includes(name)) return readProjectAssets({ ...scoped, message:source, editor });
 		return { status: "unresolved", value: { reason: "此工程回合未登记该工具。" } };

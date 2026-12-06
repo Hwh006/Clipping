@@ -100,7 +100,8 @@ export function WorkerRunMessages({ chatId, projects }: { chatId: string; projec
 								{entry.resultMessageId && entry.chatId === chatId && <a href={`#chat-message-${entry.resultMessageId}`} className="underline">查看聊天中的结果</a>}
 							</div>)}
 							{row.messages.map(message => <div key={message.id}>
-								补充信息 · {message.state === "applied" ? "已写入任务条件" : message.state === "delivered" ? "已投递，等待处理回执" : "已记录，待投递"}
+								补充信息 · {message.editReceipt ? `已应用于保存版 V${message.editReceipt.version}` :
+									message.state === "applied" ? "已写入任务条件" : message.state === "delivered" ? "已投递，等待处理回执" : "已记录，待投递"}
 								{message.tool && ` · ${toolStates[message.tool.state]}`}
 								<p>{message.text}</p>
 							</div>)}

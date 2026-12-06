@@ -6,6 +6,13 @@ export interface WorkerMessage {
 	scope: string;
 	state: "recorded" | "delivered" | "applied";
 	tool?: { id: string; state: "cancelled" | "completed" | "unsupported" | "unknown" };
+	editReceipt?: { operationId: string; sceneId: string; version: number };
+}
+
+export interface EditSupplementRef {
+	executionId: string;
+	messageId: string;
+	runId: string;
 }
 
 export interface WorkerRunProgress {
@@ -69,6 +76,20 @@ export function recordWorkerMessage(run: WorkerExecution, message: WorkerMessage
 		...run, chatIds: [...new Set([...run.chatIds, message.chatId])],
 		messages: [...run.messages, message],
 	};
+}
+
+export function recordEditSupplementReceipt(run: WorkerExecution, ref: EditSupplementRef, saved: {
+	projectId: string; taskId: string; operationId: string; sceneId: string; version: number;
+}, now: number): WorkerExecution | undefined {
+	if (run.kind !== "edit" || run.id !== ref.executionId || run.operationId !== ref.runId ||
+		run.projectId !== saved.projectId || run.taskId !== saved.taskId || !saved.operationId.startsWith(ref.runId + "/edit/") ||
+		!saved.sceneId || !Number.isSafeInteger(saved.version) || saved.version < 1) return;
+	const message = run.messages.find(item => item.id === ref.messageId);
+	if (!message) return;
+	if (message.editReceipt) return message.editReceipt.operationId === saved.operationId &&
+		message.editReceipt.sceneId === saved.sceneId && message.editReceipt.version === saved.version ? run : undefined;
+	const editReceipt = { operationId: saved.operationId, sceneId: saved.sceneId, version: saved.version };
+	return { ...run, updatedAt: now, messages: run.messages.map(item => item === message ? { ...item, state: "applied", editReceipt } : item) };
 }
 
 export function needsWorkerRecovery(execution: WorkerExecution, active: boolean) {

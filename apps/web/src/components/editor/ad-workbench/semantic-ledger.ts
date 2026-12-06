@@ -41,6 +41,7 @@ export interface SemanticRevisionCheckpoint {
 	projectCondition?: { left: import("../../../../../../rust/ad-script/project-facts").ProjectObjectRef;
 		right: import("../../../../../../rust/ad-script/project-facts").ProjectObjectRef; onlyChangedSegmentIds: string[]; receiptId: string; instruction?: string };
 	handoffCondition?: import("../../../../../../rust/ad-script/project-edit-condition").CheckedEditCondition;
+	editSupplement?: import("../../../../../../rust/ad-script/worker-execution").EditSupplementRef;
 	projectStep?: { messageId: string; stepId: string; signature: string };
 	nativeTarget?: import("@/lib/ad-timeline/native-project-edit").NativeEditTarget;
 	nativePatch?: import("@/lib/ad-timeline/native-project-edit").NativeEditPatch;
