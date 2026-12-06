@@ -1,3 +1,4 @@
+import { mergeProjectAssetScope } from "../../../../../../rust/ad-script/project-slots";
 import { readProjectMemory, selectedProjectMemory } from "./project-memory-store";
 import { adoptTaskManuscript } from "./task-manuscript";
 import { restoreSkippedCheckpoint, writeRestoredTrack } from "./skip-restoration";
@@ -94,7 +95,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 	};
 	const independent = () => independentSegments(run.prepared?.segments ?? [], current()?.id ?? "",
 		new Set([...track.writes, ...track.skips].map(s => s.segmentId)));
-	const facts = () => ({ taskId, projectId, sceneId, manuscriptRef: run.manuscriptRef ?? operationId,
+	const facts = () => ({ taskId, projectId, sceneId, projectSlots: run.projectSlots, manuscriptRef: run.manuscriptRef ?? operationId,
 		copyRevision: run.copyRevision, skuId, stage: stage(), current: current(), wait: rechecking && track.gap === rechecking ? undefined : run.workbenchWait,
 		independentSegmentIds: independent().map(s => s.id),
 		selection: selection() && { coverage: selection()!.coverage, sources: selection()!.pictures.map((p) => p.source),
@@ -257,6 +258,8 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		const windows = exactWindows();
 		if (windows && !windows.has(segment.id))
 			return wait("duration", "已写入区间与剩余段落无法同时满足指定总时长，请核对当前工作轨及交付要求。");
+		const { blocked, allowedAssetIds, excludedAssetIds } = mergeProjectAssetScope(run.projectSlots?.skuId && run.projectSlots.skuId !== skuId ? undefined : run.projectSlots?.assetScope, undefined);
+		if (blocked) return wait("index-or-frames", "项目指定的素材范围没有可用原片，请核对素材限制。");
 		const searchRequest = (row: Prepared["segments"][number], searchSignal: AbortSignal) => {
 			const exact = windows?.get(row.id);
 			const estimate = exact ? exact.endSec - exact.startSec : estimateSemanticSegmentSeconds(row);
@@ -265,7 +268,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			const audio = aligned?.audioAlignment.find(s => s.segmentId === row.id);
 			if (aligned && !audio) throw new Error("请核对该段的实际配音时间窗。");
 			return { projectId, signal: searchSignal, expectedSkillFingerprint: run.n4SkillFingerprint,
-				input: { taskId, skuId, selectionMode: "generate", copyRevision: prepared.copy.revision,
+				input: { taskId, skuId, allowedAssetIds, excludedAssetIds, selectionMode: "generate", copyRevision: prepared.copy.revision,
 					manuscript: prepared.copy.text, segment: { ...row, estimatedSeconds: estimate },
 					contextSegments: prepared.segments.filter(s => row.contextSegmentIds?.includes(s.id)),
 					repair: track.repair?.segmentId === row.id ? track.repair : undefined,

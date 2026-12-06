@@ -58,6 +58,7 @@ export interface SemanticRevisionCheckpoint {
 }
 
 export interface SemanticRun {
+	projectSlots?: import("../../../../../../rust/ad-script/project-slots").ProjectSlotRevision;
 	memoryRefs?: import("../../../../../../rust/ad-script/project-memory").ProjectMemoryRef[];
 	upstreamDelivery?: import("../../../../../../rust/ad-script/project-turn").DeliveryRef;
 	manuscriptSource?: { taskId: string; projectId?: string; messageId: string; revision: number };

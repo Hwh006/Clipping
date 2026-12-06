@@ -6,6 +6,11 @@ import { productionTarget } from "../../../../../../rust/ad-script/production";
 import { asksForExplanation } from "../../../../../../rust/ad-script/chat";
 import { currentProjectMemory, type ProjectMemoryChange, type ProjectMemoryRef } from "../../../../../../rust/ad-script/project-memory";
 import { readProjectMemory, selectedProjectMemory, writeProjectMemory } from "./project-memory-store";
+import { readProjectSlots, saveProjectSlots } from "./project-slot-store";
+import { mergeProjectAssetScope, type ProjectSlots } from "../../../../../../rust/ad-script/project-slots";
+import { fetchCatalog } from "./projection";
+import { api } from "../ad-library/client";
+import type { Asset } from "../ad-library/types";
 import { exportProjectFromChat, uploadProjectFiles } from "./project-transfer";
 import { requestText } from "../../../../../../rust/ad-script/chat";
 import { workerExecutions } from "./worker-executions";
@@ -281,6 +286,38 @@ export async function runProjectChat(options: {
 			}
 			const failed = scopedAction && failedComparison(stepInstruction);
 			if (failed) return failed;
+		}
+		if (name === "project_slots_get" || name === "project_slots_set" && !options.actor) {
+			const owner = resolveReadProject(projectId, readableProjectIds, args.projectId);
+			if (!owner || !options.projects.some(project => project.id === owner))
+				return { status: "unresolved", value: "项目槽位需明确实际项目。" };
+			const current = await readProjectSlots(owner);
+			const catalog = (name === "project_slots_set" || args.includeCatalog === true) && await fetchCatalog({ projectId: owner, signal });
+			const products = catalog ? catalog.products.filter(product => !product.status || product.status === "active") : [];
+			if (name === "project_slots_get") return { status: "completed", value: { projectId: owner, revision: current?.revision ?? 0,
+				slots: current ?? null, ...(catalog && { products: products.map(({ id, name, skus }) => ({ id, name, skus })) }) } };
+			if (access !== "apply" || typeof args.quote !== "string" || !args.quote.trim() || !message.includes(args.quote) || !Number.isInteger(args.revision))
+				return { status: "waiting", value: "保存槽位需要本轮明确授权和当前修订。" };
+			const productId = args.productId === null ? undefined : typeof args.productId === "string" ? args.productId : current?.productId;
+			const skuId = args.skuId === null ? undefined : typeof args.skuId === "string" ? args.skuId :
+				productId === current?.productId ? current?.skuId : undefined;
+			const skuOwner = skuId && products.find(product => product.skus.some(sku => sku.id === skuId));
+			if (productId && !products.some(product => product.id === productId) || skuId && (!skuOwner || productId && skuOwner.id !== productId))
+				return { status: "retryable", value: "商品和规格无法在实际商品目录中匹配。" };
+			const assetScope = args.assetScope === null ? undefined : args.assetScope !== undefined
+				? args.assetScope as ProjectSlots["assetScope"] : current?.assetScope;
+			if (assetScope) {
+				const { assets } = await api.command<{ assets: Asset[] }>({ projectId: owner, name: "asset_list", signal });
+				const ids = [...(assetScope.allowedAssetIds ?? []), ...(assetScope.excludedAssetIds ?? [])];
+				if (mergeProjectAssetScope(assetScope, undefined).blocked ||
+					ids.some(id => !assets.some(asset => asset.assetId === id && (!skuId || asset.boundSkuId === skuId))))
+					return { status: "retryable", value: "指定的素材不在项目和规格范围内，或全部被当前要求排除。" };
+			}
+			const result = await saveProjectSlots(owner, Number(args.revision), {
+				productId: productId || (skuOwner ? skuOwner.id : undefined), skuId, assetScope,
+			}, { chatId: chat.id, messageId: runId, originalText: message });
+			return result ? { status: "completed", value: { projectId: owner, slots: result } }
+				: { status: "expired", value: "槽位已变化，请按当前修订重新核对。" };
 		}
 		if (!options.actor && (name === "asset_upload" || name === "export_start")) {
 			const owner = resolveReadProject(projectId, readableProjectIds, args.projectId);

@@ -1,3 +1,4 @@
+import { readProjectSlots } from "./project-slot-store";
 import { withWorkerExecution } from "./worker-executions";
 import { verifiedDelivery } from "./project-delivery";
 import type { EditorCore } from "@/core";
@@ -247,7 +248,10 @@ export async function handleSemanticChat({
 			? ""
 			: instruction +
 				(request.mode === "adopt" ? "\n" + request.copy.text : "");
-	const scope = resolveScope({ query, catalog, productId, skuId });
+	const projectSlots = await readProjectSlots(targetProjectId);
+	const addressed = resolveScope({ query, catalog, productId, skuId, defaultSkuId: projectSlots?.skuId });
+	const scope = addressed.product || !projectSlots?.productId ? addressed :
+		resolveScope({ query, catalog, productId: projectSlots.productId, skuId, defaultSkuId: projectSlots.skuId });
 	const topicOnly = draftOnly && !scope.product && !productId && !selectedSlot &&
 		!/(?:商品|产品|这款|这件|这把|这台|卖点|带货|货号|规格|优惠|售价|品牌|型号)/u.test(instruction);
 	if (!topicOnly && (!scope.product || !scope.sku)) {
@@ -355,6 +359,7 @@ export async function handleSemanticChat({
 		taskId: semanticTaskIdentity(productionId ?? draftId, scope.sku.id),
 		operationId: messageId,
 		memoryRefs: pending?.memoryRefs,
+		projectSlots,
 		sceneId: crypto.randomUUID(),
 		productId: scope.product.id,
 		skuId: scope.sku.id,
