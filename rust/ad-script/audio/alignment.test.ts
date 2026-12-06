@@ -80,3 +80,13 @@ test("a retry adds reliable missing timestamps without moving previous reliable 
 	expect(retried[1].timeline?.startSec).toBe(0.8);
 	expect(retried[2]).toEqual(first[2]);
 });
+
+test("a collapsed interior timestamp keeps verified card boundaries but cannot set a boundary", () => {
+	const text = "做了弹簧助力的";
+	const words = timed(text, 5, 0.125);
+	words[1].startSec = words[1].endSec;
+	const whole = alignNarrationCaptions({ text, words, durationSec: 7, ranges: [{ start: 0, end: text.length }] });
+	expect(whole[0]).toMatchObject({ timing: "aligned", timeline: { startSec: 5, endSec: 5.875 } });
+	const split = alignNarrationCaptions({ text, words, durationSec: 7, ranges: [{ start: 0, end: 2 }, { start: 2, end: text.length }] });
+	expect(split.map((card) => card.timing)).toEqual(["temporary", "aligned"]);
+});

@@ -137,7 +137,7 @@ function unambiguousMatches(original: Unit[], spoken: SpokenUnit[]) {
 
 function usableWords(words: SpeechWord[], durationSec: number) {
 	const valid = words.map((word) => Number.isFinite(word.startSec) && Number.isFinite(word.endSec) &&
-		word.startSec >= 0 && word.endSec > word.startSec && word.endSec <= durationSec + 0.001);
+		word.startSec >= 0 && word.endSec >= word.startSec && word.endSec <= durationSec + 0.001);
 	for (let i = 1; i < words.length; i++) {
 		if (words[i].startSec < words[i - 1].endSec || words[i].startSec < words[i - 1].startSec) {
 			valid[i - 1] = false;
@@ -168,8 +168,12 @@ function alignCards(
 			const match = matches[index];
 			if (match !== first + index - firstIndex || !valid[spoken[match].wordIndex]) return pending;
 		}
-		const startSec = words[spoken[first].wordIndex].startSec;
-		const endSec = Math.min(durationSec, words[spoken[last].wordIndex].endSec);
+		const firstWord = words[spoken[first].wordIndex];
+		const lastWord = words[spoken[last].wordIndex];
+		// A collapsed interior timestamp does not supply either displayed boundary.
+		if (firstWord.endSec === firstWord.startSec || lastWord.endSec === lastWord.startSec) return pending;
+		const startSec = firstWord.startSec;
+		const endSec = Math.min(durationSec, lastWord.endSec);
 		return { range, timing: "aligned", timeline: { startSec, endSec } };
 	});
 }
