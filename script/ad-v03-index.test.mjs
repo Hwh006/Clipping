@@ -64,6 +64,8 @@ test(
 				const evidence = images.filter(({ assetId }) => assetId === asset.assetId);
 				if (!evidence.length)
 					return reply({ ...base, action: "get_frames", assetId: asset.assetId, times: [0.5, 1.1] });
+				if (evidence.length === 1)
+					return reply({ ...base, action: "get_frames", assetId: asset.assetId, times: [0.6], supplement: true });
 				assert.equal(content.length, images.length + 1);
 				assert.ok(content.slice(1).every((image) => image.image_url.startsWith("data:image/jpeg;base64,")));
 				return reply({ ...base, outcome: "covered", pictures: [{ assetId: asset.assetId,
@@ -87,6 +89,7 @@ test(
 			}
 			const { durationSec, frameTimesSec } = JSON.parse(content[0].text);
 			assert.equal(frameTimesSec.length, content.length - 1);
+			assert.deepEqual(frameTimesSec, [0, 1]);
 			assert.ok(request.text.format.schema.properties.segments);
 			assert.ok(!request.text.format.schema.properties.usableRanges);
 			assert.ok(!request.text.format.schema.properties.contentTypes);

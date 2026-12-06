@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-export const videoPreprocessingRulesVersion = "10";
+export const videoPreprocessingRulesVersion = "12";
 
 function readResource(relative) {
 	try {
@@ -20,11 +20,15 @@ export function loadVideoPreprocessingRules() {
 		throw new Error("视频预处理工作流的规则资源格式无效。", { cause });
 	}
 	const fields = ["操作演示", "产品展示"];
+	const indexPrompts = {
+		操作演示: readResource("prompts/operation-demo.md").trim(),
+		产品展示: readResource("prompts/product-display.md").trim(),
+	};
 	const evidence = ["outcomeEvidence", "repetitionCall", "subjectClarity"];
-	if (![rules?.indexInstructions, rules?.tagging, ...fields.map((field) => rules?.segmentation?.[field]),
+	if (![...Object.values(indexPrompts), rules?.tagging, ...fields.map((field) => rules?.segmentation?.[field]),
 		...evidence.map((field) => rules?.descriptionEvidence?.[field]),
 	].every((value) => typeof value === "string" && value.trim())) {
-		throw new Error("视频预处理工作流的分段、打标或描述证据规则不完整。");
+		throw new Error("视频预处理工作流的提示词或规则不完整。");
 	}
 	const derivation = readResource("references/derivation.md");
 	const cases = readResource("references/cases.md");
@@ -32,7 +36,8 @@ export function loadVideoPreprocessingRules() {
 		throw new Error("视频预处理工作流的派生模板或案例库为空。");
 	}
 	const fingerprint = createHash("sha256")
+		.update(JSON.stringify(indexPrompts))
 		.update(source + derivation + cases)
 		.digest("hex");
-	return { revision: `${videoPreprocessingRulesVersion}:${fingerprint}`, rules, derivation, cases };
+	return { revision: `${videoPreprocessingRulesVersion}:${fingerprint}`, rules: { ...rules, indexPrompts }, derivation, cases };
 }
