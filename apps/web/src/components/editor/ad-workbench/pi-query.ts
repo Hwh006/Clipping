@@ -35,7 +35,7 @@ export async function readWithPi({
 		execute: async ({ stage, name, args, callId }) => {
 			signal.throwIfAborted();
 			if (stage !== "query") return { status: "retryable", value: "阶段不符。" };
-			if (name === "production_get_context") {
+			if (name === "context_get") {
 				const value = await readProductionContext({ ...context, signal });
 				return { status: "completed", value };
 			}

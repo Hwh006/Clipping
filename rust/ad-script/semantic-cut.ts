@@ -1,6 +1,6 @@
 import type { AdoptedCopy, CopyVisualNeed } from "./copy";
 import type { ChosenRange, SelectionFrame } from "./types";
-import { frameMatchesSourceWindow, sourceWindowsOverlap } from "./semantic-window.mjs";
+import { frameMatchesSourceWindow, framePlaybackRole, roughCutDurationIssue, samePlaybackInterval, sameOriginalSource, sourceWindowsOverlap } from "./semantic-window.mjs";
 
 export const SEMANTIC_CUT_FORMAT = "semantic-cut-v1";
 
@@ -24,6 +24,7 @@ export interface PictureTarget {
 	description: string;
 	level: "must" | "support" | "flexible";
 	tags: string[];
+	searchTerms?: string[];
 	/** Verbatim, uniquely located text inside its semantic segment. */
 	quote?: string;
 	visualNeedIndices?: number[];
@@ -47,23 +48,56 @@ export interface TimelineWindow {
 }
 
 export interface VerifiedPicture {
+	sourceDurationSec?: number;
 	id: string;
 	source: ChosenRange & { sourceName: string };
 	description: string;
 	reason: string;
 	targetIds: string[];
 	evidence: SelectionFrame[];
+	/** Each target keeps its own observation even when the timeline plays this cut once. */
+	targetEvidence?: { targetId: string; description: string; reason: string; evidence: SelectionFrame[] }[];
 }
 
 export type TargetCoverage = { targetId: string } & (
 	| { status: "covered"; pictureIds: string[] }
 	| { status: "missing"; detail: string }
+	| { status: "omitted"; detail: string }
 	| { status: "partial"; pictureIds: string[]; detail: string }
 	| { status: "blocked"; code: string; detail: string }
 	| { status: "pending" }
 );
 
+interface N3QueryRevision {
+	skill: "storyboard"; version: string; priorQueryId: string; priorTerms: string[]; proposedTerms: string[];
+	projectId: string; taskId: string; copyRevision: number; segmentId: string; targetId: string;
+	criteriaRevision: number; skuId: string; publishRevision: string; tags: string[];
+}
+
 export interface SegmentSelection {
+	/** Exact production window assigned by the host before this selection. */
+	outputWindowSec?: number;
+	protocol?: "v3.3";
+	productFactsKey?: string;
+	skuId?: string;
+	mode?: "generate" | "adjust";
+	searches?: {
+		targetId: string; queryId: string; publishRevision: string; terms: string[];
+		tags?: string[];
+		n3Revision?: N3QueryRevision;
+		excluded?: { assetId: string; segmentId: string; code: string }[];
+		candidates: { assetId: string; publishedRunId: string; ranges: { rangeId: string; ranking?: unknown;
+			sourceIn?: number; sourceOut?: number; description?: string }[] }[];
+	}[];
+	frameReads?: ({
+		targetId: string; queryId: string; assetId: string; publishedRunId: string; rangeId: string;
+		sourceIn: number; sourceOut: number; description: string;
+		requestedTimes: number[]; frames: Pick<SelectionFrame, "id" | "requestedAtSec" | "frameAtSec">[]; missingTimes: number[]; error?: string;
+	} & ({ selectionReason: string } | { direction: "before" | "after"; reason: string }))[];
+	frameRefs?: (SelectionFrame & { supplement?: boolean })[];
+	placementIssue?: NonNullable<ReturnType<typeof roughCutDurationIssue>>;
+	/** Last completely checked cut retained while a timing correction is still in progress. */
+	placementBaseline?: Pick<SegmentSelection, "pictures" | "coverage" | "pictureOffsets">;
 	projectId: string;
 	taskId: string;
 	copyRevision: number;
@@ -76,7 +110,11 @@ export interface SegmentSelection {
 	pictureOffsets?: { pictureId: string; startSec: number }[];
 	coverage: TargetCoverage[];
 	/** Positions from unfinished checks. Evidence must be read again before adoption. */
-	resume?: { targetId: string; assetId?: string; times?: number[]; framesRead?: boolean; nextCheck?: string }[];
+	resume?: { targetId: string; n3Review?: N3QueryRevision; queryId?: string; assetId?: string; times?: number[]; framesRead?: boolean; nextCheck?: string;
+		placement?: NonNullable<ReturnType<typeof roughCutDurationIssue>> & { priorStatus: "covered" | "partial";
+			ranges: { assetId: string; sourceIn: number; sourceOut: number; evidenceIds: number[]; description: string;
+				publishedRunId?: string; reason?: string; startOffsetSec?: number | null; queryId?: string }[] };
+	}[];
 }
 
 export type UsedSemanticSource = Pick<
@@ -99,19 +137,27 @@ export function usedSemanticSources(
 
 export function validateDistinctSemanticSources(selections: readonly SegmentSelection[]) {
 	const inspected: UsedSemanticSource[] = [];
+	const wholeSource = selections.some((item) => item.protocol === "v3.3" && item.mode === "generate");
 	for (const source of usedSemanticSources(selections)) {
 		const conflict = inspected.find(
-			(prior) => prior.segmentId !== source.segmentId && sourceWindowsOverlap(prior, source),
+			(prior) => prior.segmentId !== source.segmentId && (wholeSource ? sameOriginalSource(prior, source) : sourceWindowsOverlap(prior, source)),
 		);
 		if (conflict)
-			throw new Error(`文案段 ${source.segmentId} 与 ${conflict.segmentId} 重用了同一原片的重叠区间，请另选片段。`);
+			throw new Error(`文案段 ${source.segmentId} 与 ${conflict.segmentId} 重用了同一原片，请另选片段。`);
 		inspected.push(source);
 	}
 }
 
 export interface SubtitlePlacement {
+	/** Explicit editor text. Omit to render the original manuscript range. */
+	text?: string;
+	timing?: "aligned" | "temporary";
 	range: CopyRange;
 	timeline: TimelineWindow;
+}
+
+export function semanticSubtitleText(copy: SemanticCopy, card: SubtitlePlacement) {
+	return card.text ?? copy.text.slice(card.range.start, card.range.end);
 }
 
 export function countSubtitleCharacters(text: string): number {
@@ -121,17 +167,21 @@ export function countSubtitleCharacters(text: string): number {
 export interface ArrangedSegment extends SemanticSegment {
 	timeline: TimelineWindow & { basis: "estimated" | "audio-aligned" };
 	subtitles: SubtitlePlacement[];
+	pendingSubtitles?: CopyRange[];
 	selection: SegmentSelection;
 	pictures: { pictureId: string; timeline: TimelineWindow }[];
 }
 
 export interface SemanticArrangement {
+	mediaTaskId?: string;
 	format: typeof SEMANTIC_CUT_FORMAT;
 	projectId: string;
 	taskId: string;
 	revision: number;
 	copy: SemanticCopy;
 	segments: ArrangedSegment[];
+	/** Full adopted manuscript map for a partial work track or a user-authorized omission. */
+	sourceSegments?: SemanticSegment[];
 	continuousFootage?: true;
 }
 
@@ -234,19 +284,22 @@ export function validateSegmentSelection(
 	segment: SemanticSegment,
 ) {
 	if (
+		(selection.outputWindowSec !== undefined && (selection.mode !== "generate" || !Number.isFinite(selection.outputWindowSec) || selection.outputWindowSec <= 0)) ||
 		selection.projectId !== context.projectId ||
 		selection.taskId !== context.taskId ||
 		selection.copyRevision !== context.copy.revision ||
 		selection.segmentId !== segment.id ||
-		selection.criteriaRevision !== segment.criteriaRevision
+		selection.criteriaRevision !== segment.criteriaRevision ||
+		(selection.protocol === "v3.3" && selection.skuId !== context.copy.skuId)
 	)
 		throw new Error(
 			"查片回执与当前项目、任务、采用稿修订、文案段或查片条件修订不符。",
 		);
-	const targets = new Set(segment.targets.map((target) => target.id));
+	const targets = new Map(segment.targets.map((target) => [target.id, target]));
 	const pictures = new Map<string, VerifiedPicture>();
 	for (const picture of selection.pictures) {
 		const { source } = picture;
+		const classified = selection.protocol === "v3.3" || picture.sourceDurationSec !== undefined;
 		if (
 			!picture.id ||
 			pictures.has(picture.id) ||
@@ -263,12 +316,19 @@ export function validateSegmentSelection(
 			new Set(picture.targetIds).size !== picture.targetIds.length ||
 			picture.targetIds.some((id) => !targets.has(id)) ||
 			!picture.evidence.length ||
+			(classified && (
+				source.sourceOut > (picture.sourceDurationSec ?? 0) ||
+				new Set(picture.evidence.map((frame) => frame.frameAtSec)).size < 2 ||
+				!picture.evidence.some((frame) => frame.playbackRole === "playback")
+			)) ||
 			picture.evidence.some(
 				(frame) =>
 					frame.assetId !== source.assetId ||
 					frame.publishedRunId !== source.publishedRunId ||
 					!frame.frameRef ||
-					!frameMatchesSourceWindow(frame, source),
+					(classified
+						? !frame.playbackRole || frame.playbackRole !== framePlaybackRole(frame, source, picture.sourceDurationSec)
+						: !frameMatchesSourceWindow(frame, source)),
 			)
 		)
 			throw new Error(
@@ -287,7 +347,9 @@ export function validateSegmentSelection(
 		const hasPictures = item.status === "covered" || item.status === "partial";
 		const completedSearch = hasPictures || item.status === "missing";
 		if (
+			(item.status === "omitted" && (selection.mode !== "generate" || targets.get(item.targetId)?.level !== "support")) ||
 			(!completedSearch &&
+				item.status !== "omitted" &&
 				item.status !== "blocked" &&
 				item.status !== "pending") ||
 			(completedSearch && !selection.publishRevision?.trim()) ||
@@ -300,6 +362,7 @@ export function validateSegmentSelection(
 			) ||
 			((item.status === "blocked" ||
 				item.status === "missing" ||
+				item.status === "omitted" ||
 				item.status === "partial") &&
 				!item.detail?.trim()) ||
 			(item.status === "blocked" && !item.code?.trim())
@@ -308,6 +371,36 @@ export function validateSegmentSelection(
 		seen.add(item.targetId);
 	}
 	if (seen.size !== targets.size) throw new Error("查片回执缺少目标状态。");
+}
+
+/** Compare only uncommitted segment writes. Saved versions keep their actual historical playback. */
+export function repeatedSegmentPicture(selection: SegmentSelection) {
+	if (selection.protocol !== "v3.3") return;
+	return selection.pictures.find((picture, index, all) =>
+		all.slice(0, index).some((prior) => samePlaybackInterval(prior.source, picture.source)));
+}
+
+/** Admission for a new rough cut, after validateSegmentSelection checks the receipt identity. */
+export function verifyRoughCutSegment(
+	segment: SemanticSegment, selection: SegmentSelection,
+	estimatedSeconds: number | null = segment.estimatedSeconds ?? countSubtitleCharacters(segment.text) / 6,
+): { kind: "ready" | "paused" | "waiting-user" | "repair-duration"; targetIds: string[]; detail: string } {
+	const unfinished = selection.coverage.filter((item) => item.status === "pending" || item.status === "blocked");
+	if (unfinished.length) return { kind: "paused", targetIds: unfinished.map((item) => item.targetId),
+		detail: unfinished.map((item) => item.status === "blocked" ? item.detail : "尚未完成查证").join("；") };
+	const duplicate = repeatedSegmentPicture(selection);
+	if (duplicate) return { kind: "repair-duration", targetIds: duplicate.targetIds,
+		detail: `本段原片 ${duplicate.source.assetId} 的 [${duplicate.source.sourceIn}, ${duplicate.source.sourceOut}) 重复出现，请从目标检查点合并后核对时长。` };
+	const gaps = selection.coverage.filter((item) => item.status !== "covered" &&
+		segment.targets.some((target) => target.id === item.targetId && target.level === "must"));
+	const duration = selection.pictures.reduce((sum, p) => sum + (p.source.sourceOut - p.source.sourceIn), 0);
+	const issue = estimatedSeconds !== null && roughCutDurationIssue(duration, estimatedSeconds);
+	if (gaps.length || !selection.pictures.length) return { kind: "waiting-user",
+		targetIds: gaps.length ? gaps.map((item) => item.targetId) : segment.targets.map((target) => target.id),
+		detail: [gaps.map((item) => "detail" in item ? item.detail : item.targetId).join("；") || "该段没有可采用的画面。",
+			issue && issue.detail].filter(Boolean).join(" ") };
+	if (issue) return { kind: "repair-duration", targetIds: [...new Set(selection.pictures.flatMap(p => p.targetIds))], detail: issue.detail };
+	return { kind: "ready", targetIds: [], detail: "" };
 }
 
 function validWindow({ startSec, endSec }: TimelineWindow): boolean {
@@ -327,6 +420,25 @@ function inside(inner: TimelineWindow, outer: TimelineWindow): boolean {
 	);
 }
 
+export function validateArrangementSegments(copy: SemanticCopy, segments: SemanticSegment[], sourceSegments?: SemanticSegment[]) {
+	validateSemanticSegments(copy, sourceSegments ?? segments);
+	if (!sourceSegments) return;
+	let previous = -1;
+	for (const segment of segments) {
+		const index = sourceSegments.findIndex(({ id }) => id === segment.id);
+		const original = sourceSegments[index];
+		if (!original || index <= previous || segment.range.start !== original.range.start ||
+			segment.range.end !== original.range.end || segment.text !== original.text ||
+			segment.criteriaRevision !== original.criteriaRevision || segment.meaning !== original.meaning ||
+			JSON.stringify(segment.targets) !== JSON.stringify(original.targets) ||
+			JSON.stringify(segment.contextSegmentIds) !== JSON.stringify(original.contextSegmentIds) ||
+			segment.estimatedSeconds !== original.estimatedSeconds)
+			throw new Error("工作轨的段落、目标或修订与采用稿不符。");
+		previous = index;
+	}
+	if (!segments.length) throw new Error("当前工作轨尚无可用段落。");
+}
+
 export function validateSemanticArrangement(arrangement: SemanticArrangement) {
 	if (
 		arrangement.format !== SEMANTIC_CUT_FORMAT ||
@@ -336,7 +448,7 @@ export function validateSemanticArrangement(arrangement: SemanticArrangement) {
 		arrangement.revision < 0
 	)
 		throw new Error("编排缺少有效项目、任务或修订。");
-	validateSemanticSegments(arrangement.copy, arrangement.segments);
+	validateArrangementSegments(arrangement.copy, arrangement.segments, arrangement.sourceSegments);
 	let endSec = 0;
 	for (const segment of arrangement.segments) {
 		validateSegmentSelection(segment.selection, arrangement, segment);
@@ -349,23 +461,25 @@ export function validateSemanticArrangement(arrangement: SemanticArrangement) {
 		endSec = segment.timeline.endSec;
 		let cursor = segment.range.start;
 		let subtitleEnd = segment.timeline.startSec;
-		for (const { range, timeline } of segment.subtitles) {
-			const text = arrangement.copy.text.slice(range.start, range.end);
-			const count = countSubtitleCharacters(text);
+		const cards = segment.pendingSubtitles?.length
+			? [...segment.subtitles, ...segment.pendingSubtitles.map(range => ({ range, pending: true as const }))]
+				.sort((a, b) => a.range.start - b.range.start)
+			: segment.subtitles;
+		for (const card of cards) {
+			const { range } = card;
+			const placed = "pending" in card ? undefined : card;
 			if (
 				range.start !== cursor ||
 				!validCopyRange(arrangement.copy.text, range) ||
 				range.end > segment.range.end ||
-				count < 4 ||
-				count > 18 ||
-				!inside(timeline, segment.timeline) ||
-				timeline.startSec < subtitleEnd
+				(placed && ((placed.text !== undefined && typeof placed.text !== "string") || !placed.timeline ||
+					!inside(placed.timeline, segment.timeline) || placed.timeline.startSec < subtitleEnd))
 			)
 				throw new Error(
-					`文案段 ${segment.id} 的字幕原文范围、字数或时间窗无效。`,
+					`文案段 ${segment.id} 的字幕内容、原文范围或时间窗无效。`,
 				);
 			cursor = range.end;
-			subtitleEnd = timeline.endSec;
+			if (placed) subtitleEnd = placed.timeline.endSec;
 		}
 		if (cursor !== segment.range.end)
 			throw new Error(`字幕未完整覆盖文案段 ${segment.id} 的原文。`);

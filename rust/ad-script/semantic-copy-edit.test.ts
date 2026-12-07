@@ -326,3 +326,24 @@ test("跨段、有配音和改稿越界要求可重新定位，整段删除不�
 		"配音",
 	);
 });
+
+test("改成片字幕保留已跳过段的采用原文与在轨段的绝对文字范围", () => {
+	const original = fixture();
+	const sourceSegments = original.segments;
+	const baseline = { ...original, sourceSegments, segments: sourceSegments.slice(1) };
+	const range = { start: original.copy.text.indexOf("剪鸡"), end: original.copy.text.indexOf("剪鸡") + 2 };
+	const copy = applySemanticCopyReplacement({ baseline, range, replacement: "切鸡", copyRevision: 2 });
+	const revised = finalizeSemanticCopyRevision({
+		baseline: original, copy, range, criteriaRevision: 2, segments: scopeSemanticCopyEdit({ baseline: original, copy, range }).shifted,
+	});
+	const edit = { ...revised, sourceSegments: revised.segments, segments: revised.segments.slice(1) };
+	const verifiedPictures = new Set(baseline.segments.flatMap((s) => s.selection.pictures.map((p) =>
+		semanticCopyPictureKey({ segmentId: s.id, pictureId: p.id }))));
+	const selections = planSemanticCopyEdit({ baseline, revision: edit, verifiedPictures }).preservedSelections;
+	const next = assembleSemanticCopyEdit({ baseline, edit, selections,
+		captions: [{ segmentId: "food", ranges: [edit.segments[0].range] }] });
+	expect(next.sourceSegments?.[0].text).toBe(sourceSegments[0].text);
+	expect(next.segments.map((r) => r.id)).toEqual(["food", "end"]);
+	expect(next.copy.text.slice(next.segments[0].range.start, next.segments[0].range.end)).toContain("切鸡");
+	validateSemanticArrangement(next);
+});

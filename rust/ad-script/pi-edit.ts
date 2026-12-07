@@ -1,5 +1,5 @@
 import { asksForExplanation, requestText } from "./chat";
-import type { SemanticEditRequest, SemanticLocation } from "./semantic-edit-request";
+import { semanticEditRequest, type SemanticEditRequest, type SemanticLocation } from "./semantic-edit-request";
 
 type EditRequest = Exclude<SemanticEditRequest, { kind: "sources" }>;
 
@@ -21,10 +21,11 @@ export type PiSemanticEditPlan = {
 };
 
 export function piEditMode(message: string): "review" | "confirmation" | undefined {
+	if (semanticEditRequest(message)?.kind === "undo") return "confirmation";
 	const plain = requestText(message.replace(/『[^』]*』|'[^'\n]*'/gu, "…"));
 	if (!plain || asksForExplanation(message) ||
 		/(?:假如|如果|假设|示例|举例|引用文案|仅讨论|只讨论)|(?:不要|先别|别|无需|不用|暂不|不需要|不想)(?!写入)[^，,。；;]{0,24}(?:换|替换|改|补|恢复|回到|还原|删除)/u.test(plain)) return;
-	if (!/(?:换|替|改|补|恢复|还原|回到|退回|删|去掉|调整|剪短)/u.test(plain)) return;
+	if (!/(?:换|替|改|补|恢复|还原|回到|退回|删|去掉|调整|剪短|撤销|撤回|撤消)/u.test(plain)) return;
 	const review = /只看|仅看|先看|只给方案|先给.{0,8}方案|预览|只做方案|不要写入/u.test(plain);
 	if (review) return "review";
 	if (/[？?]|^(?:请问|怎么|怎样|如何|能否|能不能|可不可以|为什么)/u.test(plain)) return;
@@ -57,6 +58,33 @@ function location(value: unknown): SemanticLocation | undefined {
 export function samePiEditVersion(a: PiEditVersion, b: PiEditVersion): boolean {
 	return a.projectId === b.projectId && a.taskId === b.taskId && a.sceneId === b.sceneId &&
 		a.version === b.version && a.revision === b.revision;
+}
+
+/** Ground the write in the user's own action, literal text and target. Unclear scope stays a proposal. */
+export function directSemanticEdit(message: string, request: EditRequest): boolean {
+	if (piEditMode(message) !== "confirmation") return false;
+	const plain = requestText(message);
+	const parsed = semanticEditRequest(message);
+	if (request.kind === "copy") return /改|删|替换|换成|去掉/u.test(plain) &&
+		typeof request.original === "string" && Boolean(request.original.trim()) && typeof request.replacement === "string" &&
+		message.includes(request.original) && (request.replacement ? message.includes(request.replacement) : /删|去掉/u.test(plain));
+	if (request.kind === "undo") return parsed?.kind === "undo" && parsed.ordinal === request.ordinal && parsed.filter === request.filter;
+	if (request.kind === "restore") return parsed?.kind === "restore" && parsed.sourceVersion === request.sourceVersion;
+	if (request.kind !== "replace" && request.kind !== "fill" && request.kind !== "reference") return false;
+	if (!/换|替|补|缩短|缩到/u.test(plain)) return false;
+	const grounded = (target: SemanticLocation) => {
+		if (!location(target)) return false;
+		const { query, atSec, segmentNumber } = target;
+		if (query && !plain.includes(query)) return false;
+		const parsedTarget = parsed && parsed.kind !== "subtitle" && "target" in parsed ? parsed.target : undefined;
+		if (atSec !== undefined && !(parsedTarget?.atSec === atSec ||
+			[...plain.matchAll(/(\d+(?:\.\d+)?)\s*(?:秒|s)/giu)].some((m) => Number(m[1]) === atSec))) return false;
+		if (segmentNumber !== undefined && !(parsedTarget?.segmentNumber === segmentNumber ||
+			plain.includes(`第${segmentNumber}段`) || plain.includes(`第 ${segmentNumber} 段`))) return false;
+		return Boolean(query || atSec !== undefined || segmentNumber !== undefined);
+	};
+	return grounded(request.target) && (request.kind !== "reference" ||
+		(parsed?.kind === "reference" && parsed.sourceVersion === request.sourceVersion && grounded(request.source)));
 }
 
 /** The candidate may describe an edit only against receipts read by the current tool round. */
@@ -109,7 +137,7 @@ export function bindPiSemanticEdit({ message, candidate, baseline, history }: {
 	return {
 		originalMessage: message,
 		scope: { ...baseline },
-		request,
+		request: { ...request, preview: !directSemanticEdit(message, request) },
 		reviewOnly: mode === "review",
 		...(typeof visual === "string" && (kind === "replace" || kind === "fill") && { visual: visual.trim() }),
 	};

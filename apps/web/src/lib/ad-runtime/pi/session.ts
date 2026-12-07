@@ -10,12 +10,14 @@ import {
 	type ResourceLoader,
 	type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import { getCurrentTools, normalizeContext, type ImageContent } from "@earendil-works/pi-ai";
+import type { PiResources } from "./resources";
+import { Type, getCurrentTools, normalizeContext, type ImageContent } from "@earendil-works/pi-ai";
 
 export type PiReceipt = {
 	status: "completed" | "waiting" | "no-match" | "expired" | "retryable" | "cancelled" | "unresolved";
 	value: unknown;
 	images?: ImageContent[];
+	progressKey?: string;
 	nextStage?: string;
 };
 
@@ -53,21 +55,25 @@ export const piDefaultLimits: PiRunLimits = {
 	autoRetries: 0,
 };
 
-type ErrorReason = "cancelled" | "timeout" | "model-budget" | "tool-budget" | "cost-budget" | "model-error";
+type ErrorReason = "cancelled" | "timeout" | "model-budget" | "tool-budget" | "cost-budget" | "model-error" | "no-progress";
 type RunReason = "complete" | "incomplete" | ErrorReason;
 type CallIdentity = Pick<PiToolCall, "callId" | "name" | "stage">;
 export type PiRunEvent =
 	| { type: "model_request"; stage: string; round: number; tools: string[]; provider: string; model: string }
+	| { type: "model_reply"; stage: string; round: number; category: string; detail?: string }
+	| { type: "recovery"; stage: string; round: number; noProgress: number; remainingRounds: number; detail: string }
 	| { type: "model_retry"; stage: string; attempt: number }
-	| { type: "tool_started"; stage: string; callId: string; name: string }
+	| { type: "tool_started"; stage: string; callId: string; name: string; args: unknown }
 	| { type: "tool_finished"; stage: string; callId: string; name: string; status: PiReceipt["status"] | "rejected" }
 	| { type: "stage_changed"; stage: string; callId: string }
+	| { type: "resources"; indexFingerprint: string; skills: { name: string; version: string; fingerprint: string }[] }
 	| { type: "session_disposed" };
 
 export type PiRunInput = {
 	model: NonNullable<CreateAgentSessionOptions["model"]>;
 	modelRuntime: ModelRuntime;
 	systemPrompt: string;
+	resources?: PiResources;
 	message: string;
 	images?: ImageContent[];
 	tools: readonly PiBusinessTool[];
@@ -77,6 +83,7 @@ export type PiRunInput = {
 	limits?: Partial<PiRunLimits>;
 	pauseActiveTimeoutDuringTools?: boolean;
 	onEvent?: (event: PiRunEvent) => void;
+	onSession?: (session: AgentSession) => void;
 };
 
 export type PiRunResult = {
@@ -87,7 +94,8 @@ export type PiRunResult = {
 	provider: string;
 	model: string;
 	sdkVersion: string;
-	used: { modelRounds: number; toolCalls: number; cost: number; autoRetries: number };
+	used: { modelRounds: number; toolCalls: number; cost: number; autoRetries: number; elapsedMs: number; receiptBytes: number;
+		tokens: { input: number; output: number; cached: number; total: number; measuredRounds: number } | null };
 	receipts: Array<CallIdentity & { receipt: Omit<PiReceipt, "images"> }>;
 };
 
@@ -96,14 +104,17 @@ const reservedToolNames = new Set([
 	"codemode", "code_mode", "execute", "tool_search", "select_shot",
 ]);
 
-function controlledResources(systemPrompt: string): ResourceLoader {
+function controlledResources(systemPrompt: string, resources?: PiResources): ResourceLoader {
 	const extensionRuntime = createExtensionRuntime();
 	return {
 		getExtensions: () => ({ extensions: [], errors: [], runtime: extensionRuntime }),
-		getSkills: () => ({ skills: [], diagnostics: [] }),
+		getSkills: () => ({ skills: (resources?.skills ?? []).map((skill) => ({
+			name: skill.name, description: skill.description, filePath: skill.path, baseDir: "skills/" + skill.name,
+			sourceInfo: { path: skill.path, source: "OpenCut", scope: "project", origin: "package" }, disableModelInvocation: false,
+		})), diagnostics: [] }),
 		getPrompts: () => ({ prompts: [], diagnostics: [] }),
 		getThemes: () => ({ themes: [], diagnostics: [] }),
-		getAgentsFiles: () => ({ agentsFiles: [] }),
+		getAgentsFiles: () => ({ agentsFiles: resources?.agentsFiles ?? [] }),
 		getSystemPrompt: () => systemPrompt,
 		getSystemPromptSource: () => undefined,
 		getAppendSystemPrompt: () => [],
@@ -140,7 +151,19 @@ function runLimits(overrides?: Partial<PiRunLimits>): PiRunLimits {
 /** One active SDK prompt. OpenCut owns the durable task, each tool's validation, and its receipts. */
 export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 	const limits = runLimits(input.limits);
-	const names = input.tools.map((tool) => tool.name);
+	const tools: PiBusinessTool[] = [...input.tools];
+	const resources = input.resources;
+	if (resources?.skills.length) tools.push({
+		name: "skill_get", label: "读取当前 Skill 规则", description: "按已登记名称读取当前作用域的完整 Skill 及引用。",
+		stages: [...new Set(input.tools.flatMap(({ stages }) => [...stages]))].filter((stage) => stage !== input.terminalStage),
+		parameters: Type.Object({ name: Type.String() }, { additionalProperties: false }),
+		async execute({ args }) {
+			const skill = resources.skills.find((item) => item.name === (args as { name: string }).name);
+			return skill ? { status: "completed", value: skill, progressKey: skill.fingerprint } :
+				{ status: "retryable", value: { available: resources.skills.map(({ name }) => name) } };
+		},
+	});
+	const names = tools.map((tool) => tool.name);
 	if (new Set(names).size !== names.length || names.some((name) =>
 		!/^\w+$/.test(name) || reservedToolNames.has(name) || name.startsWith("mcp__") || name.startsWith("storyboard_"))) {
 		throw new Error("Invalid OpenCut Pi tool allowlist");
@@ -155,11 +178,19 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 	let reason: RunReason = "complete";
 	let error: string | undefined;
 	let inFlight = 0;
+	let noProgress = 0;
+	let progress = 0;
+	let beforeRound = 0;
+	const seenProgress = new Set<string>();
+	let invalidReply: string | undefined;
 	let text = "";
-	const used = { modelRounds: 0, toolCalls: 0, cost: 0, autoRetries: 0 };
+	const started = performance.now();
+	const used: PiRunResult["used"] = { modelRounds: 0, toolCalls: 0, cost: 0, autoRetries: 0, elapsedMs: 0, receiptBytes: 0, tokens: null };
 	const receipts: PiRunResult["receipts"] = [];
-	const activeNames = () => input.tools.filter((tool) => tool.stages.includes(stage)).map((tool) => tool.name);
+	const activeNames = () => tools.filter((tool) => tool.stages.includes(stage)).map((tool) => tool.name);
 	const emit = (event: PiRunEvent) => input.onEvent?.(event);
+	if (resources) emit({ type: "resources", indexFingerprint: resources.indexFingerprint,
+		skills: resources.skills.map(({ name, version, fingerprint }) => ({ name, version, fingerprint })) });
 	const stopRun = (why: ErrorReason) => {
 		if (stop.signal.aborted) return;
 		reason = why;
@@ -173,7 +204,7 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 	input.signal?.addEventListener("abort", cancel, { once: true });
 	if (input.signal?.aborted) cancel();
 
-	const customTools: ToolDefinition[] = input.tools.map((tool) => ({
+	const customTools: ToolDefinition[] = tools.map((tool) => ({
 		name: tool.name,
 		label: tool.label,
 		description: tool.description,
@@ -184,7 +215,8 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 			const call = { callId, name: tool.name, stage };
 			const signal = agentSignal ? AbortSignal.any([stop.signal, agentSignal]) : stop.signal;
 			signal.throwIfAborted();
-			if (!tool.stages.includes(stage) || pendingStage) throw new Error("Tool is inactive for this model round");
+			if (!tool.stages.includes(stage) || pendingStage)
+				throw new Error("工具资格已变化，请在收到新的宿主回执后按可用工具重试。当前阶段 " + stage + "，可用 " + activeNames().join("、"));
 			if (used.toolCalls >= limits.toolCalls || inFlight >= limits.concurrency) {
 				stopRun("tool-budget");
 				throw stop.signal.reason;
@@ -198,12 +230,20 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 					if (activeRemainingMs <= 0) stopRun("timeout");
 					else timer = setTimeout(() => stopRun("timeout"), limits.activeMs);
 				}
-				emit({ type: "tool_started", ...call });
+				emit({ type: "tool_started", ...call, args });
 				signal.throwIfAborted();
 				const { images, ...receipt } = await tool.execute({ ...call, args, signal });
-				const content = [{ type: "text" as const, text: JSON.stringify(receipt) }, ...(images ?? [])];
+				const receiptText = JSON.stringify(receipt);
+				const content = [{ type: "text" as const, text: receiptText }, ...(images ?? [])];
+				used.receiptBytes += Buffer.byteLength(receiptText);
 				receipts.push({ ...call, receipt });
-				if (!signal.aborted && receipt.status === "completed" && receipt.nextStage && receipt.nextStage !== stage) {
+				if (receipt.progressKey !== undefined) {
+					if (!seenProgress.has(receipt.progressKey)) progress++;
+					seenProgress.add(receipt.progressKey);
+				} else if (receipt.status === "completed" && (receipt.nextStage && receipt.nextStage !== stage ||
+					!receipts.slice(0, -1).some((entry) => entry.name === call.name && entry.stage === stage &&
+						JSON.stringify(entry.receipt.value) === JSON.stringify(receipt.value)))) progress++;
+				if (!signal.aborted && (receipt.status === "completed" || receipt.status === "retryable") && receipt.nextStage && receipt.nextStage !== stage) {
 				if (tool.parallel) throw new Error("Only sequential tools may advance a stage");
 					pendingStage = { stage: receipt.nextStage, callId };
 				}
@@ -227,6 +267,15 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 			if (model.provider !== input.model.provider || model.id !== input.model.id || model.api !== input.model.api) {
 				throw new Error("Pi selected a model different from the configured route");
 			}
+			if (used.modelRounds && input.terminalStage && stage !== input.terminalStage) {
+				noProgress = progress === beforeRound ? noProgress + 1 : 0;
+				// Two further decisions after the initial stall, all within the same run.
+				if (noProgress >= 3) {
+					error = invalidReply ?? "连续两次续跑仍无新增候选、实帧或业务状态。";
+					stopRun("no-progress");
+				}
+			}
+			beforeRound = progress;
 			if (used.modelRounds >= limits.modelRounds) stopRun("model-budget");
 			else if (used.cost + limits.costPerRound > limits.maxCost) stopRun("cost-budget");
 			stop.signal.throwIfAborted();
@@ -250,7 +299,7 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 		({ session } = await createAgentSession({
 			model: input.model,
 			modelRuntime,
-			resourceLoader: controlledResources(input.systemPrompt),
+			resourceLoader: controlledResources(input.systemPrompt, resources),
 			sessionManager: SessionManager.inMemory(),
 			settingsManager: SettingsManager.inMemory({
 				compaction: { enabled: false },
@@ -262,8 +311,23 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 			tools: names,
 		}));
 		stop.signal.throwIfAborted();
+		input.onSession?.(session);
 		session.setActiveToolsByName(activeNames());
 		unsubscribe = session.subscribe((event) => {
+			if (event.type === "message_end" && event.message.role === "assistant") {
+				const answer = event.message;
+				if (answer.usage?.totalTokens > 0) {
+					const tokens = used.tokens ??= { input: 0, output: 0, cached: 0, total: 0, measuredRounds: 0 };
+					tokens.input += answer.usage.input;
+					tokens.output += answer.usage.output;
+					tokens.cached += answer.usage.cacheRead;
+					tokens.total += answer.usage.totalTokens;
+					tokens.measuredRounds++;
+				}
+				invalidReply = answer.errorMessage?.includes("[PI_INVALID_REPLY]") ? answer.errorMessage : undefined;
+				emit({ type: "model_reply", stage, round: used.modelRounds, category: invalidReply ? "invalid-provider-reply" : answer.stopReason,
+					...(invalidReply && { detail: invalidReply }) });
+			}
 			if (event.type === "auto_retry_start") {
 				pendingRetry = event.attempt;
 			}
@@ -283,24 +347,22 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 		const canContinue = () => {
 			const answer = latest();
 			const previous = receipts.at(-1)?.receipt.status;
-			return input.terminalStage && stage !== input.terminalStage && !stop.signal.aborted &&
-				answer?.stopReason === "stop" && (previous === undefined || previous === "completed");
+			return !stop.signal.aborted && (invalidReply || input.terminalStage && stage !== input.terminalStage &&
+				answer?.stopReason === "stop" && (previous === undefined || previous === "completed" || previous === "retryable"));
 		};
-		// A partial visual finding may be a completed segment receipt. Continue in
-		// the same SDK session and within the same runtime budget if work remains.
-		for (let followups = 0; followups < 2 && canContinue(); followups++) {
-			await session.prompt(
-				"宿主仍有后续步骤，当前阶段为 " + stage +
-				"。请根据最近的真实工具回执调用当前阶段工具。单段待补不代表可以结束整条制作。",
-				{ expandPromptTemplates: false },
-			);
+		while (canContinue()) {
+			const detail = invalidReply ?? "宿主仍有后续步骤，请依照最近的真实工具回执继续。";
+			emit({ type: "recovery", stage, round: used.modelRounds, noProgress,
+				remainingRounds: limits.modelRounds - used.modelRounds, detail });
+			await session.prompt(detail + "\n当前阶段 " + stage + "，可用工具 " + activeNames().join("、") + "。请重新决策。",
+				{ expandPromptTemplates: false });
 		}
 		const last = latest();
 		if (!stop.signal.aborted && (last?.stopReason === "error" || last?.stopReason === "aborted" || last?.stopReason === "length")) {
 			reason = "model-error";
 			error = last.errorMessage ?? `Model stopped: ${last.stopReason}`;
 		} else if (!stop.signal.aborted) {
-			if (canContinue()) reason = "incomplete";
+			if (input.terminalStage && stage !== input.terminalStage) reason = "incomplete";
 			text = session.getLastAssistantText() ?? "";
 		}
 	} catch (cause) {
@@ -318,5 +380,6 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 			emit({ type: "session_disposed" });
 		}
 	}
+	used.elapsedMs = Math.round(performance.now() - started);
 	return { reason, stage, text, error, provider: input.model.provider, model: input.model.id, sdkVersion: VERSION, used, receipts };
 }

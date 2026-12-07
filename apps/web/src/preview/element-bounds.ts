@@ -182,6 +182,7 @@ function getElementBounds({
 
 		const measured = measureTextElement({
 			element,
+			canvasWidth,
 			canvasHeight,
 			localTime,
 			ctx,

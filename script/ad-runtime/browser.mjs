@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { resolve, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -7,11 +7,7 @@ import { execFileSync } from "node:child_process";
 
 export async function withRuntimeBrowser(test) {
 	const root = fileURLToPath(new URL("../../", import.meta.url));
-	const toolkit =
-		process.env.OPENCUT_AD_TOOLKIT ?? resolve(root, "../OpenFilm-Ads");
-	const { chromium } = createRequire(
-		resolve(toolkit, "packages/openfilm/package.json"),
-	)("playwright-core");
+	const { chromium } = createRequire(import.meta.url)("playwright-core");
 	const origin = process.env.OPENCUT_AD_ORIGIN ?? "http://127.0.0.1:3101";
 	const dir = await mkdtemp(join(tmpdir(), "opencut-runtime-check-"));
 	let browser;

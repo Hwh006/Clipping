@@ -12,6 +12,9 @@ const payload = z.discriminatedUnion("action", [
 		action: z.literal("save"),
 		provider: z.enum(["codex", "deepseek"]).optional(),
 		deepseekKey: z.string().max(512).optional(),
+		dashscopeKey: z.string().max(512).optional(),
+		dashscopeRegion: z.enum(["beijing", "singapore"]).optional(),
+		defaultVoice: z.string().max(100).nullable().optional(),
 		revision: z.string().max(64),
 	}),
 ]);

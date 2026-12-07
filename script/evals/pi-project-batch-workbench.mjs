@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 
 const origin = process.env.OPENCUT_AD_ORIGIN ?? "http://127.0.0.1:3117";
 assert.equal(new URL(origin).hostname, "127.0.0.1");
-const { chromium } = createRequire(new URL("../../../OpenFilm-Ads/packages/openfilm/package.json", import.meta.url))("playwright-core");
+const { chromium } = createRequire(import.meta.url)("playwright-core");
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage();
 page.on("pageerror", (error) => console.error(error));

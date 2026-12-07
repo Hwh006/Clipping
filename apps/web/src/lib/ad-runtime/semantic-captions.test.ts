@@ -1,11 +1,46 @@
 import { expect, test } from "bun:test";
 import { activateDialogueSkill } from "../../../../../skills/registry.mjs";
 import { semanticCaptionOptions } from "../../../../../rust/ad-script/semantic-caption-options";
+import { countSubtitleCharacters } from "../../../../../rust/ad-script/semantic-cut";
 import {
 	assembleSemanticTimeline,
 	type SemanticTimelineInput,
 } from "../../../../../rust/ad-script/semantic-timeline";
 import { planSemanticCaptions } from "./semantic-captions";
+
+test("multiline narration offers a caption plan with whole phrases, including the brand and the following clause", () => {
+	const text = [
+		"我觉得所有厨房剪刀都应该和瑞士力康好好学一学",
+		"它在开合结构上做了弹簧助力的",
+		"这样剪食材的时候就轻松多了不用反复使劲捏",
+		"处理鸡肉、鱼蟹这些食材也更顺手",
+	].join("\n");
+	const options = semanticCaptionOptions({
+		id: "sample", text, range: { start: 0, end: text.length },
+		criteriaRevision: 1, meaning: "剪刀使用体验", targets: [],
+	});
+	expect(options.every(({ cards }) =>
+		cards.join("") === text && cards.every((card) => !/\n\s*\S/u.test(card)),
+	)).toBe(true);
+	expect(options.some(({ cards }) =>
+		cards.some((card) => card.includes("瑞士力康")) &&
+		cards.some((card) => card === "这样剪食材的时候") &&
+		cards.some((card) => card.startsWith("就轻松多了")),
+	)).toBe(true);
+});
+
+test("a line too short for its own caption can join an adjacent line", () => {
+	const text = "试试\r\n把食材剪成小块";
+	const options = semanticCaptionOptions({
+		id: "sample", text, range: { start: 0, end: text.length },
+		criteriaRevision: 1, meaning: "剪切示例", targets: [],
+	});
+	expect(options.length).toBeGreaterThan(0);
+	for (const { cards } of options) {
+		expect(cards.join("")).toBe(text);
+		for (const card of cards) expect(countSubtitleCharacters(card)).toBeGreaterThanOrEqual(4);
+	}
+});
 
 test("N4 生成阶段装载正式参考，按语义回包逐字还原字幕并使用宿主时码", async () => {
 	const cards = [
@@ -84,7 +119,7 @@ test("N4 生成阶段装载正式参考，按语义回包逐字还原字幕并�
 		skill,
 		signal,
 		model: async ({ prompt }) => {
-			expect(prompt).toContain("clip-selection（版本 18）");
+			expect(prompt).toContain(`clip-selection（版本 ${skill.version}）`);
 			expect(prompt).toContain("## 字幕卡编排");
 			expect(prompt).toContain("cutPlanId");
 			return { captions: [{ segmentId: "s", cutPlanId }] };

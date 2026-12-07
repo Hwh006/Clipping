@@ -79,7 +79,7 @@ test("DeepSeek errors do not leak remote payloads or cause hidden provider retri
 test("Codex has an Agent model route; unconfigured DeepSeek is unavailable", async () => {
 	const route = { revision: "fixture", mediaModel: "fixture", legacyMedia: false };
 	expect(await resolvePiModel({ ...route, provider: "codex" })).toMatchObject({
-		status: "ready", model: { id: "cli-default" },
+		status: "ready", model: { id: "gpt-5.6-sol" },
 	});
 	expect(await resolvePiModel({ ...route, provider: "deepseek" })).toMatchObject({
 		status: "unavailable", provider: "deepseek", reason: expect.any(String),
@@ -154,14 +154,14 @@ test("Codex's decisions activate assembly and writing only in successive Agent t
 			route,
 			invoke: async ({ prompt, outputSchema, route: configured }) => {
 				expect(configured).toEqual(route);
-				const { active_tools, history, correction } = JSON.parse(prompt) as {
+				const { active_tools, history } = JSON.parse(prompt) as {
 					active_tools: { name: string }[]; history: unknown[]; correction?: string;
 				};
 				const names = active_tools.map(({ name }) => name);
 				requested.push(names);
 				expect(outputSchema).toMatchObject({ properties: { tool: { enum: [...names, null] } } });
 				if (requested.length === 2 && first !== "assemble_timeline")
-					expect(correction).toContain(first === "bad-json" ? "JSON 对象" : "工具当前未开放");
+					expect(JSON.stringify(history)).toContain(first === "bad-json" ? "JSON 对象" : "工具当前未开放");
 				if (names[0] === "timeline_generate") expect(JSON.stringify(history)).toContain("verified-assembly");
 				if (!names.length) return { tool: null, arguments_json: null, text: "已保存" };
 				if (first === "bad-json" && requested.length === 1)
@@ -185,8 +185,9 @@ test("Codex's decisions activate assembly and writing only in successive Agent t
 			],
 		});
 		expect(executed).toEqual([...expected]);
-		expect(result.reason).toBe(expected.length ? "complete" : "model-error");
+		expect(result.reason).toBe(expected.length ? "complete" : "no-progress");
+		expect(requested).toHaveLength(result.used.modelRounds);
 		const assemblyCalls = first === "assemble_timeline" ? [["assemble_timeline"]] : [["assemble_timeline"], ["assemble_timeline"]];
-		expect(requested).toEqual(expected.length ? [...assemblyCalls, ["timeline_generate"], []] : assemblyCalls);
+		expect(requested).toEqual(expected.length ? [...assemblyCalls, ["timeline_generate"], []] : [["assemble_timeline"], ["assemble_timeline"], ["assemble_timeline"]]);
 	}
 });

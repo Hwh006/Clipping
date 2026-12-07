@@ -5,7 +5,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { initializeHome } from '../ad-library/seed.mjs';
 import { beginAiOperation, updateAiSettings } from '../ad-runtime/ai-settings.mjs';
@@ -37,7 +36,7 @@ assert.ok(!scenarioFilter || samples.some(({ acceptance }) => acceptance.some(({
 	'The optional scenario must be appearance, marked, or unmarked.');
 
 const model = 'gpt-5.6-luna';
-const ffmpeg = fileURLToPath(new URL('../../../OpenFilm-Ads/packages/openfilm/.dev/tools/bin/ffmpeg', import.meta.url));
+const ffmpeg = 'ffmpeg';
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const evidence = {
 	fixture: '两张供应商公开实物照片各制成八帧每秒的静止短片，保持原照片内容。项目原剪刀规格为 420J2。',

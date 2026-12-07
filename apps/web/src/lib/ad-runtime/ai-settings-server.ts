@@ -1,6 +1,8 @@
 import type { Module } from "node:module";
 import { resolve } from "node:path";
-import type { AiProvider, AiSettings } from "./ai-settings-client";
+import type { AiProvider, AiSettings, AiSettingsChange, DashscopeRegion } from "./ai-settings-client";
+
+export { codexModel } from "../../../../../rust/ad-script/codex-model.mjs";
 
 export type AiRoute = {
 	provider: AiProvider;
@@ -16,10 +18,11 @@ type LocalSettings = {
 	readAiSettings(): Promise<AiSettings>;
 	beginAiOperation(request: Request, operationId?: string): Promise<{ token: string }>;
 	updateAiSettings(
-		input: { provider?: AiProvider; deepseekKey?: string; revision?: string },
+		input: AiSettingsChange & { revision?: string },
 		signal: AbortSignal,
 	): Promise<AiSettings>;
 	deepseekCredential(credentialRef?: string): Promise<{ key: string }>;
+	dashscopeCredential(): Promise<{ key: string; source: AiSettings["dashscopeSource"]; region: DashscopeRegion }>;
 	codexLoginStatus(): Promise<
 		"ready" | "signed-out" | "missing" | "unavailable"
 	>;

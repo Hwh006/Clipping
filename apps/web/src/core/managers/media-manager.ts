@@ -161,7 +161,10 @@ export class MediaManager {
 	clearAllAssets(): void {
 		videoCache.clearAll();
 		waveformCache.clearAll();
+		this.releaseAssets();
+	}
 
+	releaseAssets(): void {
 		this.assets.forEach((asset) => {
 			if (asset.url) {
 				URL.revokeObjectURL(asset.url);

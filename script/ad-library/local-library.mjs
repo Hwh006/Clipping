@@ -1,10 +1,10 @@
+import { rankSegmentCandidates } from "../../rust/ad-script/segment-ranking.mjs";
 import { randomUUID, createHash } from "node:crypto";
-import { createReadStream, createWriteStream, existsSync } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
 import { readFile, mkdir, rename, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import {
 	basename,
-	delimiter,
 	dirname,
 	extname,
 	join,
@@ -12,20 +12,18 @@ import {
 } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { firstFrame } from "./thumbnail.mjs";
 import { initializeHome } from "./seed.mjs";
 import { verifiedSelection } from "./verified-selection.mjs";
 import { shotSelections } from "./shot-selections.mjs";
-import { preprocessingSkill, legacySelectionPrompt, clipSelectionSkill, activateDialogueSkill } from "../../skills/registry.mjs";
+import { legacySelectionPrompt, clipSelectionSkill, activateDialogueSkill } from "../../skills/registry.mjs";
+import { loadVideoPreprocessingRules } from "./video-preprocessing/load-rules.mjs";
 import { semanticSource, selectSemanticSegment } from "../../rust/ad-script/semantic-selection.mjs";
-import { aiRouteForRequest, deepseekCredential } from "../ad-runtime/ai-settings.mjs";
+import { aiRouteForRequest, deepseekCredential, resolveRunProfile } from "../ad-runtime/ai-settings.mjs";
+import { appendModelLog } from "../ad-runtime/model-log.mjs";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
-const toolkit = resolve(
-	process.env.OPENCUT_AD_TOOLKIT || join(repo, "..", "OpenFilm-Ads"),
-	"packages/openfilm",
-);
 const fixture = resolve(
 	process.env.OPENCUT_AD_FIXTURE ||
 		join(repo, "../../OpenFilm实拍测试数据/瑞士力康磁吸厨房剪刀"),
@@ -34,8 +32,6 @@ const home = resolve(
 	process.env.OPENCUT_AD_HOME ||
 		join(homedir(), "Library/Application Support/OpenCut/AdLibrary"),
 );
-const oldModule = (name) =>
-	import(pathToFileURL(join(toolkit, "studio/server", name + ".mjs")).href);
 const error = (message, status) =>
 	Object.assign(new Error(message), { status });
 const mediaUrl = (ref, projectId) =>
@@ -81,47 +77,29 @@ async function aiProfileFor(request) {
 	};
 }
 
-function filterCoverage(coverage, excluded) {
-	if (!excluded.size) return coverage;
+function filterCoverage(coverage, visible) {
 	return {
 		...coverage,
-		searchedAssetIds: coverage.searchedAssetIds.filter(
-			(id) => !excluded.has(id),
-		),
-		unprocessedDetails: coverage.unprocessedDetails.filter(
-			(asset) => !excluded.has(asset.assetId),
-		),
-		refreshDetails: coverage.refreshDetails.filter(
-			(asset) => !excluded.has(asset.assetId),
-		),
+		searchedAssetIds: coverage.searchedAssetIds.filter(visible),
+		unprocessedDetails: coverage.unprocessedDetails.filter(asset => visible(asset.assetId)),
+		refreshDetails: coverage.refreshDetails.filter(asset => visible(asset.assetId)),
 	};
 }
 
-function filterSearchResult(result, excluded) {
-	if (!excluded.size) return result;
-	const matches = result.matches.filter(
-		(clip) => !excluded.has(clip.sourceAssetId),
-	);
-	const unprocessedAssetIds = result.unprocessedAssetIds.filter(
-		(id) => !excluded.has(id),
-	);
+function filterSearchResult(result, excluded, allowed) {
+	if (!excluded.size && !allowed) return result;
+	const visible = assetId => !excluded.has(assetId) && (!allowed || allowed.has(assetId));
+	const matches = result.matches.filter(clip => visible(clip.sourceAssetId));
+	const unprocessedAssetIds = result.unprocessedAssetIds.filter(visible);
 	return {
 		...result,
 		matches,
-		candidates: result.candidates?.filter((candidate) => !excluded.has(candidate.assetId)),
-		outcome: matches.length
-			? "matched"
-			: unprocessedAssetIds.length
-				? "incomplete"
-				: "empty",
-		unprocessedAssetIds: result.unprocessedAssetIds.filter(
-			(id) => !excluded.has(id),
-		),
-		coverage: filterCoverage(result.coverage, excluded),
+		candidates: result.candidates?.filter(candidate => visible(candidate.assetId)),
+		outcome: matches.length ? "matched" : unprocessedAssetIds.length ? "incomplete" : "empty",
+		unprocessedAssetIds,
+		coverage: filterCoverage(result.coverage, visible),
 	};
 }
-
-const normalizeSearchText = (text) => text.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
 
 function stringList(value, field) {
 	if (value === undefined) return [];
@@ -130,63 +108,21 @@ function stringList(value, field) {
 	return [...new Set(value.map((item) => item.trim()))];
 }
 
-const relatedTagTerms = [
-	["悬挂", "挂放", "挂回", "挂置", "挂稳"],
-	["磁吸", "吸附", "贴附"],
-	["装入", "套入", "收进", "收入", "套内"],
-	["拆下", "取下", "拆卸"],
-];
-
-function rankSegmentCandidates(candidates, terms, tags) {
-	const wantedTerms = [...new Set(terms.map(normalizeSearchText))];
-	const wantedTags = [...new Set(tags.map(normalizeSearchText))];
-	const score = (matchedTerms, matchedTags, relatedTags) =>
-		matchedTerms.length * 2 + matchedTags.length * 3 + relatedTags.length;
-	return candidates.map((candidate) => {
-		const summary = normalizeSearchText(candidate.summary);
-		const summaryTerms = wantedTerms.filter((term) => summary.includes(term));
-		const ranges = candidate.ranges.map((range) => {
-			const description = normalizeSearchText(range.description);
-			const actualTags = new Set(range.tags.map(normalizeSearchText));
-			const matchedTerms = wantedTerms.filter((term) => description.includes(term));
-			const matchedTags = wantedTags.filter((tag) => actualTags.has(tag));
-			const relatedTags = wantedTags.flatMap((tag) => {
-				if (actualTags.has(tag)) return [];
-				const match = [...actualTags].find((actual) => relatedTagTerms.some(
-					(words) => words.some((word) => tag.includes(word)) && words.some((word) => actual.includes(word)),
-				));
-				return match ? [{ query: tag, indexed: match }] : [];
-			});
-			return { ...range, ranking: { matchedTerms, matchedTags, relatedTags, score: score(matchedTerms, matchedTags, relatedTags) } };
-		}).sort((a, b) => b.ranking.score - a.ranking.score || a.sourceIn - b.sourceIn);
-		const segmentTerms = [...new Set(ranges.flatMap(({ ranking }) => ranking.matchedTerms))];
-		const matchedTerms = [...new Set([...summaryTerms, ...segmentTerms])];
-		const matchedTags = [...new Set(ranges.flatMap(({ ranking }) => ranking.matchedTags))];
-		const relatedTags = [...new Map(ranges.flatMap(({ ranking }) =>
-			ranking.relatedTags.map((match) => [match.query, match]),
-		)).values()].filter(({ query }) => !matchedTags.includes(query));
-		return { ...candidate, ranges, ranking: { summaryTerms, segmentTerms, matchedTags, relatedTags, score: score(matchedTerms, matchedTags, relatedTags) } };
-	}).sort((a, b) => b.ranking.score - a.ranking.score);
-}
-
 async function openLibrary() {
-	const bin = join(toolkit, ".dev/tools/bin");
-	if (!existsSync(join(toolkit, "studio/server/ad/media.mjs")))
-		throw error(
-			"找不到广告素材工具。可用 OPENCUT_AD_TOOLKIT 指向本机 OpenFilm-Ads 目录。",
-			503,
-		);
-	if (existsSync(bin) && !process.env.PATH?.split(delimiter).includes(bin))
-		process.env.PATH = bin + delimiter + process.env.PATH;
 	process.env.OPENFILM_AD_LUNA_TRANSPORT ||= "codex";
-	const [{ openCatalog }, { createMediaService }, { inside, kindOf }, { validateSelection, validateContinuousRange }, { requestLunaStructured }] =
-		await Promise.all([
-			oldModule("ad/catalog"),
-			oldModule("ad/media"),
-			oldModule("files"),
-			oldModule("ad/selection-rules"),
-			oldModule("ad/media-analysis"),
-		]);
+	const [
+		{ openCatalog },
+		{ createMediaService },
+		{ inside, kindOf },
+		{ validateSelection, validateContinuousRange },
+		{ requestLunaStructured },
+	] = await Promise.all([
+		import("./engine/catalog.mjs"),
+		import("./engine/media.mjs"),
+		import("./engine/files.mjs"),
+		import("./engine/selection-rules.mjs"),
+		import("./engine/media-analysis.mjs"),
+	]);
 	const { projectId: id } = await initializeHome(
 		home,
 		fixture,
@@ -194,17 +130,15 @@ async function openLibrary() {
 	);
 	const catalog = openCatalog(home);
 	const media = createMediaService(catalog, {
-		preprocessingSkill, legacySelectionSkill: legacySelectionPrompt, outputKind: "clip_index",
+		preprocessingSkill: loadVideoPreprocessingRules, resolveRunProfile, legacySelectionSkill: legacySelectionPrompt, outputKind: "clip_index",
 		resolveDeepSeekKey: async (reference) => (await deepseekCredential(reference)).key,
+		onModelEvent: ({ assetId, runId }, event) => appendModelLog({
+			projectId: assetId, runId, taskId: assetId, node: "N1 素材解析",
+		}, event),
 	});
 	const library = { id, path: join(home, "media") };
 	const { db } = catalog;
 	media.recover(library);
-
-	function requirePreprocessingSkill() {
-		if (!media.supportsPreprocessingSkill)
-			throw error("当前 OpenFilm-Ads 素材引擎版本不支持视频预处理 Skill，请更新本地素材引擎。", 503);
-	}
 
 	db.exec(`
 		CREATE TABLE IF NOT EXISTS opencut_project_asset_exclusion (
@@ -381,18 +315,32 @@ async function openLibrary() {
 			});
 	}
 
+	const scopedFiles = db.prepare("SELECT assetId, filename FROM ad_asset WHERE projectId=? AND boundSkuId=? AND publishedRunId IS NOT NULL");
 	function semanticScope(body, projectId) {
 		const { taskId, skuId } = body;
 		if (![projectId, taskId, skuId].every((value) => typeof value === "string" && value.trim() && value.length <= 256))
 			throw error("语义查片需要当前项目、制作任务和商品规格。", 422);
 		requireTaskScope(projectId, taskId, skuId);
 		const excludedAssetIds = stringList(body.excludedAssetIds, "排除素材");
-		return { protocol: "v3.2", taskId, skuId, excludedAssetIds };
+		const allowedAssetIds = stringList(body.allowedAssetIds, "指定原片");
+		return { protocol: "v3.2", taskId, skuId, excludedAssetIds, ...(allowedAssetIds.length && {allowedAssetIds}) };
 	}
 	async function selectSegment(body, projectId, signal, aiProfile, orchestration) {
 		const scope = semanticScope(body, projectId);
 		const { segment, manuscript, copyRevision, contextSegments, window, replaceSource, usedSources = [], repair } = body;
+		const visualMemory = orchestration ? body.visualMemory : undefined;
+		const sourceTerms = [];
+		if (scope.allowedAssetIds) {
+			const hidden = excludedAssets(projectId);
+			const visible = new Map(scopedFiles.all(id, scope.skuId).filter(a => !hidden.has(a.assetId)).map(a => [a.assetId, a.filename]));
+			for (const assetId of scope.allowedAssetIds) {
+				if (!visible.has(assetId) || scope.excludedAssetIds.includes(assetId)) throw error("指定原片已不在该项目及规格的已发布范围内。", 409);
+				sourceTerms.push(visible.get(assetId));
+			}
+		}
 		const taskId = body.productionTaskId ?? scope.taskId;
+		const mode = body.selectionMode ?? (window?.basis === "estimated" ? "generate" : "adjust");
+		if (!["generate", "adjust"].includes(mode)) throw error("查片用途无效。", 422);
 		if (typeof taskId !== "string" || !taskId.trim() || taskId.length > 256 ||
 			!Number.isSafeInteger(copyRevision) || copyRevision < 0 ||
 			typeof manuscript !== "string" || manuscript.length > 20000 ||
@@ -406,7 +354,9 @@ async function openLibrary() {
 			segment.targets.some((target) => !target || typeof target.id !== "string" || !target.id.trim() || target.id.length > 256 ||
 				typeof target.description !== "string" || !target.description.trim() || target.description.length > 2000 ||
 				!["must", "support", "flexible"].includes(target.level) || !Array.isArray(target.tags) || target.tags.length > 4 ||
-				target.tags.some((tag) => typeof tag !== "string" || !tag.trim())) ||
+				target.tags.some((tag) => typeof tag !== "string" || !tag.trim()) ||
+				(target.searchTerms !== undefined && (!Array.isArray(target.searchTerms) || target.searchTerms.length > 8 ||
+					target.searchTerms.some((term) => typeof term !== "string" || !term.trim() || term.length > 100)))) ||
 			new Set(segment.targets.map(({ id }) => id)).size !== segment.targets.length ||
 			(contextSegments != null && (!Array.isArray(contextSegments) || contextSegments.length > 150)) ||
 			(!Array.isArray(usedSources) || usedSources.length > 1200 ||
@@ -422,11 +372,16 @@ async function openLibrary() {
 					!Number.isFinite(cue.startSec) || cue.startSec < 0 ||
 					!Number.isFinite(cue.endSec) || cue.endSec <= cue.startSec))) ||
 			(window != null && (!Number.isFinite(window.startSec) || !Number.isFinite(window.endSec) || window.startSec < 0 || window.endSec <= window.startSec ||
-				(window.basis != null && !["estimated", "audio-aligned"].includes(window.basis)))) ||
+				(window.requireFullCoverage !== undefined && (window.requireFullCoverage !== true || (mode !== "adjust" && !(mode === "generate" && window.basis)))) || (window.basis != null && !["estimated", "audio-aligned"].includes(window.basis)))) ||
 			(replaceSource != null && (typeof replaceSource.assetId !== "string" || !replaceSource.assetId.trim() ||
 				!Number.isFinite(replaceSource.sourceIn) || !Number.isFinite(replaceSource.sourceOut) ||
 				replaceSource.sourceIn < 0 || replaceSource.sourceOut <= replaceSource.sourceIn)))
 			throw error("采用稿范围、段修订或画面目标不完整。", 422);
+		if (segment.searchClues !== undefined && (!Array.isArray(segment.searchClues) || segment.searchClues.some(clue =>
+			!clue || !segment.targets.some(t => t.id === clue.targetId) || !Number.isSafeInteger(clue.previousRevision) ||
+			!Array.isArray(clue.terms) || !clue.terms.length || clue.terms.length > 8 ||
+			clue.terms.some(term => typeof term !== "string" || !term.trim() || term.length > 100))))
+			throw error("待办的查片线索与段目标不匹配。", 422);
 		const key = [projectId, taskId, segment.id];
 		const activeKey = JSON.stringify(key);
 		if (runningSemanticSelections.has(activeKey)) throw error("本段查片仍在执行中。", 409);
@@ -434,20 +389,48 @@ async function openLibrary() {
 		try {
 			const skill = orchestration?.skill ?? activateDialogueSkill("clip-selection", "v3.2");
 			const profile = await media.execute(library, "getMediaProfile", {}, { aiProfile });
-			const inputHash = createHash("sha256").update(JSON.stringify([scope, copyRevision, manuscript, segment, contextSegments, window, replaceSource, usedSources, repair,
+			const hashFor = subject => createHash("sha256").update(JSON.stringify([scope, copyRevision, manuscript, subject, contextSegments, window, replaceSource, usedSources, repair,
 				skill.version, skill.body, profile.modelId, profile.aiRevision,
-				...(orchestration ? [orchestration.decisionIdentity] : [])])).digest("hex");
+				...(visualMemory ? [visualMemory] : []),
+				...(window?.requireFullCoverage ? ["native-playback-window-v1"] : []),
+				...(orchestration ? [orchestration.decisionIdentity, "v3.3", mode] : [])])).digest("hex");
+			const inputHash = hashFor(segment);
 			const past = loadSemanticSelection.get(...key, inputHash);
+			let prior = past && JSON.parse(past.receipt);
+			const clue = segment.searchClues?.at(-1);
+			if (!prior && orchestration && clue && clue.previousRevision + 1 === segment.criteriaRevision) {
+				const previous = { ...segment, criteriaRevision: clue.previousRevision, searchClues: segment.searchClues.slice(0,-1) };
+				if (!previous.searchClues.length) delete previous.searchClues;
+				const stored = loadSemanticSelection.get(...key, hashFor(previous));
+				if (stored) {
+					const receipt = JSON.parse(stored.receipt);
+					// Only unaffected targets may keep prior search eligibility. Frames still pass the normal publication checks.
+					prior = { ...receipt, criteriaRevision: segment.criteriaRevision, placementBaseline: undefined,
+						searches: receipt.searches?.filter(q => q.targetId !== clue.targetId),
+						frameReads: receipt.frameReads?.filter(r => r.targetId !== clue.targetId),
+						resume: receipt.resume?.filter(r => r.targetId !== clue.targetId),
+						coverage: receipt.coverage.filter(c => c.targetId !== clue.targetId),
+						pictures: receipt.pictures.map(p => ({...p, targetIds: p.targetIds.filter(id => id !== clue.targetId),
+							targetEvidence:p.targetEvidence?.filter(e => e.targetId !== clue.targetId)})).filter(p => p.targetIds.length) };
+				}
+			}
 			const run = (decide, activeSignal = signal) => selectSemanticSegment({
-				scope: { projectId, taskId, copyRevision }, segment, manuscript, contextSegments, window, replaceSource, usedSources, repair, signal: activeSignal, skill,
-				prior: past ? JSON.parse(past.receipt) : undefined,
+				scope: { projectId, taskId, copyRevision, ...(orchestration && { protocol: "v3.3", directClip: true, skuId: scope.skuId, mode, storyboardVersion: orchestration.storyboardVersion }) }, segment, manuscript, contextSegments, window, replaceSource, usedSources, repair, sourceTerms, signal: activeSignal, skill,
+				prior, visualMemory,
 				checkpoint: (receipt) => saveSemanticSelection.run(...key, inputHash, JSON.stringify(receipt)),
-				search: ({ terms, tags, signal }) => command("clip_search", { ...scope, terms, tags }, projectId, signal),
+				search: ({ terms, tags, signal }) => command("clip_search", { ...scope, terms, tags, rankedOnly: Boolean(orchestration) }, projectId, signal),
 				readIndex: ({ signal }) => command("browseClips", scope, projectId, signal),
 				readFrames: ({ asset, times, supplement, window, signal }) => readSelectionFrames({ ...scope,
 					assetId: asset.assetId, publishedRunId: asset.publishedRunId, times, supplement, window }, projectId, signal),
-				inspect: (index, source) => {
-					if (replaceSource && source.assetId === replaceSource.assetId &&
+				restoreFrame: async (frame, signal) => {
+					const ref = new URL(frame.frameRef, "http://localhost").searchParams.get("ref");
+					if (!ref) return undefined;
+					return readFile(inside(library.path, ref), { signal }).catch((failure) => {
+						if (failure.code !== "ENOENT") throw failure;
+					});
+				},
+				inspect: (index, source, { readingFrames } = {}) => {
+					if (!readingFrames && replaceSource && source.assetId === replaceSource.assetId &&
 						Math.abs(source.sourceIn - replaceSource.sourceIn) < 1e-6 && Math.abs(source.sourceOut - replaceSource.sourceOut) < 1e-6)
 						throw Object.assign(error("请采用不同于待替换区间的画面。", 422), { code: "INVALID_SELECTION" });
 					return inspectSemanticSource(index, source, projectId);
@@ -482,6 +465,10 @@ async function openLibrary() {
 				const code = failure.extra?.code ?? failure.code ?? "INVALID_SELECTION";
 				throw Object.assign(error(failure.message, code === "QUERY_CHANGED" ? 409 : 422), { extra: { code } });
 			}
+		}
+		if (name === "clip_search" && body.verifyVisual === true) {
+			const profile = await media.execute(library, "getMediaProfile", {}, { aiProfile });
+			return verified.query(editorProject, body, signal, profile);
 		}
 		if (name === "select_shot") {
 			const profile = await media.execute(library, "getMediaProfile", {}, { aiProfile });
@@ -518,8 +505,16 @@ async function openLibrary() {
 		const projectExclusions = excludedAssets(editorProject);
 		const taskExclusions = segmentRequest ? stringList(body.excludedAssetIds, "排除素材") : [];
 		const excluded = new Set([...projectExclusions, ...taskExclusions]);
+		const allowed = segmentRequest && body.allowedAssetIds?.length ? new Set(stringList(body.allowedAssetIds, "指定原片")) : undefined;
+		if (allowed && body.assetId && !allowed.has(body.assetId)) throw error("该原片不在本次指定来源范围内", 404);
 		if (body.assetId && excluded.has(body.assetId))
 			throw error("原片不在本项目可用范围内", 404);
+		if (name === "asset_usage_get") {
+			if (!editorProject || typeof body.assetId !== "string" || !body.assetId.trim()) throw error("需要项目和素材身份。", 422);
+			const exists = !!db.prepare("SELECT 1 FROM ad_asset WHERE projectId=? AND assetId=?").get(id, body.assetId);
+			const cleanupPending = !!db.prepare("SELECT 1 FROM opencut_asset_cleanup WHERE assetId=?").get(body.assetId);
+			return { assetId: body.assetId, exists, cleanupPending };
+		}
 		if (name === "setOpeningTags" && body.assetId == null && typeof body.segmentId === "string") {
 			const legacy = db.prepare(`SELECT a.assetId FROM ad_asset a
 				JOIN ad_segment s ON s.runId=a.publishedRunId
@@ -527,8 +522,6 @@ async function openLibrary() {
 			if (legacy && excluded.has(legacy.assetId))
 				throw error("片段不在本项目可用范围内", 404);
 		}
-		if (!(name === "process_footage" && body.retryOf) && ["bindAsset", "process_footage", "listAffectedAssets", "refreshAffectedAssets"].includes(name))
-			requirePreprocessingSkill();
 		if (name === "job_status" || name === "job_cancel" || name === "job_get") {
 			const job = await media.execute(library, "job_status", body);
 			if (excluded.has(job.assetId))
@@ -628,12 +621,15 @@ async function openLibrary() {
 						})),
 					},
 					excluded,
+					allowed,
 				);
 				selectionWrites.complete(query, response);
 				if (name === "clip_search" || segmentRequest)
 					return {
 						...response,
-						...(segmentRequest && { candidates: rankSegmentCandidates(response.candidates ?? [], terms, tags) }),
+						...(segmentRequest && { queryId: response.queryId || randomUUID(),
+							candidates: rankSegmentCandidates(response.candidates ?? [], terms, tags)
+								.filter((item) => !body.rankedOnly || !terms.length && !tags.length || item.ranking.score > 0) }),
 						productFacts: factsForSku.get(body.targetSkuId) ?? null,
 					};
 				return response;
@@ -736,7 +732,7 @@ async function openLibrary() {
 					assetId: row.assetId, skuId: row.boundSkuId, sourceName: row.filename,
 					sourceUrl: mediaUrl(row.mediaRef, editorProject), durationSec: row.durationSec, fingerprint: row.contentHash,
 				})),
-			coverage: coverage.map((item) => filterCoverage(item, excluded)),
+			coverage: excluded.size ? coverage.map(item => filterCoverage(item, assetId => !excluded.has(assetId))) : coverage,
 		};
 	}
 
@@ -797,7 +793,6 @@ async function openLibrary() {
 				throw error("所选商品规格已不可用，请重新选择。", 422);
 			if (!skuId && !uploadCategory && skus.length === 1) skuId = skus[0].skuId;
 		}
-		if (skuId && !attachment) requirePreprocessingSkill();
 		const aiProfile = skuId && !attachment ? await aiProfileFor(request) : undefined;
 		const folder = attachment
 			? join(home, "ad-attachments")
@@ -942,7 +937,8 @@ export async function handle(request, parts) {
 				if (!body || typeof body !== "object" || Array.isArray(body))
 					throw error("无效的操作参数", 422);
 				const frozenRetry = (sub === "process_footage" || sub === "asset_process") && body.retryOf;
-				const aiProfile = modelCommands.has(sub) && !frozenRetry ? await aiProfileFor(request) : undefined;
+				const readsImages = sub === "clip_search" && body.verifyVisual === true;
+				const aiProfile = (modelCommands.has(sub) || readsImages) && !frozenRetry ? await aiProfileFor(request) : undefined;
 				return Response.json(await lib.command(sub, body, param("projectId"), request.signal, aiProfile));
 			}
 		} else if (action === "catalog") {

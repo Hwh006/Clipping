@@ -10,6 +10,15 @@ const task = project.extend({
 	request: z.string().optional(),
 });
 export const queryBusinessContextSchema = z.object({
+	source_message_id: z.string().optional(),
+	shown_question_id: z.string().optional(),
+	manuscripts: z.array(z.object({taskId:z.string(),messageId:z.string(),revision:z.number().int(),projectId:z.string().optional()})).optional(),
+	pending_tasks: z.array(project.extend({
+		taskId: z.string(), operationId: z.string(), messageId: z.string(), stage: z.string(), reason: z.string(),
+		copyRevision: z.number().int(), written: z.number().int(), segmentId: z.string().optional(),
+		segmentText: z.string().optional(), targetId: z.string().optional(), targetDescription: z.string().optional(),
+		criteriaRevision: z.number().int().optional(),
+	})).optional(),
 	project_references: z.array(project.extend({ start: z.number().int().nonnegative(), end: z.number().int().positive() })).max(100).optional(),
 	current_project: task.optional(),
 	open_project: project.optional(),

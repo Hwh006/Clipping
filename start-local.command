@@ -1,7 +1,7 @@
 #!/bin/zsh
 set -eu
 cd -- "$(dirname -- "$0")/apps/web"
-export PATH="/Users/heng/.nvm/versions/node/v22.22.2/bin:$PATH"
+export PATH="$PATH:$HOME/.local/bin:$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/bin"
 export OPENFILM_AD_LUNA_TRANSPORT="${OPENFILM_AD_LUNA_TRANSPORT:-codex}"
 if curl --noproxy '*' -fsS --max-time 2 http://127.0.0.1:3101/projects >/dev/null 2>&1; then
   open http://127.0.0.1:3101/projects

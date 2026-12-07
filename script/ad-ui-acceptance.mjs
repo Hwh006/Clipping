@@ -4,20 +4,15 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { initializeHome } from "./ad-library/seed.mjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
-const toolkit = resolve(
-	process.env.OPENCUT_AD_TOOLKIT || join(repo, "../OpenFilm-Ads"),
-);
-const require = createRequire(join(toolkit, "packages/openfilm/package.json"));
+const require = createRequire(import.meta.url);
 const { chromium } = require("playwright-core");
-const ffmpeg =
-	process.env.FFMPEG_PATH ||
-	join(toolkit, "packages/openfilm/.dev/tools/bin/ffmpeg");
+const ffmpeg = process.env.FFMPEG_PATH || "ffmpeg";
 const origin = process.env.OPENCUT_AD_ORIGIN || "http://127.0.0.1:3101";
 const output =
 	process.env.OPENCUT_UI_EVIDENCE || join(repo, "docs/v0.2/evidence/ui");
@@ -102,7 +97,6 @@ try {
 	const dir = join(scratch, "library");
 	await initializeHome(dir, join(scratch, "empty-fixture"), false);
 	process.env.OPENCUT_AD_HOME = dir;
-	process.env.OPENCUT_AD_TOOLKIT = toolkit;
 	const { handle } = await import("./ad-library/local-library.mjs");
 	for (const [name, sound] of [
 		[audioFile, true],

@@ -1,16 +1,9 @@
 // Recreate the fifth-shot regression in a fresh Chrome profile using the real catalog.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 
 const origin = process.env.OPENCUT_AD_ORIGIN ?? "http://127.0.0.1:3101";
-const toolkit =
-	process.env.OPENCUT_AD_TOOLKIT ??
-	fileURLToPath(new URL("../../OpenFilm-Ads", import.meta.url));
-const { chromium } = createRequire(
-	resolve(toolkit, "packages/openfilm/package.json"),
-)("playwright-core");
+const { chromium } = createRequire(import.meta.url)("playwright-core");
 
 async function runScenario(browser, repairGap) {
 	const context = await browser.newContext({

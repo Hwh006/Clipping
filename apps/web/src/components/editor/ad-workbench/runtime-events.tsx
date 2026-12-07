@@ -1,7 +1,7 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
-	readTurnEvents,
+	readRunEvents,
 	runtimeEventName,
 	type RunEvent,
 } from "@/lib/ad-runtime/events";
@@ -9,6 +9,7 @@ import {
 	operationLabel,
 	toolEventStatus,
 } from "../../../../../../rust/ad-script/runtime-labels";
+import { ModelLogDetails } from "./model-log-details";
 
 function summarize(rows: RunEvent[]) {
 	const steps = new Map<string, { label: string; status?: string }>();
@@ -39,17 +40,35 @@ function summarize(rows: RunEvent[]) {
 }
 
 export function RuntimeEvents({
+	projectId,
 	turnId,
+	modelRunId,
+	alternateRunId,
+	alternateRunSince,
+	modelRunBefore,
+	parentRunId,
+	parentTaskId,
+	origin,
 	active,
 	outcome,
+	children,
 }: {
+	projectId: string;
 	turnId?: string;
+	modelRunId: string;
+	alternateRunId?: string;
+	alternateRunSince?: number;
+	modelRunBefore?: number;
+	parentRunId?: string;
+	parentTaskId?: string;
+	origin?: { projectId: string; runId: string };
 	active: boolean;
 	outcome: "running" | "done" | "error" | "stopped";
+	children?: ReactNode;
 }) {
 	const [rows, setRows] = useState<RunEvent[]>([]);
 	useEffect(() => {
-		if (!turnId) return;
+		if (!projectId || !turnId) return;
 		let live = true;
 		const seen = new Map<string, RunEvent>();
 		const accept = (items: RunEvent[]) => {
@@ -57,7 +76,7 @@ export function RuntimeEvents({
 			let changed = false;
 			for (const row of items) {
 				const key = row.projectId + ":" + row.seq;
-				if (row.runId !== turnId || seen.has(key)) continue;
+				if (row.projectId !== projectId || row.runId !== turnId || seen.has(key)) continue;
 				seen.set(key, row);
 				changed = true;
 			}
@@ -72,7 +91,7 @@ export function RuntimeEvents({
 			if (event instanceof CustomEvent) accept([event.detail]);
 		};
 		const reload = () => {
-			void readTurnEvents(turnId)
+			void readRunEvents({ projectId, runId: turnId })
 				.then(accept)
 				.catch(() => {});
 		};
@@ -82,7 +101,7 @@ export function RuntimeEvents({
 				: new BroadcastChannel(runtimeEventName);
 		if (channel)
 			channel.onmessage = (event) => {
-				if (event.data?.runId === turnId) reload();
+				if (event.data?.projectId === projectId && event.data.runId === turnId) reload();
 			};
 		window.addEventListener("focus", reload);
 		window.addEventListener("online", reload);
@@ -95,10 +114,10 @@ export function RuntimeEvents({
 			window.removeEventListener("online", reload);
 			window.removeEventListener(runtimeEventName, receive);
 		};
-	}, [turnId]);
+	}, [projectId, turnId]);
 
-	const steps = summarize(rows);
-	if (!steps.length) return null;
+	if (!projectId && !children) return null;
+	const steps = summarize(rows.filter(row => row.projectId === projectId && row.runId === turnId));
 	const running = active
 		? steps.findLast(([, step]) => step.status === "执行中")?.[1]
 		: undefined;
@@ -109,11 +128,20 @@ export function RuntimeEvents({
 				? "结果待核对"
 				: "未完成";
 	return (
-		<details className="ad-chat-runtime">
-			<summary>
-				运行记录（{steps.length}）{running && " · " + running.label}
-			</summary>
-			<ol>
+		<ModelLogDetails
+			projectId={projectId}
+			runId={modelRunId}
+			alternateRunId={alternateRunId}
+			alternateRunSince={alternateRunSince}
+			before={modelRunBefore}
+			parentRunId={parentRunId}
+			parentTaskId={parentTaskId}
+			origin={origin}
+			active={active}
+			summary={steps.length ? <>运行记录（{steps.length}）{running && " · " + running.label}</> : "运行记录"}
+		>
+			{children}
+			{steps.length > 0 && <ol>
 				{steps.map(([key, { label, status }]) => (
 					<li key={key}>
 						{label}
@@ -121,7 +149,7 @@ export function RuntimeEvents({
 							" · " + (status === "执行中" && !active ? ending : status)}
 					</li>
 				))}
-			</ol>
-		</details>
+			</ol>}
+		</ModelLogDetails>
 	);
 }

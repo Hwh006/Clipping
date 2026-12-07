@@ -64,21 +64,33 @@ export function getTextMeasurementContext():
 
 export function measureTextElement({
 	element,
+	canvasWidth,
 	canvasHeight,
 	localTime,
 	ctx,
 }: {
 	element: TextElement;
+	canvasWidth: number;
 	canvasHeight: number;
 	localTime: number;
 	ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 }): MeasuredTextElement {
 	const text = buildTextLayoutParamsFromElement({ element });
-	const measuredLayout = measureTextLayout({
+	let measuredLayout = measureTextLayout({
 		text,
 		canvasHeight,
 		ctx,
 	});
+	const maxSubtitleWidth = canvasWidth * 0.96;
+	if (
+		canvasWidth < canvasHeight &&
+		element.ad?.role === "subtitle" &&
+		element.ad.copyRange &&
+		measuredLayout.block.maxWidth > maxSubtitleWidth
+	) {
+		text.fontSize *= maxSubtitleWidth / measuredLayout.block.maxWidth;
+		measuredLayout = measureTextLayout({ text, canvasHeight, ctx });
+	}
 
 	const bg = buildTextBackgroundFromElement({ element });
 	const resolvedBackground: ResolvedTextBackground = {
@@ -134,12 +146,17 @@ export function buildTextLayoutParamsFromElement({
 }: {
 	element: TextElement;
 }): TextLayoutParams {
+	const content = readStringParam({
+		params: element.params,
+		key: "content",
+		fallback: "默认文字",
+	});
 	return {
-		content: readStringParam({
-			params: element.params,
-			key: "content",
-			fallback: "默认文字",
-		}),
+		// A manuscript range can end with the separator before the next card.
+		content:
+			element.ad?.role === "subtitle" && element.ad.copyRange
+				? content.trimEnd()
+				: content,
 		fontSize: readNumberParam({
 			params: element.params,
 			key: "fontSize",

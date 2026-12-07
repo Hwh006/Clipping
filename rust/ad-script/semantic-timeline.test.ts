@@ -9,6 +9,9 @@ import type {
 import { countSubtitleCharacters } from "./semantic-cut";
 import {
 	assembleSemanticTimeline,
+	semanticCaptionPlacements,
+	semanticTargetCueWindows,
+	validateContinuousSemanticFootage,
 	type SemanticCaptionPlan,
 	type SemanticTimelineInput,
 } from "./semantic-timeline";
@@ -55,10 +58,9 @@ function picture(id: string, targetId: string, sourceIn = 4, length = 1): Verifi
 	};
 }
 
-function fixture(): SemanticTimelineInput & {
+function fixture(groups: string[][] = [recommendation, ["没有弹簧结构画面。\n"], food]): SemanticTimelineInput & {
 	captions: SemanticCaptionPlan[];
 } {
-	const groups = [recommendation, ["没有弹簧结构画面。\n"], food];
 	const projectId = "project";
 	const taskId = "task";
 	const copy: SemanticCopy = {
@@ -153,6 +155,21 @@ test("推荐段和剪食材段分别保留 3 卡、4 卡，画面连续的语义
 	expect(demo.timeline.startSec).toBe(missing.timeline.endSec);
 	expect(demo.timeline.endSec - demo.timeline.startSec).toBeCloseTo(34 / 6);
 	expect(demo.subtitles).toHaveLength(4);
+});
+
+test("连续配音段按原生时码判断片尾覆盖，同一播放刻度的舍入差不会触发重查", () => {
+	const arrangement = assembleSemanticTimeline(fixture());
+	const segment = arrangement.segments.at(-1)!;
+	segment.timeline.basis = "audio-aligned";
+	Object.assign(segment.selection, {
+		protocol: "v3.3", mode: "generate",
+		outputWindowSec: segment.timeline.endSec - segment.timeline.startSec,
+	});
+	segment.pictures.at(-1)!.timeline.endSec = segment.timeline.endSec - 0.000001;
+	expect(() => validateContinuousSemanticFootage(arrangement)).not.toThrow();
+
+	segment.pictures.at(-1)!.timeline.endSec = segment.timeline.endSec - 1 / 120_000;
+	expect(() => validateContinuousSemanticFootage(arrangement)).toThrow("缺少连续画面");
 });
 
 test("已有配音按可靠时码保留字幕位置，缺时码、证据超窗和硬性总时长均阻断", () => {
@@ -341,4 +358,71 @@ test("时间线生成工具按语义编排资源和原始用户授权分派，�
 			legacy,
 		),
 	).toBe(true);
+});
+
+
+test("V3.3 keeps the original source endpoints and closes the final caption on real footage within one millisecond", () => {
+	const text = "再加上它本身的配色就特別漂亮放在厨房里也像一件精致的小摆件";
+	const estimate = countSubtitleCharacters(text) / 6;
+	expect(estimate).toBe(29 / 6);
+	const make = (sourceOut: number) => {
+		const input = fixture([[text.slice(0, 14), text.slice(14)], ["没有弹簧结构画面。"], food]);
+		const selected = input.selections[0];
+		const chosen = picture("display", "target-0", 2.015, sourceOut - 2.015);
+		chosen.source.sourceOut = sourceOut;
+		chosen.sourceDurationSec = 15;
+		chosen.evidence[0].playbackRole = "playback";
+		chosen.evidence.push({ ...chosen.evidence[0], id: 2, requestedAtSec: 4.5, frameAtSec: 4.501667 });
+		Object.assign(selected, { mode: "generate", protocol: "v3.3", skuId: input.copy.skuId,
+			pictures: [chosen], pictureOffsets: [{ pictureId: chosen.id, startSec: 0 }],
+			coverage: [{ targetId: "target-0", status: "covered", pictureIds: [chosen.id] }] });
+		input.segments[0].targets[0].quote = text.slice(14);
+		return input;
+	};
+	for (const sourceOut of [6.848, 2.015 + estimate - 0.001, 2.015 + 2 * estimate + 0.001]) {
+		const [first, next] = assembleSemanticTimeline(make(sourceOut)).segments;
+		expect(first.selection.pictures[0].source.sourceOut).toBe(sourceOut);
+		expect(first.timeline.endSec).toBe(sourceOut - 2.015);
+		expect(first.subtitles.at(-1)!.timeline.endSec).toBe(Math.min(estimate, first.timeline.endSec));
+		expect(first.pictures[0].timeline.endSec).toBe(next.timeline.startSec);
+	}
+	for (const duration of [estimate - 0.00101, 2 * estimate + 0.00101])
+		expect(() => assembleSemanticTimeline(make(2.015 + duration))).toThrow();
+	const gap = make(6.848);
+	gap.selections[0].pictureOffsets![0].startSec = 0.0003;
+	expect(() => assembleSemanticTimeline(gap)).toThrow("缺少连续画面");
+	const exact = make(5.015);
+	exact.selections[0].outputWindowSec = 3;
+	const [planned] = assembleSemanticTimeline(exact).segments;
+	expect(planned.timeline.endSec).toBeCloseTo(3, 6);
+	expect(planned.subtitles.at(-1)!.timeline.endSec).toBeCloseTo(3, 6);
+	expect(planned.text).toBe(text);
+	exact.selections[0].outputWindowSec = 2.5;
+	expect(() => assembleSemanticTimeline(exact)).toThrow("交付时长");
+	const strictTotal = make(6.848);
+	const total = assembleSemanticTimeline(strictTotal).segments.at(-1)!.timeline.endSec;
+	expect(() => assembleSemanticTimeline({ ...strictTotal, durationConstraint: { kind: "maximum", seconds: total - 0.0003 } })).toThrow("至多");
+	const outside = make(6.848);
+	outside.selections[0].pictures[0].sourceDurationSec = 6.8479;
+	expect(() => assembleSemanticTimeline(outside)).toThrow("实帧证据");
+	const strict = make(6.848);
+	const aligned = assembleSemanticTimeline(strict).segments.map((s) => ({ segmentId: s.id, timeline: s.timeline, subtitles: s.subtitles }));
+	aligned[0] = { ...aligned[0], timeline: { ...aligned[0].timeline, endSec: aligned[0].timeline.endSec - 0.0003 } };
+	expect(() => assembleSemanticTimeline({ ...strict, audioAlignment: aligned, hasNarration: true })).toThrow("配音时间窗");
+});
+
+test("repair places a quoted target on the same exact or narrated caption window as assembly", () => {
+	const {segments, copy, captions} = fixture();
+	const segment = segments[0];
+	segment.targets[0].quote = recommendation[1];
+	const cards = captions[0].ranges;
+	const elapsed = recommendation.map(line => countSubtitleCharacters(line));
+	const total = elapsed.reduce((sum, count) => sum + count, 0);
+	const precise = semanticCaptionPlacements(segment, copy.text, cards, 0, 5);
+	const [cue] = semanticTargetCueWindows(segment, precise);
+	expect(cue.startSec).toBeCloseTo(5 * elapsed[0] / total);
+	expect(cue.endSec).toBeCloseTo(5 * (elapsed[0] + elapsed[1]) / total);
+	const narration = cards.map((range, i) => ({ range, timeline: { startSec: 8 + 2*i, endSec: 10 + 2*i } }));
+	const spoken = semanticCaptionPlacements(segment, copy.text, cards, 8, undefined, narration);
+	expect(semanticTargetCueWindows(segment, spoken)[0]).toMatchObject({startSec: 10, endSec: 12});
 });

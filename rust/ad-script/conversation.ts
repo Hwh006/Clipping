@@ -9,7 +9,8 @@ import {
 import type { IntentRecognition, RecognizedIntent } from "./intent-recognition";
 import type { PiSemanticEditPlan } from "./pi-edit";
 import { productionRequest, requestsSeparateVideo } from "./production-request";
-import { parseProjectRequests, type ProjectChoice } from "./project-requests";
+import type { ProjectChoice } from "./project-requests";
+import { projectNameMentions } from "./project-references";
 
 export type Intent =
 	/** 起草一份新分镜，或整篇重写 */
@@ -18,7 +19,13 @@ export type Intent =
 	| "script_adjust"
 	/** 新建项目（有副作用，建完要切过去） */
 	| "project_create"
-	/** 兜底：解释、问答、查素材、导出引导、闲聊 */
+	| "project_delete"
+	| "project_rename"
+	| "asset_query"
+	| "asset_delete"
+	| "copy_generate"
+	| "copy_adjust"
+	/** 解释、来源回读和工作台指引 */
 	| "fallback";
 /**
  * 意图读出来时随身带的东西。意图只回答「这是哪一类事」，维度回答「落在谁身上、缺什么、
@@ -63,6 +70,8 @@ export interface WaitingSlot {
 		| "semanticTarget"
 		| "multiProject"
 		| "storyboard"
+		| "manuscriptAdopt"
+		| "resource"
 		| "projectName"
 		| "project"
 		| "shot"
@@ -71,6 +80,7 @@ export interface WaitingSlot {
 		| "focus"
 		| "copy";
 	request: string;
+	resource?: { projectId: string; name: "asset_delete" | "asset_query" | "project_delete" | "project_rename"; ids?: string[]; id?: string; baseline?: string };
 	shotChoiceBase?: { taskId: string; revision: number };
 	historyChoice?: { taskId: string; revision: number; version: number; source: string; target: string; side: "source" | "target" };
 	semanticChoice?: { taskId: string; revision: string; version: number; side: "source" | "target" | "copy"; targetElementId?: string; piEdit?: PiSemanticEditPlan };
@@ -232,34 +242,7 @@ export function isProjectNavigationOnly(
 	);
 }
 export function namedProjects(message: string, projects: ProjectChoice[]) {
-	if (parseProjectRequests(message, projects)) return [];
-	const header = message.split(/改成|改为|换成|设为|文案[：:]|字幕[：:]/, 1)[0];
-	const candidates = projects.filter(({ name }) => {
-		if (!name.trim()) return false;
-		if (
-			header.includes("「" + name + "」") ||
-			header.includes("项目" + name) ||
-			header.includes(name + "项目")
-		)
-			return true;
-		const index = header.indexOf(name);
-		if (index < 0) return false;
-		const before = header.slice(0, index);
-		const after = header.slice(index + name.length);
-		if (
-			/^(?:\s*(?:请|把|将|对|为|在|帮我|给|项目|工程))*\s*$/.test(before) &&
-			/^(?:\s|的|项目|工程|第|起草|修改|查询|重写|生成)/.test(after)
-		)
-			return true;
-		/* 「打开项目2」「切换到项目2」：引导词在名字前面，名字后面可以什么都没有。 */
-		return (
-			new RegExp("^(?:请|帮我|麻烦|我们|咱们)?\\s*" + PROJECT_SWITCH_LEAD + "\\s*$").test(
-				before,
-			) && /^(?:\s|的|下|里|中|上|继续|，|,|。|[」”"]|$)/.test(after)
-		);
-	});
-	const longest = Math.max(0, ...candidates.map((p) => p.name.length));
-	return candidates.filter((p) => p.name.length === longest);
+	return [...new Map(projectNameMentions(message, projects).flat().map(p => [p.id, p])).values()];
 }
 export function resumesSlot(
 	slot: WaitingSlot,
@@ -275,7 +258,7 @@ export function resumesSlot(
 		.replace(/^(?:我选|选用|选择|使用|采用|就用|用|选)\s*/, "")
 		.replace(/[。！!]$/, "");
 	const exact = options.filter(
-		(choice) => choice.label === label || choice.id === label,
+		(choice) => choice.label === text || choice.label === label || choice.id === label,
 	);
 	if (exact.length === 1) return exact[0];
 	if (
@@ -285,6 +268,7 @@ export function resumesSlot(
 		/(?:新任务|帮我|查询|找.*素材)/.test(message)
 	)
 		return;
+	if (slot.field === "resource" && !slot.choices?.length && text && !/[？?]/u.test(text)) return true;
 	if (slot.field === "projectName" && nameForNewProject(text, true))
 		return true;
 	if (slot.field === "focus" && statedFocus(text)) return true;
@@ -313,7 +297,7 @@ export function quotedShotTargets(
 }
 
 /**
- * 五个意图的维度表。放在这里而不是散在调用点，是为了让「这个意图缺什么、谁接着做、
+ * 已批准的业务意图及通用问答。放在这里而不是散在调用点，是为了让「这个意图缺什么、谁接着做、
  * 有没有副作用」有一个可查的单一来源；判定函数改了，这张表要跟着改。
  */
 export const intentDimensions: IntentDimension[] = [
@@ -351,6 +335,42 @@ export const intentDimensions: IntentDimension[] = [
 		handler: "storyboard_amend → timeline_replace_shot / timeline_reorder / timeline_update_subtitle",
 		effect: "write",
 		carriesRest: false,
+	},
+	{
+		id: "project_delete", label: "删除项目", purpose: "删除明确指定的项目",
+		recognizer: "识别目标对象与用户委托的删除项目动作",
+		required: ["projectId", "confirmation"], optional: [],
+		handler: "核查项目和副本及场景，确认范围后删除并读回", effect: "write", carriesRest: false,
+	},
+	{
+		id: "project_rename", label: "修改项目名称", purpose: "更新项目显示名称",
+		recognizer: "识别目标对象与用户委托的修改项目名称动作",
+		required: ["projectId", "newName"], optional: [],
+		handler: "读取目标项目、改名并核对同一项目的名称", effect: "write", carriesRest: false,
+	},
+	{
+		id: "asset_query", label: "素材查询", purpose: "查询原片清单、发布状态或画面",
+		recognizer: "识别目标对象与用户委托的素材查询动作",
+		required: ["projectId"], optional: [],
+		handler: "按问题查询原片或片段并交付真实来源", effect: "read", carriesRest: false,
+	},
+	{
+		id: "asset_delete", label: "素材删除", purpose: "删除工作台保存的素材及相关引用",
+		recognizer: "识别目标对象与用户委托的素材删除动作",
+		required: ["projectId", "assetId"], optional: [],
+		handler: "核查项目副本和轨道引用，确认受影响范围并读回", effect: "write", carriesRest: false,
+	},
+	{
+		id: "copy_generate", label: "文案生成", purpose: "按商品规格和写作要求拟稿",
+		recognizer: "识别目标对象与用户委托的文案生成动作",
+		required: ["product", "sku"], optional: [],
+		handler: "N2 写稿并将本次稿件存入会话", effect: "write", carriesRest: false,
+	},
+	{
+		id: "copy_adjust", label: "文案调整", purpose: "在原稿的指定范围调整文案",
+		recognizer: "识别目标对象与用户委托的文案调整动作",
+		required: ["manuscriptRef"], optional: [],
+		handler: "按定位范围改稿，保留范围外原文并保存新修订", effect: "write", carriesRest: false,
 	},
 	{
 		id: "fallback",

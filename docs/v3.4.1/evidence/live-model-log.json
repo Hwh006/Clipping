@@ -1,0 +1,179 @@
+{
+  "model": "gpt-5.6-sol",
+  "provider": "Codex CLI",
+  "n1": {
+    "asset": "IMG_1886.MP4",
+    "previousRun": "af21e5f6-753c-4ef7-9ffa-d6b4a8ba9dbb",
+    "runId": "1406e248-72d9-49fe-882c-bd9ec4e78645",
+    "foundInputBeforeCompletion": true,
+    "status": "completed",
+    "publishedRun": "1406e248-72d9-49fe-882c-bd9ec4e78645",
+    "reopenedEventsEqual": true,
+    "calls": [
+      {
+        "model": "gpt-5.6-sol",
+        "provider": "codex",
+        "node": "N1 素材解析",
+        "phases": [
+          "input",
+          "reasoning",
+          "output"
+        ],
+        "sampleCount": 15,
+        "sampleTimes": [
+          0,
+          0.503333,
+          1.008333,
+          1.511667,
+          2.015,
+          2.52,
+          3.023333,
+          3.526667,
+          4.031667,
+          4.501667,
+          5.005,
+          5.508333,
+          6.013333,
+          6.516667,
+          6.583333
+        ],
+        "outputChars": 1071,
+        "summaryChars": 79
+      }
+    ],
+    "passed": true
+  },
+  "n1NativeDetail": {
+    "asset": "IMG_1886.MP4",
+    "runId": "1406e248-72d9-49fe-882c-bd9ec4e78645",
+    "displayed": "N1 素材解析 · gpt-5.6-sol · codex · 已返回",
+    "reopenedIdentical": true,
+    "passed": true
+  },
+  "browser": {
+    "passed": true,
+    "manuscript": "看看剪完后翻开的鸡身。",
+    "firstModelRow": "N0 请求改写 · gpt-5.6-sol · codex",
+    "firstModelRowState": "running",
+    "terminal": "done",
+    "callsVisibleDuringWork": 17,
+    "firstInputObservation": {
+      "seq": 4,
+      "node": "N0 请求改写",
+      "state": "running"
+    },
+    "runningNodes": [
+      "N0 意图识别",
+      "N0 请求改写",
+      "N3 文案理解",
+      "N4 查片与读帧",
+      "制作调度"
+    ],
+    "liveEvents": 48,
+    "reopenedEvents": 48,
+    "reopenedNodes": [
+      {
+        "node": "N0 意图识别",
+        "events": 2,
+        "phases": [
+          {
+            "phase": "input",
+            "events": 1
+          },
+          {
+            "phase": "output",
+            "events": 1
+          }
+        ]
+      },
+      {
+        "node": "N0 请求改写",
+        "events": 2,
+        "phases": [
+          {
+            "phase": "input",
+            "events": 1
+          },
+          {
+            "phase": "output",
+            "events": 1
+          }
+        ]
+      },
+      {
+        "node": "N3 文案理解",
+        "events": 2,
+        "phases": [
+          {
+            "phase": "input",
+            "events": 1
+          },
+          {
+            "phase": "output",
+            "events": 1
+          }
+        ]
+      },
+      {
+        "node": "N4 查片与读帧",
+        "events": 14,
+        "phases": [
+          {
+            "phase": "input",
+            "events": 5
+          },
+          {
+            "phase": "output",
+            "events": 5
+          },
+          {
+            "phase": "reasoning",
+            "events": 4
+          }
+        ]
+      },
+      {
+        "node": "制作调度",
+        "events": 28,
+        "phases": [
+          {
+            "phase": "input",
+            "events": 9
+          },
+          {
+            "phase": "output",
+            "events": 9
+          },
+          {
+            "phase": "reasoning",
+            "events": 10
+          }
+        ]
+      }
+    ],
+    "browserErrors": []
+  },
+  "n2": {
+    "passed": true,
+    "manuscript": "把桌上散落的杯子、纸巾和小物件一一放回原位，桌面一下就整齐了。",
+    "status": 200,
+    "haveInputWhileRunning": true,
+    "reopenedIdentical": true,
+    "events": [
+      {
+        "node": "N2 广告文案",
+        "model": "gpt-5.6-sol",
+        "provider": "codex",
+        "phase": "input",
+        "chars": 5518
+      },
+      {
+        "node": "N2 广告文案",
+        "model": "gpt-5.6-sol",
+        "provider": "codex",
+        "phase": "output",
+        "chars": 76
+      }
+    ]
+  }
+}

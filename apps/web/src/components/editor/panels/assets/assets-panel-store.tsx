@@ -1,5 +1,5 @@
 import type { ElementType } from "react";
-import { Package } from "lucide-react";
+import { AudioLines, Package } from "lucide-react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { UploadCategory } from "@/components/editor/ad-library/types";
@@ -21,6 +21,7 @@ export const TAB_KEYS = [
 	"media",
 	"ad-library",
 	"sounds",
+	"narration",
 	"text",
 	"stickers",
 	"effects",
@@ -48,6 +49,7 @@ export const tabs = {
 		icon: createHugeiconsIcon({ icon: HeadphonesIcon }),
 		label: "声音",
 	},
+	narration: { icon: AudioLines, label: "配音" },
 	text: {
 		icon: createHugeiconsIcon({ icon: TextIcon }),
 		label: "文字",

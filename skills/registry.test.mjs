@@ -1,14 +1,16 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { activateDialogueSkill, activateSkill, adCopySkill, clipSelectionSkill, listSkills, modelSkillPrompt, preprocessingSkill, storyboardSkill } from "./registry.mjs";
+import { activateArchivedN4V20Skill, activateDialogueSkill, activateSkill, adCopySkill, clipSelectionSkill, listSkills, modelSkillPrompt, storyboardSkill } from "./registry.mjs";
+import { loadVideoPreprocessingRules } from "../script/ad-library/video-preprocessing/load-rules.mjs";
 
 test("discovery publishes names and descriptions; activation supplies only the chosen SOP", () => {
 	const catalog = listSkills();
-	// 对话目录只列 N2–N4；视频预处理归 N1 Workflow，由 preprocessingSkill 单独取
+	// 对话目录只列 N2–N4；视频预处理归 N1 Workflow
 	assert.deepEqual(catalog.map(({ name }) => name), ["ad-copy", "clip-selection", "storyboard"]);
 	for (const entry of catalog) {
 		assert.deepEqual(Object.keys(entry), ["name", "description"]);
@@ -41,7 +43,7 @@ test("discovery publishes names and descriptions; activation supplies only the c
 test("copy and storyboard select their own packages for each workflow", () => {
 	for (const [name, load, legacyVersion, semanticVersion] of [
 		["ad-copy", adCopySkill, "5", "6"],
-		["storyboard", storyboardSkill, "8", "19"],
+		["storyboard", storyboardSkill, "8", "21"],
 	]) {
 		const legacy = activateDialogueSkill(name, "v3.1");
 		const semantic = activateDialogueSkill(name, "v3.2");
@@ -51,6 +53,23 @@ test("copy and storyboard select their own packages for each workflow", () => {
 		assert.equal(load("v3.2"), modelSkillPrompt(semantic));
 		assert.equal(listSkills("v3.2").find((entry) => entry.name === name).description, semantic.description);
 	}
+});
+
+test("the Pi selection package explains both modes and the previous N4 checkpoint fingerprint can still resume", () => {
+	const current = activateDialogueSkill("clip-selection", "v3.3");
+	assert.equal(current.path, "skills/clip-selection/SKILL.md");
+	assert.equal(current.version, "21");
+	const archived = activateArchivedN4V20Skill("clip-selection");
+	assert.equal(archived.version, "20");
+	assert.equal(createHash("sha256").update(JSON.stringify([archived.name, archived.version, archived.description, archived.body])).digest("hex"),
+		"54b360853118ae2a2e539d8c02b7da13fdb52ef386c0bc0e77c2184368322e3f");
+	assert.equal(activateArchivedN4V20Skill("storyboard").version, "20");
+	assert.match(current.body, /新建制作（`generate`）按整条原片去重/);
+	assert.match(current.body, /局部调整（`adjust`）按实际源区间去重/);
+	const { name, version, description, body, path } = activateDialogueSkill("clip-selection", "v3.2");
+	assert.equal(path, "skills/compat/v3.2/clip-selection/SKILL.md");
+	assert.equal(createHash("sha256").update(JSON.stringify([name, version, description, body])).digest("hex"),
+		"124d6cd2d67feb7ccd2714aafe2c40918f1e83842235bc6b877c8f20ba41e428");
 });
 
 test("clip-selection activation carries the search and boundary rules beside the flow", () => {
@@ -96,7 +115,7 @@ test("clip-selection activation carries the search and boundary rules beside the
 });
 
 test("unregistered names cannot resolve files or inherited object keys", () => {
-	for (const name of ["unregistered", "../ad-copy", "constructor"])
+	for (const name of ["unregistered", "../ad-copy", "constructor", "video-preprocessing"])
 		assert.throws(() => activateSkill(name), /未登记的 Skill/);
 });
 
@@ -115,12 +134,11 @@ test("a missing or malformed package cannot activate", async (t) => {
 	writeFileSync(join(directory, "storyboard/SKILL.md"), "# Missing metadata");
 	assert.throws(() => registry.activateSkill("ad-copy", "v3.2"), /无法读取 Skill「ad-copy」/);
 	assert.throws(() => registry.activateSkill("storyboard", "v3.2"), /元数据或正文无效/);
-	assert.equal(registry.activateSkill("video-preprocessing").name, "video-preprocessing");
 });
 
 test("video preprocessing exposes stable versioned instructions for both categories", () => {
-	const first = preprocessingSkill();
-	assert.deepEqual(preprocessingSkill(), first);
+	const first = loadVideoPreprocessingRules();
+	assert.deepEqual(loadVideoPreprocessingRules(), first);
 	assert.match(first.revision, /^\d+:[a-f0-9]{64}$/);
 	assert.match(first.rules.segmentation.操作演示, /每次独立操作只建立一条段/);
 	assert.match(first.rules.segmentation.操作演示, /同一次操作后紧接的结果停留/);

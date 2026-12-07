@@ -1,3 +1,39 @@
+:root[data-auto-hide-scrollbars] {
+	--ad-scrollbar-thumb: color-mix(in srgb, var(--muted-foreground) 60%, transparent);
+}
+
+@supports selector(::-webkit-scrollbar-thumb) {
+	:is([data-auto-hide-scrollbars], [data-auto-hide-scrollbars] *) {
+		scrollbar-width: auto;
+	}
+	:is([data-auto-hide-scrollbars], [data-auto-hide-scrollbars] *)::-webkit-scrollbar {
+		display: block;
+		width: 7px;
+		height: 7px;
+	}
+	:is([data-auto-hide-scrollbars], [data-auto-hide-scrollbars] *)::-webkit-scrollbar-track,
+	:is([data-auto-hide-scrollbars], [data-auto-hide-scrollbars] *)::-webkit-scrollbar-corner,
+	:is([data-auto-hide-scrollbars], [data-auto-hide-scrollbars] *)::-webkit-scrollbar-thumb {
+		background: transparent;
+	}
+	:is([data-auto-hide-scrollbars], [data-auto-hide-scrollbars] *)::-webkit-scrollbar-thumb {
+		border-radius: 4px;
+	}
+	:is([data-auto-hide-scrollbars], [data-auto-hide-scrollbars] *)[data-scrollbar-visible]::-webkit-scrollbar-thumb {
+		background: var(--ad-scrollbar-thumb);
+	}
+}
+
+@supports not selector(::-webkit-scrollbar-thumb) {
+	:is([data-auto-hide-scrollbars], [data-auto-hide-scrollbars] *) {
+		scrollbar-width: thin;
+		scrollbar-color: transparent transparent;
+	}
+	:is([data-auto-hide-scrollbars], [data-auto-hide-scrollbars] *)[data-scrollbar-visible] {
+		scrollbar-color: var(--ad-scrollbar-thumb) transparent;
+	}
+}
+
 .ad-ui {
 	--ad-ink: var(--foreground);
 	--ad-dim: var(--muted-foreground);
@@ -8,6 +44,9 @@
 	color: var(--ad-ink);
 	font-size: 13px;
 	line-height: 1.5;
+}
+:root:not(.dark) .ad-video-version-dialog {
+	--border: #ececec;
 }
 .ad-board,
 .ad-inspector {

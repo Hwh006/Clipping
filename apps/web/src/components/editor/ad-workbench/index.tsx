@@ -1,6 +1,7 @@
 "use client";
 
 import { productionIntent } from "../../../../../../rust/ad-script/intent-recognition";
+import { canStartManuscriptHandoff } from "../../../../../../rust/ad-script/project-turn";
 
 import { reviewCaptionTags } from "@/lib/ad-runtime/tag-conflicts";
 import { readOperation, readDraftCheckpoint, updateDraftCheckpoint, type DraftCheckpoint } from "@/lib/ad-runtime/storage";
@@ -125,7 +126,9 @@ import { confirmsSemanticEdit, semanticEditRequest } from "../../../../../../rus
 import { executeSemanticRun } from "./semantic-run";
 import { handleSemanticRevisionChat } from "./semantic-revision-chat";
 import { executeSemanticRevision } from "./semantic-revision-run";
-import { describeSemanticVersion, readSemanticRun, readSemanticVersion, type SavedSemanticVersion, type SemanticCard } from "./semantic-ledger";
+import { readSemanticRun, readSemanticVersion, type SavedSemanticVersion, type SemanticCard } from "./semantic-ledger";
+import { VideoVersionDialog } from "./video-version-dialog";
+import { useAutoHideScrollbars } from "./use-auto-hide-scrollbars";
 import "./workbench.css";
 
 const emptyCatalog: AdCatalog = { products: [], clips: [] };
@@ -184,6 +187,7 @@ export function AdWorkbench({
 	collapsed: boolean;
 	onFold: (value: boolean) => void;
 }) {
+	useAutoHideScrollbars();
 	const editor = useEditor();
 	const [catalog, setCatalog] = useState<AdCatalog>(emptyCatalog);
 	const [tasks, setTasks] = useState<AdTask[]>([]);
@@ -615,7 +619,7 @@ export function AdWorkbench({
 		aiOperationId?: string;
 		parallel?: boolean;
 	}): Promise<T> {
-		if (working.current) throw new Error("当前操作进行中。");
+		if (!parallel && working.current) throw new Error("当前操作进行中。");
 		if (!parallel) working.current = true;
 		const controller = new AbortController();
 		bindAiOperation({ signal: controller.signal, operationId: aiOperationId });
@@ -1825,7 +1829,7 @@ export function AdWorkbench({
 		}
 	}
 	async function send({
-		message,
+		message, sourceTurn,
 		intentRecognition,
 		productionId,
 		projectProductions,
@@ -1851,8 +1855,10 @@ export function AdWorkbench({
 		runId,
 		draftId,
 	}: ChatTurn) {
-		const parallel = Boolean(productionId && (!pendingBrief || pendingBrief.semanticCut === true) &&
-			productionIntent(message, intentRecognition));
+		const produce = productionIntent(message, intentRecognition) || canStartManuscriptHandoff(
+			pendingBrief?.projectGenerationGrant, { chatId, projectId: scope, productionId }, sourceTurn,
+		);
+		const parallel = Boolean(productionId && (!pendingBrief || pendingBrief.semanticCut === true) && produce);
 		const showStatus = parallel && reportStatus ? reportStatus : setStatus;
 		return work({
 			parallel,
@@ -1875,8 +1881,16 @@ export function AdWorkbench({
 					return { text: `项目「${stored.metadata.name}」当前场景为「${scene?.name ?? "无"}」。` +
 						(versions ? "此对话的保存版本：" + versions + "。" : "此对话下尚未找到已保存的视频版本。") };
 				}
-				const startSemanticCut = productionIntent(message, intentRecognition) && (!pendingBrief ||
+				const startSemanticCut = produce && (!pendingBrief ||
 					pendingBrief.semanticCut === true || productionRequest(message).copy !== undefined);
+				const copyIntent = intentRecognition.intents[0]?.intent;
+				if (copyIntent === "copy_adjust" || copyIntent === "copy_generate") {
+					const catalog = await latestCatalog(scope);
+					return await handleSemanticChat({
+						copyIntent, turn: { message, sourceTurn, chatId, draftId, messageId, pendingBrief, selectedSlot, targetProjectId: scope, images, signal: activeSignal },
+						projectId, catalog, engine, editor, status: showStatus,
+					}) ?? { text: "请说明本次文案目标。", businessState: "waiting" as const };
+				}
 				const adjustment = intentRecognition.intents.some(({ intent }) => intent === "script_adjust");
 				const copyReply = pendingBrief && (pendingBrief.ambiguousBody !== undefined || pendingBrief.awaitingCopy)
 					? suppliedCopyReply(message) : undefined;
@@ -1909,13 +1923,17 @@ export function AdWorkbench({
 					message, messageId, chatId, productionId, targetProjectId: scope,
 					signal: activeSignal, selectedSlot, semanticCards, semanticProposal,
 				};
+				const hasExactEdit = sourceQuery?.kind === "restore" || sourceQuery?.kind === "subtitle" ||
+					(sourceQuery?.kind === "undo" && sourceQuery.filter === "subtitle") ||
+					(sourceQuery?.kind === "replace" && sourceQuery.visual);
 				const piEdit = !visualCondition && !startSemanticCut && !pendingBrief && !selectedSlot && !images?.length &&
-					!confirmsSemanticEdit(message)
-					? await planWithPiSemanticEdit({ turn: { ...revisionTurn, projectProductions }, editor, signal: activeSignal })
+					!confirmsSemanticEdit(message) && !hasExactEdit
+					? await planWithPiSemanticEdit({ turn: { ...revisionTurn, projectProductions }, editor, signal: activeSignal,
+						status: reportStatus ?? setStatus, previewOnly, requestedVersion })
 					: undefined;
 				if (piEdit && "text" in piEdit) return piEdit;
 				const revision = await handleSemanticRevisionChat({
-					turn: revisionTurn, editor, engine, status: setStatus, piEdit: piEdit?.plan, previewOnly, visualCondition, requestedVersion,
+					turn: revisionTurn, editor, engine, status: reportStatus ?? setStatus, piEdit: piEdit?.plan, previewOnly, visualCondition, requestedVersion,
 				});
 				if (revision) return revision;
 				const preview = previewTimelineRequest(message);
@@ -1938,7 +1956,7 @@ export function AdWorkbench({
 				);
 				const routeSemantic = (text: string, brief = pendingBrief?.semanticCut ? pendingBrief : undefined) => handleSemanticChat({
 					generate: startSemanticCut,
-					turn: { message: text, chatId, draftId, messageId, productionId, projectProductions, pendingBrief: brief, selectedSlot, targetProjectId: scope, images, signal: activeSignal },
+					turn: { message: text, sourceTurn, chatId, draftId, messageId, productionId, projectProductions, pendingBrief: brief, selectedSlot, targetProjectId: scope, images, signal: activeSignal },
 					projectId, catalog: live, current, engine, editor, status: showStatus,
 				});
 				const semantic = await routeSemantic(message);
@@ -3098,14 +3116,14 @@ export function AdWorkbench({
 			external: signal,
 		});
 	}
-	async function resumeConversation({ sourceId, sourceProjectId, chatId, signal, reportStatus, approvalEventId, relaxDuration }: Parameters<React.ComponentProps<typeof ChatSidebar>["onResume"]>[0]) {
+	async function resumeConversation({ sourceId, sourceProjectId, chatId, signal, reportStatus, approvalEventId, relaxDuration, gapDecision, continuation, undoSkip, adoptDraft }: Parameters<React.ComponentProps<typeof ChatSidebar>["onResume"]>[0]) {
 		const semantic = await readSemanticRun({ projectId: sourceProjectId, operationId: sourceId });
 		if (semantic) {
-			if (semantic.chatId !== chatId || sourceProjectId !== projectId) throw Error("请在这个对话的目标项目中恢复文案直剪。");
+			if (semantic.chatId !== chatId || (semantic.edit && sourceProjectId !== projectId)) throw Error("请在这个对话的目标项目中恢复文案直剪。");
 			return work({ label: "正在恢复文案直剪…", aiOperationId: sourceId, external: signal, parallel: !semantic.edit && Boolean(semantic.productionId),
 				fn: async (activeSignal) => {
 					const options = { run: semantic, editor, signal: activeSignal, status: reportStatus };
-					return semantic.edit ? await executeSemanticRevision(options) : await executeSemanticRun({ ...options, approvalEventId, relaxDuration, resuming: true });
+					return semantic.edit ? await executeSemanticRevision(options) : await executeSemanticRun({ ...options, approvalEventId, relaxDuration, gapDecision, continuation, undoSkip, adoptDraft, resuming: true });
 				} });
 		}
 		const checkpoint = await readDraftCheckpoint(sourceId);
@@ -3181,26 +3199,7 @@ export function AdWorkbench({
 				collapsed={collapsed}
 				onFold={onFold}
 			/>
-			<Dialog open={Boolean(semanticVersion)} onOpenChange={(value) => { if (!value) setSemanticVersion(undefined); }}>
-				<DialogContent className="ad-ui ad-board overflow-y-auto max-h-[85vh]">
-					<DialogTitle>视频 V{semanticVersion?.number} · 文案与画面来源</DialogTitle>
-					<DialogDescription>打开版本后可在工程时间线播放和编辑，以下是该版本实际保存的画面与字幕记录。</DialogDescription>
-					{semanticVersion && describeSemanticVersion(semanticVersion).map((segment) => (
-						<section key={segment.id} className="grid gap-2 border-t py-3">
-							<h3>{seconds(segment.timeline.startSec)}–{seconds(segment.timeline.endSec)} 秒</h3>
-							<p className="whitespace-pre-wrap">{segment.text}</p>
-							{segment.pictures.map((picture) => (
-								<div key={picture.elementId} className="grid gap-1 text-sm">
-									<p>{picture.description}</p>
-									<p>{picture.sourceName} · 原片 {seconds(picture.sourceIn)}–{seconds(picture.sourceOut)} 秒 · 成片 {seconds(picture.timeline.startSec)}–{seconds(picture.timeline.endSec)} 秒</p>
-									<p>{picture.reason}</p>
-								</div>
-							))}
-							{segment.gaps.map((gap, index) => <p key={index} className="text-sm">待补：{gap.description}。{gap.detail}</p>)}
-						</section>
-					))}
-				</DialogContent>
-			</Dialog>
+			<VideoVersionDialog version={semanticVersion} onClose={() => setSemanticVersion(undefined)} />
 			<Dialog open={open} onOpenChange={setOpen}>
 				<DialogContent className="ad-ui ad-board">
 					<DialogTitle>历史工程记录{openedVersion ? ` V${openedVersion.version.number}` : ""}</DialogTitle>

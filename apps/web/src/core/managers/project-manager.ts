@@ -39,6 +39,7 @@ export interface MigrationState {
 
 export class ProjectManager {
 	private active: TProject | null = null;
+	private backgroundBaseline?: string;
 	private savedProjects: TProjectMetadata[] = [];
 	private isLoading = true;
 	private isInitialized = false;
@@ -130,7 +131,7 @@ export class ProjectManager {
 		}
 	}
 
-	async loadProject({ id }: { id: string }): Promise<void> {
+	async loadProject({ id }: { id: string }): Promise<boolean> {
 		if (this.active && this.editor.save.getIsDirty()) {
 			await this.editor.save.flush();
 		}
@@ -142,14 +143,11 @@ export class ProjectManager {
 		this.editor.save.pause();
 		try {
 			await this.ensureStorageMigrations();
+			const result = await storageService.loadProject({ id });
+			if (!result) return false;
+
 			this.editor.media.clearAllAssets();
 			this.editor.scenes.clearScenes();
-
-			const result = await storageService.loadProject({ id });
-			if (!result) {
-				throw new Error(`Project with id ${id} not found`);
-			}
-
 			const project = result.project;
 
 			this.active = project;
@@ -184,6 +182,7 @@ export class ProjectManager {
 					console.error("Failed to generate project thumbnail:", error);
 				}
 			}
+			return true;
 		} catch (error) {
 			console.error("Failed to load project:", error);
 			throw error;
@@ -194,7 +193,16 @@ export class ProjectManager {
 		}
 	}
 
-	async saveCurrentProject({ throwOnError = false }: { throwOnError?: boolean } = {}): Promise<void> {
+	bindBackgroundProject(project: TProject): void {
+		this.active = project;
+		this.backgroundBaseline = project.metadata.updatedAt.toISOString();
+		this.isLoading = false;
+	}
+
+	async saveCurrentProject({ throwOnError = false, expectedUpdatedAt }: {
+		throwOnError?: boolean;
+		expectedUpdatedAt?: string;
+	} = {}): Promise<void> {
 		if (!this.active) return;
 
 		try {
@@ -210,7 +218,8 @@ export class ProjectManager {
 				},
 			};
 
-			await storageService.saveProject({ project: updatedProject });
+			await storageService.saveProject({ project: updatedProject, expectedUpdatedAt: expectedUpdatedAt ?? this.backgroundBaseline });
+			if (this.backgroundBaseline) this.backgroundBaseline = updatedProject.metadata.updatedAt.toISOString();
 			if (this.active === snapshot) this.active = updatedProject;
 			this.updateMetadata(updatedProject);
 		} catch (error) {
@@ -283,18 +292,16 @@ export class ProjectManager {
 		}
 	}
 
-	async deleteProjects({ ids }: { ids: string[] }): Promise<void> {
+	async deleteProjects({ ids, expectedUpdatedAt }: { ids: string[]; expectedUpdatedAt?: string }): Promise<void> {
 		const uniqueIds = Array.from(new Set(ids));
 		if (uniqueIds.length === 0) return;
 
 		try {
 			await Promise.all(
-				uniqueIds.map((id) =>
-					Promise.all([
-						storageService.deleteProjectMedia({ projectId: id }),
-						storageService.deleteProject({ id }),
-					]),
-				),
+				uniqueIds.map(async (id) => {
+					await storageService.deleteProject({ id, expectedUpdatedAt });
+					await storageService.deleteProjectMedia({ projectId: id });
+				}),
 			);
 
 			const idSet = new Set(uniqueIds);
@@ -315,6 +322,7 @@ export class ProjectManager {
 			this.notify();
 		} catch (error) {
 			console.error("Failed to delete projects:", error);
+			if (expectedUpdatedAt) throw error;
 		}
 	}
 
@@ -329,10 +337,10 @@ export class ProjectManager {
 
 	async renameProject({
 		id,
-		name,
+		name, expectedUpdatedAt,
 	}: {
 		id: string;
-		name: string;
+		name: string; expectedUpdatedAt?: string;
 	}): Promise<void> {
 		try {
 			const result = await storageService.loadProject({ id });
@@ -352,7 +360,7 @@ export class ProjectManager {
 				},
 			};
 
-			await storageService.saveProject({ project: updatedProject });
+			await storageService.saveProject({ project: updatedProject, expectedUpdatedAt });
 
 			if (this.active?.metadata.id === id) {
 				this.active = updatedProject;
@@ -362,6 +370,7 @@ export class ProjectManager {
 			this.updateMetadata(updatedProject);
 		} catch (error) {
 			console.error("Failed to rename project:", error);
+			if (expectedUpdatedAt) throw error;
 			toast.error("项目重命名失败", {
 				description:
 					error instanceof Error ? error.message : "请重试",
@@ -504,7 +513,7 @@ export class ProjectManager {
 	}): Promise<void> {
 		if (!this.active) return;
 
-		const command = new UpdateProjectSettingsCommand(settings);
+		const command = new UpdateProjectSettingsCommand(settings, this.editor);
 		if (pushHistory) {
 			this.editor.command.execute({ command });
 			return;
@@ -526,7 +535,7 @@ export class ProjectManager {
 		});
 		if (nextFps === null) return null;
 
-		new UpdateProjectSettingsCommand({ fps: nextFps }).execute();
+		new UpdateProjectSettingsCommand({ fps: nextFps }, this.editor).execute();
 		return nextFps;
 	}
 

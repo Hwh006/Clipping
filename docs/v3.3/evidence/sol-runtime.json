@@ -1,0 +1,271 @@
+{
+  "date": "2026-11-28",
+  "workbenchSettings": {
+    "3101": {
+      "provider": "codex",
+      "chatModel": "gpt-5.6-sol",
+      "mediaModel": "gpt-5.6-sol"
+    },
+    "3173": {
+      "provider": "codex",
+      "chatModel": "gpt-5.6-sol",
+      "mediaModel": "gpt-5.6-sol"
+    }
+  },
+  "localCodeModel": "gpt-6.2-astra",
+  "router": {
+    "runner": "node script/evals/v33-live-routing.mjs",
+    "actualCases": [
+      {
+        "query": "找一些剪鸡、剪鱼的画面",
+        "rewrite": {
+          "original_query": "找一些剪鸡、剪鱼的画面",
+          "rewritten_query": "为项目A的“演示厨房剪刀处理食材”段查找一些剪鸡、剪鱼的实际画面素材。",
+          "need_clarification": false,
+          "clarification_question": null
+        },
+        "intent": {
+          "status": "recognized",
+          "tasks": [
+            {
+              "intent": "script_generate",
+              "user_request": "找一些剪鸡、剪鱼的画面",
+              "continuation": {
+                "taskId": "task-A",
+                "operationId": "make-A",
+                "action": "add_search_clue",
+                "targetId": "cut-A",
+                "terms": [
+                  "剪鸡",
+                  "剪鱼"
+                ]
+              },
+              "query_task_id": "q1",
+              "rewritten_request": "为项目A中暂停查证的“演示厨房剪刀处理食材”段补充查片线索，查找剪鸡、剪鱼的实际画面素材并继续已有制作任务。"
+            }
+          ],
+          "execution_order": [
+            "q1"
+          ],
+          "relations": [],
+          "response_constraints": [],
+          "clarification_question": null
+        }
+      },
+      {
+        "query": "找一些剪鸡、剪鱼的画面",
+        "rewrite": {
+          "original_query": "找一些剪鸡、剪鱼的画面",
+          "rewritten_query": "为项目A的“演示厨房剪刀处理食材”段查找一些剪鸡、剪鱼的实际画面；为项目B的“演示厨房剪刀处理食材”段查找一些剪鸡、剪鱼的实际画面。",
+          "need_clarification": false,
+          "clarification_question": null
+        },
+        "intent": {
+          "status": "recognized",
+          "tasks": [
+            {
+              "intent": "script_generate",
+              "user_request": "找一些剪鸡、剪鱼的画面",
+              "continuation": {
+                "taskId": "task-A",
+                "operationId": "make-A",
+                "action": "add_search_clue",
+                "targetId": "cut-A",
+                "terms": [
+                  "剪鸡",
+                  "剪鱼"
+                ]
+              },
+              "query_task_id": "q1",
+              "rewritten_request": "为项目A的“演示厨房剪刀处理食材”段补充“剪鸡”“剪鱼”查片线索，继续已有制作任务。"
+            },
+            {
+              "intent": "script_generate",
+              "user_request": "找一些剪鸡、剪鱼的画面",
+              "continuation": {
+                "taskId": "task-B",
+                "operationId": "make-B",
+                "action": "add_search_clue",
+                "targetId": "cut-B",
+                "terms": [
+                  "剪鸡",
+                  "剪鱼"
+                ]
+              },
+              "query_task_id": "q2",
+              "rewritten_request": "为项目B的“演示厨房剪刀处理食材”段补充“剪鸡”“剪鱼”查片线索，继续已有制作任务。"
+            }
+          ],
+          "execution_order": [
+            "q1",
+            "q2"
+          ],
+          "relations": [
+            {
+              "type": "parallel",
+              "tasks": [
+                "q1",
+                "q2"
+              ]
+            }
+          ],
+          "response_constraints": [],
+          "clarification_question": null
+        }
+      },
+      {
+        "query": "只在项目A找一些剪鸡、剪鱼的画面",
+        "rewrite": {
+          "original_query": "只在项目A找一些剪鸡、剪鱼的画面",
+          "rewritten_query": "只在项目A查找一些剪鸡、剪鱼的画面，用于确认“演示厨房剪刀处理食材”这一段所需的“剪开食材的实际画面”；不要在项目B查找。",
+          "need_clarification": false,
+          "clarification_question": null
+        },
+        "intent": {
+          "status": "recognized",
+          "tasks": [
+            {
+              "intent": "script_generate",
+              "user_request": "只在项目A找一些剪鸡、剪鱼的画面",
+              "continuation": {
+                "taskId": "task-A",
+                "operationId": "make-A",
+                "action": "add_search_clue",
+                "targetId": "cut-A",
+                "terms": [
+                  "剪鸡",
+                  "剪鱼"
+                ]
+              },
+              "query_task_id": "q1",
+              "rewritten_request": "为项目A中已暂停的制作任务补充查片线索：查找剪鸡、剪鱼的画面，用于确认“演示厨房剪刀处理食材”这一段所需的“剪开食材的实际画面”；不要在项目B查找。",
+              "execution_constraints": [
+                "查找范围仅限项目A",
+                "不要在项目B查找"
+              ]
+            }
+          ],
+          "execution_order": [
+            "q1"
+          ],
+          "relations": [],
+          "response_constraints": [],
+          "clarification_question": null
+        }
+      },
+      {
+        "query": "继续",
+        "rewrite": {
+          "original_query": "继续",
+          "rewritten_query": "继续",
+          "need_clarification": true,
+          "clarification_question": "请问要继续项目A中“演示厨房剪刀处理食材”段的查证，还是项目B中同名段的查证？"
+        },
+        "intent": null
+      },
+      {
+        "query": "只查询素材库里剪鸡的画面，不要继续制作",
+        "rewrite": {
+          "original_query": "只查询素材库里剪鸡的画面，不要继续制作",
+          "rewritten_query": "只查询素材库中剪鸡的画面，不要继续制作视频。",
+          "need_clarification": false,
+          "clarification_question": null
+        },
+        "intent": {
+          "status": "recognized",
+          "tasks": [
+            {
+              "intent": "asset_query",
+              "user_request": "只查询素材库里剪鸡的画面，不要继续制作",
+              "query_task_id": "q1",
+              "rewritten_request": "只查询素材库中剪鸡的画面，不要继续制作视频。",
+              "execution_constraints": [
+                "仅查询素材库",
+                "不要继续制作视频"
+              ]
+            }
+          ],
+          "execution_order": [
+            "q1"
+          ],
+          "relations": [],
+          "response_constraints": [],
+          "clarification_question": null
+        }
+      },
+      {
+        "query": "用刚才那版稿，做两条独立视频",
+        "rewrite": {
+          "original_query": "用刚才那版稿，做两条独立视频",
+          "rewritten_query": "使用稿件任务 copy-1 的第 1 版稿件，制作两条独立视频。",
+          "need_clarification": false,
+          "clarification_question": null
+        },
+        "intent": {
+          "status": "recognized",
+          "tasks": [
+            {
+              "intent": "script_generate",
+              "user_request": "用刚才那版稿，做两条独立视频",
+              "query_task_id": "q1",
+              "rewritten_request": "使用稿件任务 copy-1 的第 1 版稿件（messageId：draft-1）制作第一条独立视频",
+              "execution_constraints": [
+                "使用稿件任务 copy-1 的第 1 版稿件（messageId：draft-1）",
+                "与第二条视频独立制作"
+              ]
+            },
+            {
+              "intent": "script_generate",
+              "user_request": "用刚才那版稿，做两条独立视频",
+              "query_task_id": "q2",
+              "rewritten_request": "使用稿件任务 copy-1 的第 1 版稿件（messageId：draft-1）制作第二条独立视频",
+              "execution_constraints": [
+                "使用稿件任务 copy-1 的第 1 版稿件（messageId：draft-1）",
+                "与第一条视频独立制作"
+              ]
+            }
+          ],
+          "execution_order": [
+            "q1",
+            "q2"
+          ],
+          "relations": [
+            {
+              "type": "parallel",
+              "tasks": [
+                "q1",
+                "q2"
+              ]
+            }
+          ],
+          "response_constraints": [],
+          "clarification_question": null
+        }
+      }
+    ]
+  },
+  "pi": {
+    "provider": "opencut-codex-cli",
+    "model": "gpt-5.6-sol",
+    "sdk": "1.1.0",
+    "reason": "complete",
+    "calls": [
+      "probe_frame"
+    ],
+    "rounds": 2,
+    "verified": true
+  },
+  "footageSelection": {
+    "path": "N4 requestLunaStructured",
+    "model": "gpt-5.6-sol",
+    "frames": 1,
+    "answer": {
+      "color": "blue"
+    },
+    "verified": true
+  },
+  "commits": {
+    "OpenCut-classic-v3.3": "0348cb6",
+    "OpenFilm-Ads": "ec949fc"
+  }
+}

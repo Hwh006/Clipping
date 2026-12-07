@@ -10,10 +10,11 @@ import {
 } from "@/animation";
 import { resolveTransformAtTime } from "@/rendering/animation-values";
 import { buildTransformFromParams } from "@/rendering";
-import { resolveTextLayout } from "@/text/primitives";
 import {
 	buildTextBackgroundFromElement,
 	buildTextLayoutParamsFromElement,
+	getTextMeasurementContext,
+	measureTextElement,
 } from "@/text/measure-element";
 
 export function TextEditOverlay({
@@ -86,9 +87,12 @@ export function TextEditOverlay({
 
 	const { x: displayScaleX } = viewport.getDisplayScale();
 	const textParams = buildTextLayoutParamsFromElement({ element });
-	const resolvedTextLayout = resolveTextLayout({
-		text: textParams,
+	const resolvedTextLayout = measureTextElement({
+		element,
+		canvasWidth: canvasSize.width,
 		canvasHeight: canvasSize.height,
+		localTime,
+		ctx: getTextMeasurementContext(),
 	});
 
 	const lineHeight = textParams.lineHeight ?? DEFAULTS.text.lineHeight;

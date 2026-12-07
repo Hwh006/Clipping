@@ -5,16 +5,20 @@ import {
 	rejectsRemoteRequest,
 	runModel,
 } from "@/lib/ad-runtime/model-server";
+import { modelTraceForRequest } from "@/lib/ad-runtime/model-log-server";
 import {
 	analyzeAdoptedManuscript,
-	prepareSemanticManuscript,
+	prepareSemanticManuscript, generateSemanticManuscript,
 	prepareSemanticCopy,
 	prepareSemanticCopyRevision,
 } from "@/lib/ad-runtime/semantic-copy-preparation";
+import { skillRegistry } from "@/lib/ad-runtime/skills-server";
 import { planSemanticCaptions } from "@/lib/ad-runtime/semantic-captions";
 import { readPiSegmentSkill } from "@/lib/ad-runtime/pi/segment-skill";
+import { productionVisualMemorySchema } from "@/lib/ad-runtime/production-visual-memory";
 import {
 	validateSegmentSelection,
+	validateArrangementSegments,
 	validateSemanticSegments,
 	validateSemanticArrangement,
 	type SemanticArrangement,
@@ -67,6 +71,7 @@ const copyData = z.object({
 const prepare = z.object({
 	action: z.literal("prepare"),
 	projectId: id,
+	taskId: id.optional(),
 	productId: id,
 	skuId: id,
 	copyRevision: revision,
@@ -85,16 +90,24 @@ const prepare = z.object({
 			priorVisualNeeds: copyData.shape.visualNeeds,
 		}),
 	]),
+	productionRequest: z.object({ taskId: id, sourceMessageId: id, text: z.string().min(1).max(22000) }).optional(),
 	shotRequests: z
 		.array(z.object({ description: text, range: range.optional() }))
 		.max(100)
 		.optional(),
 	excludedAssetIds: z.array(id).max(1000).optional(),
 });
-const manuscript = prepare.extend({ action: z.literal("manuscript") });
+const topicManuscript = z.object({
+	action: z.literal("topic_manuscript"), projectId: id.or(z.literal("")),
+	request: z.object({ mode: z.enum(["compose", "optimize"]), original: text, retain: z.array(text).max(100),
+		goal: text, request: text.optional(), targetSeconds: z.number().positive().optional(), range: range.optional(),
+		priorVisualNeeds: copyData.shape.visualNeeds }),
+});
+const manuscript = prepare.extend({ action: z.literal("manuscript"), projectId: id.or(z.literal("")) });
 const analyze = prepare.omit({ request: true }).extend({
 	action: z.literal("analyze"),
 	copy: copyData.extend({ skuId: id, revision }),
+	visualMemory: productionVisualMemorySchema.optional(),
 });
 const captions = z.object({
 	action: z.literal("captions"),
@@ -103,6 +116,7 @@ const captions = z.object({
 	revision,
 	copy: copyData.extend({ skuId: id, revision }),
 	segments: z.array(z.custom<SemanticSegment>()).min(1).max(150),
+	sourceSegments: z.array(z.custom<SemanticSegment>()).min(1).max(150).optional(),
 	selections: z.array(z.custom<SegmentSelection>()).min(1).max(150),
 	captionSegmentIds: z.array(id).max(150).optional(),
 	skillFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
@@ -123,6 +137,8 @@ const captions = z.object({
 		})
 		.optional(),
 });
+const narrationCaptions = captions.pick({ projectId: true, taskId: true, revision: true, copy: true, segments: true })
+	.extend({ action: z.literal("narration_captions") });
 const reanalyze = prepare.omit({ action: true, request: true }).extend({
 	action: z.literal("reanalyze"),
 	baseline: z.custom<SemanticArrangement>(),
@@ -131,59 +147,96 @@ const reanalyze = prepare.omit({ action: true, request: true }).extend({
 	instruction: text.optional(),
 });
 
+const revisePending = prepare.omit({ action: true, request: true }).extend({
+	action: z.literal("revise_pending_segment"),
+	baseline: z.object({
+		copy: copyData.extend({ skuId: id, revision }),
+		segments: z.array(z.custom<SemanticSegment>()).min(1).max(150),
+	}),
+	range,
+	replacement: text.min(1),
+});
+
 export async function POST(request: Request) {
 	if (rejectsRemoteRequest(request))
 		return Response.json({ error: "仅支持本地工作台调用。" }, { status: 403 });
 	try {
 		const input = z
-			.discriminatedUnion("action", [prepare, manuscript, analyze, reanalyze, captions])
+			.discriminatedUnion("action", [prepare, manuscript, topicManuscript, analyze, reanalyze, captions, narrationCaptions, revisePending])
 			.parse(await readJson(request));
 		if (["prepare", "analyze"].includes(input.action) && !newTasksEnabled())
 			return Response.json({ error: semanticCreationClosed }, { status: 409 });
 		const route = await localAiSettings().aiRouteForRequest(request);
 		const signal = request.signal;
-		const model = (args: Parameters<typeof runModel>[0]) =>
-			runModel({ ...args, route });
+		if ("productionRequest" in input && input.productionRequest && input.taskId !== input.productionRequest.taskId)
+			throw new Error("制作画面委托与当前任务不符。");
+		if (input.action === "reanalyze") {
+			validateSemanticArrangement(input.baseline);
+			if (
+				input.baseline.projectId !== input.projectId ||
+				input.baseline.copy.skuId !== input.skuId
+			)
+				throw new Error("改稿基线不属于当前项目或商品规格。");
+			if (input.taskId && input.baseline.taskId !== input.taskId)
+				throw new Error("改稿基线不属于当前制作任务。");
+		}
+		const taskId = input.action === "reanalyze" ? input.baseline.taskId : "taskId" in input ? input.taskId : undefined;
+		const segmentId = input.action === "captions" && input.captionSegmentIds?.length === 1
+			? input.captionSegmentIds[0] : undefined;
+		const model = (args: Parameters<typeof runModel>[0], node: string) =>
+			runModel({ ...args, route, trace: modelTraceForRequest(request, {
+				projectId: input.projectId || undefined, taskId, segmentId, node,
+			}) });
+		if (input.action === "topic_manuscript") {
+			const registry = skillRegistry();
+			const skill = registry.activateDialogueSkill("ad-copy", "v3.2");
+			const copy = await generateSemanticManuscript({ request: input.request, model, signal,
+				clips: [], prompt: registry.modelSkillPrompt(skill) });
+			return Response.json({ copy, skills: [{ name: skill.name, version: skill.version }] });
+		}
+		if (input.action === "narration_captions") {
+			const skill = readPiSegmentSkill(undefined, "v3.3");
+			const result = await planSemanticCaptions({ input, skill: { ...skill, name: "clip-selection" }, signal,
+				model: (args) => model(args, "N4 配音字幕分卡") });
+			return Response.json({ captions: result, skillFingerprint: skill.fingerprint });
+		}
 		if (input.action !== "captions") {
-			if (input.action === "reanalyze") {
-				validateSemanticArrangement(input.baseline);
-				if (
-					input.baseline.projectId !== input.projectId ||
-					input.baseline.copy.skuId !== input.skuId
-				)
-					throw new Error("改稿基线不属于当前项目或商品规格。");
-			}
 			const url = new URL("/api/ad-library/catalog", request.url);
 			url.searchParams.set("projectId", input.projectId);
 			const response = await fetch(url, { cache: "no-store", signal });
 			if (!response.ok) throw new Error("无法读取当前项目的商品与素材目录。");
 			const catalog: AdCatalog = await response.json();
 			const services = { catalog, signal, model };
-			if (input.action === "reanalyze")
+			if (input.action === "revise_pending_segment") validateSemanticSegments(input.baseline.copy, input.baseline.segments);
+			if (input.action === "reanalyze" || input.action === "revise_pending_segment")
 				return Response.json(await prepareSemanticCopyRevision({ ...input, ...services }));
 			if (input.action === "manuscript")
 				return Response.json(await prepareSemanticManuscript({ ...input, ...services }));
 			if (input.action === "analyze") {
 				if (input.copy.revision !== input.copyRevision)
 					throw new Error("N3 请求与采用稿修订不符。");
+				if (input.visualMemory && input.visualMemory.taskId !== input.taskId)
+					throw new Error("画面记忆与当前制作任务不符。");
 				return Response.json(await analyzeAdoptedManuscript({ ...input, ...services, repairInvalidOutput: true }));
 			}
 			return Response.json(await prepareSemanticCopy({ ...input, ...services }));
 		}
-		validateSemanticSegments(input.copy, input.segments);
+		validateArrangementSegments(input.copy, input.segments, input.sourceSegments);
 		if (input.selections.length !== input.segments.length)
 			throw new Error("缺少完整的查片回执。");
 		input.selections.forEach((selection, index) =>
 			validateSegmentSelection(selection, input, input.segments[index]),
 		);
-		const skill = readPiSegmentSkill();
+		// Pre-Pi selections carry no fingerprint. Their captions still use the v3.2 selection package.
+		const workflow = input.selections.some(selection => selection.protocol === "v3.3") ? "v3.3" : "v3.2";
+		const skill = readPiSegmentSkill(input.skillFingerprint, workflow);
 		if (input.skillFingerprint && input.skillFingerprint !== skill.fingerprint)
 			return Response.json({ error: "查片与字幕使用的 N4 规则正文或参考已改变，请重新核对证据。" }, { status: 409 });
 		const result = await planSemanticCaptions({
 			input,
 			skill: { ...skill, name: "clip-selection" },
 			signal,
-			model,
+			model: (args) => model(args, "N4 字幕编排"),
 			captionSegmentIds: input.captionSegmentIds,
 		});
 		return Response.json({

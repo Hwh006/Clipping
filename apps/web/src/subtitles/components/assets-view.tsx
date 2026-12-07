@@ -39,6 +39,7 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { DiagnosticSeverity } from "@/diagnostics/types";
+import { PendingSubtitleEditor } from "./pending-subtitle";
 
 const DIAGNOSTIC_BUTTON_VARIANT: Record<
 	DiagnosticSeverity,
@@ -283,6 +284,7 @@ export function Captions() {
 			}
 			ref={containerRef}
 		>
+			<PendingSubtitleEditor />
 			<input
 				ref={fileInputRef}
 				type="file"

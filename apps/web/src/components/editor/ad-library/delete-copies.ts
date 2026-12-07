@@ -25,44 +25,52 @@ function timelineEdits({ project, ids }: { project: TProject; ids: Set<string> }
 	return { scenes, removed };
 }
 
-export async function deleteMediaCopies({ editor, projectId, localIds, catalogIds, sourceUrls }: {
+interface CopyScope {
 	editor: EditorCore;
 	projectId: string;
 	localIds: string[];
 	catalogIds: string[];
 	sourceUrls: string[];
-}) {
-	async function readUsage() {
-		const projects = await storageService.loadAllProjects();
-		const active = editor.project.getActiveOrNull();
-		if (active?.metadata.id !== projectId) throw new Error("项目已切换，请在原项目重试。");
-		return (await Promise.all(projects.map(async (saved) => {
-			const project = saved.metadata.id === projectId
-				? { ...saved, scenes: editor.scenes.getScenes() }
-				: saved;
-			const media = catalogIds.length ? await storageService.listMediaMetadata(project.metadata.id) : [];
-			const ids = new Set(project.metadata.id === projectId ? localIds : []);
-			for (const item of media) {
-				const assetId = item.adLibraryAssetId ?? item.adSource?.sourceAssetId ?? "";
-				if (catalogIds.includes(assetId) || sourceUrls.includes(item.adSource?.sourceUrl ?? ""))
-					ids.add(item.id);
-			}
-			return { project, ids, ...timelineEdits({ project, ids }) };
-		}))).filter(({ ids }) => ids.size > 0);
-	}
-	const usage = await readUsage();
+}
+export async function readMediaUsage({ editor, projectId, localIds, catalogIds, sourceUrls }: CopyScope) {
+	const projects = await storageService.loadAllProjects();
+	const active = editor.project.getActiveOrNull();
+	return (await Promise.all(projects.map(async (saved) => {
+		const project = saved.metadata.id === active?.metadata.id
+			? { ...saved, scenes: editor.scenes.getScenes() } : saved;
+		const media = catalogIds.length ? await storageService.listMediaMetadata(project.metadata.id) : [];
+		const ids = new Set(project.metadata.id === projectId ? localIds : []);
+		for (const item of media) {
+			const assetId = item.adLibraryAssetId ?? item.adSource?.sourceAssetId ?? "";
+			if (catalogIds.includes(assetId) || sourceUrls.includes(item.adSource?.sourceUrl ?? ""))
+				ids.add(item.id);
+		}
+		return { project, ids, ...timelineEdits({ project, ids }) };
+	}))).filter(({ ids }) => ids.size > 0);
+}
+
+export function mediaUsageSignature(items: Awaited<ReturnType<typeof readMediaUsage>>) {
+	return JSON.stringify(items.map(({ project, ids, removed }) =>
+		[project.metadata.id, [...ids].sort(), [...removed].sort()]).sort(([a], [b]) => String(a).localeCompare(String(b))));
+}
+
+export async function deleteMediaCopies(scope: CopyScope & { approvedUsage?: string }) {
+	const { editor, projectId, catalogIds, approvedUsage } = scope;
+	const usage = await readMediaUsage(scope);
+	if (approvedUsage === undefined && editor.project.getActiveOrNull()?.metadata.id !== projectId)
+		throw new Error("项目已切换，请在原项目重试。");
+	if (approvedUsage !== undefined && mediaUsageSignature(usage) !== approvedUsage)
+		throw new Error("素材或时间轴引用已变化，请重新确认删除。");
+
 	const affected = usage.filter(({ removed }) => removed.length);
-	if (affected.length) {
+	if (affected.length && approvedUsage === undefined) {
 		const details = affected.map(({ project, removed }) =>
 			`${project.metadata.name}（${removed.length} 个时间轴片段）`).join("\n");
 		if (!window.confirm(`以下项目的时间轴正在使用所选素材：\n${details}\n\n确认永久删除 OpenCut 保存的副本及这些时间轴片段？`))
 			return false;
 	}
-	const signature = (items: typeof usage) => JSON.stringify(items
-		.map(({ project, removed }) => [project.metadata.id, [...removed].sort()])
-		.sort(([a], [b]) => String(a).localeCompare(String(b))));
-	const latest = await readUsage();
-	if (signature(usage) !== signature(latest))
+	const latest = await readMediaUsage(scope);
+	if (mediaUsageSignature(usage) !== mediaUsageSignature(latest))
 		throw new Error("素材或时间轴引用已变化，请重新确认删除。");
 	if (catalogIds.length)
 		await api.command({ projectId, name: "deleteLibraryAssets", input: { assetIds: catalogIds, confirmed: true } });

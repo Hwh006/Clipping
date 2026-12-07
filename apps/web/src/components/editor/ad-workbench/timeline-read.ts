@@ -1,6 +1,8 @@
 import type { EditorCore } from "@/core";
 import type { MediaAsset } from "@/media/types";
 import type { TScene } from "@/timeline/types";
+import { getElementVolume, isElementMuted } from "@/timeline/audio-state";
+import { TICKS_PER_SECOND } from "@/wasm";
 import { storageService } from "@/services/storage/service";
 import { describeScene } from "@/lib/ad-timeline/receipt";
 import type { ToolOutcome } from "@/lib/ad-runtime/host";
@@ -21,6 +23,7 @@ type SavedPicture = SavedRead["segments"][number]["pictures"][number];
 type ReadPicture = SavedPicture & { sourceAvailability: SourceAvailability };
 type SavedReceipt = Omit<SavedRead, "segments"> & {
 	locatedByManuscript?: boolean;
+	audioTracks: ReturnType<typeof readAudioTracks>;
 	segments: (Omit<SavedRead["segments"][number], "pictures"> & {
 		pictures: ReadPicture[];
 	})[];
@@ -38,6 +41,7 @@ type ReadValue = string | SavedReceipt | {
 	name: string;
 	revision: string;
 	shots: ReturnType<typeof describeScene>["shots"];
+	audioTracks: ReturnType<typeof readAudioTracks>;
 } | {
 	id: string;
 	name: string;
@@ -140,7 +144,7 @@ export async function resolveWorkbenchTimeline({ projectId, input, cards = [], a
 		const { shots, revision } = describeScene({ scene, assets });
 		return {
 			result: "success",
-			value: { kind: "live-timeline", projectId, taskId: taskId ?? marker?.taskId ?? card?.taskId, sceneId: scene.id, name: scene.name, revision, shots },
+			value: { kind: "live-timeline", projectId, taskId: taskId ?? marker?.taskId ?? card?.taskId, sceneId: scene.id, name: scene.name, revision, shots, audioTracks: readAudioTracks(scene) },
 		};
 	}
 	if (!taskId) return fail("请指定制作任务。");
@@ -195,6 +199,7 @@ export async function resolveWorkbenchTimeline({ projectId, input, cards = [], a
 		result: [...availability.values()].some((state) => state !== "available") ? "partial" : "success",
 		value: {
 			...snapshot,
+			audioTracks: readAudioTracks(version.snapshot.scene),
 			...(locatedByManuscript && { locatedByManuscript: true }),
 			segments: segments.map((segment) => ({
 				...segment,
@@ -205,6 +210,30 @@ export async function resolveWorkbenchTimeline({ projectId, input, cards = [], a
 			})),
 		},
 	};
+}
+
+function readAudioTracks(scene: TScene) {
+	return scene.tracks.audio.map(track => ({
+		trackId: track.id,
+		name: track.name,
+		muted: track.muted,
+		clips: track.elements.map(element => ({
+			elementId: element.id,
+			name: element.name,
+			sourceType: element.sourceType,
+			...(element.sourceType === "upload" && {
+				mediaId: element.mediaId,
+				...(element.sourceVideoElementId && { sourceVideoElementId: element.sourceVideoElementId }),
+			}),
+			startSec: element.startTime / TICKS_PER_SECOND,
+			durationSec: element.duration / TICKS_PER_SECOND,
+			trimStartSec: element.trimStart / TICKS_PER_SECOND,
+			trimEndSec: element.trimEnd / TICKS_PER_SECOND,
+			speed: element.retime?.rate ?? 1,
+			muted: isElementMuted({ element }),
+			volumeDb: getElementVolume({ element }),
+		})),
+	}));
 }
 
 async function originalAvailability({ projectId, assetId, signal }: { projectId: string; assetId: string; signal?: AbortSignal }): Promise<SourceAvailability> {

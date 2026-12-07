@@ -1,4 +1,18 @@
 import { expect, test } from "bun:test";
+import { canVerifyFootageCondition, replacementRequirement, replaceProjectSegment, historicalProjectSegment } from "./project-picture-edit";
+
+test("a selection receipt proves availability only for a positive footage condition", () => {
+	expect(canVerifyFootageCondition("如果找到合适的剪鸡素材，就替换第二段。")).toBe(true);
+	expect(canVerifyFootageCondition("有空先查素材；若有可用画面，则换上。")).toBe(true);
+	for (const message of [
+		"如果只有开头变了，把第二段换成新镜头。",
+		"如果没找到剪鸡的素材就跳过。",
+		"如果找到合适素材，而且只有开头变了，就换第二段。",
+		"如果找到素材，如果主管也确认，就换。",
+	])
+		expect(canVerifyFootageCondition(message)).toBe(false);
+});
+import { undoSemanticArrangement } from "./semantic-undo";
 import {
 	historicalPictureSelection,
 	locateSemanticPictureEdit,
@@ -498,4 +512,56 @@ test("旧版来源和当前写入目标独立校验，只替换引用位置", ()
 			sourceTarget,
 		}),
 	).toThrow("项目、任务或商品规格不一致");
+});
+
+test("AC33-09：撤销换片仅还原该次修改，保留后续字幕文字；同一画面再次换片时等待取舍", () => {
+	const version = fixture();
+	const [target] = locateSemanticPictureEdit({ version, kind: "replace", elementId: "element-chicken" });
+	const after = planSemanticPictureEdit({ version, target, selection: answer({ version, target, duration: 2 }) }).arrangement;
+	const current = structuredClone(after);
+	current.revision++;
+	current.copy.revision++;
+	current.copy.text = current.copy.text.replace("厨剪", "剪刀");
+	current.segments[0].text = current.segments[0].text.replace("厨剪", "剪刀");
+	for (const s of current.segments) s.selection.copyRevision = current.copy.revision;
+	const result = undoSemanticArrangement({ before: version.arrangement, after, current, copyRevision: 11 });
+	expect(result.segments[0].selection.pictures).toEqual(version.arrangement.segments[0].selection.pictures);
+	expect(result.segments[0].text).toBe(current.segments[0].text);
+	expect(result.copy).toEqual(current.copy);
+	expect(result.revision).toBe(current.revision + 1);
+	current.segments[0].selection.pictures[0].source.sourceName = "第三次调整的原片";
+	expect(() => undoSemanticArrangement({ before: version.arrangement, after, current, copyRevision: 11 })).toThrow("后续编辑");
+});
+
+test("按次撤销保留跳过段的采用稿原文和字幕偏移", () => {
+	const version = fixture();
+	const source = version.arrangement.segments;
+	version.arrangement.sourceSegments = source;
+	version.arrangement.segments = [source[1]];
+	version.segmentElements = [version.segmentElements[1]];
+	const [target] = locateSemanticPictureEdit({ version, kind: "replace", elementId: "element-another-crab" });
+	const after = planSemanticPictureEdit({ version, target, selection: answer({ version, target, duration: 2 }) }).arrangement;
+	const result = undoSemanticArrangement({ before: version.arrangement, after, current: after, copyRevision: 5 });
+	expect(result.copy.text).toBe(version.arrangement.copy.text);
+	expect(result.segments[0].range).toEqual(source[1].range);
+	expect(result.segments[0].selection.pictures).toEqual(source[1].selection.pictures);
+});
+
+test("a whole segment keeps captions and adjacent rows and can restore a historical multi-picture placement", () => {
+	const baseline = fixture().arrangement;
+	const row = baseline.segments[0];
+	const requirement = replacementRequirement(row, "显示切开的鸡身", 2);
+	const full = picture({id:"new-cut",targetIds:[requirement.targets[0].id],duration:7});
+	const selection: SegmentSelection = {...row.selection,criteriaRevision:2,pictures:[full],
+		coverage:[{targetId:requirement.targets[0].id,status:"covered",pictureIds:[full.id]}]};
+	const changed = replaceProjectSegment(baseline, requirement, selection);
+	expect(changed.segments[0].pictures.map(p=>p.pictureId)).toEqual(["new-cut"]);
+	expect(changed.segments[0].subtitles).toEqual(row.subtitles);
+	expect(changed.segments[0].timeline).toEqual(row.timeline);
+	expect(changed.segments[1]).toEqual(baseline.segments[1]);
+	const restored=historicalProjectSegment(changed,row.id,baseline,row.id);
+	expect(restored.segments[0].pictures).toEqual(row.pictures);
+	expect(restored.segments[0].selection.pictures).toEqual(row.selection.pictures);
+	expect(restored.segments[1]).toEqual(baseline.segments[1]);
+	expect(()=>replaceProjectSegment(baseline,requirement,{...selection,pictures:[picture({id:"new-cut",targetIds:[requirement.targets[0].id],duration:3})]})).toThrow(/时长/);
 });

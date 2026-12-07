@@ -28,5 +28,9 @@ export const getMediaTypeFromFile = ({
 		return "audio";
 	}
 
+	if ((!type || type === "application/octet-stream") && /\.mp4$/i.test(file.name)) {
+		return "video";
+	}
+
 	return null;
 };

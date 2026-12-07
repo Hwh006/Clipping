@@ -456,7 +456,10 @@ export class DragDropController {
 		}
 		if (target.targetElement) {
 			const after = replaceDroppedPicture({ tracks,elementId: target.targetElement.elementId,asset: mediaAsset });
-			if (after) this.config.executeCommand(new TracksSnapshotCommand({ before: tracks, after, skipRipple: true }));
+			if (after) {
+				this.config.executeCommand(new TracksSnapshotCommand({ before: tracks, after, skipRipple: true }));
+				if (mediaAsset.hasAudio === undefined) toast.warning(`原声解析失败：${mediaAsset.name}`);
+			}
 			return;
 		}
 

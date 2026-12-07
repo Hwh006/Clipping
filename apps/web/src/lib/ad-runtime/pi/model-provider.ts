@@ -3,6 +3,7 @@ import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { localAiSettings, type AiRoute } from "../ai-settings-server";
 import { createCodexPiModel } from "./codex-provider";
+import type { ModelTrace } from "../model-log";
 
 export type PiModelResolution =
 	| { status: "ready"; modelRuntime: ModelRuntime; model: Model<Api> }
@@ -59,13 +60,13 @@ export async function createDeepSeekPiModel({
 }
 
 /** Resolve only the model and credential pinned to the accepted workbench operation. */
-export async function resolvePiModel(route: AiRoute): Promise<PiModelResolution> {
+export async function resolvePiModel(route: AiRoute, options: { requireActiveTool?: boolean; trace?: ModelTrace } = {}): Promise<PiModelResolution> {
 	const unavailable = (reason: string): PiModelResolution => ({
 		status: "unavailable", provider: route.provider, reason,
 	});
 	if (route.provider === "codex") {
 		try {
-			return { status: "ready", ...await createCodexPiModel({ route: { ...route, provider: "codex" } }) };
+			return { status: "ready", ...await createCodexPiModel({ route: { ...route, provider: "codex" }, ...options }) };
 		} catch {
 			return unavailable("无法启动 Codex CLI 的工作台工具回合。");
 		}

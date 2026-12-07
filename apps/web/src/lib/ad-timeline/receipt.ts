@@ -21,13 +21,7 @@ export function timelineRevision(tracks: SceneTracks): string {
 	return revision;
 }
 
-export function describeScene({
-	scene,
-	assets,
-}: {
-	scene: TScene;
-	assets: MediaAsset[];
-}): AdTimelineReceipt {
+export function readSceneElements(scene: TScene, assets: MediaAsset[]) {
 	const shots = new Map<string, AdTimelineShot>();
 	const byId = new Map(assets.map((asset) => [asset.id, asset]));
 	for (const track of [scene.tracks.main, ...scene.tracks.overlay]) {
@@ -77,19 +71,31 @@ export function describeScene({
 			shots.set(id, shot);
 		}
 	}
-	for (const track of scene.tracks.overlay) {
-		if (track.type !== "text") continue;
-		for (const element of track.elements) {
-			if (element.ad?.role !== "subtitle") continue;
-			const shot = shots.get(element.ad.rowId);
-			if (!shot) continue;
-			(shot.subtitles ??= []).push({
-				elementId: element.id,
-				text: String(element.params.content ?? ""),
-				start: element.startTime / TICKS_PER_SECOND,
-				duration: element.duration / TICKS_PER_SECOND,
-			});
-		}
+	const subtitles = scene.tracks.overlay.flatMap(track => track.type !== "text" ? [] :
+		track.elements.flatMap(element => element.ad?.role !== "subtitle" ? [] : [{
+			segmentId: element.ad.rowId,
+			elementId: element.id,
+			text: String(element.params.content ?? ""),
+			start: element.startTime / TICKS_PER_SECOND,
+			duration: element.duration / TICKS_PER_SECOND,
+		}]));
+	return { shots, subtitles };
+}
+
+export function describeScene({
+	scene,
+	assets,
+}: {
+	scene: TScene;
+	assets: MediaAsset[];
+}): AdTimelineReceipt {
+	const { shots, subtitles } = readSceneElements(scene, assets);
+	const sourceAudioWarnings = [scene.tracks.main, ...scene.tracks.overlay].flatMap(track =>
+		track.elements.flatMap(element => element.type === "video" && element.sourceAudioStatus === "unavailable"
+			? [element.name] : []));
+	for (const { segmentId, ...subtitle } of subtitles) {
+		const shot = shots.get(segmentId);
+		if (shot) (shot.subtitles ??= []).push(subtitle);
 	}
 	const sorted = [...shots.values()].sort((a, b) => a.start - b.start);
 	for (const shot of sorted) shot.segments.sort((a, b) => a.start - b.start);
@@ -100,6 +106,7 @@ export function describeScene({
 		}),
 		revision: timelineRevision(scene.tracks),
 		shots: sorted,
+		...(sourceAudioWarnings.length && { sourceAudioWarnings: [...new Set(sourceAudioWarnings)] }),
 	};
 }
 

@@ -1,6 +1,7 @@
 import type { EditorCore } from "@/core";
 import type { MediaAsset } from "@/media/types";
 import type { TProjectSettings } from "@/project/types";
+import { addAutoSourceAudio } from "@/timeline/audio-separation/automatic";
 import { buildDefaultScene } from "@/timeline/scenes";
 import type {
 	SceneTracks,
@@ -11,6 +12,7 @@ import type {
 import { generateUUID } from "@/utils/id";
 import { TICKS_PER_SECOND } from "@/wasm";
 import {
+	semanticSubtitleText,
 	validateSemanticArrangement,
 	validateDistinctSemanticSources,
 	type SemanticArrangement,
@@ -35,6 +37,7 @@ import {
 	type SemanticClipProvider,
 } from "./semantic-elements";
 import { describeScene, timelineRevision } from "./receipt";
+import { nativeSegmentElements } from "./native-project-edit";
 import type { AdTimelineReceipt, SemanticGenerationMarker } from "./types";
 
 export type SemanticTimelineReceipt = Omit<AdTimelineReceipt, "generation"> & {
@@ -70,6 +73,9 @@ export function readSemanticTimeline({
 		scene.tracks.main.adSkuId !== arrangement.copy.skuId
 	)
 		throw new Error("已保存时间线的操作、编排或修订不匹配，请核对生成结果。");
+	if (marker.nativeEdit)
+		return { ...describeScene({ scene, assets }), revision, generation: marker,
+			segmentElements: nativeSegmentElements(scene, arrangement) };
 	const text = scene.tracks.overlay.flatMap((track) =>
 		track.type === "text"
 			? track.elements.filter(
@@ -133,8 +139,8 @@ export function readSemanticTimeline({
 				Math.abs(startSec - picture.timeline.startSec) > timingTolerance ||
 				Math.abs(endSec - picture.timeline.endSec) > timingTolerance ||
 				selected.evidence.some(
-					({ frameAtSec }) =>
-						frameAtSec < sourceIn - semanticTick || frameAtSec >= sourceOut,
+					({ frameAtSec, playbackRole }) => playbackRole !== "reference" &&
+						(frameAtSec < sourceIn - semanticTick || frameAtSec >= sourceOut),
 				)
 			)
 				throw new Error(
@@ -159,7 +165,7 @@ export function readSemanticTimeline({
 				!element ||
 				seen.has(element.id) ||
 				element.params.content !==
-					arrangement.copy.text.slice(card.range.start, card.range.end)
+					semanticSubtitleText(arrangement.copy, card)
 			)
 				throw new Error(`未能核对文案段 ${segment.id} 的实际字幕原文。`);
 			const startSec = element.startTime / TICKS_PER_SECOND;
@@ -172,6 +178,8 @@ export function readSemanticTimeline({
 			seen.add(element.id);
 			return {
 				range: card.range,
+				...(card.text !== undefined && { text: card.text }),
+				...(card.timing && { timing: card.timing }),
 				timeline: { startSec, endSec },
 				elementId: element.id,
 			};
@@ -198,11 +206,11 @@ export function readSemanticTimeline({
 				},
 			),
 			subtitles: segmentElements[index].subtitles.map(
-				({ elementId, range, timeline }) => ({
-					elementId,
-					text: arrangement.copy.text.slice(range.start, range.end),
-					start: timeline.startSec,
-					duration: timeline.endSec - timeline.startSec,
+				(card) => ({
+					elementId: card.elementId,
+					text: semanticSubtitleText(arrangement.copy, card),
+					start: card.timeline.startSec,
+					duration: card.timeline.endSec - card.timeline.startSec,
 				}),
 			),
 		};
@@ -213,6 +221,7 @@ export function readSemanticTimeline({
 		generation: marker,
 		segmentElements,
 		shots,
+		...(actual.sourceAudioWarnings && { sourceAudioWarnings: actual.sourceAudioWarnings }),
 	};
 }
 
@@ -379,7 +388,7 @@ async function writeSemanticTimeline({
 			subtitles.push(
 				buildSemanticSubtitle({
 					card,
-					content: copy.text.slice(card.range.start, card.range.end),
+					content: semanticSubtitleText(copy, card),
 					rowId: segment.id,
 					canvas,
 				}),
@@ -412,6 +421,9 @@ async function writeSemanticTimeline({
 		},
 	];
 	scene.tracks.audio = audioTracks;
+	scene.tracks = addAutoSourceAudio({
+		tracks: scene.tracks, videoIds: pictures.map(({ id }) => id), assets: editor.media.getAssets(),
+	});
 	await beforePublish?.();
 	return publishSemanticScene({
 		editor,
@@ -428,12 +440,14 @@ export async function publishSemanticScene({
 	arrangement,
 	operationId,
 	settings,
+	nativeEdit,
 }: {
 	editor: EditorCore;
 	scene: TScene;
 	arrangement: SemanticArrangement;
 	operationId: string;
 	settings: TProjectSettings;
+	nativeEdit?: true;
 }) {
 	const { projectId, taskId, copy } = arrangement;
 	const revision = timelineRevision(scene.tracks);
@@ -449,6 +463,7 @@ export async function publishSemanticScene({
 				operationId,
 				revision,
 				settings,
+				...(nativeEdit && { nativeEdit }),
 			},
 		},
 	};

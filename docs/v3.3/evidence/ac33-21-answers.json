@@ -1,0 +1,85 @@
+{
+  "model": "固定回包，实际浏览器工作台与原生项目写入",
+  "runner": "node script/evals/v33-answer-workbench.mjs <mode>",
+  "cases": [
+    {
+      "mode": "before-issue",
+      "chatId": "e55b914f-ac2f-4396-8c47-747447bb117a",
+      "projectA": "4be3f0d5-1d7d-4018-9e43-1d1644c00639",
+      "projectB": "d4f0d226-372b-43af-a4db-df37fc5b9c73",
+      "sourceMessageId": "11461eac-c849-48c1-8341-5e912a2ca4e1",
+      "originalState": "accepted",
+      "afterState": "superseded",
+      "change": "applied"
+    },
+    {
+      "mode": "constrained",
+      "chatId": "23f37489-a9c7-4be8-9181-9dd74956b20a",
+      "projectA": "ddb248b4-7a59-4ac6-bacb-bf99ef7b3dd9",
+      "projectB": "720de2d8-3a3e-4e12-856b-676cab428e89",
+      "sourceMessageId": "b1094f51-59d9-4c18-b7c2-d001ef30d103",
+      "items": [
+        {
+          "projectId": "ddb248b4-7a59-4ac6-bacb-bf99ef7b3dd9",
+          "taskId": "semantic-46663cda-c919-4ffd-96b9-ee2483c7eb4d:sku",
+          "segmentId": "segment-1",
+          "queryId": "segment-1-q1",
+          "status": "accepted",
+          "rewrittenRequest": "项目甲，任务 semantic-46663cda-c919-4ffd-96b9-ee2483c7eb4d:sku，第 1 段，跳过该段"
+        },
+        {
+          "projectId": "720de2d8-3a3e-4e12-856b-676cab428e89",
+          "taskId": "semantic-fa5b35da-e07f-4e52-838b-a56602553af0:sku",
+          "segmentId": "segment-1",
+          "queryId": "segment-1-q1",
+          "status": "needs_clarification",
+          "rewrittenRequest": "项目乙，任务 semantic-fa5b35da-e07f-4e52-838b-a56602553af0:sku，第 1 段，跳过该段"
+        }
+      ]
+    },
+    {
+      "mode": "multi",
+      "chatId": "7548504e-a40c-49a3-9744-3228c0bcd160",
+      "projectA": "2093395b-fa2e-4f6b-8b34-a9ef02cc36e4",
+      "projectB": "995afaf6-ac7f-455b-a60b-b89937f8290e",
+      "sourceMessageId": "0656f6af-e448-44de-afc2-9fcf43769bc8",
+      "items": [
+        {
+          "projectId": "2093395b-fa2e-4f6b-8b34-a9ef02cc36e4",
+          "taskId": "semantic-881825f9-38a4-498c-8a11-94652d8e8d02:sku",
+          "segmentId": "segment-1",
+          "queryId": "segment-1-q1",
+          "status": "accepted",
+          "rewrittenRequest": "项目甲，任务 semantic-881825f9-38a4-498c-8a11-94652d8e8d02:sku，第 1 段，跳过该段"
+        },
+        {
+          "projectId": "995afaf6-ac7f-455b-a60b-b89937f8290e",
+          "taskId": "semantic-d161338e-738d-45b1-8f9c-633a949ba5f2:sku",
+          "segmentId": "segment-1",
+          "queryId": "segment-1-q1",
+          "status": "accepted",
+          "rewrittenRequest": "项目乙，任务 semantic-d161338e-738d-45b1-8f9c-633a949ba5f2:sku，第 1 段，跳过该段"
+        }
+      ]
+    },
+    {
+      "mode": "replay",
+      "chatId": "24c1eb81-02af-467f-9b73-7478679a2cb1",
+      "projectA": "f0c90488-ee9d-4528-ac03-0a2c2a83e4af",
+      "projectB": "4441aea3-3a55-4422-84bd-47e6e141ec1a",
+      "sourceMessageId": "970d9c63-f0ea-4a43-80ae-c3ffde8d56cb",
+      "sameIdReceipt": "[\"970d9c63-f0ea-4a43-80ae-c3ffde8d56cb\",\"[\\\"f0c90488-ee9d-4528-ac03-0a2c2a83e4af\\\",\\\"semantic-848b1b0f-4e04-4171-95ee-e810d2044197:sku\\\",\\\"848b1b0f-4e04-4171-95ee-e810d2044197\\\",\\\"gap\\\",[\\\"segment-1\\\",\\\"segment-1-must\\\",1,\\\"segment-1-q1\\\",true,null,null,null]]\"]",
+      "freshIdReceipt": "[\"9600ae5b-1342-4605-bc68-38006840a60a\",\"[\\\"4441aea3-3a55-4422-84bd-47e6e141ec1a\\\",\\\"semantic-835d1dce-bd18-458b-ab11-055da213e0d8:sku\\\",\\\"835d1dce-bd18-458b-ab11-055da213e0d8\\\",\\\"gap\\\",[\\\"segment-1\\\",\\\"segment-1-must\\\",1,\\\"segment-1-q1\\\",true,null,null,null]]\"]"
+    },
+    {
+      "mode": "uncertain",
+      "chatId": "770e8eab-ebe2-47d1-bc47-646f88ca30a4",
+      "projectA": "9e05344f-b43e-4f32-a479-fc378f504a3f",
+      "projectB": "cd377a56-6489-49a6-979f-bddea015dfe6",
+      "sourceMessageId": "fc81f91f-b8e4-403d-a96a-313e9bd7b090",
+      "originalState": "unknown",
+      "afterState": "not-applied",
+      "change": "applied"
+    }
+  ]
+}

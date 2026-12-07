@@ -5,7 +5,7 @@ import check from './assertion.mjs';
 import {
 	indexAnalysisSchema,
 	previousIndexAnalysisSchema,
-} from '../../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/luna-schema.mjs';
+} from '../../ad-library/engine/luna-schema.mjs';
 
 const schema = (name) => JSON.parse(readFileSync(new URL('schemas/' + name + '.json', import.meta.url)));
 test('evaluation JSON schemas are exactly the production schemas', () => {
@@ -58,12 +58,12 @@ test('display counts use independent pieces and leave unsupported counts unknown
 	assert.equal(check(result([...segments.slice(0, 2), segment(3, 4, 'single')]), { vars }).pass, false);
 });
 
-test('both versions send the same ordered images through the normal vision request and preserve unparseable model text', async (t) => {
+test('N1 sends the configured category prompt and preserves frames, selling points and raw model output', async (t) => {
 	const { rawIndexResponse, indexContext } =
-		await import('../../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media-analysis.mjs');
+		await import('../../ad-library/engine/media-analysis.mjs');
 	const { buildRule, ruleInput } =
-		await import('../../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media-rules.mjs');
-	const { preprocessingSkill } = await import('../../../skills/registry.mjs');
+		await import('../../ad-library/engine/media-rules.mjs');
+	const { loadVideoPreprocessingRules } = await import('../../ad-library/video-preprocessing/load-rules.mjs');
 	const { product, sku } = JSON.parse(readFileSync(new URL('catalog.json', import.meta.url)));
 	const frames = [0, 0.5].map((atSec, i) => ({ atSec, bytes: Buffer.from([1 + i]), mimeType: 'image/jpeg' }));
 	const profile = {
@@ -96,11 +96,16 @@ test('both versions send the same ordered images through the normal vision reque
 			output: [{ type: 'message', content: [{ type: 'output_text', text: wrong }] }],
 		});
 	});
-	for (const rules of [
-		JSON.parse(readFileSync(new URL('baseline-rules.json', import.meta.url))),
-		preprocessingSkill().rules,
+	const { revision, rules: currentRules } = loadVideoPreprocessingRules();
+	const baselineRules = JSON.parse(readFileSync(new URL('baseline-rules.json', import.meta.url)));
+	for (const { category, rules } of [
+		{ category: '产品展示', rules: baselineRules },
+		{ category: '产品展示', rules: currentRules },
+		{ category: '操作演示', rules: currentRules },
 	]) {
-		const rule = buildRule(ruleInput('test', product, sku, '产品展示', profile, 'test', 'clip_index'), rules);
+		const rule = buildRule(ruleInput('test', product, sku, category, profile, revision, 'clip_index'), rules);
+		if (rules === currentRules)
+			assert.deepEqual(rule.frameSampling, category === '产品展示' ? { sampleGapSec: 1, includeTail: false } : undefined);
 		const context = indexContext({
 			asset: { mediaKind: 'video', durationSec: 1 },
 			product,
@@ -113,12 +118,15 @@ test('both versions send the same ordered images through the normal vision reque
 			wrong
 		);
 	}
-	assert.deepEqual(requests[0].input[0].content.slice(1), requests[1].input[0].content.slice(1));
 	assert.deepEqual(requests[0].text.format.schema, previousIndexAnalysisSchema);
-	assert.deepEqual(requests[1].text.format.schema, indexAnalysisSchema);
-	const current = requests[1];
-	assert.deepEqual(JSON.parse(current.input[0].content[0].text).frameTimesSec, [0, 0.5]);
-	assert.ok(!JSON.stringify(current).includes('fixture-reference'));
-	assert.ok(current.instructions.includes(preprocessingSkill().rules.segmentation['产品展示']));
-	assert.ok(!current.instructions.includes(preprocessingSkill().rules.segmentation['操作演示']));
+	for (const [request, category] of [[requests[1], '产品展示'], [requests[2], '操作演示']]) {
+		assert.deepEqual(request.text.format.schema, indexAnalysisSchema);
+		assert.deepEqual(request.input[0].content.slice(1), requests[0].input[0].content.slice(1));
+		const payload = JSON.parse(request.input[0].content[0].text);
+		assert.deepEqual(payload.frameTimesSec, [0, 0.5]);
+		assert.equal(payload.sellingPoints, product.sellingPoints);
+		assert.equal(payload.rule.input.uploadCategory, category);
+		assert.ok(!JSON.stringify(request).includes('fixture-reference'));
+		assert.equal(request.instructions, currentRules.indexPrompts[category]);
+	}
 });

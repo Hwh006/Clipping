@@ -1,3 +1,8 @@
+export interface ManuscriptReference {
+	messageId: string;
+	revision: number;
+}
+
 export interface ProductionBinding {
 	id: string;
 	originProjectId?: string;
@@ -7,11 +12,28 @@ export interface ProductionBinding {
 	taskId?: string;
 	sourceMessageId: string;
 	copy?: string;
+	manuscriptSlot?: ManuscriptReference & { projectId?: string };
 	pending?: { runId: string };
 }
 
 export function productionTarget(record: ProductionBinding) {
 	return record.targetProjectId ?? record.projectId;
+}
+
+/** A production launched from one project can now be open in its own editor. */
+export function projectForProductionView(chat: {
+	selectedProjectId: string;
+	projectIds: readonly string[];
+	currentProductionId?: string;
+	productions?: Readonly<Record<string, ProductionBinding>>;
+} | null | undefined, openedProjectId: string) {
+	if (!chat) return openedProjectId;
+	const selected = chat.selectedProjectId;
+	const active = chat.currentProductionId && chat.productions?.[chat.currentProductionId];
+	if (active && active.taskId && active.originProjectId === selected &&
+		productionTarget(active) === openedProjectId && chat.projectIds.includes(openedProjectId))
+		return openedProjectId;
+	return selected;
 }
 
 export function chooseProduction<T extends ProductionBinding>({

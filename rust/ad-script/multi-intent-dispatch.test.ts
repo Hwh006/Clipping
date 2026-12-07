@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { intentDispatchGate, planIntentDispatch } from "./multi-intent-dispatch";
+import { dispatchIndependentTasks, intentDispatchGate, planIntentDispatch } from "./multi-intent-dispatch";
 import type { IntentPlan, IntentRelation, QueryIntentTask } from "./intent-recognition";
 
 const projects = [
@@ -103,4 +103,67 @@ test("fallback requires a verified condition and comparisons park all unselected
 	expect(intentDispatchGate({ taskId: "compare", relations: [exclusive], receipts: {} }).state).toBe("ready");
 	expect(intentDispatchGate({ taskId: "replace", relations: [exclusive], receipts: {} }).state).toBe("waiting");
 	expect(intentDispatchGate({ taskId: "remove", relations: [{ ...exclusive, selected: "replace" }], receipts: {} }).state).toBe("skipped");
+});
+
+test("a dependent production takes the saved manuscript reference from a successful draft", () => {
+	const relation: IntentRelation = { type: "depends_on", from: "draft", to: "cut", condition: "收到文案", use_result: "前项的 manuscriptRef" };
+	const gate = (state: "succeeded" | "waiting", manuscriptRef?: string) => intentDispatchGate({
+		taskId: "cut", relations: [relation], receipts: { draft: { state, result: { manuscriptRef } } },
+	});
+	expect(gate("waiting", "stale").state).toBe("waiting");
+	expect(gate("succeeded").state).toBe("blocked");
+	expect(gate("succeeded", "saved")).toEqual({ state: "ready", manuscriptRef: "saved" });
+});
+
+test("independent production starts while the other project is waiting, and a dependent waits for completion", async () => {
+	let release!: () => void;
+	let started!: () => void;
+	const gate = new Promise<void>(resolve => {release = resolve});
+	const second = new Promise<void>(resolve => {started = resolve});
+	const log: string[] = [];
+	const tasks = ["a","b","c"].map(id => ({query_task_id:id, intent:"script_generate" as const,
+		user_request:id, rewritten_request:id, project:{id,name:id}}));
+	const run = dispatchIndependentTasks(tasks, [{type:"depends_on",from:"a",to:"c",condition:"保存成功"}], async id => {
+		log.push(id);
+		if (id === "a") await gate;
+		if (id === "b") started();
+	});
+	await second;
+	expect(log).toEqual(["a","b"]);
+	release();
+	await run;
+	expect(log).toEqual(["a","b","c"]);
+});
+
+test("editing and copy handoffs in different projects can finish independently", async () => {
+	const first = Promise.withResolvers<void>();
+	const tasks = [
+		{ ...edit("edit-a", "调整甲"), project: projects[0] },
+		{ ...edit("copy-b", "改写乙"), intent: "copy_adjust" as const, project: projects[1] },
+		{ ...edit("edit-a-again", "再次调整甲"), project: projects[0] },
+	];
+	const started: string[] = [];
+	const run = dispatchIndependentTasks(tasks, [], async id => {
+		started.push(id);
+		if (id === "edit-a") await first.promise;
+	});
+	try {
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(started).toEqual(["edit-a", "copy-b"]);
+	} finally {
+		first.resolve();
+		await run;
+	}
+	expect(started).toEqual(["edit-a", "copy-b", "edit-a-again"]);
+});
+
+test("a project after an action verb takes precedence over the editor scope", () => {
+	const clauses = ["先改项目乙的文案，把「乙稿开场」改成「乙稿失败」","改完继续项目甲"];
+	const tasks = clauses.map((text,i) => ({query_task_id:String(i),intent:i?"script_generate" as const:"copy_adjust" as const,
+		user_request:text,rewritten_request:text}));
+	const planned = planIntentDispatch({plan:{tasks,execution_order:["0","1"],relations:[{type:"depends_on",from:"0",to:"1",condition:"改完"}],
+		response_constraints:[],status:"recognized",clarification_question:null},originalQuery:clauses.join("，"),
+		projects:[{id:"a",name:"项目甲"},{id:"b",name:"项目乙"}],currentProjectId:"a",projectReferences:[]});
+	expect(planned.map(p => [p.project?.id,Boolean(p.implicitProject)])).toEqual([["b",false],["a",false]]);
 });

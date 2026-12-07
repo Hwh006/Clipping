@@ -40,6 +40,22 @@ test("成片硬上限独立于单镜估时；裁切需指定范围及省略阶�
 	const rule = readDurationConstraint("成片总时长不能超过5秒");
 	expect(rule).toEqual({ seconds: 5, kind: "maximum" });
 	expect(readDurationConstraint("大约5秒的视频")).toBeUndefined();
+	expect(readDurationConstraint("用这版稿另做一条 15 秒的短版")).toEqual({kind:"exact",seconds:15});
+	expect(readDurationConstraint("生成一个 2 分钟的视频")).toEqual({kind:"exact",seconds:120});
+	expect(readDurationConstraint("做一条大约15秒的视频")).toBeUndefined();
+	expect(readDurationConstraint("剪成5秒的开场画面")).toBeUndefined();
+	const manuscript = "如果握紧剪刀，松手便会弹开。";
+	const request = "用下面的原稿另做一条 4 秒无配音成片。原稿逐字作字幕，画面可选任何同规格厨房剪刀开合实拍。独立保存这条新片，保留原版。文案：" + manuscript;
+	expect(readDurationConstraint(request,manuscript)).toEqual({kind:"exact",seconds:4});
+	expect(readDurationConstraint("另做一条 4 秒左右的无配音成片")).toBeUndefined();
+	expect(readDurationConstraint("把第二段剪成4秒无配音视频")).toBeUndefined();
+	expect(readDurationConstraint("第二段的总时长不能超过4秒")).toBeUndefined();
+	expect(readDurationConstraint("做一条4秒的视频开头")).toBeUndefined();
+	expect(readDurationConstraint("制作一条无配音成片。文案：做一条 8 秒的视频。")).toBeUndefined();
+	expect(readDurationConstraint("制作成片。原稿是「另做一条 5 秒无配音视频」。")).toBeUndefined();
+	expect(readDurationConstraint("用下面这句话拍短片。做一条4秒的视频。","做一条4秒的视频。")).toBeUndefined();
+	expect(readDurationConstraint("做一条4秒以内无配音成片")).toEqual({kind:"maximum",seconds:4});
+	expect(readDurationConstraint("做一条至少4秒带字幕的成片")).toEqual({kind:"minimum",seconds:4});
 	expect(durationConflict([{duration:3.5},{duration:2}], rule)).toContain("5.5 秒");
 	expect(durationConflict([{duration:3},{duration:2}], rule)).toBeUndefined();
 	expect(authorizedTrim("不同意第2镜保留原片3–5秒，省略准备阶段")).toBeUndefined();
@@ -55,4 +71,13 @@ test("字幕与标签互斥时定位具体标签，并允许无冲突的同镜�
 	expect(captionTagConflicts(shot).map((c) => c.tag)).toEqual(["规格/白色手柄"]);
 	expect(captionTagConflicts({subtitle:"不要展示钢印",tags:["细节/钢印"]})).toHaveLength(1);
 	expect(captionTagConflicts({...shot, subtitle:"对比黑白两种颜色"})).toEqual([]);
+});
+
+test("精确交付在未写段之间按权重分配，并接在已有工作轨末尾", async () => {
+	const { remainingOutputWindows } = await import("./duration-constraint");
+	const rows = [{ id: "a", weight: 1 }, { id: "b", weight: 1 }, { id: "c", weight: 1 }];
+	expect([...remainingOutputWindows(rows, 4, 15).values()]).toEqual([
+		{startSec: 4, endSec: 7.667}, {startSec: 7.667, endSec: 11.333}, {startSec: 11.333, endSec: 15},
+	]);
+	expect(remainingOutputWindows(rows, 15, 15).size).toBe(0);
 });

@@ -9,8 +9,10 @@ import {
 	locateSemanticPictureEdit,
 	type SemanticPictureEditTarget,
 } from "../../../../../../rust/ad-script/semantic-picture-edit";
+import { semanticSubtitleText } from "../../../../../../rust/ad-script/semantic-cut";
 import type { WaitingSlot } from "../../../../../../rust/ad-script/conversation";
-import { samePiEditVersion, type PiSemanticEditPlan } from "../../../../../../rust/ad-script/pi-edit";
+import { directSemanticEdit, samePiEditVersion, type PiSemanticEditPlan } from "../../../../../../rust/ad-script/pi-edit";
+import { readSemanticEdits, selectSemanticEdit } from "./semantic-edit-history";
 import type { ChatTurn } from "./chat-sidebar";
 import {
 	displaySecond,
@@ -20,6 +22,7 @@ import {
 	readLatestSemanticVersion,
 	readSemanticRun,
 	readSemanticVersion,
+	readSemanticVersionRun,
 	reserveSemanticRun,
 	type SavedSemanticVersion,
 	type SemanticRevisionCheckpoint,
@@ -95,12 +98,12 @@ export async function handleSemanticRevisionChat({
 		: previewOnly && parsed && parsed.kind !== "sources" ? { ...parsed, preview: true } : parsed;
 	if (request?.kind === "sources")
 		return replyTimelineSources({ request, projectId, editor, cards: semanticCards, signal });
-	if (plan && (plan.originalMessage !== message || !plan.request.preview || plan.scope.projectId !== projectId ||
+	if (plan && (plan.originalMessage !== message || (!plan.request.preview && !directSemanticEdit(message, plan.request)) || plan.scope.projectId !== projectId ||
 		plan.productionId !== productionId))
 		return { text: "本次提案与实际会话或项目不符，请重新定位调整。" };
-	const confirming = !previewOnly && !selectedSlot && confirmsSemanticEdit(message) && Boolean(semanticProposal);
+	const confirming = !previewOnly && !selectedSlot && confirmsSemanticEdit(message);
 	if (!request && !confirming) return;
-	if (!semanticCards.length) return;
+	if (!semanticCards.length) return confirming ? { text: "当前项目没有可执行的调整方案。" } : undefined;
 	signal.throwIfAborted();
 	if (editor.project.getActiveOrNull()?.metadata.id !== projectId)
 		return { text: "请打开目标项目的时间线，再调整其中的视频版本。" };
@@ -108,8 +111,8 @@ export async function handleSemanticRevisionChat({
 	const activeCard = semanticCards.find(
 		({ sceneId }) => sceneId === mounted?.id,
 	);
-	const proposal = confirming
-		? await readSemanticRun({ projectId, operationId: semanticProposal! })
+	const proposal = confirming && semanticProposal
+		? await readSemanticRun({ projectId, operationId: semanticProposal })
 		: undefined;
 	if (
 		confirming &&
@@ -178,9 +181,9 @@ export async function handleSemanticRevisionChat({
 				baselineVersion: baseline.number,
 				baselineSceneId: baseline.sceneId,
 				baselineRevision: baseline.revision,
-				...(plan?.visual && { requestedVisual: plan.visual }),
+				requestedVisual: plan?.visual ?? (userRequest.kind === "replace" ? userRequest.visual : undefined),
 				...(visualCondition && { requestedVisual: visualCondition.visual }),
-				...((previewOnly || plan?.reviewOnly) && { reviewOnly: true }),
+				...((previewOnly || plan?.reviewOnly || (userRequest.kind === "subtitle" && userRequest.preview)) && { reviewOnly: true }),
 				...(plan && { piProposal: true as const }),
 			};
 	const wait = ({
@@ -214,6 +217,30 @@ export async function handleSemanticRevisionChat({
 			...(plan && { semanticTaskId: taskId }),
 		};
 	};
+	if (!proposal && userRequest.kind === "subtitle") {
+		const { target } = userRequest;
+		if ("segmentNumber" in target) {
+			const segment = baseline.arrangement.segments[target.segmentNumber - 1];
+			if (!segment?.subtitles.length) return { text: "当前视频找不到该段已入轨的字幕。" };
+			edition.target = { segmentId: segment.id };
+		} else {
+			const options = baseline.arrangement.segments.flatMap((segment) => segment.subtitles.flatMap((card) => {
+				const content = semanticSubtitleText(baseline.arrangement.copy, card);
+				return content.includes(target.original) ? [{
+					id: `${card.range.start}:${card.range.end}`, label: `${displaySecond(card.timeline.startSec)} 秒 · ${content}`,
+					segmentId: segment.id, range: card.range, content,
+				}] : [];
+			}));
+			const picked = choice?.side === "copy" ? options.find(({ id }) => selectedSlot?.id === id)
+				: options.length === 1 ? options[0] : undefined;
+			if (!options.length) return { text: "当前字幕里找不到这段文字，请引用画面上实际显示的字幕。" };
+			if (!picked) return wait({ side: "copy", options });
+			if (picked.content.indexOf(target.original) !== picked.content.lastIndexOf(target.original))
+				return { text: "这张字幕中有多处相同文字，请引用更完整的内容定位。" };
+			edition.target = { segmentId: picked.segmentId };
+			edition.range = picked.range;
+		}
+	}
 	if (!proposal && userRequest.kind === "copy") {
 		const original = userRequest.original;
 		const positions = baseline.arrangement.segments.flatMap((segment) => {
@@ -348,15 +375,21 @@ export async function handleSemanticRevisionChat({
 			edition.sourceElementId = key(origin);
 		}
 	}
-	const baseRun = await readSemanticRun({
-		projectId,
-		operationId: baseline.operationId,
-	});
+	if (edition.request.kind === "undo") {
+		const edits = await readSemanticEdits({ projectId, taskId });
+		const original = selectSemanticEdit(edits, edition.request.ordinal, edition.request.filter);
+		if (!original) return { text: "当前任务没有对应的已执行调整。可查看调整记录核对序号。" };
+		if (original.undoneBy) return { text: `第 ${original.ordinal} 次调整已经撤销。` };
+		if (edition.request.operationId && edition.request.operationId !== original.operationId)
+			return { text: "本次撤销指向的调整记录已改变，请重新核对。" };
+		edition.request = { ...edition.request, operationId: original.operationId };
+	}
+	const baseRun = await readSemanticVersionRun(baseline);
 	if (!baseRun) throw new Error("该版本的商品、制作任务或素材范围记录待核实。");
 	signal.throwIfAborted();
 	const run = await reserveSemanticRun({
 		projectId,
-		productionId: proposal?.productionId ?? plan?.productionId,
+		productionId: proposal?.productionId ?? plan?.productionId ?? productionId,
 		taskId,
 		chatId,
 		productId: baseRun.productId,
@@ -369,7 +402,7 @@ export async function handleSemanticRevisionChat({
 		durationConstraint: baseRun.durationConstraint,
 		edit: edition,
 		arrangement: proposal?.arrangement,
-	});
+	}, baseline.arrangement.copy.revision);
 	if (run.taskId !== taskId || run.chatId !== chatId || run.instruction !== message)
 		throw new Error("同一操作的范围已改变，请重新发起调整。");
 	return executeSemanticRevision({ run, editor, signal, status });

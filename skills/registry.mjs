@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 const dialogueReferences = {
@@ -7,20 +6,20 @@ const dialogueReferences = {
 	storyboard: { files: ["conditions.md"], empty: "查片条件规则为空。" },
 };
 
-/** @typedef {"v3.1" | "v3.2"} DialogueWorkflow */
+/** @typedef {"v3.1" | "v3.2" | "v3.3"} DialogueWorkflow */
 
 function checkWorkflow(workflow) {
-	if (workflow !== "v3.1" && workflow !== "v3.2")
+	if (workflow !== "v3.1" && workflow !== "v3.2" && workflow !== "v3.3")
 		throw new Error(`未登记的 Skill 流程「${workflow}」。`);
 }
 
-function packageRoot(name, workflow) {
-	if (name === "video-preprocessing") return new URL("./video-preprocessing/", import.meta.url);
+function packageDirectory(name, workflow) {
 	if (!Object.hasOwn(dialogueReferences, name))
 		throw new Error(`未登记的 Skill「${name}」。`);
 	// Existing callers still send version 3.1 storyboard and per-shot schemas.
-	const directory = workflow === "v3.1" ? "./compat/v3.1/" : "./";
-	return new URL(directory + name + "/", import.meta.url);
+	// The v3.2 selector and persisted N4 v19 checkpoints use the interval-only package.
+	const frozen = workflow === "v3.1" || (workflow === "v3.2" && name === "clip-selection");
+	return (frozen ? "compat/" + workflow + "/" : "") + name + "/";
 }
 
 function readPackageFile(url, label) {
@@ -46,7 +45,7 @@ export function listSkills(workflow = "v3.1") {
 	checkWorkflow(workflow);
 	return Object.keys(dialogueReferences).flatMap((id) => {
 		try {
-			const { name, description } = definition(id, packageRoot(id, workflow));
+			const { name, description } = definition(id, new URL(packageDirectory(id, workflow), import.meta.url));
 			return [{ name, description }];
 		} catch (error) {
 			console.warn(error.message);
@@ -58,7 +57,7 @@ export function listSkills(workflow = "v3.1") {
 /** @param {string} name @param {DialogueWorkflow} [workflow] */
 export function activateSkill(name, workflow = "v3.1") {
 	checkWorkflow(workflow);
-	return definition(name, packageRoot(name, workflow));
+	return definition(name, new URL(packageDirectory(name, workflow), import.meta.url));
 }
 
 export function modelSkillPrompt(skill) {
@@ -68,9 +67,16 @@ export function modelSkillPrompt(skill) {
 /** @param {string} name @param {DialogueWorkflow} [workflow] */
 export function activateDialogueSkill(name, workflow = "v3.1") {
 	checkWorkflow(workflow);
-	if (!Object.hasOwn(dialogueReferences, name))
-		throw new Error(`未登记的对话 Skill「${name}」。`);
-	const root = packageRoot(name, workflow);
+	return readDialoguePackage(name, packageDirectory(name, workflow));
+}
+
+/** @param {"clip-selection" | "storyboard"} name */
+export function activateArchivedN4V20Skill(name) {
+	return readDialoguePackage(name, "compat/n4-v20/" + name + "/");
+}
+
+function readDialoguePackage(name, directory) {
+	const root = new URL(directory, import.meta.url);
 	const skill = definition(name, root);
 	const { files, empty } = dialogueReferences[name];
 	const references = files.map((file) => {
@@ -78,7 +84,7 @@ export function activateDialogueSkill(name, workflow = "v3.1") {
 		return readPackageFile(new URL(relative, root), name + "/" + relative).trim();
 	});
 	if (references.some((reference) => !reference)) throw new Error(empty);
-	return { ...skill, body: [skill.body, ...references].join("\n\n") };
+	return { ...skill, path: "skills/" + directory + "SKILL.md", body: [skill.body, ...references].join("\n\n") };
 }
 
 /** @param {DialogueWorkflow} [workflow] */
@@ -102,34 +108,4 @@ export function legacySelectionPrompt() {
 /** @param {DialogueWorkflow} [workflow] */
 export function clipSelectionSkill(workflow = "v3.1") {
 	return modelSkillPrompt(activateDialogueSkill("clip-selection", workflow));
-}
-
-export function preprocessingSkill() {
-	const skill = activateSkill("video-preprocessing");
-	const packageRoot = new URL("./video-preprocessing/", import.meta.url);
-	const readResource = (relative) =>
-		readPackageFile(new URL(relative, packageRoot), "video-preprocessing/" + relative);
-	const source = readResource("rules.json");
-	let rules;
-	try {
-		rules = JSON.parse(source);
-	} catch (cause) {
-		throw new Error("视频预处理 Skill 的规则资源格式无效。", { cause });
-	}
-	const fields = ["操作演示", "产品展示"];
-	const evidence = ["outcomeEvidence", "repetitionCall", "subjectClarity"];
-	if (![rules?.indexInstructions, rules?.tagging, ...fields.map((field) => rules?.segmentation?.[field]),
-		...evidence.map((field) => rules?.descriptionEvidence?.[field]),
-	].every((value) => typeof value === "string" && value.trim())) {
-		throw new Error("视频预处理 Skill 的分段、打标或描述证据规则不完整。");
-	}
-	const derivation = readResource("references/derivation.md");
-	const cases = readResource("references/cases.md");
-	if (!derivation.trim() || !cases.trim()) {
-		throw new Error("视频预处理 Skill 的派生模板或案例库为空。");
-	}
-	const fingerprint = createHash("sha256")
-		.update(source + derivation + cases)
-		.digest("hex");
-	return { revision: `${skill.version}:${fingerprint}`, rules, derivation, cases };
 }

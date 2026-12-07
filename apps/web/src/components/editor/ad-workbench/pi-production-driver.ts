@@ -3,6 +3,9 @@ import { runPiWorkbench } from "@/lib/ad-runtime/pi-workbench-client";
 import { piProductionTimeoutMs } from "@/lib/ad-runtime/pi-workbench-contract";
 import type { PiWorkbenchReply, PiWorkbenchRequest } from "@/lib/ad-runtime/pi-workbench-contract";
 
+import { readSemanticRun } from "./semantic-ledger";
+import { legacyPiStage } from "../../../../../../rust/ad-script/pi-recovery";
+
 const toolStage = {
 	adopt_manuscript: "manuscript",
 	analyze_manuscript: "analysis",
@@ -13,7 +16,7 @@ const toolStage = {
 
 type Tool = keyof typeof toolStage;
 type Stage = (typeof toolStage)[Tool];
-const timeoutMessage = "本次制作已达到 20 分钟上限。已保存的进度可继续。";
+const timeoutMessage = `本次制作已达到 ${piProductionTimeoutMs / 60_000} 分钟上限。已保存的进度可继续。`;
 
 function deferred<T>() {
 	let resolve!: (value: T) => void;
@@ -40,16 +43,22 @@ export async function runPiProduction<T>({
 	process,
 	validate,
 	readContext,
+	onQueued,
 }: {
-	context: PiWorkbenchRequest["context"];
+	context: PiWorkbenchRequest["context"] & { projectId: string };
 	initialStage: Stage;
 	resuming: boolean;
 	message: string;
 	signal: AbortSignal;
 	validate?: () => Promise<void>;
 	readContext?: () => Promise<unknown>;
+	onQueued?: (reason: string) => void;
 	process: (gate: ProductionGate, signal: AbortSignal) => Promise<T>;
 }) {
+	const previous = await readSemanticRun({ projectId: context.projectId, operationId: context.runId });
+	if (legacyPiStage(previous, context) !== initialStage)
+		throw new Error("旧制作工具需要同一任务、操作和阶段的已保存记录。");
+	await validate?.();
 	const stop = new AbortController();
 	const deadline = AbortSignal.timeout(piProductionTimeoutMs);
 	const workSignal = AbortSignal.any([signal, stop.signal, deadline]);
@@ -85,11 +94,12 @@ export async function runPiProduction<T>({
 	try {
 		const bridge = await runPiWorkbench({
 			kind: "production",
-			resuming,
+			resuming: resuming || Boolean(previous?.arrangement || previous?.prepared),
 			context,
 			initialStage,
 			message,
 			signal: workSignal,
+			onQueued,
 			onAccepted() {
 				work = process(gate, workSignal)
 					.then((result) => { finished = { result }; }, (error) => { finished = { error }; })

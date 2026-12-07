@@ -21,7 +21,12 @@ import {
 	type SemanticCaptionPlan,
 } from "./semantic-timeline";
 
+export type CopyReviewBaseline = Pick<SemanticArrangement, "copy" | "sourceSegments"> & {
+	segments: (SemanticSegment & { timeline?: Pick<ArrangedSegment["timeline"], "basis"> })[];
+};
+
 export interface SemanticCopyRevision {
+	sourceSegments?: SemanticSegment[];
 	copy: SemanticCopy;
 	segments: SemanticSegment[];
 	affectedSegmentIds: string[];
@@ -32,7 +37,7 @@ function requireEditedRange({
 	baseline,
 	range,
 }: {
-	baseline: SemanticArrangement;
+	baseline: CopyReviewBaseline;
 	range: CopyRange;
 }) {
 	if (!validCopyRange(baseline.copy.text, range))
@@ -42,7 +47,7 @@ function requireEditedRange({
 	);
 	if (!segment)
 		throw new Error("修改跨越已有文案段，请分别指定各段的改动范围。");
-	if (segment.timeline.basis === "audio-aligned")
+	if (segment.timeline?.basis === "audio-aligned")
 		throw new Error(
 			"这段已与配音对齐。请先提供改后可靠的配音时码，再更新文案和字幕。",
 		);
@@ -65,7 +70,7 @@ export function applySemanticCopyReplacement({
 	replacement,
 	copyRevision,
 }: {
-	baseline: SemanticArrangement;
+	baseline: CopyReviewBaseline;
 	range: CopyRange;
 	replacement: string;
 	copyRevision: number;
@@ -113,7 +118,7 @@ export function scopeSemanticCopyEdit({
 	copy,
 	range,
 }: {
-	baseline: SemanticArrangement;
+	baseline: CopyReviewBaseline;
 	copy: SemanticCopy;
 	range: CopyRange;
 }) {
@@ -226,7 +231,7 @@ export function finalizeSemanticCopyRevision({
 	segments,
 	criteriaRevision,
 }: {
-	baseline: SemanticArrangement;
+	baseline: CopyReviewBaseline;
 	copy: SemanticCopy;
 	range: CopyRange;
 	segments: SemanticSegment[];
@@ -475,9 +480,8 @@ function editSubtitles({
 }) {
 	if (previous.text === segment.text) {
 		const delta = segment.range.start - previous.range.start;
-		return previous.subtitles.map(({ range, timeline }) => ({
-			range: { start: range.start + delta, end: range.end + delta },
-			timeline,
+		return previous.subtitles.map((card) => ({
+			...card, range: { start: card.range.start + delta, end: card.range.end + delta },
 		}));
 	}
 	if (!caption || caption.segmentId !== segment.id || !caption.ranges.length)
@@ -515,6 +519,7 @@ export function assembleSemanticCopyEdit({
 	const context = {
 		...baseline,
 		...edit,
+		sourceSegments: edit.sourceSegments,
 		selections,
 		revision: baseline.revision + 1,
 	};
@@ -553,6 +558,7 @@ export function assembleSemanticCopyEdit({
 		...baseline,
 		copy: edit.copy,
 		segments,
+		...(edit.sourceSegments && { sourceSegments: edit.sourceSegments }),
 		revision: baseline.revision + 1,
 	};
 	validateSemanticArrangement(arrangement);

@@ -142,6 +142,7 @@ export async function processMediaAssets({
 						: undefined;
 					hasAudio = videoData.hasAudio;
 					thumbnailUrl = videoData.thumbnailUrl ?? undefined;
+					if (hasAudio === undefined) toast.warning(`原声解析失败：${file.name}`);
 
 					if (!videoData.canDecode) {
 						toast.error(`Can't preview ${file.name}`, {

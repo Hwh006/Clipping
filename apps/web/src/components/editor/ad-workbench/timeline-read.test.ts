@@ -176,3 +176,23 @@ test("a unique manuscript phrase locates a saved segment with different evidence
 	const missing = await f.read(request, { query: "剪蟹" });
 	expect(missing.value).toMatchObject({ kind: "saved-version", segments: [{ pictures: [] }] });
 });
+
+
+test("reports the actual independent audio positions from the selected native or saved timeline", async () => {
+	const f = fixture();
+	const time = (seconds: number) => mediaTimeFromSeconds({ seconds });
+	const take = {
+		type: "audio" as const, sourceType: "upload" as const, id: "source-sound", name: "原声 · manual.mp4",
+		mediaId: "manual-media", sourceVideoElementId: "manual", params: { volume: -9, muted: true },
+		startTime: time(4), duration: time(2), trimStart: time(3), trimEnd: time(1), retime: { rate: 1.5 },
+	};
+	const track = { type: "audio" as const, id: "sound-track", name: "音轨", muted: false };
+	f.versions[1].snapshot.scene.tracks.audio.push({ ...track, elements: [take] });
+	f.active.tracks.audio.push({ ...track, elements: [{ ...take, startTime: time(6) }] });
+	const audio = (startSec: number) => [{ trackId: track.id, muted: false, clips: [{
+		elementId: take.id, mediaId: take.mediaId, sourceVideoElementId: take.sourceVideoElementId,
+		startSec, durationSec: 2, trimStartSec: 3, trimEndSec: 1, speed: 1.5, muted: true, volumeDb: -9,
+	}] }];
+	expect(await f.read({ selector: "live", taskId })).toMatchObject({ value: { audioTracks: audio(6) } });
+	expect(await f.read({ selector: "version", taskId, version: 2 })).toMatchObject({ value: { audioTracks: audio(4) } });
+});

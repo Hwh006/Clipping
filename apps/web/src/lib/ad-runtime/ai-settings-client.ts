@@ -1,12 +1,24 @@
 import { create } from "zustand";
+import type { ModelLogScope } from "./model-log";
 
 export type AiProvider = "codex" | "deepseek";
+export type DashscopeRegion = "beijing" | "singapore";
+export type AiSettingsChange = {
+	provider?: AiProvider;
+	deepseekKey?: string;
+	dashscopeKey?: string;
+	dashscopeRegion?: DashscopeRegion;
+	defaultVoice?: string | null;
+};
 export type AiSettings = {
 	provider: AiProvider;
 	revision: string;
 	chatModel: string;
 	mediaModel: string;
 	deepseekSource: "saved" | "environment" | null;
+	dashscopeSource: "saved" | "environment" | null;
+	dashscopeRegion: DashscopeRegion;
+	defaultVoice: string | null;
 };
 
 export const aiProviderLabel = {
@@ -59,10 +71,7 @@ export async function aiSettingsCommand<T>({
 	return result;
 }
 
-export async function saveAiSettings(input: {
-	provider?: AiProvider;
-	deepseekKey?: string;
-}) {
+export async function saveAiSettings(input: AiSettingsChange) {
 	const previous =
 		useAiSettings.getState().settings ?? (await loadAiSettings());
 	const settings = await aiSettingsCommand<AiSettings>({
@@ -87,6 +96,11 @@ const operations = new WeakMap<
 	AbortSignal,
 	{ operationId: string; revision?: string; pending?: Promise<{ token: string }> }
 >();
+const logs = new WeakMap<AbortSignal, Omit<ModelLogScope, "node" | "segmentId">>();
+
+export function bindModelLog(signal: AbortSignal, scope: Omit<ModelLogScope, "node" | "segmentId">) {
+	logs.set(signal, scope);
+}
 
 export function bindAiOperation({ signal, operationId = crypto.randomUUID() }: { signal: AbortSignal; operationId?: string }) {
 	operations.set(signal, {
@@ -99,6 +113,12 @@ export async function aiRequestHeaders(
 	signal?: AbortSignal,
 ): Promise<Record<string, string>> {
 	const result: Record<string, string> = { "Content-Type": "application/json" };
+	const log = signal ? logs.get(signal) : undefined;
+	if (log) {
+		result["x-opencut-log-project"] = log.projectId;
+		result["x-opencut-log-run"] = log.runId;
+		if (log.taskId) result["x-opencut-log-task"] = log.taskId;
+	}
 	const operation = signal ? operations.get(signal) : undefined;
 	const revision = operation
 		? operation.revision

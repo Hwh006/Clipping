@@ -1,3 +1,4 @@
+import { exceedsEstimatedSeconds, playbackTick, roughCutDurationIssue } from "./semantic-window.mjs";
 import {
 	durationConflict,
 	type DurationConstraint,
@@ -9,7 +10,7 @@ import {
 	validateDistinctSemanticSources,
 	validateSegmentSelection,
 	validateSemanticArrangement,
-	validateSemanticSegments,
+	validateArrangementSegments,
 	type ArrangedSegment,
 	type CopyRange,
 	type SegmentSelection,
@@ -21,7 +22,7 @@ import {
 
 export interface SemanticTimelineInput extends Pick<
 	SemanticArrangement,
-	"projectId" | "taskId" | "revision" | "copy"
+	"projectId" | "taskId" | "revision" | "copy" | "sourceSegments"
 > {
 	segments: SemanticSegment[];
 	selections: SegmentSelection[];
@@ -32,6 +33,7 @@ export interface SemanticTimelineInput extends Pick<
 		segmentId: string;
 		timeline: TimelineWindow;
 		subtitles: SubtitlePlacement[];
+		pendingSubtitles?: CopyRange[];
 	}[];
 }
 
@@ -51,6 +53,7 @@ export class SemanticTimelineError extends Error {
 			| "NO_USABLE_FOOTAGE"
 			| "CAPTION_RANGE"
 			| "NARRATION_ALIGNMENT_REQUIRED"
+			| "DUPLICATE_PLAYBACK"
 			| "WINDOW_CONFLICT"
 			| "CUE_MISMATCH"
 			| "FOOTAGE_GAP"
@@ -60,6 +63,65 @@ export class SemanticTimelineError extends Error {
 	) {
 		super(message);
 	}
+}
+
+export function semanticCaptionPlacements(
+	segment: SemanticSegment, text: string, ranges: CopyRange[], segmentStart: number,
+	outputWindow?: number, audioSubtitles?: SubtitlePlacement[],
+): SubtitlePlacement[] {
+	let offset = segment.range.start;
+	let characters = 0;
+	const count = countSubtitleCharacters(segment.text);
+	const captionOffset = (position: number) => outputWindow === undefined ? position / 6 :
+		(position === count ? outputWindow : position / count * outputWindow);
+	const subtitles: SubtitlePlacement[] = ranges.map(
+		(range, cardIndex) => {
+			const length = countSubtitleCharacters(
+				text.slice(range.start, range.end),
+			);
+			const timing = audioSubtitles?.[cardIndex];
+			if (
+				range.start !== offset ||
+				range.end > segment.range.end ||
+				!validCopyRange(text, range) ||
+				length < 4 ||
+				length > 18
+			)
+				throw new SemanticTimelineError(
+					"CAPTION_RANGE",
+					`文案段 ${segment.id} 的字幕须按顺序逐字覆盖，每卡 4–18 个计数字符。`,
+				);
+			if (
+				audioSubtitles &&
+				(timing?.range.start !== range.start ||
+					timing.range.end !== range.end)
+			)
+				throw new SemanticTimelineError(
+					"NARRATION_ALIGNMENT_REQUIRED",
+					`文案段 ${segment.id} 的字幕与配音范围不匹配。`,
+				);
+			const startSec = segmentStart + captionOffset(characters);
+			characters += length;
+			offset = range.end;
+			return {
+				range,
+				...(timing?.timing && { timing: timing.timing }),
+				timeline: timing?.timeline ?? {
+					startSec,
+					endSec: segmentStart + captionOffset(characters),
+				},
+			};
+		},
+	);
+	if (
+		offset !== segment.range.end ||
+		(audioSubtitles && audioSubtitles.length !== subtitles.length)
+	)
+		throw new SemanticTimelineError(
+			"CAPTION_RANGE",
+			`文案段 ${segment.id} 的字幕未连续覆盖原文。`,
+		);
+	return subtitles;
 }
 
 export function semanticTargetCueWindows(
@@ -105,7 +167,8 @@ export function validateSemanticCuePlacement(arrangement: SemanticArrangement) {
 export function validateContinuousSemanticFootage(arrangement: SemanticArrangement) {
 	let previousEnd = 0;
 	for (const segment of arrangement.segments) {
-		if (segment.timeline.basis === "audio-aligned") {
+		const aligned = segment.timeline.basis === "audio-aligned";
+		if (aligned && segment.selection.outputWindowSec === undefined) {
 			previousEnd = segment.timeline.endSec;
 			continue;
 		}
@@ -116,22 +179,30 @@ export function validateContinuousSemanticFootage(arrangement: SemanticArrangeme
 				segment.targets.map(({ id }) => id),
 			);
 		};
-		let cursor = previousEnd;
+		let cursor = aligned ? segment.timeline.startSec : previousEnd;
 		for (const { timeline } of segment.pictures) {
-			if (timeline.startSec > cursor + 1e-8) fail(cursor, timeline.startSec);
+			if (playbackTick(timeline.startSec) > playbackTick(cursor)) fail(cursor, timeline.startSec);
 			cursor = timeline.endSec;
 		}
-		const requiredEnd = Math.max(
-			segment.timeline.endSec,
-			segment.timeline.startSec + estimateSemanticSegmentSeconds(segment),
-		);
-		if (cursor < requiredEnd - 1e-8) fail(cursor, requiredEnd);
+		const estimate = segment.selection.outputWindowSec ?? estimateSemanticSegmentSeconds(segment);
+		if (segment.selection.protocol === "v3.3" && segment.selection.mode === "generate") {
+			if (playbackTick(cursor) < playbackTick(segment.timeline.endSec)) fail(cursor, segment.timeline.endSec);
+			const adoptedSec = segment.selection.pictures.reduce((sum, { source }) => sum + (source.sourceOut - source.sourceIn), 0);
+			if (segment.selection.outputWindowSec !== undefined && Math.abs(adoptedSec - estimate) > 1 / 120000)
+				throw new SemanticTimelineError("WINDOW_CONFLICT", "采用画面与分配的交付时长不符，请重新核对原片区间。");
+			const issue = roughCutDurationIssue(adoptedSec, estimate);
+			if (issue) throw new SemanticTimelineError(issue.underBySec ? "FOOTAGE_GAP" : "WINDOW_CONFLICT",
+				issue.detail, segment.targets.map(({ id }) => id));
+		} else {
+			const requiredEnd = Math.max(segment.timeline.endSec, segment.timeline.startSec + estimate);
+			if (playbackTick(cursor) < playbackTick(requiredEnd)) fail(cursor, requiredEnd);
+		}
 		previousEnd = segment.timeline.endSec;
 	}
 }
 
 export function validateSemanticReady(input: SemanticTimelineInput) {
-	validateSemanticSegments(input.copy, input.segments);
+	validateArrangementSegments(input.copy, input.segments, input.sourceSegments);
 	if (input.selections.length !== input.segments.length)
 		throw new SemanticTimelineError(
 			"SEARCH_INCOMPLETE",
@@ -211,55 +282,12 @@ export function assembleSemanticTimeline(
 				`文案段 ${segment.id} 的字幕顺序或音轨归属不匹配。`,
 			);
 		const segmentStart = aligned?.timeline.startSec ?? previousEnd;
-		let offset = segment.range.start;
-		let characters = 0;
-		const subtitles: SubtitlePlacement[] = caption.ranges.map(
-			(range, cardIndex) => {
-				const length = countSubtitleCharacters(
-					copy.text.slice(range.start, range.end),
-				);
-				const timing = aligned?.subtitles[cardIndex];
-				if (
-					range.start !== offset ||
-					range.end > segment.range.end ||
-					!validCopyRange(copy.text, range) ||
-					length < 4 ||
-					length > 18
-				)
-					throw new SemanticTimelineError(
-						"CAPTION_RANGE",
-						`文案段 ${segment.id} 的字幕须按顺序逐字覆盖，每卡 4–18 个计数字符。`,
-					);
-				if (
-					aligned &&
-					(timing?.range.start !== range.start ||
-						timing.range.end !== range.end)
-				)
-					throw new SemanticTimelineError(
-						"NARRATION_ALIGNMENT_REQUIRED",
-						`文案段 ${segment.id} 的字幕与配音范围不匹配。`,
-					);
-				const startSec = segmentStart + characters / 6;
-				characters += length;
-				offset = range.end;
-				return {
-					range,
-					timeline: timing?.timeline ?? {
-						startSec,
-						endSec: segmentStart + characters / 6,
-					},
-				};
-			},
-		);
-		if (
-			offset !== segment.range.end ||
-			(aligned && aligned.subtitles.length !== subtitles.length)
-		)
-			throw new SemanticTimelineError(
-				"CAPTION_RANGE",
-				`文案段 ${segment.id} 的字幕未连续覆盖原文。`,
-			);
-		const estimatedSeconds = estimateSemanticSegmentSeconds(segment);
+		const outputWindow = aligned ? undefined : selection.outputWindowSec;
+		const subtitles = aligned?.pendingSubtitles?.length
+			? aligned.subtitles
+			: semanticCaptionPlacements(segment, copy.text, caption.ranges,
+				segmentStart, outputWindow, aligned?.subtitles);
+		const estimatedSeconds = outputWindow ?? estimateSemanticSegmentSeconds(segment);
 		const timeline: ArrangedSegment["timeline"] = aligned
 			? { ...aligned.timeline, basis: "audio-aligned" }
 			: {
@@ -302,6 +330,16 @@ export function assembleSemanticTimeline(
 				timeline: { startSec: actualStart, endSec: pictureEnd },
 			};
 		});
+		const estimatedRoughCut = !aligned && selection.protocol === "v3.3" && selection.mode === "generate";
+		if (estimatedRoughCut && pictureEnd < timeline.endSec && !exceedsEstimatedSeconds(timeline.endSec, pictureEnd)) {
+			// End on actual footage. Subsequent segments start at this same endpoint.
+			timeline.endSec = pictureEnd;
+		}
+		const lastCaption = subtitles.at(-1);
+		if (estimatedRoughCut && lastCaption && lastCaption.timeline.endSec > timeline.endSec &&
+			!exceedsEstimatedSeconds(lastCaption.timeline.endSec, timeline.endSec)) {
+			lastCaption.timeline.endSec = timeline.endSec;
+		}
 		if (subtitles.some((card) => card.timeline.endSec > timeline.endSec))
 			throw new SemanticTimelineError(
 				"WINDOW_CONFLICT",
@@ -309,7 +347,8 @@ export function assembleSemanticTimeline(
 			);
 		timeline.endSec = Math.max(timeline.endSec, pictureEnd);
 		previousEnd = timeline.endSec;
-		return { ...segment, timeline, selection, subtitles, pictures };
+		return { ...segment, timeline, selection, subtitles, pictures,
+			...(aligned?.pendingSubtitles?.length && { pendingSubtitles: aligned.pendingSubtitles }) };
 	});
 	const conflict = durationConflict(
 		[{ duration: Math.max(previousEnd, input.narrationEndSec ?? 0) }],
@@ -333,6 +372,7 @@ export function assembleSemanticTimeline(
 		copy,
 		segments,
 		continuousFootage: true,
+		...(input.sourceSegments && { sourceSegments: input.sourceSegments }),
 	} as const;
 	validateSemanticArrangement(arrangement);
 	validateContinuousSemanticFootage(arrangement);

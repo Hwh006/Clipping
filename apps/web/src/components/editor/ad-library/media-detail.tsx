@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { X, Play, CircleAlert } from "lucide-react";
+import { ModelLogDetails } from "@/components/editor/ad-workbench/model-log-details";
 import { Button } from "@/components/ui/button";
 import { TagFields, Tags } from "./media-tags";
 import { ClipRows, SkuOptions } from "./Footage";
@@ -199,6 +200,13 @@ export function MediaDetail({
 				>
 					{asset.error}
 				</p>
+			)}
+			{asset?.latestRunId && (
+				<ModelLogDetails
+					projectId={asset.assetId}
+					runId={asset.latestRunId}
+					active={isPending || asset.status === "cancel_requested"}
+				/>
 			)}
 			{asset && indexed && (
 				<section ref={clipsRef} className="mt-3 scroll-mt-10 space-y-2 border-t pt-2">

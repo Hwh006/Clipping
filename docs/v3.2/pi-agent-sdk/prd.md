@@ -8,7 +8,7 @@
 
 - [当前能力基线](capability-baseline.md) 是迁移范围的一部分，覆盖对话与多项目、商品和规格、共享素材与 N1、N2–N4、视频版本和历史工程数据、编辑器、导出、恢复以及模型配置。每项有源码与历史依据，并关联回归验收。对当前行为作删减或改变语义前，需要记录具体影响和产品决定。
 - 六处新增接线依据 [V3.2 合并时序](../prd.md#21-合并时序--上传解析对话剪辑与调整) 和 [Workflow、Skill 与工具交接](../prd.md#43-workflowskill-与工具交接)。最新版合并时序决定制作主流程。保留历版仍有效的能力，并能按原保存格式回读历史工程和来源。
-- OpenCut 开发基线为 `codex/v3.2-development` 的 `19ca4c60cd3a0bf0ff4ff27f8a6c79222b182bac`。相邻素材库 OpenFilm-Ads 为 `a26a0a6fd242b94fd2358d339c948ab5b3855d83`。素材预处理为 [N1 v10](../../../skills/video-preprocessing/SKILL.md)，当前注册的对话 Skill 为 N2 v6、N3 v19、N4 v18。[V3.2 文档索引](../README.md) · [实际加载入口](../../../skills/registry.mjs#L69)
+- OpenCut 开发基线为 `codex/v3.2-development` 的 `19ca4c60cd3a0bf0ff4ff27f8a6c79222b182bac`。相邻素材库 OpenFilm-Ads 为 `a26a0a6fd242b94fd2358d339c948ab5b3855d83`。素材预处理为 [N1 v10](../../../script/ad-library/video-preprocessing/README.md)，当前注册的对话 Skill 为 N2 v6、N3 v19、N4 v18。[V3.2 文档索引](../README.md) · [实际加载入口](../../../skills/registry.mjs#L69)
 - N1 在上传、绑定规格后走素材预处理 Workflow，向后续任务交付实际状态与发布索引。独立意图识别继续在 Pi 会话之外输出意图 JSON，工作台将其与原话及已确认任务身份交给 Pi。已保存工程、素材、采用稿、任务历史、视频版本及导出能力均纳入兼容验收。
 - SDK 运行入口、已有模型通道及初剪前后的业务分支一并验收。原型只读与单段写入用于验证接线，全自动整稿和逆向调整属于本次完整交付范围。
 

@@ -12,6 +12,7 @@ const targetFields = {
 	quote: { type: ["string", "null"] },
 	level: { type: "string", enum: ["must", "support", "flexible"] },
 	tags: { type: "array", items: { type: "string" } },
+	searchTerms: { type: "array", items: { type: "string" } },
 };
 const segmentFields = {
 	id: { type: "string" },
@@ -50,7 +51,15 @@ export const semanticCopySchema = {
 	},
 };
 
+export interface StoryboardProductionRequest {
+	taskId: string;
+	sourceMessageId: string;
+	text: string;
+}
+
 export interface SemanticCopyInput {
+	productionRequest?: StoryboardProductionRequest;
+	visualMemory?: import("./production-memory-conflict").ProductionVisualMemory;
 	copy: SemanticCopy;
 	criteriaRevision: number;
 	catalogTags: string[];
@@ -108,6 +117,12 @@ function string(value: unknown): string {
 	return value;
 }
 
+export function selectableSemanticCatalogTags(catalogTags: readonly string[]) {
+	return catalogTags.filter((tag) =>
+		!tag.startsWith("内容类别/") || /^内容类别\/(操作呈现|展示呈现)\/.+/u.test(tag),
+	);
+}
+
 export function readSemanticCopy(
 	raw: unknown,
 	input: SemanticCopyInput,
@@ -117,13 +132,7 @@ export function readSemanticCopy(
 	const { segments: proposed } = record(raw);
 	if (!Array.isArray(proposed) || !proposed.length || proposed.length > 150)
 		throw new Error("文案理解未返回有效的语义分段。");
-	const availableTags = new Set(
-		catalogTags.filter(
-			(tag) =>
-				!tag.startsWith("内容类别/") ||
-				/^内容类别\/(操作呈现|展示呈现)\/.+/u.test(tag),
-		),
-	);
+	const availableTags = new Set(selectableSemanticCatalogTags(catalogTags));
 	const segments: SemanticSegment[] = [];
 	let start = 0;
 	for (const value of proposed) {
@@ -151,7 +160,7 @@ export function readSemanticCopy(
 			meaning: string(row.meaning),
 			...(contextSegmentIds?.length ? { contextSegmentIds } : {}),
 			targets: targets.map((value, index): PictureTarget => {
-				const { description, level, tags, quote } = record(value);
+				const { description, level, tags, quote, searchTerms } = record(value);
 				if (
 					(level !== "must" && level !== "support" && level !== "flexible") ||
 					!Array.isArray(tags) ||
@@ -160,6 +169,11 @@ export function readSemanticCopy(
 					throw new Error(
 						`文案段 ${id} 的画面目标使用了无效档位或目录外标签。`,
 					);
+				if (searchTerms !== undefined && (
+					!Array.isArray(searchTerms) || searchTerms.length > 8 ||
+					searchTerms.some((term) => typeof term !== "string" || !term.trim() || term.trim().length > 100)
+				))
+					throw new Error(`文案段 ${id} 的画面目标检索词无效。`);
 				const quoteStart = typeof quote === "string" && quote.trim() ? text.indexOf(quote) : -1;
 				if (quote != null && (typeof quote !== "string" || quoteStart < 0 || text.indexOf(quote, quoteStart + 1) >= 0))
 					throw new Error(`文案段 ${id} 的画面目标引用需要能唯一定位到段内原文。`);
@@ -168,6 +182,7 @@ export function readSemanticCopy(
 					description: string(description),
 					level,
 					tags,
+					...(searchTerms && { searchTerms: [...new Set(searchTerms.map((term) => term.trim()))] }),
 					...(typeof quote === "string" && { quote }),
 				};
 			}),

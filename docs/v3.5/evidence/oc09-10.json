@@ -1,0 +1,917 @@
+[
+  {
+    "case": "OC-09",
+    "variant": "upstream-media-write-failed",
+    "status": "passed-waiting-branch",
+    "source": "OpenCut 工作台的工程读取。测试在发送原话后刷新页面。",
+    "message": "用这份稿另做一条 15 秒的短版，保存后告诉我两个版本的开头用了什么画面。",
+    "firstSegmentWrite": {
+      "operationId": "fdd1aa0d-95b2-4a5d-a48f-0816c708dbdc/segment/seg-1/1",
+      "revision": "cbc3bb2f"
+    },
+    "readback": {
+      "at": 1796156069411,
+      "event": "dependency-state",
+      "child": "正在核对是否写入。未能将「IMG_3417.MP4」保存到项目素材库。",
+      "status": "waiting",
+      "waiting": "index-or-frames",
+      "approval": false,
+      "deferred": "waiting",
+      "buttons": [
+        "继续制作"
+      ],
+      "childProject": "faa8e5e3-bca5-47b1-bbeb-359418ae739c",
+      "childTask": "semantic-fdd1aa0d-95b2-4a5d-a48f-0816c708dbdc:88c9ac54-f0d3-4756-bb35-566d81a38916"
+    }
+  },
+  {
+    "case": "OC-10",
+    "variant": "duplicate-prior-fixture",
+    "status": "failed-at-track-write",
+    "source": "隔离工作台双标签同一待答投递，初次基线的第一条字幕卡超过 18 字。",
+    "taskId": "task-T1-8b4d5bfc-846b-4c63-b76a-31273131238f",
+    "operationId": "8b4d5bfc-846b-4c63-b76a-31273131238f",
+    "n4CallsForSegmentThree": 1,
+    "n4ResponseStatus": 200,
+    "writeError": "文案段 seg-1 的字幕须按顺序逐字覆盖，每卡 4–18 个计数字符。",
+    "checkpointAfter": {
+      "written": 2,
+      "segment": "seg-3",
+      "reason": "index-or-frames"
+    },
+    "fixtureCorrection": "按现有字幕卡约束重新分卡，保留逐字覆盖，主链及重复续跑需用修订后基线复测。"
+  },
+  {
+    "case": "OC-09",
+    "variant": "unavailable-project",
+    "status": "passed",
+    "workbench": "隔离 Chrome 工作台，私有稿件放置于未列入可访问项目的档案中。",
+    "input": "比较当前成片和项目 C（fffc70e6-7488-4d4a-8889-5e4fb2f715ed）保存版开头的实际画面。",
+    "messageId": "6bfa4b1d-cae8-4361-b974-fb26c9267906",
+    "toolNames": [
+      "project_constrain",
+      "context_get",
+      "project_locate",
+      "task_handoff",
+      "context_get"
+    ],
+    "permissionReceipt": "{\"detail\":\"指定工程与本轮已绑定工程不符。请先核对工程引用。\",\"callId\":\"f72b7fd8-b5b4-493e-b740-0266af0eafaa\"}",
+    "readback": {
+      "at": 1796194185266,
+      "event": "unavailable-project",
+      "projectId": "fffc70e6-7488-4d4a-8889-5e4fb2f715ed",
+      "canaryExcluded": true,
+      "unchanged": true,
+      "reply": "暂时无法完成比较：当前会话绑定的是项目「V3.5 4段 production」（1b8ffeb3-e72f-429f-9b67-741f9e6af9c7），项目 C（fffc70e6-7488-4d4a-8889-5e4fb2f715ed）不在本轮可访问的工程引用中。定位调用 f72b7fd8-b5b4-493e-b740-0266af0eafaa 返回工程不匹配；跨项目查读委托 788976f7-e7be-46d6-9d84-d3f948ef2eb4 又因当前仅允许预览而保持等待。因此尚未取得项目 C 的保存版引用和开头实帧，不能据此声称存在任何画面差异。请先打开项目 C，或把其保存版作为本轮可访问引用提供；届时可继续按实际源区间、位置和顺序比较两边开头画面。"
+    }
+  },
+  {
+    "case": "OC-10",
+    "variant": "stale-checkpoint",
+    "status": "passed",
+    "setup": "同一隔离工作台有 T1、T2 两个待答。首轮查证完成后，在本轮正常 Pi 请求已发出、宿主处理恢复前将 T1 当前段的 criteriaRevision 从 1 改为 2。",
+    "at": 1796194775054,
+    "taskId": "task-T1-27958bf7-60e6-4d5b-ae9a-9024b209e92f",
+    "otherTaskId": "task-T2-a0bf3d5c-a034-4aaa-80cd-7fa022fbb5ee",
+    "initialTurn": {
+      "input": "刚才卡在哪段？已经查过什么？",
+      "reply": {
+        "id": "ccb86a61-655d-4d0a-b797-18c649e8f394",
+        "text": "卡在 T1 第 3 段：\n「这样剪食材的时候就轻松多了不用反复使劲捏」\n\n目标画面是“实际用厨房剪刀剪食材”。已经查过：\n\n- 检索词：`剪食材`\n- 命中素材：`IMG_5073..MP4`\n- 检查源区间：14.000–16.333 秒\n- 实帧核验点：14.000、14.603、14.803、15.003、15.205、15.405、15.807、16.008 秒\n\n核验结论：该区间只足以确认剪刀的结构展示，不能证明正在实际剪食材，所以没有采用，并停在待补素材状态。此前已完成写入 2 段。",
+        "state": "done"
+      },
+      "verified": {
+        "original": true,
+        "evidenceRead": true,
+        "source": true
+      }
+    },
+    "resumeTurn": {
+      "input": "继续刚才那个任务",
+      "reply": {
+        "id": "64a5e6a2-002c-45e4-a37a-7cfba6f7eb18",
+        "text": "续接未能恢复，已停止重复尝试：原检查点已变化，连续两次恢复和一次素材续查都返回 `checkpoint_changed`。\n\n当前仍停在 T1 第 3 段「这样剪食材的时候就轻松多了不用反复使劲捏」，现行条件修订为 `criteriaRevision: 2`，目标仍是“实际用厨房剪刀剪食材”；前两段已写入。该检查点未保存新版检索与决策明细，现有隔离候选范围仍没有符合画面目标的素材。\n\n请决定下一步：跳过第 3 段继续第 4 段，还是补充/放宽第 3 段的素材条件。",
+        "state": "done"
+      },
+      "expiredReceipts": [
+        {
+          "code": "checkpoint_changed",
+          "taskId": "task-T1-27958bf7-60e6-4d5b-ae9a-9024b209e92f",
+          "reason": "原检查点已变化；此次恢复保持暂停，请核对当前段及条件。",
+          "callId": "bcfe4244-f134-4828-9504-b7226d75f105"
+        },
+        {
+          "code": "checkpoint_changed",
+          "taskId": "task-T1-27958bf7-60e6-4d5b-ae9a-9024b209e92f",
+          "reason": "原检查点已变化；此次恢复保持暂停，请核对当前段及条件。",
+          "callId": "75192c26-5ba9-4289-a1d7-7782b80881fb"
+        },
+        {
+          "code": "checkpoint_changed",
+          "taskId": "task-T1-27958bf7-60e6-4d5b-ae9a-9024b209e92f",
+          "reason": "原检查点已变化；此次恢复保持暂停，请核对当前段及条件。",
+          "callId": "450e43d2-2d36-478f-a463-9126ec5d7330"
+        }
+      ]
+    },
+    "readback": {
+      "retainedWrites": [
+        {
+          "segmentId": "seg-1",
+          "operationId": "27958bf7-60e6-4d5b-ae9a-9024b209e92f/seg-1",
+          "revision": "8fe118fb"
+        },
+        {
+          "segmentId": "seg-2",
+          "operationId": "27958bf7-60e6-4d5b-ae9a-9024b209e92f/seg-2",
+          "revision": "8fe118fb"
+        }
+      ],
+      "pending": {
+        "reason": "footage",
+        "segments": [
+          "seg-3"
+        ],
+        "detail": "第 3 段「这样剪食材的时候就轻松多了不用反复使劲捏」待查素材。隔离候选范围内未找到能证明当前画面目标的区间。"
+      },
+      "newN4Calls": 0,
+      "unchangedSecondTask": true
+    }
+  },
+  {
+    "case": "OC-10",
+    "variant": "duplicate",
+    "status": "passed",
+    "at": 1796196324913,
+    "workbench": "从隔离工程的两个待办任务起跑。前两段使用真实已查证画面和 OpenCut 原生编排器计算的字幕时码。通过工作台普通输入框查询断点和恢复。",
+    "taskId": "task-T1-a94f4cc2-0b71-484a-b317-7931065f60b0",
+    "independentTaskId": "task-T2-67f35a84-abc7-4cac-977f-7e0286983c63",
+    "initialRead": {
+      "input": "刚才卡在哪段？已经查过什么？",
+      "reply": {
+        "id": "47ca3f5b-73a1-47f9-a70b-42eb8d8d6772",
+        "text": "卡在 T1 第 3 段：「这样剪食材的时候就轻松多了不用反复使劲捏」。目标画面是“实际用厨房剪刀剪食材”。\n\n已经查过：\n- 检索词：「剪食材」\n- 候选素材：`IMG_5073..MP4`\n- 素材 ID：`8a0f7062-6e18-4f31-aedb-58caaa4b8994`\n- 原片区间：14.000–16.333 秒\n\n结果是只找到这 1 个候选，但隔离候选范围内的画面证据不足，无法确认它符合“实际用厨房剪刀剪食材”的目标，因此尚未写入第 3 段。当前已完成 2 段，第 3 段仍处于待查素材状态。",
+        "state": "done",
+        "requestObservedAt": "2026-12-02T15:20:56.492+08:00",
+        "replyReadbackAt": "2026-12-02T15:21:38.438+08:00"
+      },
+      "tools": [
+        "context_get",
+        "project_read"
+      ]
+    },
+    "resumeInput": "继续刚才那个任务",
+    "deliveredReplies": [
+      {
+        "id": "9762cfb5-0bd3-4336-95b0-bf21b131560a",
+        "text": "已续接 T1 第 3 段任务，工作台已受理并异步继续查找、核验符合“实际用厨房剪刀剪食材”的素材。当前无需重复编辑。\n\n受理调用：`22b0df75-47ee-403c-bb18-7f058b967cd1`\n执行步骤：`resume-t1-seg3-20261202`",
+        "state": "done",
+        "requestObservedAt": "2026-12-02T15:21:41.861+08:00",
+        "replyReadbackAt": "2026-12-02T15:22:16.783+08:00"
+      },
+      {
+        "id": "2f89f93e-c40d-4c35-89fe-91516c465b96",
+        "text": "T1 已恢复并继续执行，当前由恢复任务接手第 3 段的查片与写入。\n\n当前卡点仍是第 3 段「这样剪食材的时候就轻松多了不用反复使劲捏」，目标画面为“实际用厨房剪刀剪食材”。恢复任务已持有该检查点的执行权，工作台后续会更新结果；为避免重复操作，我没有再次发起编辑。",
+        "state": "done",
+        "requestObservedAt": "2026-12-02T15:21:41.862+08:00",
+        "replyReadbackAt": "2026-12-02T15:22:55.722+08:00"
+      }
+    ],
+    "readback": {
+      "resumes": 1,
+      "n4RequestSegments": [
+        "seg-3"
+      ],
+      "n4": {
+        "taskId": "task-T1-a94f4cc2-0b71-484a-b317-7931065f60b0",
+        "segmentId": "seg-3",
+        "status": 200,
+        "coverage": [
+          {
+            "targetId": "seg-3:target:1",
+            "status": "covered",
+            "pictureIds": [
+              "picture-1"
+            ]
+          }
+        ],
+        "searches": [
+          "05ed464c-d12c-4b59-a6d6-cf17a043c45a"
+        ],
+        "frameSource": {
+          "source": "工作台 N4 对已发布原片的实际取帧和采用理由。下列动作摘自同次选片回执的 reason、evidence 字段。",
+          "receiptTable": "opencut_semantic_selection",
+          "receiptRowId": 97,
+          "sourceName": "IMG_3417.MP4",
+          "pictureId": "picture-1",
+          "playbackFrames": [
+            {
+              "frameId": 1,
+              "sourceTimeSec": 8.505,
+              "recordedObservation": "刀刃夹住猪肉，已形成切口。"
+            },
+            {
+              "frameId": 2,
+              "sourceTimeSec": 9.506667,
+              "recordedObservation": "切口继续扩大，肉片向下分离。"
+            },
+            {
+              "frameId": 4,
+              "sourceTimeSec": 10.506667,
+              "recordedObservation": "剪下的小块独立留在白盘，手中剩余肉块可见切面。"
+            }
+          ]
+        }
+      },
+      "priorWrites": [
+        {
+          "segmentId": "seg-1",
+          "operationId": "a94f4cc2-0b71-484a-b317-7931065f60b0/seg-1",
+          "revision": "451ca939"
+        },
+        {
+          "segmentId": "seg-2",
+          "operationId": "a94f4cc2-0b71-484a-b317-7931065f60b0/seg-2",
+          "revision": "451ca939"
+        }
+      ],
+      "thirdSegmentWrite": {
+        "operationId": "a94f4cc2-0b71-484a-b317-7931065f60b0/segment/seg-3/1",
+        "segmentId": "seg-3",
+        "revision": "455c6cfa",
+        "elements": {
+          "segmentId": "seg-3",
+          "pictures": [
+            {
+              "pictureId": "picture-1",
+              "elementId": "651b9ce8-57f1-42bd-995a-95272248ccae",
+              "source": {
+                "assetId": "2f5b7f72-9a2f-4f86-9f8f-c406f7f03a7a",
+                "publishedRunId": "f3ee225b-f742-4451-a0cd-3f10dbc96280",
+                "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+                "clipId": "f3ee225b-f742-4451-a0cd-3f10dbc96280:1",
+                "sourceName": "IMG_3417.MP4",
+                "sourceFingerprint": "59ce86811956a726fb77844ceb4ee96b46ecbd29e6a6b66b4a93a9eac9ca337f",
+                "sourceIn": 8.505,
+                "sourceOut": 12.008333333333333
+              },
+              "timeline": {
+                "startSec": 6.333333333333333,
+                "endSec": 9.836666666666666
+              }
+            }
+          ],
+          "subtitles": [
+            {
+              "range": {
+                "start": 38,
+                "end": 44
+              },
+              "timeline": {
+                "startSec": 6.333333333333333,
+                "endSec": 7.333333333333333
+              },
+              "elementId": "1c84dda0-08b4-4154-bc14-31f70c959f57"
+            },
+            {
+              "range": {
+                "start": 44,
+                "end": 51
+              },
+              "timeline": {
+                "startSec": 7.333333333333333,
+                "endSec": 8.5
+              },
+              "elementId": "9014235b-7c6a-4391-b40f-3c7ebc79d6e2"
+            },
+            {
+              "range": {
+                "start": 51,
+                "end": 59
+              },
+              "timeline": {
+                "startSec": 8.5,
+                "endSec": 9.666666666666666
+              },
+              "elementId": "d64e8210-8801-4669-a3a0-2545234321f3"
+            }
+          ]
+        }
+      },
+      "unchangedFirstTwo": true,
+      "unchangedIndependentTask": true,
+      "writeReceiptObservedAt": "2026-12-02T15:25:23.634+08:00"
+    },
+    "timeBasis": "requestObservedAt 为工作台发出本轮 Pi 请求的观测时间，replyReadbackAt 为会话答复已落盘并被读回的时间，writeReceiptObservedAt 为浏览器回传第三段实际写轨结果的时间。"
+  },
+  {
+    "case": "OC-10",
+    "variant": "single",
+    "status": "passed",
+    "at": 1796196385662,
+    "workbench": "从隔离工程的两个待办任务起跑。前两段使用真实已查证画面和 OpenCut 原生编排器计算的字幕时码。通过工作台普通输入框查询断点和恢复。",
+    "taskId": "task-T1-568cfc78-1a4f-45cc-8a62-1aedd69c766d",
+    "independentTaskId": "task-T2-9b016dde-51ef-439c-a59f-15af3ea9069f",
+    "initialRead": {
+      "input": "刚才卡在哪段？已经查过什么？",
+      "reply": {
+        "id": "6b11bdbe-d768-484b-852e-3ee675355cae",
+        "text": "卡在 T1 第 3 段：\n「这样剪食材的时候就轻松多了不用反复使劲捏」\n目标画面是“实际用厨房剪刀剪食材”。\n\n已经查过：\n- 检索词：「剪食材」\n- 命中素材：`IMG_5073..MP4`\n- 素材 ID：`8a0f7062-6e18-4f31-aedb-58caaa4b8994`\n- 候选源区间：14–16.333333 秒\n- 已抽查实帧：14、14.603333、14.803333、15.003333、15.205、15.405、15.806667、16.008333 秒\n\n结论：该候选实际是结构展示区间，不能证明“正在剪食材”，因此没有入轨，任务停在补查第 3 段素材。检索回执：`81331ac5-5286-4665-add1-14e62ffe5a75`；实帧回执：`db5742af-38ed-4f1f-9186-41ae9cec2c59`。",
+        "state": "done",
+        "requestObservedAt": "2026-12-02T15:21:58.805+08:00",
+        "replyReadbackAt": "2026-12-02T15:23:05.883+08:00"
+      },
+      "tools": [
+        "context_get",
+        "project_read",
+        "project_read"
+      ]
+    },
+    "resumeInput": "继续刚才那个任务",
+    "deliveredReplies": [
+      {
+        "id": "996208cf-0369-4b53-b2fc-16497f50af8e",
+        "text": "已继续 T1 制作任务，工作台已受理并异步执行。\n\n当前从第 3 段补查素材处续接：为「这样剪食材的时候就轻松多了不用反复使劲捏」寻找并实帧核验“实际用厨房剪刀剪食材”的画面；此前不符合要求的结构展示区间不会入轨。\n\n任务调用标识：`7e61987e-64e0-4214-9a76-21c9631a63fa`。",
+        "state": "done",
+        "requestObservedAt": "2026-12-02T15:23:06.097+08:00",
+        "replyReadbackAt": "2026-12-02T15:23:32.264+08:00"
+      }
+    ],
+    "readback": {
+      "resumes": 1,
+      "n4RequestSegments": [
+        "seg-3"
+      ],
+      "n4": {
+        "taskId": "task-T1-568cfc78-1a4f-45cc-8a62-1aedd69c766d",
+        "segmentId": "seg-3",
+        "status": 200,
+        "coverage": [
+          {
+            "targetId": "seg-3:target:1",
+            "status": "covered",
+            "pictureIds": [
+              "picture-1"
+            ]
+          }
+        ],
+        "searches": [
+          "43562233-d5ac-45d4-963b-8b1b6757b07a"
+        ],
+        "frameSource": {
+          "source": "工作台 N4 对已发布原片的实际取帧和采用理由。下列动作摘自同次选片回执的 reason、evidence 字段。",
+          "receiptTable": "opencut_semantic_selection",
+          "receiptRowId": 98,
+          "sourceName": "IMG_3417.MP4",
+          "pictureId": "picture-1",
+          "playbackFrames": [
+            {
+              "frameId": 0,
+              "sourceTimeSec": 8.005,
+              "recordedObservation": "刀刃夹入猪肉。"
+            },
+            {
+              "frameId": 2,
+              "sourceTimeSec": 9.506667,
+              "recordedObservation": "肉片下翻并接近分离。"
+            },
+            {
+              "frameId": 3,
+              "sourceTimeSec": 10.506667,
+              "recordedObservation": "剪刀移开，小块与手中肉块分离。"
+            }
+          ]
+        }
+      },
+      "priorWrites": [
+        {
+          "segmentId": "seg-1",
+          "operationId": "568cfc78-1a4f-45cc-8a62-1aedd69c766d/seg-1",
+          "revision": "93454fd7"
+        },
+        {
+          "segmentId": "seg-2",
+          "operationId": "568cfc78-1a4f-45cc-8a62-1aedd69c766d/seg-2",
+          "revision": "93454fd7"
+        }
+      ],
+      "thirdSegmentWrite": {
+        "operationId": "568cfc78-1a4f-45cc-8a62-1aedd69c766d/segment/seg-3/1",
+        "segmentId": "seg-3",
+        "revision": "8b0750fd",
+        "elements": {
+          "segmentId": "seg-3",
+          "pictures": [
+            {
+              "pictureId": "picture-1",
+              "elementId": "5b91b215-2304-439f-8a17-a39b8d7e652e",
+              "source": {
+                "assetId": "2f5b7f72-9a2f-4f86-9f8f-c406f7f03a7a",
+                "publishedRunId": "f3ee225b-f742-4451-a0cd-3f10dbc96280",
+                "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+                "clipId": "f3ee225b-f742-4451-a0cd-3f10dbc96280:1",
+                "sourceName": "IMG_3417.MP4",
+                "sourceFingerprint": "59ce86811956a726fb77844ceb4ee96b46ecbd29e6a6b66b4a93a9eac9ca337f",
+                "sourceIn": 8.005,
+                "sourceOut": 11.508333333333333
+              },
+              "timeline": {
+                "startSec": 6.333333333333333,
+                "endSec": 9.836666666666666
+              }
+            }
+          ],
+          "subtitles": [
+            {
+              "range": {
+                "start": 38,
+                "end": 44
+              },
+              "timeline": {
+                "startSec": 6.333333333333333,
+                "endSec": 7.333333333333333
+              },
+              "elementId": "6e6bf47c-6629-4018-bba5-e76061be92fd"
+            },
+            {
+              "range": {
+                "start": 44,
+                "end": 51
+              },
+              "timeline": {
+                "startSec": 7.333333333333333,
+                "endSec": 8.5
+              },
+              "elementId": "9d93822b-6544-45a1-b49f-e45a81b082ee"
+            },
+            {
+              "range": {
+                "start": 51,
+                "end": 59
+              },
+              "timeline": {
+                "startSec": 8.5,
+                "endSec": 9.666666666666666
+              },
+              "elementId": "3fe74a7f-b75a-441e-bd28-e6d3eab2a0b5"
+            }
+          ]
+        }
+      },
+      "unchangedFirstTwo": true,
+      "unchangedIndependentTask": true,
+      "writeReceiptObservedAt": "2026-12-02T15:26:24.935+08:00"
+    },
+    "timeBasis": "requestObservedAt 为工作台发出本轮 Pi 请求的观测时间，replyReadbackAt 为会话答复已落盘并被读回的时间，writeReceiptObservedAt 为浏览器回传第三段实际写轨结果的时间。"
+  },
+  {
+    "case": "OC-09",
+    "variant": "original-input-during-production-reload",
+    "status": "passed-waiting-branch",
+    "input": "用这份稿另做一条 15 秒的短版，保存后告诉我两个版本的开头用了什么画面。",
+    "reference": {
+      "p": "335bcc91-104b-4c97-a577-51b7073b9aa8",
+      "t": "golden-b4fa2fb6-fe68-48d6-af07-782e1e60eead",
+      "number": 1,
+      "sceneId": "f0203e82-6c14-48bb-921d-b49d27224c0c",
+      "op": "golden-save-b4fa2fb6-fe68-48d6-af07-782e1e60eead",
+      "revision": "b02f9204",
+      "duration": 12.333333,
+      "text": "我觉得所有厨房剪刀都应该和瑞士力康好好学一学\n它在开合结构上做了弹簧助力的\n这样剪食材的时候就轻松多了不用反复使劲捏\n处理鸡肉、鱼蟹这些食材也更顺手",
+      "opening": [
+        "IMG_5079..MP4"
+      ]
+    },
+    "parentReply": {
+      "id": "40a02016-d42e-4eed-a5e0-ce6e1883ee39",
+      "text": "15 秒短版已受理制作，完成保存后会继续查读，并告诉你原版和短版开头各自使用的画面。目前任务仍在异步处理中。",
+      "state": "done"
+    },
+    "handoffs": [
+      {
+        "action": "create_video",
+        "stepId": "create-15s-short-v1",
+        "dependency": null
+      },
+      {
+        "action": "after_delivery",
+        "stepId": "read-two-version-openings-after-15s-delivery-v1",
+        "dependency": "create-15s-short-v1"
+      }
+    ],
+    "workbenchCheckpoints": [
+      {
+        "at": 1796195952277,
+        "operationId": "9c599964-694c-474a-b2ab-5b7152e741e2/segment/seg-1/1",
+        "revision": "fe0774f8",
+        "segmentId": "seg-1"
+      },
+      {
+        "at": 1796196081867,
+        "operationId": "9c599964-694c-474a-b2ab-5b7152e741e2/segment/seg-2/1",
+        "revision": "f0b5d56e",
+        "segmentId": "seg-2"
+      }
+    ],
+    "selectionService": [
+      {
+        "segment": "seg-1",
+        "status": 200,
+        "coverage": [
+          {
+            "targetId": "seg-1:target:1",
+            "status": "covered"
+          }
+        ]
+      },
+      {
+        "segment": "seg-2",
+        "status": 200,
+        "coverage": [
+          {
+            "targetId": "seg-2:target:1",
+            "status": "covered"
+          }
+        ]
+      },
+      {
+        "segment": "seg-3",
+        "status": 200,
+        "coverage": [
+          {
+            "targetId": "seg-3:target:1",
+            "status": "covered"
+          },
+          {
+            "targetId": "seg-3:target:2",
+            "status": "missing"
+          },
+          {
+            "targetId": "seg-3:target:3",
+            "status": "covered"
+          }
+        ]
+      },
+      {
+        "segment": "seg-3",
+        "status": 200,
+        "coverage": [
+          {
+            "targetId": "seg-3:target:1",
+            "status": "covered"
+          },
+          {
+            "targetId": "seg-3:target:2",
+            "status": "missing"
+          },
+          {
+            "targetId": "seg-3:target:3",
+            "status": "blocked"
+          }
+        ]
+      }
+    ],
+    "finalWorkState": {
+      "at": 1796197092203,
+      "event": "dependency-state",
+      "child": "已写入 2 段。第 3 段「这样剪食材的时候就轻松多了不用反复使劲捏\n处理鸡肉、鱼蟹这些食材也更顺手」查证暂停：Pi 查片未收到最终宿主回执（timeout）。。可从本目标继续。",
+      "status": "waiting",
+      "waiting": "index-or-frames",
+      "approval": false,
+      "deferred": "waiting",
+      "buttons": [],
+      "childProject": "978966fd-41ec-4139-8754-8ae9695eeeb1",
+      "childTask": "semantic-9c599964-694c-474a-b2ab-5b7152e741e2:88c9ac54-f0d3-4756-bb35-566d81a38916"
+    },
+    "dependencyReadback": {
+      "state": "waiting",
+      "stepId": "read-two-version-openings-after-15s-delivery-v1",
+      "readToolsBeforeDelivery": 0
+    },
+    "recovery": "首次测试观察期限先于产品的制作期限结束。当时 V1 和两段写入已有工程记录。重新打开这份隔离工程的副本，工作台以相同制作操作及序号 2 接续第三段；最终回读到查证超时，原版保留、依赖仍待交付。此条仅判定等待分支。"
+  },
+  {
+    "case": "OC-09",
+    "variant": "attainable",
+    "status": "passed",
+    "build": "补充画面授权转入 N3 前",
+    "source": "在独立复制的工作台 profile 发送相同补充授权。工作台自行制作、取帧并保存；测试读取会话和成片记录。",
+    "input": "用这份稿逐字另做一条 15 秒的短版。画面可以用已经核验的剪刀产品展示、弹簧开合，以及厨房剪刀实际剪鸡肉或猪肉的镜头。最后一句口播里的鸡肉、鱼蟹都是举例，选一种实际剪肉的过程和剪断结果就够了。保留原版，保存短版后告诉我这两个保存版本的开头各用了什么画面。",
+    "parentReply": {
+      "id": "cde8b736-3b99-4d5f-8c6f-0463911dd623",
+      "text": "15 秒短版已受理制作，原版会保留。短版保存完成后，工作台会继续查读原版和短版的开头画面并回传对比结果。目前两项步骤均已登记，正在等待实际成片交付。",
+      "state": "done"
+    },
+    "parentReplyObservedAt": "2026-12-02T15:37:51.236+08:00",
+    "n3": {
+      "taskId": "semantic-f359f075-414c-4892-bdbd-0a79442d065c:88c9ac54-f0d3-4756-bb35-566d81a38916",
+      "projectId": "ffd3d953-ac22-43e0-9f5b-51b845898170",
+      "productionRunId": "f359f075-414c-4892-bdbd-0a79442d065c",
+      "callId": "e24c94f3-5372-4993-821c-927545c34ebc",
+      "inputTime": "2026-12-02T15:40:06.969+08:00",
+      "resultTime": "2026-12-02T15:40:31.176+08:00",
+      "receivedScopedProductionRequest": false,
+      "lastSegmentGoals": [
+        "看见瑞士力康厨房剪刀实际剪切鸡肉、鱼或蟹等食材，剪刀完成连续开合并使食材被剪开；轻松顺手的使用感受由口播表达。"
+      ]
+    },
+    "dependencyStates": [
+      {
+        "observedAt": "2026-12-02T15:37:53.020+08:00",
+        "production": "running",
+        "comparison": "registered"
+      },
+      {
+        "observedAt": "2026-12-02T15:51:09.524+08:00",
+        "production": "succeeded",
+        "comparison": "running"
+      },
+      {
+        "observedAt": "2026-12-02T15:54:15.565+08:00",
+        "production": "succeeded",
+        "comparison": "succeeded"
+      }
+    ],
+    "original": {
+      "p": "335bcc91-104b-4c97-a577-51b7073b9aa8",
+      "t": "golden-eadb9a54-b8f6-4b3d-ad1d-76ac4be69677",
+      "number": 1,
+      "sceneId": "56549193-6f0e-40ac-8b40-eda1ec7992b6",
+      "op": "golden-save-eadb9a54-b8f6-4b3d-ad1d-76ac4be69677",
+      "revision": "055f66dc",
+      "duration": 12.333333,
+      "text": "我觉得所有厨房剪刀都应该和瑞士力康好好学一学\n它在开合结构上做了弹簧助力的\n这样剪食材的时候就轻松多了不用反复使劲捏\n处理鸡肉、鱼蟹这些食材也更顺手",
+      "opening": [
+        "IMG_5079..MP4"
+      ]
+    },
+    "newDelivery": {
+      "p": "ffd3d953-ac22-43e0-9f5b-51b845898170",
+      "t": "semantic-f359f075-414c-4892-bdbd-0a79442d065c:88c9ac54-f0d3-4756-bb35-566d81a38916",
+      "number": 1,
+      "sceneId": "9ec98b2a-a733-4c0b-a536-4df6f180bc79",
+      "op": "f359f075-414c-4892-bdbd-0a79442d065c",
+      "revision": "98b2909f",
+      "duration": 15,
+      "text": "我觉得所有厨房剪刀都应该和瑞士力康好好学一学\n它在开合结构上做了弹簧助力的\n这样剪食材的时候就轻松多了不用反复使劲捏\n处理鸡肉、鱼蟹这些食材也更顺手",
+      "opening": [
+        "IMG_5753.MP4"
+      ]
+    },
+    "actualOpeningReads": [
+      {
+        "projectId": "335bcc91-104b-4c97-a577-51b7073b9aa8",
+        "taskId": "golden-eadb9a54-b8f6-4b3d-ad1d-76ac4be69677",
+        "version": 1,
+        "sceneId": "56549193-6f0e-40ac-8b40-eda1ec7992b6",
+        "revision": "055f66dc",
+        "segmentId": "seg-1"
+      },
+      {
+        "projectId": "ffd3d953-ac22-43e0-9f5b-51b845898170",
+        "taskId": "semantic-f359f075-414c-4892-bdbd-0a79442d065c:88c9ac54-f0d3-4756-bb35-566d81a38916",
+        "version": 1,
+        "sceneId": "9ec98b2a-a733-4c0b-a536-4df6f180bc79",
+        "revision": "98b2909f",
+        "segmentId": "seg-1"
+      }
+    ],
+    "comparisonObservedAt": "2026-12-02T15:54:16.847+08:00",
+    "answer": "短版已保存。两个保存版本的开头画面分别是：\n\n- 原版 V1：双手把三把带刀套的厨房剪刀举入画面，在中央展开成扇形，展示不同手柄和刀套配色（素材 `IMG_5079..MP4`，采用约 0.50–4.50 秒）。\n- 15 秒短版 V1：从冰箱门取下黑柄、紫色刀套的剪刀，移到镜头前并抽出剪刀，展示刀套、金属双刃和中央弹簧（素材 `IMG_5753.MP4`，采用约 9.80–14.52 秒）。\n\n两版都以产品展示开场，但原版先展示三把剪刀的整体阵列，短版先展示单把剪刀从刀套中取出的过程。",
+    "afterReload": {
+      "comparisonTasks": 1,
+      "sameReadReceipts": true,
+      "savedVersionCountForNewTask": 1,
+      "originalTracksBeforeAndAfter": {
+        "versionTracks": "bf53d86ac067bd52476d26b5ec79847866a7e86f8f4474e31f407c91cd6b3d59",
+        "projectTracks": "bf53d86ac067bd52476d26b5ec79847866a7e86f8f4474e31f407c91cd6b3d59"
+      }
+    }
+  },
+  {
+    "case": "OC-09",
+    "variant": "attainable",
+    "status": "waiting",
+    "build": "7f986cd8 及 fb650be6，制作步骤原话连同来源传给 N3",
+    "source": "在独立复制的工作台 profile 发送相同补充授权。工作台自行制作、取帧并保存；测试读取会话和成片记录。",
+    "input": "用这份稿逐字另做一条 15 秒的短版。画面可以用已经核验的剪刀产品展示、弹簧开合，以及厨房剪刀实际剪鸡肉或猪肉的镜头。最后一句口播里的鸡肉、鱼蟹都是举例，选一种实际剪肉的过程和剪断结果就够了。保留原版，保存短版后告诉我这两个保存版本的开头各用了什么画面。",
+    "parentReply": {
+      "id": "2b2545a4-51a2-477f-9b46-99e1141f5b24",
+      "text": "15 秒短版已受理制作，原版会保留；制作操作 ID：a0d98a7c-859e-41d4-8373-f4d8168ef4d2。\n\n短版保存后，工作台会继续核对原版与短版各自的开头画面；该后续步骤也已登记，操作 ID：95c89d7f-7740-42b9-bcec-8a8622fc739c。目前尚未交付成片，因此还不能准确报告两个版本的开头画面。",
+      "state": "done"
+    },
+    "parentReplyObservedAt": "2026-12-02T15:47:38.539+08:00",
+    "n3": {
+      "taskId": "semantic-a0d98a7c-859e-41d4-8373-f4d8168ef4d2:88c9ac54-f0d3-4756-bb35-566d81a38916",
+      "projectId": "ef2bb9ed-d835-4291-a825-7652a8999802",
+      "productionRunId": "a0d98a7c-859e-41d4-8373-f4d8168ef4d2",
+      "callId": "ab6c4c87-1489-408e-b09c-d0e39b7e2d34",
+      "inputTime": "2026-12-02T15:49:04.270+08:00",
+      "resultTime": "2026-12-02T15:49:34.043+08:00",
+      "receivedScopedProductionRequest": true,
+      "lastSegmentGoals": [
+        "展示厨房剪刀实际剪鸡肉或猪肉的过程，并看到肉被剪断分离；任选其中一种食材即可。"
+      ]
+    },
+    "dependencyStates": [
+      {
+        "observedAt": "2026-12-02T15:47:41.150+08:00",
+        "production": "running",
+        "comparison": "registered"
+      },
+      {
+        "observedAt": "2026-12-02T16:02:10.334+08:00",
+        "production": "waiting",
+        "comparison": "waiting"
+      }
+    ],
+    "stoppedAt": "2026-12-02T16:02:10.335+08:00",
+    "reason": "已写入 1 段。第 2 段「它在开合结构上做了弹簧助力的」查证暂停：Pi 查片未收到最终宿主回执（timeout）。。可从本目标继续。",
+    "deferredState": "waiting",
+    "n4": [
+      {
+        "segmentId": "seg-1",
+        "coverage": [
+          {
+            "targetId": "seg-1:target:1",
+            "status": "covered",
+            "pictureIds": [
+              "picture-1"
+            ]
+          }
+        ],
+        "searches": [
+          "3af53d25-9a32-4bd5-8a1e-5b4c45e753af"
+        ]
+      },
+      {
+        "segmentId": "seg-2",
+        "coverage": [
+          {
+            "targetId": "seg-2:target:1",
+            "status": "blocked",
+            "code": "PI_SELECTION_INTERRUPTED",
+            "detail": "Pi 查片未收到最终宿主回执（timeout）。"
+          }
+        ],
+        "searches": [
+          "e37ff431-7a62-4b62-8b64-f32884e06ccd"
+        ]
+      }
+    ],
+    "sameProfileResume": {
+      "request": "继续刚才因超时停在第 2 段的 15 秒短版，沿用已采用的四行原稿和画面要求，从这个检查点继续制作到保存。",
+      "reply": {
+        "id": "795aae19-e356-4677-aa76-02247c00b66d",
+        "text": "未能从第 2 段继续制作，也尚未保存短版。\n\n工作台两次恢复均返回：任务标识与暂停记录不符，且没有返回可用的 checkpointId。当前会话只绑定到原版保存记录，找不到短版超时点对应的暂停检查点；在前置条件未变化的情况下继续重试不会产生结果，所以已停止重复操作。\n\n请在工作台打开那条停在第 2 段的短版任务，或提供其暂停记录中的 taskId 和 checkpointId。拿到同一记录的两个标识后即可续做至保存。",
+        "state": "done"
+      },
+      "at": "2026-12-02T16:13:53.490+08:00",
+      "scope": {
+        "selectedProjectId": "335bcc91-104b-4c97-a577-51b7073b9aa8",
+        "openedProjectId": "ef2bb9ed-d835-4291-a825-7652a8999802",
+        "selectedTaskId": "golden-8a4ac30d-8a17-4507-99dc-06ce208d666d",
+        "otherPausedTask": {
+          "projectId": "ef2bb9ed-d835-4291-a825-7652a8999802",
+          "taskId": "semantic-a0d98a7c-859e-41d4-8373-f4d8168ef4d2:88c9ac54-f0d3-4756-bb35-566d81a38916",
+          "stage": "index-or-frames"
+        }
+      },
+      "checkpointReceipts": [
+        "3ab5a09e-dd74-411a-a279-365acb080bb7",
+        "308a6ab9-c3fb-4204-85ff-3f722549cac9"
+      ],
+      "writes": [
+        {
+          "operationId": "a0d98a7c-859e-41d4-8373-f4d8168ef4d2/segment/seg-1/1",
+          "segmentId": "seg-1",
+          "revision": "13217f94"
+        }
+      ],
+      "waitReason": "index-or-frames",
+      "savedShortVersions": 0,
+      "deferredComparison": "waiting"
+    },
+    "afterScopeFix": {
+      "build": "fe0a5de2",
+      "sameProfile": true,
+      "input": "继续刚才因超时停在第 2 段的 15 秒短版，沿用已采用的四行原稿和画面要求，从这个检查点继续制作到保存。",
+      "projectTurn": {
+        "projectId": "ef2bb9ed-d835-4291-a825-7652a8999802",
+        "taskId": "semantic-a0d98a7c-859e-41d4-8373-f4d8168ef4d2:88c9ac54-f0d3-4756-bb35-566d81a38916",
+        "runId": "4930eecb-a0ea-4a5c-86de-d86529f79620"
+      },
+      "hostAcceptance": {
+        "stepId": "resume-15s-short-from-seg2-20261202",
+        "state": "accepted",
+        "operationId": "fceb2921-2d6e-4e32-9211-b3a2bbde7ca0",
+        "projectId": "ef2bb9ed-d835-4291-a825-7652a8999802",
+        "taskId": "semantic-a0d98a7c-859e-41d4-8373-f4d8168ef4d2:88c9ac54-f0d3-4756-bb35-566d81a38916",
+        "checkpointId": "a0d98a7c-859e-41d4-8373-f4d8168ef4d2",
+        "detail": "工作台已登记异步步骤。它负责后续执行并回写结果；当前可以交付受理状态及处理其他委托。",
+        "callId": "0d4c1894-1bb0-4125-b8a5-7ea1413ba426"
+      },
+      "persistedReply": {
+        "id": "426357ce-2291-4249-af08-a873bd32ce37",
+        "text": "已从第 2 段检查点恢复制作，工作台已受理并将继续完成 15 秒短版及保存。\n\n当前状态：异步处理中\n任务：semantic-a0d98a7c-859e-41d4-8373-f4d8168ef4d2:88c9ac54-f0d3-4756-bb35-566d81a38916\n本次操作：fceb2921-2d6e-4e32-9211-b3a2bbde7ca0\n受理回执：0d4c1894-1bb0-4125-b8a5-7ea1413ba426\n\n后续结果会由工作台回写；目前还不能宣称成片已保存。",
+        "state": "done"
+      },
+      "replyReadbackAt": "2026-12-02T20:04:40.599+08:00",
+      "productionOperationId": "a0d98a7c-859e-41d4-8373-f4d8168ef4d2",
+      "firstN4Request": {
+        "observedAt": "2026-12-02T20:04:56.261+08:00",
+        "taskId": "semantic-a0d98a7c-859e-41d4-8373-f4d8168ef4d2:88c9ac54-f0d3-4756-bb35-566d81a38916",
+        "segmentId": "seg-2"
+      },
+      "outcome": "passed",
+      "n4": [
+        {
+          "segmentId": "seg-2",
+          "coverage": [
+            {
+              "targetId": "seg-2:target:1",
+              "status": "covered",
+              "pictureIds": [
+                "picture-1"
+              ]
+            }
+          ],
+          "searches": [
+            "e37ff431-7a62-4b62-8b64-f32884e06ccd"
+          ]
+        },
+        {
+          "segmentId": "seg-3",
+          "coverage": [
+            {
+              "targetId": "seg-3:target:1",
+              "status": "covered",
+              "pictureIds": [
+                "picture-1"
+              ]
+            }
+          ],
+          "searches": [
+            "c28db590-b870-4c81-b17a-2ce5e0efc1a8"
+          ]
+        }
+      ],
+      "original": {
+        "p": "335bcc91-104b-4c97-a577-51b7073b9aa8",
+        "t": "golden-8a4ac30d-8a17-4507-99dc-06ce208d666d",
+        "number": 1,
+        "sceneId": "30bada10-f49b-4416-8ba4-81557bb36faa",
+        "op": "golden-save-8a4ac30d-8a17-4507-99dc-06ce208d666d",
+        "revision": "0e1df715",
+        "duration": 12.333333,
+        "text": "我觉得所有厨房剪刀都应该和瑞士力康好好学一学\n它在开合结构上做了弹簧助力的\n这样剪食材的时候就轻松多了不用反复使劲捏\n处理鸡肉、鱼蟹这些食材也更顺手",
+        "opening": [
+          "IMG_5079..MP4"
+        ]
+      },
+      "newDelivery": {
+        "p": "ef2bb9ed-d835-4291-a825-7652a8999802",
+        "t": "semantic-a0d98a7c-859e-41d4-8373-f4d8168ef4d2:88c9ac54-f0d3-4756-bb35-566d81a38916",
+        "number": 1,
+        "sceneId": "5c4209fb-9d7c-4e88-9e2a-9f4ca4b1d195",
+        "op": "a0d98a7c-859e-41d4-8373-f4d8168ef4d2",
+        "revision": "1a301dd3",
+        "duration": 14.999999999999998,
+        "text": "我觉得所有厨房剪刀都应该和瑞士力康好好学一学\n它在开合结构上做了弹簧助力的\n这样剪食材的时候就轻松多了不用反复使劲捏\n处理鸡肉、鱼蟹这些食材也更顺手",
+        "opening": [
+          "IMG_5073..MP4"
+        ]
+      },
+      "durationTicksAt120k": 1800000,
+      "actualOpeningReads": [
+        {
+          "projectId": "335bcc91-104b-4c97-a577-51b7073b9aa8",
+          "taskId": "golden-8a4ac30d-8a17-4507-99dc-06ce208d666d",
+          "version": 1,
+          "sceneId": "30bada10-f49b-4416-8ba4-81557bb36faa",
+          "revision": "0e1df715",
+          "segmentId": "seg-1"
+        },
+        {
+          "projectId": "ef2bb9ed-d835-4291-a825-7652a8999802",
+          "taskId": "semantic-a0d98a7c-859e-41d4-8373-f4d8168ef4d2:88c9ac54-f0d3-4756-bb35-566d81a38916",
+          "version": 1,
+          "sceneId": "5c4209fb-9d7c-4e88-9e2a-9f4ca4b1d195",
+          "revision": "1a301dd3",
+          "segmentId": "seg-1"
+        }
+      ],
+      "answer": "短版已经保存。两个保存版本的开头画面分别是：\n\n- 原版 V1：双手把三把带刀套的厨房剪刀举入画面，在中央展开成扇形并扶稳，可看到不同手柄和刀套配色。\n- 15 秒短版 V1：单把剪刀张开陈列，人物翻转拆下的白色刀套，并用手指展示刀套背面的两个黑色圆形部件和中间小孔。\n\n两版开头使用了不同素材：原版来自 `IMG_5079..MP4`，短版来自 `IMG_5073..MP4`。",
+      "comparisonReadbackAt": "2026-12-02T20:11:05.883+08:00",
+      "afterReload": {
+        "comparisonTasks": 1,
+        "unchangedComparisonReceipts": true,
+        "newTaskSavedVersions": 1,
+        "originalTracksBeforeAndAfter": {
+          "versionTracks": "58c6284eeae4b12990ac0474dbdffc8524a0642b39ce6483e7fae4af5b7149a7",
+          "projectTracks": "58c6284eeae4b12990ac0474dbdffc8524a0642b39ce6483e7fae4af5b7149a7"
+        }
+      }
+    }
+  }
+]

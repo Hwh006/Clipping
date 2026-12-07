@@ -10,6 +10,7 @@ import {
 	type ToolStatus,
 } from "../../../../../rust/ad-script/tool-registry";
 import { SEMANTIC_CUT_FORMAT } from "../../../../../rust/ad-script/semantic-cut";
+import { projectTimelineWriteLock } from "@/lib/ad-timeline/write-lock";
 import { readOperation, storeOperation, projectOperations, pausedAt } from "./storage";
 import { appendRunEvent } from "./events";
 
@@ -21,7 +22,7 @@ interface Identity {
 	input: Record<string, unknown>;
 }
 interface Authorization extends Identity {
-	source: { kind: "button" | "user-message"; id: string; text?: string };
+	source: { kind: "button" | "user-message" | "project-turn"; id: string; text?: string };
 }
 type Confirmation = { binding: string; source: { kind: string; id: string } };
 const confirmations = new Map<string, Confirmation>();
@@ -260,12 +261,15 @@ export async function runEditorTool<T>(
 	};
 	if (!navigator.locks)
 		return failed({ call, message: "浏览器未提供写入所需的互斥锁。" });
-	const resource = String(call.input[toolResource(call.name, call.input)]);
+	const lock = tool.host === "editor"
+		? projectTimelineWriteLock(call.projectId)
+		: "ad-resource:" + canonical([
+				tool.host,
+				call.projectId,
+				String(call.input[toolResource(call.name, call.input)]),
+			]);
 	return navigator.locks.request("ad-operation:" + canonical(key), () =>
-		navigator.locks.request(
-			"ad-resource:" + canonical([tool.host, call.projectId, resource]),
-			apply,
-		),
+		navigator.locks.request(lock, apply),
 	);
 }
 

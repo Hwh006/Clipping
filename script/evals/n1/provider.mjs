@@ -2,17 +2,17 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { preprocessingSkill } from '../../../skills/registry.mjs';
+import { loadVideoPreprocessingRules } from '../../ad-library/video-preprocessing/load-rules.mjs';
 import { deepseekCredential } from '../../ad-runtime/ai-settings.mjs';
 import {
 	buildRule,
 	ruleInput,
-} from '../../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media-rules.mjs';
+} from '../../ad-library/engine/media-rules.mjs';
 import {
 	indexContext,
 	rawIndexResponse,
 	videoFrames,
-} from '../../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/media-analysis.mjs';
+} from '../../ad-library/engine/media-analysis.mjs';
 
 const read = async (name) => JSON.parse(await readFile(new URL(name, import.meta.url), 'utf8'));
 const { product, sku } = await read('catalog.json');
@@ -76,7 +76,7 @@ export default class IndexProvider {
 			variant === 'current'
 				? process.env.N1_EXPERIMENTAL_OUTCOME_REVIEW === '1'
 					? await read('experimental-outcome-review.json')
-					: preprocessingSkill()
+					: loadVideoPreprocessingRules()
 				: {
 						revision: '6:bf91f082984b856fadbe97c7a55f14b5fb34e0762b6ce29c6da19c4ce6a99778',
 						rules: baselineRules,

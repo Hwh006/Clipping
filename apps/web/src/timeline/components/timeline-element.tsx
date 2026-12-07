@@ -246,7 +246,8 @@ export function TimelineElement({
 			mediaAssets.find((asset) => asset.id === element.mediaId) ?? null;
 	}
 
-	const hasAudio = mediaSupportsAudio({ media: mediaAsset });
+	const hasAudio = (element.type !== "video" || !element.sourceAudioStatus) &&
+		mediaSupportsAudio({ media: mediaAsset });
 
 	const isCurrentElementSelected = selectedElements.some(
 		(selected) =>
@@ -1007,7 +1008,9 @@ function AudioElementContent({
 		element.sourceType === "upload"
 			? buildWaveformSourceKey({ kind: "media", id: element.mediaId })
 			: buildWaveformSourceKey({ kind: "library", id: element.sourceUrl });
-	const mediaLabel = mediaAsset?.name ?? element.name;
+	const mediaLabel = element.sourceType === "upload" && element.sourceVideoElementId
+		? element.name
+		: (mediaAsset?.name ?? element.name);
 	const gainSamples = useMemo(
 		() =>
 			buildWaveformGainSamples({

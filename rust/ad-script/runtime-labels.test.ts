@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { operationLabel, toolEventStatus } from "./runtime-labels";
-import { toolRegistry } from "./tool-registry";
+import { isToolName, toolRegistry } from "./tool-registry";
 
 test("execution uses the operation name and a short status instead of raw event text", () => {
 	const name = "clip_search";
@@ -35,4 +35,17 @@ test("model output and clarifications never repeat as event details", () => {
 	expect(
 		operationLabel({ type: "model_task_finished", summary: "中间决策" }),
 	).toBeUndefined();
+});
+
+test("retired button-only names can be shown in history but cannot be called", () => {
+	for (const [name, label, purpose] of [
+		["preview_show", "打开预览", "显示方案或工作台预览"],
+		["export_prepare", "准备导出", "为工作台导出冻结快照"],
+	]) {
+		expect(isToolName(name)).toBe(false);
+		const event = { name, type: "tool_finished", summary: purpose + " · success" } as const;
+		expect(operationLabel(event)).toBe(label);
+		expect(toolEventStatus(event)).toBe("已完成");
+	}
+	expect(isToolName("export_start")).toBe(true);
 });

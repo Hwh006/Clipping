@@ -12,7 +12,7 @@ const bundle = await Bun.build({
 });
 assert.ok(bundle.success, bundle.logs.join("\n"));
 const recoveryModule = await bundle.outputs[0].text();
-const { chromium } = createRequire(new URL("../../../OpenFilm-Ads/packages/openfilm/package.json", import.meta.url))("playwright-core");
+const { chromium } = createRequire(import.meta.url)("playwright-core");
 const server = createServer((req, res) => {
 	if (req.url === "/recovery.js") {
 		res.setHeader("Content-Type", "text/javascript");

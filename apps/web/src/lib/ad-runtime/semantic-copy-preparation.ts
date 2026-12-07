@@ -12,18 +12,18 @@ import {
 import {
 	validCopyRange,
 	type CopyRange,
-	type SemanticArrangement,
+
 	type SemanticCopy,
 } from "../../../../../rust/ad-script/semantic-cut";
 import {
 	applySemanticCopyReplacement,
+	type CopyReviewBaseline,
 	finalizeSemanticCopyRevision,
 	scopeSemanticCopyEdit,
 } from "../../../../../rust/ad-script/semantic-copy-edit";
 import { rankedByIntent } from "../../../../../rust/ad-script/search";
 import type { AdCatalog, AdClip } from "../../../../../rust/ad-script/types";
-import type { runModel } from "./model-server";
-import { analyzeSemanticCopy } from "./semantic-copy-analysis";
+import { analyzeSemanticCopy, type SemanticCopyModel } from "./semantic-copy-analysis";
 import { skillRegistry } from "./skills-server";
 
 export type SemanticManuscriptRequest =
@@ -33,7 +33,6 @@ export type SemanticManuscriptRequest =
 			priorVisualNeeds?: SemanticCopy["visualNeeds"];
 	  });
 
-type Model = (request: Parameters<typeof runModel>[0]) => Promise<unknown>;
 type Registry = ReturnType<typeof skillRegistry>;
 
 const copyResponse = z.strictObject({
@@ -88,11 +87,13 @@ type PrepareCopyInput = {
 	criteriaRevision: number;
 	trialClipIds?: readonly string[];
 	excludedAssetIds?: readonly string[];
+	productionRequest?: SemanticCopyInput["productionRequest"];
+	visualMemory?: SemanticCopyInput["visualMemory"];
 	shotRequests?: SemanticCopyInput["shotRequests"];
 	signal: AbortSignal;
-	model: Model;
+	model: SemanticCopyModel;
 	registry?: Registry;
-	edit?: { baseline: SemanticArrangement; range: CopyRange };
+	edit?: { baseline: CopyReviewBaseline; range: CopyRange };
 };
 
 function resolveManuscriptScope({
@@ -166,7 +167,7 @@ export async function prepareSemanticManuscript({
 
 export async function analyzeAdoptedManuscript({
 	copy, catalog, productId, skuId, criteriaRevision, excludedAssetIds,
-	shotRequests = [], signal, model, registry = skillRegistry(), edit,
+	productionRequest, visualMemory, shotRequests = [], signal, model, registry = skillRegistry(), edit,
 	repairInvalidOutput,
 }: Omit<PrepareCopyInput, "request" | "copyRevision" | "trialClipIds"> & { copy: SemanticCopy; repairInvalidOutput?: boolean }) {
 	signal.throwIfAborted();
@@ -200,6 +201,8 @@ export async function analyzeAdoptedManuscript({
 			copy,
 			criteriaRevision,
 			catalogTags: [...new Set([...catalogTags, ...reusedTags])],
+			productionRequest,
+			visualMemory,
 			shotRequests: [...shotRequests, ...explicitRequirements],
 		},
 		product: {
@@ -246,17 +249,22 @@ export async function prepareSemanticCopy(input: PrepareCopyInput) {
 }
 
 export async function prepareSemanticCopyRevision({
-	baseline,
+	baseline: stored,
 	range,
 	replacement,
 	instruction,
 	...args
 }: Omit<Parameters<typeof prepareSemanticCopy>[0], "request" | "edit"> & {
-	baseline: SemanticArrangement;
+	baseline: CopyReviewBaseline;
 	range: CopyRange;
 	replacement?: string;
 	instruction?: string;
 }) {
+	// N3 reviews the adopted text, including skipped rows. Mounted rows contribute their actual narration locks.
+	const liveRows = new Map(stored.segments.map((segment) => [segment.id, segment]));
+	const baseline: CopyReviewBaseline = stored.sourceSegments ? {
+		copy: stored.copy, segments: stored.sourceSegments.map((source) => liveRows.get(source.id) ?? source),
+	} : stored;
 	const prior = baseline.copy;
 	if (
 		prior.skuId !== args.skuId ||
@@ -275,7 +283,7 @@ export async function prepareSemanticCopyRevision({
 		(segment) =>
 			segment.range.start <= range.start && segment.range.end >= range.end,
 	);
-	if (!touched || touched.timeline.basis === "audio-aligned")
+	if (!touched || touched.timeline?.basis === "audio-aligned")
 		throw new Error(
 			touched
 				? "这段已有配音对齐，改稿前需取得新的可靠时码。"
@@ -338,7 +346,7 @@ export async function prepareSemanticCopyRevision({
 	return { ...revision, skills: prepared.skills };
 }
 
-async function generateSemanticManuscript({
+export async function generateSemanticManuscript({
 	request,
 	model,
 	signal,
@@ -350,11 +358,11 @@ async function generateSemanticManuscript({
 		range?: CopyRange;
 		priorVisualNeeds?: SemanticCopy["visualNeeds"];
 	};
-	model: Model;
+	model: SemanticCopyModel;
 	signal: AbortSignal;
 	clips: AdClip[];
 	prompt: string;
-	product: Parameters<typeof copyPrompt>[1]["product"];
+	product?: Parameters<typeof copyPrompt>[1]["product"];
 }) {
 	const { range, priorVisualNeeds, ...input } = request;
 	if (input.mode === "optimize" && !input.original.trim())
@@ -388,13 +396,14 @@ async function generateSemanticManuscript({
 		: input;
 	const raw = await model({
 		prompt:
-			`${prompt}\n${copyPrompt(promptInput, { product, observations })}` +
+			`${prompt}\n${(product ? copyPrompt(promptInput, { product, observations }) :
+				"本次为独立主题稿。只依据下列用户要求起稿，不添加商品、价格或实拍事实。若实际需要商品或主题不明确，用 evidenceGap 提出具体缺项。\n" + JSON.stringify({ ...promptInput, observations }))}` +
 			(range
 				? "\nrange 是授权范围，使用 JavaScript 字符索引和左闭右开。返回完整改后正文，范围外逐字保留。"
 				: ""),
 		outputSchema: copySchema,
 		signal,
-	});
+	}, "N2 广告文案");
 	// Validate without transforming the quoted text. Leading spaces and line breaks belong to the manuscript.
 	const parsed = copyResponse.safeParse(raw);
 	if (!parsed.success)
@@ -403,7 +412,7 @@ async function generateSemanticManuscript({
 	if (reply.visualNeeds.some(({ line }) => !reply.text.includes(line)))
 		throw new Error("实拍要求引用了采用稿之外的内容。");
 	const adopted = checkedCopy(reply, input, {
-		sellingPoints: product.sellingPoints,
+		sellingPoints: product?.sellingPoints ?? "",
 		clipIds: observations.map(({ clipId }) => clipId),
 	});
 	let retainedEnd = 0;

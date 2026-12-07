@@ -81,15 +81,20 @@ export class IndexedDBAdapter<T> implements StorageAdapter<T> {
 		});
 	}
 
-	async remove(key: string): Promise<void> {
+	async remove(key: string, validate?: (current: T | undefined) => void): Promise<void> {
 		const db = await this.getDB();
 		const transaction = db.transaction([this.storeName], "readwrite");
 		const store = transaction.objectStore(this.storeName);
-
 		return new Promise((resolve, reject) => {
-			const request = store.delete(key);
-			request.onerror = () => reject(request.error);
-			request.onsuccess = () => resolve();
+			let reason: unknown;
+			transaction.oncomplete = () => resolve();
+			transaction.onabort = () => reject(reason ?? transaction.error);
+			if (!validate) { store.delete(key); return; }
+			const current = store.get(key);
+			current.onsuccess = () => {
+				try { validate(current.result); store.delete(key); }
+				catch (error) { reason = error; transaction.abort(); }
+			};
 		});
 	}
 

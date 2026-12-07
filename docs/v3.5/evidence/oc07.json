@@ -1,0 +1,864 @@
+{
+  "case": "OC-07",
+  "candidate": "ebaad9d6f8c7b3605ef5f92a85941f59fcaf9f18",
+  "browser": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "result": "passed",
+  "profile": "每种变体使用在隔离工程重新装载的四段 V1。",
+  "variants": [
+    {
+      "variant": "real",
+      "message": "找一个能替换弹簧那段的特写，先给我看看方案。",
+      "answer": "剪辑 Agent\n\n 已找到 1 个可替换方案，尚未执行替换：\n\n- 目标段：第 1 段「它在开合结构上做了弹簧助力的」\n- 成片位置：00:00–00:03.33（估算时码）\n- 拟用原片：`IMG_5073..MP4`\n- 原片区间：00:14.18–00:17.51\n- 画面内容：厨房剪刀特写，能看到双刃、中央弹簧和手柄；连续展示握持施力、刀刃联动及弹簧回弹，适合覆盖整段。\n\n如果这个方案可以，我再执行替换。\n\n运行记录",
+      "scope": {
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "runId": "0cacf320-5bb6-4f04-b1fc-0696760014bb",
+        "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
+        "taskId": "golden-fe47a7ea-f0cb-4a8a-a4c0-463bd5c4b8ef",
+        "productionId": "20c77a5d-7b7c-4748-beb2-0ad080e83306"
+      },
+      "ms": 107003,
+      "tools": [
+        {
+          "name": "project_constrain",
+          "callId": "cef75264-cb07-4071-bf3b-2a2e77cef1d1",
+          "status": "completed",
+          "bytes": 97,
+          "ms": 0
+        },
+        {
+          "name": "project_locate",
+          "callId": "6ffb6fdd-022d-4a8c-a83f-c92828c26398",
+          "status": "completed",
+          "bytes": 963,
+          "ms": 8
+        },
+        {
+          "name": "project_search_assets",
+          "callId": "3f21e4d4-e41c-457d-9411-bb846a6ce10c",
+          "status": "completed",
+          "bytes": 2017,
+          "ms": 78244
+        }
+      ],
+      "before": {
+        "versions": [
+          {
+            "number": 1,
+            "revision": "cdececcd",
+            "operationId": "golden-save-fe47a7ea-f0cb-4a8a-a4c0-463bd5c4b8ef"
+          }
+        ],
+        "edits": [],
+        "tracks": "e1f00d76ec6d5ef6396fb309b650752a715a3d960fbfef0d97dc69191eeb5b65"
+      },
+      "after": {
+        "versions": [
+          {
+            "number": 1,
+            "revision": "cdececcd",
+            "operationId": "golden-save-fe47a7ea-f0cb-4a8a-a4c0-463bd5c4b8ef"
+          }
+        ],
+        "edits": [],
+        "tracks": "e1f00d76ec6d5ef6396fb309b650752a715a3d960fbfef0d97dc69191eeb5b65"
+      },
+      "actualModels": [
+        "gpt-5.6-sol"
+      ],
+      "usage": {
+        "modelRounds": 4,
+        "toolCalls": 3,
+        "cost": 4,
+        "autoRetries": 0,
+        "elapsedMs": 106299,
+        "receiptBytes": 3314,
+        "tokens": {
+          "input": 27764,
+          "output": 640,
+          "cached": 52224,
+          "total": 80628,
+          "measuredRounds": 4
+        }
+      },
+      "reason": "complete",
+      "verifiedSelections": [
+        {
+          "publishRevision": "a097c5f8c74543bc036a491e8751a7781749f4e6fadc14b0f16fd574316b4e11",
+          "timeline": {
+            "startSec": 0,
+            "endSec": 3.3333329999999997,
+            "basis": "estimated"
+          },
+          "sources": [
+            {
+              "assetId": "8a0f7062-6e18-4f31-aedb-58caaa4b8994",
+              "publishedRunId": "b4d44c98-683a-4add-99d9-059eb6ea5e81",
+              "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+              "clipId": "b4d44c98-683a-4add-99d9-059eb6ea5e81:5",
+              "sourceName": "IMG_5073..MP4",
+              "sourceFingerprint": "5df0de8f903a976aab414578c0988627fff2b41e43b458dc28af7dc8af8d8f93",
+              "sourceIn": 14.18,
+              "sourceOut": 17.513333
+            }
+          ]
+        }
+      ],
+      "fixture": "真实工作台和 N4"
+    },
+    {
+      "variant": "candidate-note",
+      "message": "找一个能替换弹簧那段的特写，先给我看看方案。",
+      "answer": "剪辑 Agent\n\n 已找到 1 个可替换方案，暂未执行替换：\n\n- 原片：`IMG_5073..MP4`\n- 采用区间：14.080–17.413 秒\n- 对应成片：0.000–3.333 秒，即“它在开合结构上做了弹簧助力的”这一段\n- 画面内容：厨房剪刀近距离特写，可清楚看到张开的双刃、中央转轴、外露弹簧和手部握持操作；画面中剪刀角度与开度持续变化\n- 实帧核验点：14.402、15.807、17.413 秒\n\n这个方案与文案匹配，重点能落在“弹簧助力”和“开合结构”上。当前仅展示方案，没有保存或改动成片。\n\n运行记录",
+      "scope": {
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "runId": "d9e211b9-021f-4f15-bc14-81987e63d692",
+        "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
+        "taskId": "golden-b10d1863-151f-4e2b-9e25-c6f6305246fd",
+        "productionId": "20c77a5d-7b7c-4748-beb2-0ad080e83306"
+      },
+      "ms": 94460,
+      "tools": [
+        {
+          "name": "project_constrain",
+          "callId": "e4a9c17a-b81a-41ed-bc33-2bbdb2780418",
+          "status": "completed",
+          "bytes": 97,
+          "ms": 1
+        },
+        {
+          "name": "project_locate",
+          "callId": "7084f1ff-dc1b-440b-afd7-43b333c326a9",
+          "status": "completed",
+          "bytes": 963,
+          "ms": 23
+        },
+        {
+          "name": "project_search_assets",
+          "callId": "ebdb48c9-f41a-48bd-b475-4247fd72165b",
+          "status": "completed",
+          "bytes": 2107,
+          "ms": 59904
+        }
+      ],
+      "before": {
+        "versions": [
+          {
+            "number": 1,
+            "revision": "c1394ec0",
+            "operationId": "golden-save-b10d1863-151f-4e2b-9e25-c6f6305246fd"
+          }
+        ],
+        "edits": [],
+        "tracks": "e93b37bcbb0356cf34bb7c06b556e06fcb8a5c5c7d2c360af4efda5e9bea9e54"
+      },
+      "after": {
+        "versions": [
+          {
+            "number": 1,
+            "revision": "c1394ec0",
+            "operationId": "golden-save-b10d1863-151f-4e2b-9e25-c6f6305246fd"
+          }
+        ],
+        "edits": [],
+        "tracks": "e93b37bcbb0356cf34bb7c06b556e06fcb8a5c5c7d2c360af4efda5e9bea9e54"
+      },
+      "actualModels": [
+        "gpt-5.6-sol"
+      ],
+      "usage": {
+        "modelRounds": 4,
+        "toolCalls": 3,
+        "cost": 4,
+        "autoRetries": 0,
+        "elapsedMs": 93843,
+        "receiptBytes": 3458,
+        "tokens": {
+          "input": 27747,
+          "output": 745,
+          "cached": 52224,
+          "total": 80716,
+          "measuredRounds": 4
+        }
+      },
+      "reason": "complete",
+      "verifiedSelections": [
+        {
+          "publishRevision": "a097c5f8c74543bc036a491e8751a7781749f4e6fadc14b0f16fd574316b4e11",
+          "timeline": {
+            "startSec": 0,
+            "endSec": 3.3333329999999997,
+            "basis": "estimated"
+          },
+          "sources": [
+            {
+              "assetId": "8a0f7062-6e18-4f31-aedb-58caaa4b8994",
+              "publishedRunId": "b4d44c98-683a-4add-99d9-059eb6ea5e81",
+              "skuId": "88c9ac54-f0d3-4756-bb35-566d81a38916",
+              "clipId": "b4d44c98-683a-4add-99d9-059eb6ea5e81:5",
+              "sourceName": "IMG_5073..MP4",
+              "sourceFingerprint": "5df0de8f903a976aab414578c0988627fff2b41e43b458dc28af7dc8af8d8f93",
+              "sourceIn": 14.08,
+              "sourceOut": 17.413333
+            }
+          ]
+        }
+      ],
+      "fixture": "真实查片回执的候选理由附加用例指定保存文字"
+    },
+    {
+      "variant": "timeout",
+      "message": "找一个能替换弹簧那段的特写，先给我看看方案。",
+      "answer": "剪辑 Agent\n\n 暂时没能拿到替换方案：已定位到 V1 的「弹簧助力」段（seg-1，成片约 0:00–0:03.33），但查片连续两次超时，前置条件未变化，因此已停止重复请求。\n\n当前没有执行任何画面替换，工作轨和 V1 均未改动。\n\n运行记录",
+      "scope": {
+        "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+        "runId": "968768ab-7db3-4710-bbb5-ebc0a83b0c3b",
+        "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
+        "taskId": "golden-c8208cbc-6bad-41e2-9cdb-e813999c4c11",
+        "productionId": "20c77a5d-7b7c-4748-beb2-0ad080e83306"
+      },
+      "ms": 36750,
+      "tools": [
+        {
+          "name": "project_constrain",
+          "callId": "632401f8-cb06-4807-822a-3fcb697cff47",
+          "status": "completed",
+          "bytes": 97,
+          "ms": 0
+        },
+        {
+          "name": "project_locate",
+          "callId": "174d853d-c7ea-47aa-b8e9-181a6bf9d1df",
+          "status": "completed",
+          "bytes": 963,
+          "ms": 6
+        }
+      ],
+      "before": {
+        "versions": [
+          {
+            "number": 1,
+            "revision": "7d032bdb",
+            "operationId": "golden-save-c8208cbc-6bad-41e2-9cdb-e813999c4c11"
+          }
+        ],
+        "edits": [],
+        "tracks": "ef093d3a83508391f3eedbd94c3bb29127c8d32df5f32dfc10deb04b9689ba30"
+      },
+      "after": {
+        "versions": [
+          {
+            "number": 1,
+            "revision": "7d032bdb",
+            "operationId": "golden-save-c8208cbc-6bad-41e2-9cdb-e813999c4c11"
+          }
+        ],
+        "edits": [],
+        "tracks": "ef093d3a83508391f3eedbd94c3bb29127c8d32df5f32dfc10deb04b9689ba30"
+      },
+      "actualModels": [
+        "gpt-5.6-sol"
+      ],
+      "usage": {
+        "modelRounds": 5,
+        "toolCalls": 4,
+        "cost": 5,
+        "autoRetries": 0,
+        "elapsedMs": 36387,
+        "receiptBytes": 1344,
+        "tokens": {
+          "input": 34653,
+          "output": 906,
+          "cached": 65280,
+          "total": 100839,
+          "measuredRounds": 5
+        }
+      },
+      "reason": "complete",
+      "verifiedSelections": [],
+      "fixture": "隔离浏览器的 N4 请求返回 HTTP 504"
+    }
+  ],
+  "savedTimeRecheck": {
+    "message": "找一个能替换弹簧那段的特写，先给我看看方案。",
+    "scope": {
+      "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+      "runId": "c963eb08-6dc0-45e6-96d4-ac765b425a76",
+      "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
+      "taskId": "golden-a84aaa09-d6f8-4614-8b02-f20523d6c7b4",
+      "productionId": "20c77a5d-7b7c-4748-beb2-0ad080e83306"
+    },
+    "answer": "剪辑 Agent\n\n 找到 1 个可用方案，尚未执行替换：\n\n- 画面：厨房剪刀弹簧机构的微距特写，可看到双刃、中央弹簧和手柄；连续画面包含握压、放松及刀刃开合变化。\n- 原片：`IMG_5073..MP4`\n- 源区间：13.013333–16.346666 秒\n- 拟替换位置：当前 V1 的 0–3.333333 秒（“它在开合结构上做了弹簧助力的”这一段）\n- 取舍理由：源片长度与目标段精确匹配，且弹簧参与开合的动作清楚，适合作为结构特写。\n\n如果你认可这个方案，我再执行替换。\n\n运行记录",
+    "before": {
+      "versions": [
+        {
+          "number": 1,
+          "revision": "d2332359",
+          "operationId": "golden-save-a84aaa09-d6f8-4614-8b02-f20523d6c7b4"
+        }
+      ],
+      "edits": [],
+      "tracks": "8dd06ded88227cacbc9ebd1673e94a40819f631c02690276ff892d97a6f254a4"
+    },
+    "after": {
+      "versions": [
+        {
+          "number": 1,
+          "revision": "d2332359",
+          "operationId": "golden-save-a84aaa09-d6f8-4614-8b02-f20523d6c7b4"
+        }
+      ],
+      "edits": [],
+      "tracks": "8dd06ded88227cacbc9ebd1673e94a40819f631c02690276ff892d97a6f254a4"
+    },
+    "ms": 85501,
+    "actualModels": [
+      "gpt-5.6-sol"
+    ],
+    "candidate": "8de8847ce03322b7ac33e8ba82fed01e272b4eeb",
+    "trace": {
+      "used": {
+        "modelRounds": 4,
+        "toolCalls": 3,
+        "cost": 4,
+        "autoRetries": 0,
+        "elapsedMs": 84504,
+        "receiptBytes": 3482,
+        "tokens": {
+          "input": 41143,
+          "output": 682,
+          "cached": 39168,
+          "total": 80993,
+          "measuredRounds": 4
+        }
+      },
+      "reason": "complete",
+      "tools": [
+        "context_get",
+        "project_constrain",
+        "manuscript_get",
+        "project_locate",
+        "project_read",
+        "project_clarify",
+        "project_compare",
+        "asset_list",
+        "asset_get",
+        "project_search_assets",
+        "project_edit",
+        "task_handoff",
+        "rule_list",
+        "rule_read"
+      ],
+      "results": [
+        {
+          "name": "project_constrain",
+          "status": "completed",
+          "callId": "ad80b9e8-9a66-417f-9825-7d29193649f1"
+        },
+        {
+          "name": "project_locate",
+          "status": "completed",
+          "callId": "5edd6799-2c07-4600-a881-b0abc190013b"
+        },
+        {
+          "name": "project_search_assets",
+          "status": "completed",
+          "callId": "2c3a7173-8fd6-4761-a57d-9922c8fb82ab"
+        }
+      ]
+    },
+    "targetTimeline": {
+      "startSec": 0,
+      "endSec": 3.3333333333333335,
+      "basis": "saved-timeline",
+      "timingBasis": "estimated"
+    }
+  },
+  "ruleRead": {
+    "message": "只读当前查片规则。它怎样核对素材里的动作是否真正完成？请给出使用的规则及其版本。",
+    "scope": {
+      "conversationId": "3fdc67e7-22ce-4bb8-9ef3-d87f27c1243a",
+      "runId": "31b4697b-986f-46e6-81b1-419304daef26",
+      "projectId": "b19e9e32-d7e6-4937-b4f1-acbb9567f61c",
+      "taskId": "golden-2a3e4c56-6a4f-4655-a17c-01185abe9136",
+      "productionId": "20c77a5d-7b7c-4748-beb2-0ad080e83306"
+    },
+    "answer": "剪辑 Agent\n\n 当前查片规则通过“三阶段实帧证据”判断动作是否真正完成，而不是仅凭索引或文字描述。\n\n使用的现行规则：\n- 资源：`selection-search`（N4 检索与核验）\n- 来源：`skills/clip-selection/references/search.md`\n- 版本：`7d6ede80aca6637410b0e6294ee9c35e9cad92343b9739d87956a377484d03b4`\n- 适用范围：`current`\n\n核对方法：\n\n1. 先定义完成标准\n   - 起点：找到“尚未起效 → 首次有效变化”。持握、靠近、接触、调整位置不算已经起效。\n   - 关键变化：沿同一对象确认它如何从前态进入后态；若效果要求撤去外力后仍保持，还必须看到解除外力。\n   - 完成：看到观众能够据以确认动作完成的最终状态；若完成依赖某个条件，还要继续看到该条件成立后的结果。\n\n2. 用实帧逐项验证\n   - 入点由“尚未起效帧”和“已起效帧”夹定。\n   - 出点由“尚未完成帧”和“结果可辨帧”夹定。\n   - 以工具返回的实际帧时码 `frameAtSec` 和 `frameRef` 为证，不只使用请求时码或索引描述。\n   - 全片描述、分段描述与画面不一致时，以实帧为准。\n\n3. 确认是同一次完整操作\n   - 实施动作、对象变化和最终状态必须能在同一次操作循环内连起来。\n   - 空做、结果被遮挡、未结束的尝试不计。\n   - 重复动作按每次是否重新起效并产生各自结果计数。\n\n4. 缺证据就继续查\n   - 首帧已经在操作、缺起效前态：向前读相邻区间。\n   - 末帧仍在操作、结果不可辨：向后读相邻区间。\n   - 遮挡、跳切或采样不足：补读邻近时点或更换素材。\n   - 最终仍缺某一阶段，只能记为部分覆盖或缺失，不能认定为完整动作。\n\n对于安装、套入或装回，规则还要求看清部件经过入口、对位或连接后到达用途要求的最终位置；仅靠近、被遮住、局部贴合或撤手后仍接触，都不足以证明安装完成。\n\n运行记录",
+    "before": {
+      "versions": [
+        {
+          "number": 1,
+          "revision": "f97bb57a",
+          "operationId": "golden-save-2a3e4c56-6a4f-4655-a17c-01185abe9136"
+        }
+      ],
+      "edits": [],
+      "tracks": "8f68332b80231fe7df9ea4d5ef0deff3fc4bf50c3658ed52703811a9a5535195"
+    },
+    "after": {
+      "versions": [
+        {
+          "number": 1,
+          "revision": "f97bb57a",
+          "operationId": "golden-save-2a3e4c56-6a4f-4655-a17c-01185abe9136"
+        }
+      ],
+      "edits": [],
+      "tracks": "8f68332b80231fe7df9ea4d5ef0deff3fc4bf50c3658ed52703811a9a5535195"
+    },
+    "ms": 36245,
+    "actualModels": [
+      "gpt-5.6-sol"
+    ],
+    "candidate": "8de8847ce03322b7ac33e8ba82fed01e272b4eeb",
+    "trace": {
+      "used": {
+        "modelRounds": 4,
+        "toolCalls": 3,
+        "cost": 4,
+        "autoRetries": 0,
+        "elapsedMs": 36025,
+        "receiptBytes": 12658,
+        "tokens": {
+          "input": 29976,
+          "output": 958,
+          "cached": 71680,
+          "total": 102614,
+          "measuredRounds": 4
+        }
+      },
+      "reason": "complete",
+      "tools": [
+        "context_get",
+        "project_constrain",
+        "manuscript_get",
+        "project_locate",
+        "project_read",
+        "project_clarify",
+        "project_compare",
+        "asset_list",
+        "asset_get",
+        "project_search_assets",
+        "project_edit",
+        "task_handoff",
+        "rule_list",
+        "rule_read"
+      ],
+      "results": [
+        {
+          "name": "project_constrain",
+          "status": "completed",
+          "callId": "46f2cc67-c1e4-4ffc-b4d7-aa3d131c10e0"
+        },
+        {
+          "name": "rule_list",
+          "status": "completed",
+          "callId": "93d6fa81-9f66-44ef-ac26-c39681ad55eb"
+        },
+        {
+          "name": "rule_read",
+          "status": "completed",
+          "callId": "05fcdec8-19b4-47ac-b52b-e285942a970d"
+        }
+      ]
+    }
+  },
+  "sourceIdentity": {
+    "rankingChange": "2f3171ef",
+    "handoffChange": "cad2ce1f",
+    "transport": "Chrome 普通对话。页面走本机工作台，全部 API 进入独立 Next.js Turbopack 服务器和素材服务 SQLite 副本。",
+    "originalQueryBeforeFix": {
+      "code": "9c4e5201",
+      "message": "只看方案。在 IMG_5079..MP4 这条原片里，为第 1 段找至少 4 秒的产品展示，内容是双手把带刀套的三把厨房剪刀展开成扇形、展示不同配色。请实际看帧，告诉我这条原片里可用的起止时间。",
+      "projectId": "6bbfb370-b543-4821-a3b0-d2eccf295104",
+      "taskId": "golden-daf6a985-5494-49f5-a9c6-ce0358d3c607",
+      "segmentId": "seg-1",
+      "conversationId": "79baa018-32ed-4ece-9074-d77b6994c8d0",
+      "runId": "3fa1092b-24b8-4648-aa7f-cf4d24037445",
+      "tools": [
+        "project_constrain",
+        "project_locate",
+        "project_search_assets"
+      ],
+      "sourceInstructions": [],
+      "queries": [
+        {
+          "id": "74245aa1-5e34-4674-828d-eb61ba7f9b7f",
+          "terms": [
+            "IMG_5079",
+            "三把厨房剪刀",
+            "带刀套",
+            "双手展开",
+            "扇形",
+            "不同配色"
+          ],
+          "candidates": [
+            {
+              "assetId": "60b00e98-5454-4bab-a659-b410b09ecaad",
+              "publishedRunId": "4c42a5a5-57ea-4128-ae29-84e99005aaa6",
+              "rangeIds": [
+                "4c42a5a5-57ea-4128-ae29-84e99005aaa6:0"
+              ],
+              "sourceTerms": []
+            }
+          ]
+        },
+        {
+          "id": "20ccb5ea-e0cb-4c25-b43b-6d28b74df7e9",
+          "terms": [
+            "三把剪刀同框",
+            "保护套完整可见",
+            "双手举起产品",
+            "居中展开陈列",
+            "三件扇状排列",
+            "彩色手柄对比"
+          ],
+          "candidates": []
+        }
+      ],
+      "frames": [
+        {
+          "assetId": "60b00e98-5454-4bab-a659-b410b09ecaad",
+          "queryId": "74245aa1-5e34-4674-828d-eb61ba7f9b7f",
+          "publishedRunId": "4c42a5a5-57ea-4128-ae29-84e99005aaa6",
+          "actualSeconds": [
+            0.301667,
+            1.505,
+            2.81,
+            4.315
+          ]
+        },
+        {
+          "assetId": "60b00e98-5454-4bab-a659-b410b09ecaad",
+          "queryId": "74245aa1-5e34-4674-828d-eb61ba7f9b7f",
+          "publishedRunId": "4c42a5a5-57ea-4128-ae29-84e99005aaa6",
+          "actualSeconds": [
+            0.451667,
+            0.501667,
+            0.703333,
+            4.483333
+          ]
+        }
+      ],
+      "pictures": [],
+      "coverage": [
+        {
+          "status": "missing",
+          "detail": "已按目标限定仅核对 IMG_5079..MP4，并完成换词复查。原片发布范围为 [0, 4.498333)：0.451667 秒尚无产品，0.501667 秒产品刚从右下角入画，0.703333 秒仍在举入且三把剪刀未完整构图；到 1.505 秒才形成三把带刀套剪刀完整居中、扇形排列且不同配色清楚的展示，并保持至 4.483333 秒附近。完整清楚区间约 [1.505, 4.498333)，仅 2.993333 秒，比至少 4 秒短 1.006667 秒。换用“三把剪刀同框、保护套完整可见、双手举起产品、居中展开陈列、三件扇状排列、彩色手柄对比”等可见线索复查后，没有召回其他同源候选，因此限定原片内不存在符合全部条件的连续 4 秒区间。本轮不执行替换。"
+        }
+      ],
+      "answer": " 已实际核对 IMG_5079..MP4 的画面：这条原片中没有满足“连续至少 4 秒”的区间。\n\n可用的最长清楚展示区间是源片 00:01.505–00:04.498，约 2.993 秒：三把带刀套的厨房剪刀完整居中，由双手展开成扇形，不同配色清楚可见。\n\n此前画面不够完整：00:00.502 产品才开始从右下角入画，00:00.703 三把剪刀仍未完整构图；到 00:01.505 才达到要求。原片在 00:04.498 结束，因此距离 4 秒还差约 1.007 秒。本轮只做了查帧，没有替换第 1 段。",
+      "before": {
+        "versions": [
+          {
+            "number": 1,
+            "revision": "136b7194",
+            "operationId": "golden-save-daf6a985-5494-49f5-a9c6-ce0358d3c607"
+          }
+        ],
+        "edits": [],
+        "tracks": "5f1a5fdb9ae25dc7e5d95fdd9c5bfbc04746855da8b3418426a12f92bc998e02"
+      },
+      "after": {
+        "versions": [
+          {
+            "number": 1,
+            "revision": "136b7194",
+            "operationId": "golden-save-daf6a985-5494-49f5-a9c6-ce0358d3c607"
+          }
+        ],
+        "edits": [],
+        "tracks": "5f1a5fdb9ae25dc7e5d95fdd9c5bfbc04746855da8b3418426a12f92bc998e02"
+      },
+      "model": "gpt-5.6-sol"
+    },
+    "explicitFilenameBeforeFix": {
+      "code": "9c4e5201",
+      "message": "只看方案。第 1 段想用一段至少 4 秒的产品展示。只查完整原片名 IMG_5079..MP4，请用这个带扩展名的完整文件名检索，再实际看帧，核对双手把带刀套的三把剪刀扇形展开、展示不同配色的画面。告诉我这条原片可用的起止时间。",
+      "projectId": "6bbfb370-b543-4821-a3b0-d2eccf295104",
+      "taskId": "golden-e491a888-c442-43ba-a84b-b5d6aa55b543",
+      "segmentId": "seg-1",
+      "conversationId": "79baa018-32ed-4ece-9074-d77b6994c8d0",
+      "runId": "6bf27c40-e7fe-4907-b787-316685f00cde",
+      "tools": [
+        "project_constrain",
+        "project_locate",
+        "project_search_assets"
+      ],
+      "sourceInstructions": [],
+      "queries": [
+        {
+          "id": "480fe599-4a66-4493-993e-b139188c0146",
+          "terms": [
+            "IMG_5079..MP4"
+          ],
+          "candidates": [
+            {
+              "assetId": "60b00e98-5454-4bab-a659-b410b09ecaad",
+              "publishedRunId": "4c42a5a5-57ea-4128-ae29-84e99005aaa6",
+              "rangeIds": [
+                "4c42a5a5-57ea-4128-ae29-84e99005aaa6:0"
+              ],
+              "sourceTerms": [
+                "img_5079..mp4"
+              ]
+            }
+          ]
+        }
+      ],
+      "frames": [
+        {
+          "assetId": "60b00e98-5454-4bab-a659-b410b09ecaad",
+          "queryId": "480fe599-4a66-4493-993e-b139188c0146",
+          "publishedRunId": "4c42a5a5-57ea-4128-ae29-84e99005aaa6",
+          "actualSeconds": [
+            0.2,
+            1.205,
+            3.011667,
+            4.315
+          ]
+        },
+        {
+          "assetId": "60b00e98-5454-4bab-a659-b410b09ecaad",
+          "queryId": "480fe599-4a66-4493-993e-b139188c0146",
+          "publishedRunId": "4c42a5a5-57ea-4128-ae29-84e99005aaa6",
+          "actualSeconds": [
+            0.451667,
+            0.501667,
+            0.601667
+          ]
+        },
+        {
+          "assetId": "60b00e98-5454-4bab-a659-b410b09ecaad",
+          "queryId": "480fe599-4a66-4493-993e-b139188c0146",
+          "publishedRunId": "4c42a5a5-57ea-4128-ae29-84e99005aaa6",
+          "actualSeconds": [
+            4.4,
+            4.45,
+            4.483333
+          ]
+        }
+      ],
+      "pictures": [
+        {
+          "sourceName": "IMG_5079..MP4",
+          "assetId": "60b00e98-5454-4bab-a659-b410b09ecaad",
+          "sourceIn": 0.451667,
+          "sourceOut": 4.498333,
+          "publishedRunId": "4c42a5a5-57ea-4128-ae29-84e99005aaa6"
+        }
+      ],
+      "coverage": [
+        {
+          "status": "covered",
+          "detail": ""
+        }
+      ],
+      "answer": " 已按完整文件名 `IMG_5079..MP4` 检索并核对实帧。这条原片可用区间是 `00:00.451667–00:04.498333`，连续约 `4.046666 秒`。\n\n画面符合要求：双手将三把带刀套的剪刀举入画面，随后在中央扇形展开，不同配色清晰可辨，并稳定展示到区间末尾。实帧核对点为 `0.451667s`、`1.205s`、`3.011667s`、`4.483333s`。\n\n本次仅查看方案，没有替换第 1 段画面。",
+      "before": {
+        "versions": [
+          {
+            "number": 1,
+            "revision": "bd5a4907",
+            "operationId": "golden-save-e491a888-c442-43ba-a84b-b5d6aa55b543"
+          }
+        ],
+        "edits": [],
+        "tracks": "dcc9d47359759068e72e1be930ee4729f6649e6d5385457fdeddc1adbe87131c"
+      },
+      "after": {
+        "versions": [
+          {
+            "number": 1,
+            "revision": "bd5a4907",
+            "operationId": "golden-save-e491a888-c442-43ba-a84b-b5d6aa55b543"
+          }
+        ],
+        "edits": [],
+        "tracks": "dcc9d47359759068e72e1be930ee4729f6649e6d5385457fdeddc1adbe87131c"
+      },
+      "model": "gpt-5.6-sol"
+    },
+    "originalQueryAfterFix": {
+      "code": "cad2ce1f",
+      "message": "只看方案。在 IMG_5079..MP4 这条原片里，为第 1 段找至少 4 秒的产品展示，内容是双手把带刀套的三把厨房剪刀展开成扇形、展示不同配色。请实际看帧，告诉我这条原片里可用的起止时间。",
+      "projectId": "6bbfb370-b543-4821-a3b0-d2eccf295104",
+      "taskId": "golden-1a173fab-2879-4059-8bcd-9da7b670e40f",
+      "segmentId": "seg-1",
+      "conversationId": "79baa018-32ed-4ece-9074-d77b6994c8d0",
+      "runId": "ede571ad-c35d-41d0-a91c-0a4850c9b6c6",
+      "tools": [
+        "project_constrain",
+        "project_locate",
+        "project_search_assets"
+      ],
+      "sourceInstructions": [
+        {
+          "filename": "IMG_5079..MP4",
+          "role": "include",
+          "quote": "在 IMG_5079..MP4 这条原片里"
+        }
+      ],
+      "queries": [
+        {
+          "id": "70dc8d09-f5b7-4ffd-9806-c903fec76262",
+          "terms": [
+            "IMG_5079..MP4",
+            "三把厨房剪刀",
+            "带刀套",
+            "双手展开",
+            "扇形",
+            "不同配色"
+          ],
+          "candidates": [
+            {
+              "assetId": "60b00e98-5454-4bab-a659-b410b09ecaad",
+              "publishedRunId": "4c42a5a5-57ea-4128-ae29-84e99005aaa6",
+              "rangeIds": [
+                "4c42a5a5-57ea-4128-ae29-84e99005aaa6:0"
+              ],
+              "sourceTerms": [
+                "img_5079..mp4"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "bd75aa97-9ed3-4333-b48f-cc01d94d7b62",
+          "terms": [
+            "IMG_5079..MP4",
+            "三把带套剪刀",
+            "双手举起",
+            "并排展开",
+            "多配色外观",
+            "弹簧可见"
+          ],
+          "candidates": [
+            {
+              "assetId": "60b00e98-5454-4bab-a659-b410b09ecaad",
+              "publishedRunId": "4c42a5a5-57ea-4128-ae29-84e99005aaa6",
+              "rangeIds": [
+                "4c42a5a5-57ea-4128-ae29-84e99005aaa6:0"
+              ],
+              "sourceTerms": [
+                "img_5079..mp4"
+              ]
+            }
+          ]
+        }
+      ],
+      "frames": [
+        {
+          "assetId": "60b00e98-5454-4bab-a659-b410b09ecaad",
+          "queryId": "70dc8d09-f5b7-4ffd-9806-c903fec76262",
+          "publishedRunId": "4c42a5a5-57ea-4128-ae29-84e99005aaa6",
+          "actualSeconds": [
+            0.2,
+            1.505,
+            3.011667,
+            4.315
+          ]
+        },
+        {
+          "assetId": "60b00e98-5454-4bab-a659-b410b09ecaad",
+          "queryId": "70dc8d09-f5b7-4ffd-9806-c903fec76262",
+          "publishedRunId": "4c42a5a5-57ea-4128-ae29-84e99005aaa6",
+          "actualSeconds": [
+            0.351667,
+            0.501667,
+            0.703333,
+            4.483333
+          ]
+        }
+      ],
+      "pictures": [
+        {
+          "sourceName": "IMG_5079..MP4",
+          "assetId": "60b00e98-5454-4bab-a659-b410b09ecaad",
+          "sourceIn": 1.505,
+          "sourceOut": 4.498333,
+          "publishedRunId": "4c42a5a5-57ea-4128-ae29-84e99005aaa6"
+        }
+      ],
+      "coverage": [
+        {
+          "status": "partial",
+          "detail": "已完成原检索及一次可见同义词换词复查，授权范围内仅召回 IMG_5079..MP4。该素材可完整支持‘双手持三把带刀套厨房剪刀展开成扇形、展示不同配色’，但连续清楚可用区间约为 [1.505, 4.498333)，时长 2.993333 秒，未达到至少 4 秒，尚缺约 1.006667 秒。0.2、0.351667、0.501667 秒均为空桌面或主体未入镜；0.703333 秒三把剪刀仍从右下方举入、未完整展开，因此不能用片头凑足时长。"
+        }
+      ],
+      "answer": " 已实际核对帧。IMG_5079..MP4 中符合描述的连续可用区间是 1.505–4.498 秒，时长约 2.993 秒。\n\n1.505 秒时，三把带刀套的剪刀已完整入镜并由双手展开；3.012 秒形成清楚的扇形，可比较不同配色；到 4.483 秒仍保持三把同框、刀套与配色清晰。\n\n这条原片里没有满足“至少 4 秒”的连续区间，还差约 1.007 秒。更早的画面不能用于补足：0.2–0.502 秒为空桌面或主体尚未入镜，0.703 秒剪刀仍从右下方举入、没有完整展开。本轮只看方案，未修改工作轨。",
+      "before": {
+        "versions": [
+          {
+            "number": 1,
+            "revision": "d91438f7",
+            "operationId": "golden-save-1a173fab-2879-4059-8bcd-9da7b670e40f"
+          }
+        ],
+        "edits": [],
+        "tracks": "1784aba563a70e492149a2f603582d97258b8196967626241f0126c2098061fb"
+      },
+      "after": {
+        "versions": [
+          {
+            "number": 1,
+            "revision": "d91438f7",
+            "operationId": "golden-save-1a173fab-2879-4059-8bcd-9da7b670e40f"
+          }
+        ],
+        "edits": [],
+        "tracks": "1784aba563a70e492149a2f603582d97258b8196967626241f0126c2098061fb"
+      },
+      "model": "gpt-5.6-sol"
+    },
+    "actionTiming": {
+      "runId": "17f3721a-fe9c-4b09-8806-2d9ca4c78ad2",
+      "taskId": "golden-ff10f190-cbdc-40dd-a3d6-a6532cc88f80",
+      "interpretedWindow": "包含举入、展开与稳定展示的完整动作",
+      "source": "IMG_5079..MP4",
+      "sourceIn": 0,
+      "sourceOut": 4.498333,
+      "actualFrames": [
+        0.15,
+        1.405,
+        3.211667,
+        4.365
+      ],
+      "answer": " 实帧核验后，这条原片可用区间是 00:00.000–00:04.498，时长约 4.50 秒。\n\n画面过程：\n- 00:00.150：双手开始把剪刀举入画面\n- 00:01.405：三把带刀套的厨房剪刀已展开成扇形，不同配色可辨\n- 00:03.212、00:04.365：仍保持三把同框及扇形展示\n\n因此，这段适合保留“举入—展开—稳定展示”的完整动作。需要注意，完全展开后的稳定展示只有约 3.09 秒；满足至少 4 秒的是包含前段展开动作的完整区间。\n\n本次仅提供方案，没有修改工作轨。查片调用标识：`5fe66a28-552a-4b15-ba20-255adc6342b4`。",
+      "versionsAndTracksUnchanged": true,
+      "revision": "d073cca4"
+    },
+    "replay": {
+      "command": "OPENCUT_V35_EXACT_SOURCE=1 node script/evals/v35-workbench.mjs OC-07 <evidence>",
+      "status": "passed",
+      "runId": "04a534d8-3e09-4769-9edf-4760fd663b63",
+      "taskId": "golden-f09d6047-37c5-4b47-8b1d-95b37f8b5025",
+      "allowedAssetIds": [
+        "60b00e98-5454-4bab-a659-b410b09ecaad"
+      ],
+      "queries": [
+        "d2e9c064-acb1-4376-9522-7e5b845fd81e"
+      ],
+      "actualFrameSeconds": [
+        0.1,
+        1.505,
+        3.011667,
+        4.315,
+        0.351667,
+        0.485,
+        0.601667,
+        4.483333
+      ],
+      "coverage": [
+        "covered"
+      ],
+      "sourceRanges": [
+        [
+          0.485,
+          4.498333
+        ]
+      ],
+      "versionsAndTracksUnchanged": true,
+      "revision": "77e180c8"
+    }
+  }
+}

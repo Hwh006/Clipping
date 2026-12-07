@@ -2,13 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { resolve } from "node:path";
-const toolkit =
-	process.env.OPENCUT_AD_TOOLKIT ||
-	fileURLToPath(new URL("../../OpenFilm-Ads", import.meta.url));
-const { chromium } = createRequire(
-	resolve(toolkit, "packages/openfilm/package.json"),
-)("playwright-core");
+const { chromium } = createRequire(import.meta.url)("playwright-core");
 import assert from "node:assert/strict";
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 async function checkWorkbench() {

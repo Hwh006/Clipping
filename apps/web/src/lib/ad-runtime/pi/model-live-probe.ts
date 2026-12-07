@@ -1,5 +1,5 @@
 import { Type, type ImageContent } from "@earendil-works/pi-ai";
-import { localAiSettings, type AiRoute } from "../ai-settings-server";
+import { codexModel, localAiSettings, type AiRoute } from "../ai-settings-server";
 import { createDeepSeekPiModel, resolvePiModel } from "./model-provider";
 import { runOpenCutPi, type PiRunEvent } from "./session";
 
@@ -67,8 +67,8 @@ async function probeDeepSeek() {
 
 async function probeCodex() {
 	const route: AiRoute = {
-		provider: "codex", revision: "model-probe", mediaModel: "gpt-5.6-luna", legacyMedia: false,
-		chatModel: process.env.OPENCUT_AD_CODEX_MODEL?.trim() || undefined,
+		provider: "codex", revision: "model-probe", mediaModel: codexModel, legacyMedia: false,
+		chatModel: codexModel,
 	};
 	const ready = await resolvePiModel(route);
 	if (ready.status !== "ready") throw new Error(ready.reason);

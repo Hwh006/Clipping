@@ -7,8 +7,9 @@ import { homedir, tmpdir } from "node:os";
 import { join, delimiter } from "node:path";
 import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { openCatalog } from "../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/catalog.mjs";
+import { openCatalog } from "../ad-library/engine/catalog.mjs";
 import { activateSkill } from "../../skills/registry.mjs";
+import { videoPreprocessingRulesVersion } from "../ad-library/video-preprocessing/load-rules.mjs";
 import { initializeHome } from "../ad-library/seed.mjs";
 const group = process.argv[2],
 	targets = {
@@ -32,12 +33,6 @@ assert.ok(["gpt-5.6-luna", "gpt-5.6-sol"].includes(model));
 const out = process.env.N4_EVIDENCE_DIR || fileURLToPath(
 	new URL("../../docs/v3.1/evidence/n4-codex/", import.meta.url),
 );
-const toolkit = fileURLToPath(
-	new URL(
-		"../../../OpenFilm-Ads/packages/openfilm/.dev/tools/bin/",
-		import.meta.url,
-	),
-);
 const scratch = await mkdtemp(join(tmpdir(), "codex-n4-" + group + "-")),
 	home = join(scratch, "library");
 const rawDir = join(out, "raw");
@@ -57,7 +52,7 @@ const { product, sku } = JSON.parse(
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const clock = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const skillVersions = {
-	N1: activateSkill("video-preprocessing").version,
+	N1: videoPreprocessingRulesVersion,
 	N4: activateSkill("clip-selection").version,
 };
 const trace = {
@@ -170,7 +165,7 @@ try {
 	if (group === "static") {
 		name = "IMG_1886-static-tail.mp4";
 		const path = join(scratch, name);
-		execFileSync(join(toolkit, "ffmpeg"), [
+		execFileSync("ffmpeg", [
 			"-v",
 			"error",
 			"-i",

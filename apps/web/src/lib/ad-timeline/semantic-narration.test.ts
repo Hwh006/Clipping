@@ -12,6 +12,7 @@ import type {
 	SemanticSegment,
 } from "../../../../../rust/ad-script/semantic-cut";
 import {
+	omitNarrationWindows,
 	readSemanticNarrationSource,
 	resolveSemanticNarration,
 } from "./semantic-narration";
@@ -225,4 +226,41 @@ test("requires an unambiguous uploaded audio element and never switches a pinned
 	});
 	duplicate.params = { muted: true };
 	expect(readSemanticNarrationSource(context).status).toBe("waiting");
+});
+
+test("skipping an aligned segment trims only the working audio and shifts later cues equally", () => {
+	const context = fixture();
+	const aligned = resolveSemanticNarration(context);
+	if (aligned.status !== "aligned")
+		throw Error("fixture has no aligned narration");
+	const source = structuredClone(context.audio);
+	const result = omitNarrationWindows(aligned, [
+		{ segmentId: "segment-0", window: { startSec: 1.2, endSec: 4 } },
+	]);
+	expect(context.audio).toEqual(source);
+	expect(result.endSec).toBe(3.2);
+	expect(result.audioAlignment[1].timeline).toEqual({
+		startSec: 1.7,
+		endSec: 2.7,
+	});
+	const [begin, end] = result.audioTracks[0].elements;
+	expect([
+		begin.startTime,
+		begin.duration,
+		begin.trimStart,
+		begin.trimEnd,
+	]).toEqual([time(1), time(0.2), time(0.8), time(5)]);
+	expect([end.startTime, end.duration, end.trimStart, end.trimEnd]).toEqual([
+		time(1.2),
+		time(2),
+		time(3.8),
+		time(0.2),
+	]);
+	expect(end.id).not.toBe(begin.id);
+	expect(end).toMatchObject({ mediaId: source.mediaId, sourceType: "upload" });
+	expect(() =>
+		omitNarrationWindows(aligned, [
+			{ segmentId: "segment-0", window: { startSec: 1, endSec: 4 } },
+		]),
+	).toThrow();
 });

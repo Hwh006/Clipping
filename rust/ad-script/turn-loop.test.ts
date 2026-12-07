@@ -1,3 +1,4 @@
+import { requestsChatExport } from "./tool-registry";
 import { expect, test } from "bun:test";
 import {
 	CallArguments,
@@ -50,7 +51,7 @@ test("registry does not offer workflow and export actions to the model", () => {
 	expect(
 		inputError("job_cancel", "chat", "A", { projectId: "A", jobRef: "j" }),
 	).toBeTruthy();
-	expect(toolRegistry.export_start.entries).toEqual(["button"]);
+	expect(toolRegistry.export_start.entries).toEqual(["button", "chat"]);
 	for (const entry of ["chat", "button"] as const) {
 		for (const bad of [
 			{ projectId: "B", storyboardId: "s", storyboardRevision: 2 },
@@ -245,4 +246,12 @@ test("disconnect after one complete call delivers only that call to the live loo
 	expect(run.state).toBe("completed");
 	expect(calls).toEqual(["c1"]);
 	expect(run.history[0].receipts[0].callId).toBe("c1");
+});
+
+
+test("chat export requires an actual user directive", () => {
+	expect(requestsChatExport("请导出项目 A 的 V3 成片")).toBe(true);
+	expect(requestsChatExport("先检查这个版本能不能导出")).toBe(false);
+	expect(requestsChatExport("请先不要导出")).toBe(false);
+	expect(requestsChatExport("如果没问题才导出")).toBe(false);
 });

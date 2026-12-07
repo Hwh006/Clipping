@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { VisualNeedLocationError } from "../../../../../rust/ad-script/semantic-copy";
 import { analyzeSemanticCopy } from "./semantic-copy-analysis";
+import type { ProductionVisualMemory } from "../../../../../rust/ad-script/production-memory-conflict";
 
 const product = { name: "厨房剪刀", skuId: "sku", skuName: "白柄" };
 const skill = {
@@ -28,6 +29,45 @@ const makeRow = ({
 	duration: null,
 	contextSegmentIds,
 	targets: [{ description, level: "support", tags: [] }],
+});
+
+test("N3 receives the confirmed visual decision separately from the unchanged adopted manuscript", async () => {
+	const copy = { text: "展示剪切过程。", skuId: "sku", revision: 3, source: "user" as const, retain: [] };
+	const requirement = { id: "rule", revision: 3, content: "采用平视全景", scope: "开头", status: "effective" as const };
+	const visualMemory: ProductionVisualMemory = { taskId: "task-a", effectiveRequirements: [requirement],
+		confirmedDecisions: [{ questionId: "question", decision: "keep_requirement", requestQuote: "开头用近景",
+			answerText: "按长期要求用平视全景", requirement }] };
+	const result = await analyzeSemanticCopy({ input: { copy, criteriaRevision: 1, catalogTags: [], shotRequests: [], visualMemory },
+		product, skill, signal: new AbortController().signal, model: async ({ prompt }) => {
+			expect(prompt).toContain(JSON.stringify(visualMemory));
+			expect(prompt).toContain(JSON.stringify(copy.text));
+			return { segments: [makeRow({ id: "intro", text: copy.text, description: requirement.content })] };
+		} });
+	expect(result.segments[0].text).toBe(copy.text);
+});
+
+test("一个采用段保留原文，各细分目标带自己的检索词", async () => {
+	const clauses = ["它配有自磨刃设计，", "每次开合都能辅助打磨，用起来很顺畅。"];
+	const copy = { text: clauses.join(""), skuId: "sku", revision: 3, source: "user" as const, retain: [] };
+	const result = await analyzeSemanticCopy({
+		input: { copy, criteriaRevision: 1, catalogTags: [], shotRequests: [] },
+		product,
+		skill,
+		signal: new AbortController().signal,
+		model: async () => ({ segments: [{
+			...makeRow({ id: "mechanism", text: copy.text, description: "卖点与用法" }),
+			targets: [
+				{ description: "看清所指刃口", quote: clauses[0], level: "must", tags: [], searchTerms: [" 刃口 ", "刃口", "刃面"] },
+				{ description: "看清开合时的刃面配合", quote: clauses[1], level: "must", tags: [], searchTerms: ["开合", "刃面贴合"] },
+			],
+		}] }),
+	});
+	expect(result.segments).toHaveLength(1);
+	expect(result.segments[0].text).toBe(copy.text);
+	expect(result.segments[0].targets.map(({ quote, searchTerms }) => ({ quote, searchTerms }))).toEqual([
+		{ quote: clauses[0], searchTerms: ["刃口", "刃面"] },
+		{ quote: clauses[1], searchTerms: ["开合", "刃面贴合"] },
+	]);
 });
 
 test("三种排版进入同一文案分析契约，原文范围保留换行和标点，实拍要求交给所属段", async () => {
@@ -58,13 +98,15 @@ test("三种排版进入同一文案分析契约，原文范围保留换行和�
 				{ line: texts[1].trim(), requirement: "松手后手柄回弹", clipId: "" },
 			],
 		};
+		const productionRequest = {taskId: "task-a", sourceMessageId: "user-a", text: "结尾的举例可选其中一种实拍。"};
 		const result = await analyzeSemanticCopy({
-			input: { copy, criteriaRevision: 1, catalogTags: [], shotRequests: [] },
+			input: { copy, criteriaRevision: 1, catalogTags: [], shotRequests: [], productionRequest },
 			product,
 			skill,
 			signal: new AbortController().signal,
 			model: async ({ prompt, outputSchema }) => {
 				expect(prompt).toContain(JSON.stringify(copy.text));
+				expect(prompt).toContain(JSON.stringify(productionRequest));
 				expect(prompt).toContain("版本 fixture");
 				expect(outputSchema).toHaveProperty("properties.segments");
 				return {
@@ -263,4 +305,21 @@ test("Pi N3 retries an invented tag once with the actual directory and preserves
 	expect(calls).toBe(2);
 	expect(result.segments[0].text).toBe(copy.text);
 	expect(result.segments[0].targets[0].tags).toEqual([]);
+});
+
+test("N3 offers only catalog tags that its result validator accepts", async () => {
+	const copy = { text: "剪鸡更顺手。", skuId: "sku", revision: 2, source: "user" as const, retain: [] };
+	const row = makeRow({ id: "chicken", text: copy.text, description: "剪开整鸡" });
+	const actionable = "内容类别/操作呈现/剪鸡";
+	const oldCategory = "内容类别/食材处理演示";
+	const result = await analyzeSemanticCopy({
+		input: { copy, criteriaRevision: 3, catalogTags: [oldCategory, actionable, "展示对象/整鸡"], shotRequests: [] },
+		product, skill, signal: new AbortController().signal,
+		model: async ({ prompt }) => {
+			expect(prompt).not.toContain(oldCategory);
+			expect(prompt).toContain(JSON.stringify([actionable, "展示对象/整鸡"]));
+			return { segments: [{ ...row, targets: [{ ...row.targets[0], tags: [actionable] }] }] };
+		},
+	});
+	expect(result.segments[0].targets[0].tags).toEqual([actionable]);
 });

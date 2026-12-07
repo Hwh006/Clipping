@@ -5,6 +5,7 @@ import {
 	rejectsRemoteRequest,
 	maxImageBytes,
 } from "@/lib/ad-runtime/model-server";
+import { modelTraceForRequest } from "@/lib/ad-runtime/model-log-server";
 import {
 	turnSchema,
 	developmentLimits,
@@ -16,7 +17,7 @@ import {
 	dialoguePhase,
 } from "../../../../../../../rust/ad-script/planner-tools";
 import { skillRegistry } from "@/lib/ad-runtime/skills-server";
-import { localAiSettings } from "@/lib/ad-runtime/ai-settings-server";
+import { codexModel, localAiSettings } from "@/lib/ad-runtime/ai-settings-server";
 
 export const runtime = "nodejs";
 function limits() {
@@ -116,8 +117,13 @@ export async function POST(request: Request) {
 			outputSchema: turnSchema,
 			images: body.images,
 			route,
+			trace: modelTraceForRequest(request, {
+				projectId: typeof body.context.projectId === "string" ? body.context.projectId : undefined,
+				runId: !request.headers.has("x-opencut-log-run") && typeof body.context.runId === "string" ? body.context.runId : undefined,
+				node: "工作台规划",
+			}),
 		});
-		const model = route.chatModel || "codex-cli-default";
+		const model = route.chatModel || codexModel;
 		const headers = {
 			"X-OpenCut-AI-Provider": route.provider,
 			"X-OpenCut-AI-Model": model,

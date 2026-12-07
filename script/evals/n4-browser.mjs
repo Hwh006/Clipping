@@ -8,13 +8,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { verifiedSelection } from '../ad-library/verified-selection.mjs';
-import { validateContinuousRange } from '../../../OpenFilm-Ads/packages/openfilm/studio/server/ad/selection-rules.mjs';
+import { validateContinuousRange } from '../ad-library/engine/selection-rules.mjs';
 
 const origin = process.env.OPENCUT_AD_ORIGIN || 'http://127.0.0.1:3111';
 if (new URL(origin).hostname !== '127.0.0.1') throw Error('请指定隔离的本地工作台。');
-const toolkit = new URL('../../../OpenFilm-Ads/packages/openfilm/',import.meta.url);
-const { chromium } = createRequire(new URL('package.json',toolkit))('playwright-core');
-const ffmpeg = fileURLToPath(new URL('.dev/tools/bin/ffmpeg',toolkit));
+const { chromium } = createRequire(import.meta.url)('playwright-core');
+const ffmpeg = 'ffmpeg';
 const scratch = await mkdtemp(join(tmpdir(),'n4-browser-'));
 const output = fileURLToPath(new URL('../../docs/v3.1/evidence/',import.meta.url));
 const db = new DatabaseSync(':memory:');

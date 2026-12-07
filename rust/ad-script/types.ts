@@ -78,6 +78,7 @@ export interface AssetMatch {
 }
 export type SelectionOutcome = "selected" | "index_missing" | "not_selected" | "no_content";
 export interface SelectionFrame {
+	playbackRole?: "playback" | "reference";
 	id: number;
 	assetId: string;
 	publishedRunId: string;

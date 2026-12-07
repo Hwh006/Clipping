@@ -7,10 +7,11 @@ import { checkPiWorkbenchAdjustment } from "./pi-workbench-adjustment.mjs";
 
 const origin = process.env.OPENCUT_AD_ORIGIN ?? "http://127.0.0.1:3117";
 assert.equal(new URL(origin).hostname, "127.0.0.1");
-const { chromium } = createRequire(new URL("../../../OpenFilm-Ads/packages/openfilm/package.json", import.meta.url))("playwright-core");
+const { chromium } = createRequire(import.meta.url)("playwright-core");
 const file = fileURLToPath(new URL("../../verification/ad-workbench/kitchen-scissors.mp4", import.meta.url));
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage();
+await page.routeWebSocket(/\/_next\/[^?]*hmr/, () => {});
 const product = { id: "fixture-product", name: "厨房剪刀", skus: [{ id: "fixture-sku", name: "测试规格" }] };
 const skuId = product.skus[0].id;
 const copy = "剪蟹后放回刀套。";
@@ -85,7 +86,7 @@ await page.route("**/api/ad-runtime/pi", (route) => {
 	assert.equal(request.headers()["x-opencut-ai-operation"], "fixture");
 	assert.ok(payload.context.productionId && payload.context.taskId && payload.context.runId);
 	const resuming = attempts.length === 1;
-	assert.equal(payload.resuming, resuming);
+	assert.equal(payload.resuming, true, "this fixture resumes an already accepted legacy task");
 	assert.equal(payload.initialStage, resuming ? "generate" : "manuscript");
 	if (resuming) {
 		for (const key of ["projectId", "conversationId", "productionId", "taskId", "runId"])
@@ -194,7 +195,7 @@ try {
 	const field = page.getByLabel("给剪辑 Agent 发消息");
 	await field.fill("文案：\n" + copy);
 	await field.press("Enter");
-	await page.getByText(/采用稿已保存/).waitFor();
+	await page.getByText(/文案 V1 已保存/).waitFor();
 	assert.deepEqual(calls, []);
 	const projectId = new URL(page.url()).pathname.split("/").at(-1);
 	await field.fill("用这段文案生成视频，商品是厨房剪刀。");
@@ -205,6 +206,29 @@ try {
 	assert.deepEqual(before.versions, []);
 	assert.deepEqual(calls, [], "An unavailable production Agent must not adopt a copy or begin analysis.");
 	assert.deepEqual(attempts, []);
+	// Resume the V3.2 protocol captured by this fixture; new V3.3 requests use work-track tools.
+	await page.evaluate((projectId) => new Promise((resolve, reject) => {
+		const open = indexedDB.open("opencut-ad-storyboards");
+		open.onsuccess = () => {
+			const db = open.result, tx = db.transaction("storyboardWrites", "readwrite");
+			const cursor = tx.objectStore("storyboardWrites").openCursor();
+			let updates = 0;
+			cursor.onsuccess = () => {
+				const row = cursor.result;
+				if (!row) return;
+				if (Array.isArray(row.key) && row.key[0] === "semantic-run" && row.key[1] === projectId) {
+					const legacy = { ...row.value, executor: "pi" };
+					delete legacy.track;
+					row.update(legacy);
+					updates++;
+				}
+				row.continue();
+			};
+			tx.oncomplete = () => { db.close(); updates === 1 ? resolve() : reject(new Error("missing historical run")); };
+			tx.onabort = () => reject(tx.error);
+		};
+		open.onerror = () => reject(open.error);
+	}), projectId);
 	productionEnabled = true;
 	await recovery.click();
 	await page.getByText("正在核对第 1/1 段画面…", { exact: true }).waitFor();

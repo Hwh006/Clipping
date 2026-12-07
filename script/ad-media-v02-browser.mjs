@@ -12,14 +12,13 @@ import {
 } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { pathToFileURL, fileURLToPath } from "node:url";
-import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { initializeHome } from "./ad-library/seed.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const toolkit = resolve(root, "../OpenFilm-Ads/packages/openfilm");
 const sourceDir = process.env.OPENCUT_V02_SOURCE_DIR;
 if (!sourceDir)
 	throw Error(
@@ -32,12 +31,8 @@ const scratch = await mkdtemp(join(tmpdir(), "classic-v02-media-browser-"));
 const home = process.env.OPENCUT_V02_RETAIN_LIBRARY || join(scratch, "library");
 if (process.env.OPENCUT_V02_RETAIN_LIBRARY && existsSync(home))
 	throw Error("Retained library must use a fresh path");
-const tools = join(toolkit, ".dev/tools/bin");
-process.env.PATH = tools + ":" + process.env.PATH;
 process.env.OPENCUT_AD_HOME = home;
-const { chromium } = createRequire(join(toolkit, "package.json"))(
-	"playwright-core",
-);
+const { chromium } = createRequire(import.meta.url)("playwright-core");
 const prepared = process.env.OPENCUT_V02_VERIFIED_HOME;
 if (prepared)
 	await cp(prepared, home, {
@@ -48,10 +43,10 @@ if (prepared)
 const { projectId } = await initializeHome(home, scratch, false);
 const project = { id: projectId, path: join(home, "media") };
 const { openCatalog } = await import(
-	pathToFileURL(join(toolkit, "studio/server/ad/catalog.mjs"))
+	"./ad-library/engine/catalog.mjs"
 );
 const { createMediaService } = await import(
-	pathToFileURL(join(toolkit, "studio/server/ad/media.mjs"))
+	"./ad-library/engine/media.mjs"
 );
 const catalog = openCatalog(home);
 const media = createMediaService(catalog, {

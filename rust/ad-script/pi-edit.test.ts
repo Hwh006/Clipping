@@ -12,12 +12,15 @@ const bind = (edit: Record<string, unknown>, userMessage = message) => bindPiSem
 	message: userMessage, candidate: { ...receipt, edit }, baseline, history,
 });
 
-test("Pi binds a natural-language replacement to the actual latest receipt and can only preview it", () => {
+test("Pi binds a natural-language replacement to the actual latest receipt and permits its explicitly scoped write", () => {
 	const proposed = bind(replacement);
 	expect(proposed).toMatchObject({
 		originalMessage: message, scope: baseline, visual: "一条新的操作特写", reviewOnly: false,
-		request: { kind: "replace", target: { query: "剪蟹" }, preview: true },
+		request: { kind: "replace", target: { query: "剪蟹" }, preview: false },
 	});
+	expect(acceptsConfirmation("timeline_replace_shot", "chat", { kind: "user-message", id: "direct", text: message },
+		{ format: SEMANTIC_CUT_FORMAT, authorizedEdit: proposed!.request })).toBe(true);
+	expect(bind({ ...replacement, target: { query: "剪鸡肉" } })?.request.preview).toBe(true);
 	expect(bind({ ...replacement, visual: "模型编出的要求" })).toBeUndefined();
 	expect(bind({ ...replacement, target: {} })).toBeUndefined();
 	const request = { name: "timeline_replace_shot" as const, entry: "chat" as const };
