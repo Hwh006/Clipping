@@ -42,6 +42,13 @@ test("整版可先预览、依提案确认或用自然语言直接授权", () =>
 	expect(versionRestoreConflict("能帮我把整条片恢复到 V1 吗？", 1, 3)).toBeUndefined();
 });
 
+test("编辑 Agent 能提交自然表述的整版恢复并保留明确限制", () => {
+	const options = { delegated: true };
+	expect(versionRestoreConflict("这次从 V1 开始，所有轨道都按当时的样子处理", 1, 3, options)).toBeUndefined();
+	for (const instruction of ["比较 V1 有哪些变化？", "不要恢复到 V1", "整条回到 V1，但配音照旧", "恢复到 V2"])
+		expect(versionRestoreConflict(instruction, 1, 3, options)).toBeTruthy();
+});
+
 test("换片预览、直接授权和方案确认彼此独立", () => {
 	const preview = "只看换片方案：把剪蟹那段换掉";
 	const execute = "把剪蟹那段缩到两秒";

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { groupWorkerHistory, needsWorkerRecovery, recordEditSupplementReceipt, recordWorkerMessage, recordWorkerProgress, type WorkerExecution, type WorkerMessage } from "./worker-execution";
+import { currentWorkerExecutions, finishWorkerExecution, groupWorkerHistory, interruptedWorkerWithoutOwner, needsWorkerRecovery, recordEditSupplementReceipt, recordWorkerMessage, recordWorkerProgress, type WorkerExecution, type WorkerMessage } from "./worker-execution";
 
 const run: WorkerExecution = { id: "execution-a", operationId: "operation-a", projectId: "A", taskId: "task-a",
 	kind: "production", state: "running", chatIds: ["chat-1"], updatedAt: 1, messages: [] };
@@ -35,6 +35,27 @@ test("only unverified inactive executions prompt for recovery", () => {
 	expect(needsWorkerRecovery({ ...run, closed: true }, false)).toBe(false);
 	expect(needsWorkerRecovery({ ...run, resumedAt: 2 }, false)).toBe(false);
 	expect(needsWorkerRecovery({ ...run, state: "finished" }, false)).toBe(false);
+});
+
+test("a late supplement cannot make a previously resumed execution current again", () => {
+	const stale = { ...run, kind: "edit" as const, live: false, startedAt: 1, updatedAt: 100, resumedAt: 3 };
+	const latest = { ...stale, id: "latest", state: "finished" as const, startedAt: 2, updatedAt: 3, resumedAt: undefined };
+	expect(currentWorkerExecutions([stale, latest])).toEqual([latest]);
+	expect(currentWorkerExecutions([stale])).toEqual([]);
+	expect(currentWorkerExecutions([{ ...latest, live: true }, stale])).toEqual([{ ...latest, live: true }]);
+});
+
+test("session failures and lost execution owners persist terminal state without clearing receipts", () => {
+	const started = { ...run, currentTool: { id: "check", name: "project_search_assets" }, messages: [message] };
+	const failure = finishWorkerExecution(started, { state: "failed", reason: "model-error", detail: "调用失败" }, 30);
+	expect(failure).toMatchObject({ state: "failed", endedAt: 30, endReason: "model-error", stateDetail: "调用失败", messages: [message] });
+	expect(failure.currentTool).toBeUndefined();
+	expect(finishWorkerExecution(failure, { state: "finished", reason: "complete" }, 32)).toBe(failure);
+	expect(needsWorkerRecovery(failure, false)).toBe(true);
+	const interrupted = interruptedWorkerWithoutOwner(started, 31)!;
+	expect(interrupted).toMatchObject({ state: "interrupted", endedAt: 31, endReason: "owner-lost", messages: [message] });
+	expect(needsWorkerRecovery(interrupted, false)).toBe(true);
+	expect(interruptedWorkerWithoutOwner(failure, 32)).toBeUndefined();
 });
 
 test("a chat sees the linked task's prior attempts, never another task or project", () => {

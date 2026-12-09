@@ -49,9 +49,9 @@ import { readSemanticEdits, selectSemanticEdit } from "./semantic-edit-history";
 import { SemanticUndoConflict, undoSemanticArrangement } from "../../../../../../rust/ad-script/semantic-undo";
 import { arrangeSubtitleEdit } from "../../../../../../rust/ad-script/semantic-subtitle-edit";
 import { canonical } from "../../../../../../rust/ad-script/tool-registry";
-import { directSemanticEdit } from "../../../../../../rust/ad-script/pi-edit";
-import { replacementRequirement, replaceProjectSegment, historicalProjectSegment } from "../../../../../../rust/ad-script/project-picture-edit";
+import { replacementRequirement, replaceProjectSegment, historicalProjectSegment, reuseProjectSegment } from "../../../../../../rust/ad-script/project-picture-edit";
 import { visualDispatchCondition } from "../../../../../../rust/ad-script/visual-dispatch-condition";
+import { playbackTick } from "../../../../../../rust/ad-script/semantic-window.mjs";
 
 export const displaySecond = (seconds: number) =>
 	Number(seconds.toFixed(3)).toString();
@@ -64,11 +64,15 @@ function nativePicturePlanBaseline(baseline: SavedSemanticVersion, scope?: Nativ
 	if (index < 0) throw new Error("目标镜头的文案关联待核对，请重新定位。");
 	const original = source.pictures[index].timeline;
 	const actual = nativeWindow(element);
+	if (playbackTick(actual.startSec) === playbackTick(original.startSec) &&
+		playbackTick(actual.endSec) === playbackTick(original.endSec)) return baseline;
 	const length = actual.endSec - actual.startSec;
 	const previousEnd = source.pictures[index - 1]?.timeline.endSec ?? source.timeline.startSec;
 	const nextStart = source.pictures[index + 1]?.timeline.startSec ?? source.timeline.endSec;
-	const startSec = actual.startSec >= previousEnd && actual.endSec <= nextStart ? actual.startSec : original.startSec;
-	const timeline = { startSec, endSec: startSec + length };
+	const actualStart = playbackTick(actual.startSec) === playbackTick(previousEnd) ? previousEnd : actual.startSec;
+	const startSec = actualStart >= previousEnd && playbackTick(actual.endSec) <= playbackTick(nextStart) ? actualStart : original.startSec;
+	const projectedEnd = startSec + length;
+	const timeline = { startSec, endSec: playbackTick(projectedEnd) === playbackTick(nextStart) ? nextStart : projectedEnd };
 	if (timeline.endSec > nextStart + 0.000001)
 		throw new Error("目标镜头的最新时长已越过本段的可编排窗口，请核对该段的范围。");
 	const matching = source.selection.pictures[index];
@@ -128,7 +132,6 @@ async function scopedSelection({
 		pi?: unknown;
 	}>({
 		projectId: run.projectId,
-		expectedSkillFingerprint: run.n4SkillFingerprint,
 		signal,
 		input: {
 			taskId: run.mediaTaskId ?? run.taskId, productionTaskId: run.taskId, skuId: run.skuId, copyRevision, manuscript, segment,
@@ -136,8 +139,6 @@ async function scopedSelection({
 		},
 	});
 	run.n4SkillFingerprint = receipt.skillFingerprint;
-	if (run.n4SkillVersion && run.n4SkillVersion !== receipt.skillVersion)
-		throw new Error("N4 版本在本次调整中发生变化，请重新开始调整。");
 	run.n4SkillVersion = receipt.skillVersion;
 	run.selectionTraces = {
 		...run.selectionTraces,
@@ -264,11 +265,9 @@ async function prepareCopyEdit({
 		status("正在更新受影响段的字幕…");
 		const result = await semanticCall<{
 			captions: SemanticCaptionPlan[];
-			skill: { version: string };
 		}>({
 			input: {
 				action: "captions",
-				skillFingerprint: run.n4SkillFingerprint,
 				projectId: run.projectId,
 				taskId: run.taskId,
 				revision: baseline.arrangement.revision + 1,
@@ -280,8 +279,6 @@ async function prepareCopyEdit({
 			},
 			signal,
 		});
-		if (run.n4SkillVersion && run.n4SkillVersion !== result.skill.version)
-			throw new Error("查片与字幕使用的 N4 版本不一致，请重新开始调整。");
 		captions = result.captions;
 	}
 	edition.changedSegments = revision.affectedSegmentIds;
@@ -343,7 +340,8 @@ async function preparePictureEdit({
 					throw error;
 				}
 			}
-			run.arrangement = historicalProjectSegment(baseline.arrangement, row.id, reference.arrangement, edit.sourceSegmentId);
+			const place = row.id === edit.sourceSegmentId ? historicalProjectSegment : reuseProjectSegment;
+			run.arrangement = place(baseline.arrangement, row.id, reference.arrangement, edit.sourceSegmentId);
 			edit.summary = `文案段「${row.text.trim()}」的画面已按 V${reference.number} 的实际入轨区间编排。`;
 			return;
 		}
@@ -545,8 +543,7 @@ export async function executeSemanticRevision({
 }) {
 	const { projectId, taskId, operationId, sceneId, edit } = run;
 	if (!edit) throw new Error("找不到原调整任务。");
-	if (edit.piProposal && !edit.request.preview && (edit.reviewOnly || (!edit.proposalId && !directSemanticEdit(run.instruction, edit.request))))
-		throw new Error("本次 Pi 调整缺少可执行的实际确认方案。");
+	if (!edit.request.preview && edit.reviewOnly) throw new Error("本次调整为只读预览。");
 	const already = await readSemanticPublication(run);
 	if (already) return delivered({ projectId, card: already });
 	const baseline = await readSemanticVersion({

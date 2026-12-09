@@ -20,7 +20,7 @@ test("native rule read returns exact lines, content version, and a bounded conti
 	assert.equal((last.value as typeof v).next, null);
 	assert.equal((await page(4, 1, v.version)).status, "no-match");
 	assert.equal((await page(2, 1, "old")).status, "expired");
-	assert.equal((await page(2, 1)).status, "unresolved");
+	assert.equal(((await page(2, 1)).value as typeof v).text, "乙");
 	assert.equal((await page(0, 20)).status, "unresolved");
 });
 

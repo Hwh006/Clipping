@@ -84,7 +84,8 @@ test("only the actual creation receipt binds the dependent task", () => {
 test("order alone never waits for an earlier user answer or successful result", () => {
 	const taskId = "q2";
 	const relations: IntentRelation[] = [{ type: "ordered", from: "q1", to: "q2" }];
-	expect(intentDispatchGate({ taskId, relations, receipts: {} }).state).toBe("waiting");
+	expect(intentDispatchGate({ taskId, relations, receipts: {} }).state).toBe("ready");
+	expect(intentDispatchGate({ taskId, relations, receipts: { q1: { state: "running" } } }).state).toBe("waiting");
 	expect(intentDispatchGate({ taskId, relations, receipts: { q1: { state: "waiting" } } }).state).toBe("ready");
 	expect(intentDispatchGate({ taskId, relations, receipts: { q1: { state: "failed" } } }).state).toBe("ready");
 });

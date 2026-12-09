@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { canStartManuscriptHandoff, clarifiedProjectStep, handoffInstruction, canVerifyPictureChange, checkNamedChangeScope, projectStepInstruction, hasProjectCondition, clarificationText, collectProjectRefs, creationApproval, handoffTask, matchesProjectCandidate, narrowProjectAccess, projectAccess, persistedProjectFeedback, projectConflictFeedback, sameProjectCheckpoint, scopedTaskDetails } from "./project-turn";
+import { canStartManuscriptHandoff, clarifiedProjectStep, handoffInstruction, canVerifyPictureChange, namedChangeCondition, projectStepInstruction, hasProjectCondition, clarificationText, collectProjectRefs, creationApproval, handoffTask, manuscriptNamedProject, matchesProjectCandidate, narrowProjectAccess, projectAccess, persistedProjectFeedback, projectConflictFeedback, scopedTaskDetails } from "./project-turn";
 import { intentDispatchGate } from "./multi-intent-dispatch";
 import type { IntentRelation } from "./intent-recognition";
 import { boundProjectTask, selectHandoffCheckpoint } from "./project-turn";
-import { bindTaskContinuation, supplementTarget } from "./task-continuation";
+import { bindTaskContinuation, canRefreshTaskContinuation, supplementTarget } from "./task-continuation";
 
 test("a source hint resumes the selected production even when its task ID was never written back", () => {
 	const checkpoint = {projectId:"p",projectName:"A",productionId:"selected-production",taskId:"t",operationId:"op",
@@ -28,7 +28,6 @@ test("a source hint resumes the selected production even when its task ID was ne
 		terms:["IMG_5753.MP4"]}, request, records);
 	expect(task.continuationCheckpoint).toEqual(checkpoint);
 	expect(bindTaskContinuation(task, records, ["p"])).toEqual(checkpoint);
-	expect(sameProjectCheckpoint(task.continuationCheckpoint,{...checkpoint,criteriaRevision:3})).toBe(false);
 	const segment = {id:"seg-4",text:"自磨刃",range:{start:0,end:3},criteriaRevision:2,
 		targets:[{id:"g4",description:"看清刀刃",level:"must" as const,tags:[]}]};
 	const revised = supplementTarget(segment, {checkpoint,messageId:"reply",rawText:request,intent:"script_generate",
@@ -36,17 +35,34 @@ test("a source hint resumes the selected production even when its task ID was ne
 	expect(revised).toMatchObject({text:"自磨刃",criteriaRevision:3,searchClues:[{targetId:"g4",terms:["IMG_5753.MP4"]}]});
 });
 
-test("a prior resume receipt expires when task progress or target criteria change", () => {
-	const checkpoint={projectId:"p",projectName:"A",taskId:"t",operationId:"op",messageId:"user",stage:"footage",reason:"wait",copyRevision:1,written:2,segmentId:"3",targetId:"visual",criteriaRevision:1};
-	expect(sameProjectCheckpoint({...checkpoint},checkpoint)).toBe(true);
-	for (const change of [{written:3},{segmentId:"4"},{criteriaRevision:2},{taskId:"another"}]) expect(sameProjectCheckpoint(checkpoint,{...checkpoint,...change})).toBe(false);
+test("a normalized source clue can refresh the same paused visual target", () => {
+	const checkpoint = {projectId:"p",projectName:"A",taskId:"t",operationId:"op",messageId:"user",stage:"footage",reason:"wait",
+		copyRevision:1,written:2,segmentId:"3",targetId:"visual",criteriaRevision:1};
+	const request = "用 IMG5079 再查一次";
+	const task = handoffTask({action:"update_conditions",stepId:"search",request,taskId:"t",checkpointId:"op",
+		terms:["IMG_5079..MP4"]}, request, [checkpoint]);
+	const latest = {...checkpoint, criteriaRevision:2};
+	expect(bindTaskContinuation(task, [latest], ["p"])).toEqual(latest);
+	expect(canRefreshTaskContinuation(task.continuation?.action, checkpoint, latest)).toBe(true);
+	expect(canRefreshTaskContinuation(task.continuation?.action, checkpoint, {...latest, copyRevision:2})).toBe(true);
+	expect(canRefreshTaskContinuation(task.continuation?.action, checkpoint, {...latest, segmentId:"4"})).toBe(false);
+	expect(canRefreshTaskContinuation("resume", checkpoint, {...latest, segmentId:"4"})).toBe(true);
+	expect(canRefreshTaskContinuation("resume", checkpoint, {...latest, operationId:"other"})).toBe(false);
+	const segment = { id:"3", text:"开头", range:{start:0,end:2}, criteriaRevision:2,
+		targets:[{ id:"visual", description:"实际开合", level:"must" as const, tags:[] }] };
+	expect(supplementTarget(segment, { checkpoint, rawText:request, messageId:"m", intent:"script_generate",
+		action:"add_search_clue", terms: task.continuation?.terms })).toMatchObject({
+		criteriaRevision:3, searchClues:[{ targetId:"visual", previousRevision:2 }],
+	});
 });
 
-test("production grants bind original user step to the newly allocated project, task scene and revision", () => {
+test("production grants follow their project and production when an Agent normalizes the instruction", () => {
 	const grant = { chatId:"c",projectId:"new",productionId:"production",parentId:"u",stepId:"create",request:"另做一条" };
 	const run = { chatId:"c",projectId:"new",productionId:"production",sceneId:"scene",copyRevision:3,instruction:"另做一条" };
 	expect(creationApproval(grant,run)).toEqual({eventId:"u/create/create",sceneId:"scene",copyRevision:3,arrangementRevision:1});
-	for (const change of [{projectId:"old"},{productionId:"sibling"},{instruction:"另一个请求"}]) expect(creationApproval(grant,{...run,...change})).toBeUndefined();
+	for (const change of [{chatId:"other-chat"},{projectId:"old"},{productionId:"sibling"}])
+		expect(creationApproval(grant,{...run,...change})).toBeUndefined();
+	expect(creationApproval(grant,{...run,instruction:"另剪一条视频"})).toMatchObject({sceneId:"scene"});
 	expect(creationApproval(undefined,run)).toBeUndefined();
 });
 
@@ -60,16 +76,19 @@ test("a later answer preserves the actual working revision and independently sav
 	expect(projectConflictFeedback([{name:"project_edit",status:"waiting",args:{targetRef:ref,mode:"apply"},value:{detail:"源素材不再可用"}}])).toContain("源素材不再可用");
 });
 
-test("Pi can narrow the host grant based only on a verbatim instruction and cannot widen it", () => {
+test("a project constraint updates access only when it belongs to the whole turn", () => {
 	const msg = "先把选择列给我，我来决定";
 	expect(narrowProjectAccess("apply",{access:"propose",quote:"我来决定"},msg)).toBe("propose");
 	expect(narrowProjectAccess("preview",{access:"propose",quote:"我来决定"},msg)).toBe("preview");
-	expect(() => narrowProjectAccess("propose",{access:"apply",quote:msg},msg)).toThrow();
-	expect(() => narrowProjectAccess("apply",{access:"preview",quote:"已授权"},msg)).toThrow();
+	expect(narrowProjectAccess("propose",{access:"apply",quote:msg},msg)).toBe("propose");
+	expect(narrowProjectAccess("apply",{access:"preview",quote:"已授权"},msg)).toBe("apply");
 	const scoped = "只动过开头就把它还原，别改其他地方。";
 	expect(projectAccess(scoped)).toBe("apply");
-	expect(() => narrowProjectAccess("apply",{access:"preview",quote:scoped},scoped)).toThrow();
+	expect(narrowProjectAccess("apply",{access:"preview",quote:scoped},scoped)).toBe("apply");
 	expect(projectAccess("字幕不要动，先让我看看方案")).toBe("preview");
+	for (const text of ["请先不要导出。", "暂不上传这条", "先不要删除", "这条先别生成。"])
+		expect(projectAccess(text)).toBe("preview");
+	expect(projectAccess("先不要导出，换一个开头。")).toBe("apply");
 });
 
 test("context details follow the selected project/task pair and separately verified deliveries", () => {
@@ -100,7 +119,7 @@ test("an affirmative new change instruction releases the old preview, quoted tex
 test("preserving the manuscript does not turn an authorized production into preview", () => {
 	const request = "用当前素材库直接生成一条视频。请不要跳过段落，也不要改文案。";
 	expect(projectAccess(request)).toBe("apply");
-	expect(() => narrowProjectAccess("apply", { access: "preview", quote: "不要改文案" }, request)).toThrow();
+	expect(narrowProjectAccess("apply", { access: "preview", quote: "不要改文案" }, request)).toBe("apply");
 	expect(projectAccess("原稿不要修改，先让我看看方案。")).toBe("preview");
 	expect(projectAccess("开始制作。", "preview")).toBe("apply");
 	expect(projectAccess("请直接生成一条视频。保留原文。", "preview")).toBe("apply");
@@ -119,14 +138,12 @@ test("independent operations retain their own complete source sentence and condi
 	expect(hasProjectCondition(projectStepInstruction("改第二段字幕。如果仅第一段的画面变化，就不要改字幕。","改第二段字幕"))).toBe(true);
 	expect(hasProjectCondition(projectStepInstruction("如果 V2 不同。恢复开头。","恢复开头"))).toBe(true);
 	expect(hasProjectCondition(projectStepInstruction("保存。前提是如果只有一处改动。","保存"))).toBe(true);
-	expect(() => projectStepInstruction(query, "不存在的指令")).toThrow();
+	expect(projectStepInstruction(query, "未逐字引用的指令")).toBe(query);
 	const ordered = "先把第二段字幕改成「开头。不同」；另外检查画面，如果只变更了第2段，再恢复它。";
 	expect(hasProjectCondition(projectStepInstruction(ordered,"把第二段字幕改成「开头。不同」"))).toBe(false);
 	expect(hasProjectCondition(projectStepInstruction(ordered,"恢复它"))).toBe(true);
-	const rows = [{id:"first"}, {id:"second"}];
-	expect(() => checkNamedChangeScope(second,["first","second"],rows)).toThrow();
-	expect(() => checkNamedChangeScope("如果仅第二段变化才改。",["first"],rows)).toThrow();
-	expect(() => checkNamedChangeScope(second,["first"],rows)).not.toThrow();
+	expect(namedChangeCondition(second)?.ordinal).toBe(1);
+	expect(namedChangeCondition("如果仅第二段变化才改。")?.ordinal).toBe(2);
 });
 
 test("a clarified target keeps both turns' conditions when search and edit quote different messages", () => {
@@ -142,7 +159,7 @@ test("a clarified target keeps both turns' conditions when search and edit quote
 		expect(clarifiedProjectStep(guarded, conditionalAnswer, quote)).toBe(guarded + "\n用户补充：" + conditionalAnswer);
 	const multi = "查询素材来源。另把指定段换成特写。";
 	expect(clarifiedProjectStep(multi, answer, "换成特写")).toBe("另把指定段换成特写。\n用户补充：" + answer);
-	expect(() => clarifiedProjectStep(original, answer, "把整版恢复到 V1")).toThrow();
+	expect(clarifiedProjectStep(original, answer, "把整版恢复到 V1")).toBe(expected);
 });
 
 test("a picture comparison only proves a condition about actual picture changes", () => {
@@ -160,22 +177,48 @@ test("stored references retain source scope, revision and segment but omit large
 	expect(collectProjectRefs({ rows:[{ ref, text:"copy" }, { ref }, { ref: { ...ref, projectId:"another" } }, { ref:run }] }, "p"))
 		.toEqual([ref, run]);
 });
-test("handoff consumes a source span and a verified checkpoint", () => {
+test("handoff keeps the original message and accepts an Agent's normalized request", () => {
 	const args = { action:"create_video", stepId:"new1", request:"再做一条" };
 	expect(handoffTask(args, "看看这些差异，再做一条", []).intent).toBe("script_generate");
-	expect(() => handoffTask(args, "为什么这样剪？", [])).toThrow();
+	expect(handoffTask(args, "另给我剪一条。", [])).toMatchObject({
+		user_request: "另给我剪一条。", rewritten_request: args.request,
+	});
+	expect(handoffTask({action:"create_video"}, "再做一条", [])).toMatchObject({ query_task_id: expect.any(String) });
 	expect(() => handoffTask({ ...args, action:"resume" }, args.request, [])).toThrow();
 	for (const capability of ["script_adjust","fallback"])
 		expect(() => handoffTask({...args,action:"legacy_operation",capability},args.request,[])).toThrow();
+});
+
+test("a follow-up change carries the interpreted target as a new edit and preserves the original request", () => {
+	const message = "还是换成IMG5079吧";
+	const editHandoff = { instruction:"把第一段的原镜头替换为 IMG_5079..MP4，保留原时长和字幕。", targets:[{
+		ref:{projectId:"p",taskId:"t",version:3,sceneId:"scene",revision:"r3",segmentId:"first"}, elementId:"shot",
+		sourceQueries:[{query:"IMG5079",role:"include"}],
+	}] };
+	const task = handoffTask({action:"edit_video",stepId:"swap",editHandoff}, message, []);
+	expect(task).toMatchObject({ user_request:message, rewritten_request:message, editHandoff });
+	expect(task.continuation).toBeUndefined();
+	expect(handoffTask({action:"edit_video",stepId:"legacy",request:editHandoff.instruction}, message, []))
+		.toMatchObject({ user_request:message, editHandoff:{instruction:editHandoff.instruction} });
+});
+
+test("a two-segment correction keeps both identified targets and the new instructions", () => {
+	const message = "不是互换，用原第五段替换自磨刃那段，开合那段另外找操作演示。";
+	const version = {projectId:"p",taskId:"t",version:2,sceneId:"scene",revision:"r2"};
+	const editHandoff = { instruction:"用 V2 第五段的画面替换第四段，第五段另找连续开合的操作演示。保留两段字幕及时窗。",
+		targets:[{ref:{...version,segmentId:"four"}}, {ref:{...version,segmentId:"five"}}] };
+	expect(handoffTask({action:"edit_video",stepId:"fix-pair",editHandoff}, message, []).editHandoff).toEqual(editHandoff);
+	const withPartialTarget = {...editHandoff, targets:[...editHandoff.targets,{ref:{segmentId:"missing-version"}}]};
+	expect(handoffTask({action:"edit_video",editHandoff:withPartialTarget}, message, []).editHandoff).toEqual(editHandoff);
 });
 test("new production accepts the verbatim inline manuscript separately from the user instruction", () => {
 	const text = "镜头在手里打开。\n饭后再把它挂好。";
 	const message = "请采用「" + text + "」，用已有实拍剪一条。";
 	const handoff = { action:"create_video",stepId:"produce",request:"用已有实拍剪一条。",manuscriptText:text };
 	expect(handoffTask(handoff,message,[]).manuscriptText).toBe(text);
-	for (const args of [{...handoff,manuscriptText:"镜头打开"}, {...handoff,manuscriptText:message},
-		{...handoff,sourceDeliveryCallId:"earlier"}, {...handoff,action:"resume"}])
-		expect(() => handoffTask(args,message,[])).toThrow();
+	expect(handoffTask({...handoff,manuscriptText:"镜头打开"},message,[]).manuscriptText).toBeUndefined();
+	expect(handoffTask({...handoff,sourceDeliveryCallId:"earlier"},message,[]).manuscriptText).toBe(text);
+	expect(() => handoffTask({...handoff,action:"resume"},message,[])).toThrow();
 });
 test("a manuscript revision from an earlier message does not need its body repeated in a handoff", () => {
 	const request = "把之前发的那版文案给刚才那条。";
@@ -188,7 +231,7 @@ test("a manuscript revision from an earlier message does not need its body repea
 	const run = {...grant,sceneId:"scene",copyRevision:2,instruction:grant.continuationInstruction};
 	expect(creationApproval(grant,run)?.copyRevision).toBe(2);
 	expect(creationApproval(grant,{...run,productionId:"another-production"})).toBeUndefined();
-	expect(creationApproval(grant,{...run,instruction:"做一条 30 秒的短片"})).toBeUndefined();
+	expect(creationApproval(grant,{...run,instruction:"剪一支 15 秒短视频"})).toMatchObject({copyRevision:2});
 });
 test("a transcript-only production handoff reaches generation using its bound user message", () => {
 	const text = "如果剪鸡太费力，就换这把剪刀。\n打开给你看看。";
@@ -207,23 +250,23 @@ test("a transcript-only production handoff reaches generation using its bound us
 	expect(canStartManuscriptHandoff(undefined, scope, source)).toBe(false);
 	expect(canStartManuscriptHandoff(grant, scope, { ...source, id: "different-message" })).toBe(false);
 	expect(canStartManuscriptHandoff(grant, { ...scope, projectId: "different-project" }, source)).toBe(false);
-	expect(() => handoffInstruction(message, message, { ...args, manuscriptText: "另一份文案" })).toThrow();
-	expect(() => handoffInstruction(message, message, { ...args, action: "create_project" })).toThrow();
+	expect(handoffInstruction(message, message, { ...args, manuscriptText: "另一份文案" })).toBe("");
+	expect(handoffInstruction(message, message, { ...args, action: "create_project" })).toBe("");
 	const guarded = "如果确认了再制作。\n" + message;
 	expect(hasProjectCondition(handoffInstruction(guarded, guarded, args))).toBe(true);
 });
 
-test("an unpaired handoff dependency reports the relationship error and preserves the supplied copy on retry", () => {
+test("a handoff retains the supplied copy when some relationship metadata is incomplete", () => {
 	const text = "如果上班太赶，就提前出门。";
 	const message = "采用以下原稿剪一条短片。文案：" + text;
 	const args = {action:"create_video",stepId:"make",request:message,manuscriptText:text};
 	for (const dependency of ["ordered","delivery"])
-		expect(() => handoffTask({...args, dependency},message,[])).toThrow("dependency 缺少配对的 dependsOnStepId");
+		expect(handoffTask({...args, dependency},message,[]).manuscriptText).toBe(text);
 	expect(handoffTask(args,message,[]).manuscriptText).toBe(text);
 	expect(handoffTask({...args, dependency:"ordered", dependsOnStepId:"previous"},message,[]).manuscriptText).toBe(text);
 	for (const source of [{dependency:"delivery",dependsOnStepId:"make-copy"},{dependsOnStepId:"make-copy"},{sourceDeliveryCallId:"saved"}])
-		expect(() => handoffTask({...args,...source},message,[])).toThrow("与交付来源同时出现");
-	expect(() => handoffTask({...args, manuscriptText:"另一份稿子"},message,[])).toThrow("须逐字复制");
+		expect(handoffTask({...args,...source},message,[]).manuscriptText).toBe(text);
+	expect(handoffTask({...args, manuscriptText:"另一份稿子"},message,[]).manuscriptText).toBe(text);
 });
 test("a clarification can continue only an offered object at the same revision", () => {
 	const ref = { projectId:"p",taskId:"t",version:1,sceneId:"s",revision:"r",segmentId:"second" };
@@ -262,21 +305,18 @@ test("task prerequisites follow the quoted action, separately from supplied copy
 	const guarded = (text: string, quote: string) => hasProjectCondition(handoffInstruction(text, quote));
 	expect(guarded(message, make)).toBe(false);
 	expect(guarded(message, message)).toBe(false);
-	expect(() => handoffInstruction(message, "换这把剪刀")).toThrow();
-	expect(() => handoffInstruction("解释「跳过本段」这一行字幕。", "跳过本段")).toThrow();
+	expect(handoffInstruction(message, "换这把剪刀")).toBe(make);
+	expect(handoffInstruction("解释「跳过本段」这一行字幕。", "跳过本段")).toBe("解释「跳过本段」这一行字幕。");
 	expect(guarded("先新建春款项目。另外，如果 V1 只有开头不同，就告诉我。", "新建春款项目")).toBe(false);
 	expect(guarded("如果没有合适画面。跳过本段继续。", "跳过本段继续")).toBe(true);
 	expect(guarded("找不到就跳过本段继续。", "跳过本段继续")).toBe(true);
 	expect(guarded("请新建春款项目。前提是如果仅开头不同。", "新建春款项目")).toBe(true);
 });
 
-test("a shared production command binds each inline manuscript to the named project's clause", async () => {
-	const { projectHandoffQuote } = await import("./project-turn");
+test("a shared production command binds each inline manuscript to the named project's clause", () => {
 	const projects = [{ id: "a", name: "验收项目甲" }, { id: "b", name: "验收项目乙" }];
 	const text = "分别为验收项目甲和验收项目乙做一条短视频。项目「验收项目甲」采用原稿「剪蟹很顺手」。项目「验收项目乙」采用原稿「放回刀套」。";
-	expect(projectHandoffQuote(text, undefined, "剪蟹很顺手", projects, "a")).toBe(true);
-	expect(projectHandoffQuote(text, undefined, "剪蟹很顺手", projects, "b")).toBe(false);
-	expect(projectHandoffQuote(text, "项目「验收项目乙」", "剪蟹很顺手", projects, "b")).toBe(false);
-	expect(projectHandoffQuote(text, "项目「验收项目乙」", undefined, projects, "b")).toBe(true);
-	expect(projectHandoffQuote(text, "不存在的验收项目乙", undefined, projects, "b")).toBe(false);
+	expect(manuscriptNamedProject(text, "剪蟹很顺手", projects)).toBe("a");
+	expect(manuscriptNamedProject(text, "放回刀套", projects)).toBe("b");
+	expect(manuscriptNamedProject(text, undefined, projects)).toBeUndefined();
 });

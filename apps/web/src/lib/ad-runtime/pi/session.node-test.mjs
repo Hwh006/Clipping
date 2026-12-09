@@ -111,6 +111,23 @@ test("a non-success host receipt cannot open the next stage", async (t) => {
 	assert.equal(result.receipts[0].receipt.status, "waiting");
 });
 
+test("independent tools remain callable in the same response after a stage changes", async (t) => {
+	const { run, requests } = await fixture(t, (response, index) => {
+		if (index === 0) sse(response, { tool_calls: [
+			{ index: 0, ...call("read_scope", "scope") }, { index: 1, ...call("read_progress", "progress") },
+		] }, "tool_calls", index);
+		else sse(response, { content: "已读取进度" }, "stop", index);
+	});
+	const result = await run({ tools: [
+		tool("read_scope", ["scope", "followup"], async () => ({ status: "completed", value: {}, nextStage: "followup" })),
+		tool("read_progress", ["scope", "followup"], async ({ stage }) => ({ status: "completed", value: stage })),
+	] });
+	assert.deepEqual(result.receipts.map(({ name, stage }) => ({ name, stage })), [
+		{ name: "read_scope", stage: "scope" }, { name: "read_progress", stage: "followup" },
+	]);
+	assert.deepEqual(toolLists(requests), [["read_scope", "read_progress"], ["read_scope", "read_progress"]]);
+});
+
 test("Pi stops repeated calls at the tool and model limits and keeps actual host receipts", async (t) => {
 	const { run, requests } = await fixture(t, (response, index) =>
 		sse(response, { tool_calls: [{ index: 0, ...call("read_scope", `scope-${index}`) }] }, "tool_calls", index));

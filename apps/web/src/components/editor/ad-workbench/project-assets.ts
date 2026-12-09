@@ -6,9 +6,8 @@ import { NativeEditConflict, nativeEditTarget, nativeWindow, type NativeEditTarg
 import { usedSemanticSources, type SemanticSegment, type SegmentSelection } from "../../../../../../rust/ad-script/semantic-cut";
 import { replacementRequirement, replaceProjectSegment } from "../../../../../../rust/ad-script/project-picture-edit";
 import { planSemanticPictureEdit, semanticPictureEditSearch } from "../../../../../../rust/ad-script/semantic-picture-edit";
-import { mayNameSourceFile, projectSourceScope } from "../../../../../../rust/ad-script/project-source-scope";
+import { findProjectAssets, mayNameSourceFile, projectSourceHints, resolveProjectSourceScope } from "../../../../../../rust/ad-script/project-source-scope";
 import { canonical } from "../../../../../../rust/ad-script/tool-registry";
-import { productFactsKey } from "../../../../../../rust/ad-script/semantic-product.mjs";
 import { api } from "../ad-library/client";
 import type { Asset } from "../ad-library/types";
 import { readSemanticRun, readSemanticVersion } from "./semantic-ledger";
@@ -18,38 +17,16 @@ import { nativeShotRequest } from "./semantic-revision-run";
 
 type SavedRef = { projectId: string; taskId: string; sceneId: string; version: number; revision: string; segmentId: string };
 type SearchResult = { selection: SegmentSelection; skillVersion: string; skillFingerprint: string; trace?: unknown; };
-type Proof = SearchResult & { userRequest: string; segment: SemanticSegment; ref?: SavedRef; visual?: string; operationId: string; nativeTarget?: NativeEditTarget };
+type SelectionScope = { allowedAssetIds?: string[]; excludedAssetIds: string[] };
+type Proof = SearchResult & { segment: SemanticSegment; ref?: SavedRef; visual?: string; operationId: string; nativeTarget?: NativeEditTarget; sourceScope: SelectionScope };
 const selections = new WeakMap<object, Proof>();
 export function verifiedAssetSelection(value: unknown) {
 	return value && typeof value === "object" ? selections.get(value) : undefined;
 }
 
-type GapScope = { projectId: string; taskId: string; operationId: string; segmentId: string; targetId?: string; criteriaRevision: number; queryId?: string };
-export async function isCurrentProjectNoMatch(value: unknown, scope: GapScope & { signal: AbortSignal }) {
-	const proof = verifiedAssetSelection(value);
-	if (!proof || !value || typeof value !== "object") return false;
-	const v = value as Record<string, unknown>;
-	if (proof.visual && !proof.userRequest.includes(proof.visual)) return false;
-	if (v.complete !== true || v.outcome !== "missing" || !v.publishRevision) return false;
-	for (const key of ["projectId", "taskId", "operationId", "segmentId", "targetId", "queryId", "criteriaRevision"] as const)
-		if (v[key] !== scope[key]) return false;
-	const { projectId, taskId, signal } = scope;
-	const run = await readSemanticRun({ projectId, operationId: scope.operationId });
-	const gap = run?.track?.gap;
-	if (!gap || run.taskId !== taskId || scope.criteriaRevision !== gap.criteriaRevision || scope.segmentId !== gap.segmentId ||
-		gap.targetId !== scope.targetId || gap.queryId !== scope.queryId || run.prepared?.copy.revision !== v.copyRevision) return false;
-	const mediaTaskId = run.mediaTaskId ?? taskId;
-	const index = await api.command<{ projectId: string; taskId: string; targetSkuId?: string; queryStatus: string; outcome: string;
-		publishRevision?: string; unprocessedAssetIds?: string[]; productFacts?: Record<string, unknown> }>({
-		projectId, name: "clip_search", input: { protocol: "v3.2", taskId: mediaTaskId, skuId: run.skuId, terms: [], tags: [] }, signal,
-	});
-	return index.projectId === projectId && index.taskId === mediaTaskId && index.targetSkuId === run.skuId &&
-		index.queryStatus === "succeeded" && index.outcome !== "unavailable" && !index.unprocessedAssetIds?.length &&
-		index.publishRevision === v.publishRevision && proof.selection.productFactsKey === await productFactsKey(index.productFacts);
-}
-
 type Input = { projectId: string; taskId?: string; message: string; name: string; args: Record<string, unknown>; signal: AbortSignal; editor?: EditorCore };
 const missing = (reason: string): PiWorkbenchReply => ({ status: "unresolved", value: { reason } });
+const shortSearchDetail = (detail: string) => detail.trim().match(/^[^。！？\r\n]+[。！？]?/u)?.[0].slice(0, 160);
 
 export async function readProjectAssets({ projectId, taskId, message, name, args, signal, editor }: Input): Promise<PiWorkbenchReply> {
 	signal.throwIfAborted();
@@ -67,9 +44,10 @@ export async function readProjectAssets({ projectId, taskId, message, name, args
 				publishedRunId: a.publishedRunId, durationSec: a.durationSec, segments: segments.slice(offset, offset + limit),
 				nextOffset: offset + limit < segments.length ? offset + limit : null } };
 		}
-		return { status: "completed", value: { projectId, scope: "library", total: items.length,
-			assets: items.slice(offset, offset + limit).map(a => ({ assetId: a.assetId, filename: a.filename, skuId: a.boundSkuId,
-				status: a.status, publishedRunId: a.publishedRunId })), nextOffset: offset + limit < items.length ? offset + limit : null } };
+		const matching = typeof args.query === "string" ? findProjectAssets(items, args.query) : items;
+		return { status: "completed", value: { projectId, scope: "library", total: matching.length,
+			assets: matching.slice(offset, offset + limit).map(a => ({ assetId: a.assetId, filename: a.filename, skuId: a.boundSkuId,
+				status: a.status, publishedRunId: a.publishedRunId })), nextOffset: offset + limit < matching.length ? offset + limit : null } };
 	}
 	if (name !== "project_search_assets") return missing("未登记的素材工具。");
 	if (args.coverage !== undefined && args.coverage !== "candidate" && args.coverage !== "segment") return missing("素材查证范围无效。");
@@ -84,14 +62,13 @@ export async function readProjectAssets({ projectId, taskId, message, name, args
 	if (!boundTask || (run && (run.taskId !== boundTask || run.projectId !== projectId))) return missing("缺少对应工程的制作任务。");
 	if (ref && (!saved || saved.sceneId !== ref.sceneId || saved.revision !== ref.revision || saved.arrangement.projectId !== projectId ||
 		saved.arrangement.taskId !== boundTask)) return { status: "expired", value: "保存版引用已失效。" };
-	const gap = run?.track?.gap;
-	const segmentId = ref?.segmentId ?? args.segmentId;
+	const segmentId = ref?.segmentId ?? args.segmentId ?? run?.track?.gap?.segmentId;
+	const gap = run?.track?.gap?.segmentId === segmentId ? run?.track?.gap : undefined;
 	const targetId = typeof args.targetId === "string" ? args.targetId : gap?.targetId;
-	if (gap && (gap.segmentId !== segmentId || (gap.targetId && targetId !== gap.targetId))) return missing("查证目标与待答位置不同。");
 	const row = saved?.arrangement.segments.find(s => s.id === segmentId);
 	const source = row ?? run?.prepared?.segments.find(s => s.id === segmentId);
 	const copy = saved?.arrangement.copy ?? run?.prepared?.copy;
-	if (!source || !copy || !source.targets.length || (gap && gap.criteriaRevision !== source.criteriaRevision)) return missing("缺少与当前修订一致的原稿、段落或条件。");
+	if (!source || !copy || !source.targets.length) return missing("缺少原稿、段落或画面目标。");
 	const targets = targetId ? source.targets.filter(t => t.id === targetId) : source.targets;
 	if (!targets.length) return missing("该段中没有指定的画面目标。");
 	let shot: ReturnType<typeof nativeShotRequest> | undefined;
@@ -120,38 +97,73 @@ export async function readProjectAssets({ projectId, taskId, message, name, args
 	};
 	const operationId = run?.operationId ?? saved!.operationId;
 	const used = saved ? saved.arrangement.segments.map(s => s.selection) : run?.selections ?? [];
-	const sourceCatalog = args.sources !== undefined || mayNameSourceFile(message)
+	const requestedAssetIds = Array.isArray(args.assetIds) ? args.assetIds as string[] : undefined;
+	const sourceCatalog = requestedAssetIds !== undefined || args.sourceQueries !== undefined || mayNameSourceFile(message)
 		? (await api.command<{assets: Asset[]}>({projectId, name: "asset_list", signal})).assets : [];
-	const sourceScope = projectSourceScope(sourceCatalog, copy.skuId, message, args.sources);
-	if ("reason" in sourceScope) return missing(sourceScope.reason);
+	const selectedScope = resolveProjectSourceScope(sourceCatalog, copy.skuId, args.sourceQueries, {
+		allowedAssetIds: requestedAssetIds,
+		excludedAssetIds: Array.isArray(args.excludedAssetIds) ? args.excludedAssetIds as string[] : undefined,
+	});
+	const sourceHints = selectedScope.explicit ? [] : projectSourceHints(sourceCatalog, copy.skuId, message);
 	const defaults = run ? run.projectSlots : await readProjectSlots(projectId);
 	const prior = mergeProjectAssetScope(defaults?.skuId && defaults.skuId !== copy.skuId ? undefined : defaults?.assetScope, run?.taskAssetScope);
-	const { allowedAssetIds, excludedAssetIds, blocked } = mergeProjectAssetScope(prior, sourceScope);
-	if (blocked) return missing("本次指定素材与项目素材限制没有交集，请确认适用范围。");
-	const { selection, ...info } = await piSelectSegment<SearchResult>({ projectId, signal, input: {
-		taskId: run?.mediaTaskId ?? saved?.arrangement.mediaTaskId ?? boundTask, productionTaskId: boundTask,
-		skuId: copy.skuId, copyRevision: copy.revision, manuscript: copy.text, segment, selectionMode: "adjust",
-		allowedAssetIds, excludedAssetIds,
-		window: shotSearch ? { ...shotSearch.window, requireFullCoverage: true } : row && args.coverage !== "candidate"
-			? { startSec: row.timeline.startSec, endSec: row.timeline.endSec, ...(fullWindow && {requireFullCoverage:true}) } : undefined,
-		usedSources: usedSemanticSources(used, source.id),
-	} });
+	const { allowedAssetIds, excludedAssetIds, blocked } = mergeProjectAssetScope(prior, selectedScope);
+	const restricted = selectedScope.explicit || Boolean(selectedScope.excludedAssetIds?.length) ||
+		Array.isArray(args.sourceQueries) && args.sourceQueries.length > 0;
+	const sourceScope = { explicit: selectedScope.explicit, restricted, allowedAssetIds, excludedAssetIds, hints: sourceHints,
+		...(selectedScope.issues.length && { issues: selectedScope.issues }) };
+	const searchTarget = { ref, visual, ...(nativeTarget ? { elementId: nativeTarget.elementId, targetTimeline: nativeWindow(nativeTarget.before[0].element) }
+		: row && saved && { targetTimeline: savedSegmentTime(saved, row.id) }) };
+	const sourceFailure = (code: string, reason: string) => ({ status: "unresolved" as const, value: { code, reason, ...searchTarget, sourceScope } });
+	if (selectedScope.blocked || prior.blocked || blocked) return { status: "no-match", value: { ...searchTarget, sourceScope,
+		code: selectedScope.blocked?.code ?? "asset_scope_unavailable",
+		reason: selectedScope.blocked?.reason ?? "当前检索范围没有可用素材。", pictures: [] } };
+	let checked: SearchResult;
+	try {
+		checked = await piSelectSegment<SearchResult>({ projectId, signal, input: {
+			taskId: run?.mediaTaskId ?? saved?.arrangement.mediaTaskId ?? boundTask, productionTaskId: boundTask,
+			skuId: copy.skuId, copyRevision: copy.revision, manuscript: copy.text, segment, selectionMode: "adjust",
+			allowedAssetIds, excludedAssetIds, ...(sourceHints.length && { sourceHints }),
+			window: shotSearch ? { ...shotSearch.window, requireFullCoverage: true } : row && args.coverage !== "candidate"
+				? { startSec: row.timeline.startSec, endSec: row.timeline.endSec, ...(fullWindow && {requireFullCoverage:true}) } : undefined,
+			usedSources: usedSemanticSources(used, source.id),
+		} });
+	} catch (error) {
+		signal.throwIfAborted();
+		const reason = error instanceof Error && shortSearchDetail(error.message);
+		return { ...sourceFailure("asset_search_failed", reason || "素材查证失败。"), status: "retryable" };
+	}
+	const { selection, ...info } = checked;
 	if (selection.projectId !== projectId || selection.taskId !== boundTask || selection.skuId !== copy.skuId ||
 		selection.copyRevision !== copy.revision || selection.segmentId !== source.id || selection.criteriaRevision !== segment.criteriaRevision ||
-		!selection.publishRevision) return missing("N4 回执未能与本次查证范围匹配。");
+		!selection.publishRevision) return sourceFailure("asset_receipt_mismatch", "查片回执与本次范围不符。");
+	if (selection.pictures.some(({ source }) => excludedAssetIds.includes(source.assetId) ||
+		allowedAssetIds && !allowedAssetIds.includes(source.assetId)))
+		return sourceFailure("asset_selection_out_of_scope", "查证结果不在指定素材范围内。");
 	const coverage = selection.coverage;
 	const complete = !selection.resume?.length && !selection.placementIssue && segment.targets.every(t =>
 		coverage.some(c => c.targetId === t.id && (c.status === "covered" || c.status === "missing")));
 	const allMissing = complete && !selection.pictures.length && coverage.every(c => c.status === "missing");
+	const duration = selection.placementIssue;
+	const checkDetail = coverage.find(item => "detail" in item && item.detail.trim());
+	const shortDetail = checkDetail && "detail" in checkDetail && shortSearchDetail(checkDetail.detail);
+	const seconds = (value: number) => Number(value.toFixed(3));
+	const reason = duration ? "已核验 " + seconds(duration.durationSec) + " 秒，要求 " +
+		seconds(duration.minSec) + "–" + seconds(duration.maxSec) + " 秒。" :
+		shortDetail || (allMissing ? (selectedScope.explicit ? "指定素材没有符合画面和时长要求的区间。" :
+			"未找到符合画面和时长要求的素材。") : "画面或时长查证未完成。");
 	const value = { projectId, taskId: boundTask, segmentId: source.id, operationId, targetId, criteriaRevision: source.criteriaRevision,
-		ref, visual, ...(nativeTarget ? { elementId: nativeTarget.elementId, targetTimeline: nativeWindow(nativeTarget.before[0].element) }
-			: row && saved && { targetTimeline: savedSegmentTime(saved, row.id) }),
+		...searchTarget,
 		copyRevision: copy.revision, queryId: gap?.queryId, publishRevision: selection.publishRevision, protocol: selection.protocol, skillVersion: info.skillVersion,
+		sourceScope,
 		skillFingerprint: info.skillFingerprint, coverage, complete, placementScope: shot ? "shot" : fullWindow ? "segment" : "candidate",
 		searches: selection.searches?.map(q => ({ queryId: q.queryId, targetId: q.targetId, terms: q.terms })),
-		outcome: allMissing ? "missing" : complete ? "found" : "partial", pictures: selection.pictures.map(p => ({
+		outcome: allMissing ? "missing" : complete ? "found" : "partial",
+		...((allMissing || !complete) && { code: allMissing ? "no_verified_footage" : "footage_unverified", reason }),
+		pictures: selection.pictures.map(p => ({
 			id: p.id, source: p.source, targetIds: p.targetIds, reason: p.reason, evidenceSeconds: p.evidence.map(e => e.frameAtSec),
 		})) };
+	selections.set(value, { ...info, selection, segment, ref, visual, nativeTarget, operationId, sourceScope });
 	if ((shot || fullWindow && saved) && complete && !allMissing) {
 		try {
 			if (shot) {
@@ -162,9 +174,10 @@ export async function readProjectAssets({ projectId, taskId, message, name, args
 			} else replaceProjectSegment(saved!.arrangement, segment, selection);
 		}
 		catch (error) {
-			return {status:"unresolved",value:{...value,complete:false,outcome:"partial",reason:error instanceof Error ? error.message : "查证到的素材尚未满足该段时长或入轨条件。"}};
+			const reason = error instanceof Error && shortSearchDetail(error.message);
+			return { status: "completed", value: Object.assign(value, { complete: false, outcome: "partial", code: "footage_unverified",
+				reason: reason || "查证到的素材尚未满足时长或入轨条件。" }) };
 		}
 	}
-	selections.set(value, { ...info, selection, segment, ref, visual, nativeTarget, operationId, userRequest: message });
-	return { status: allMissing ? "no-match" : complete ? "completed" : "unresolved", value };
+	return { status: allMissing ? "no-match" : complete || value.pictures.length ? "completed" : "unresolved", value };
 }

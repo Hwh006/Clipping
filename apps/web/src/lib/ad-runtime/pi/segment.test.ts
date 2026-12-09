@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { InMemoryCredentialStore, fauxAssistantMessage, fauxProvider, fauxToolCall, type FauxResponseStep, type JsonObject } from "@earendil-works/pi-ai";
-import type { SegmentSelection, UsedSemanticSource } from "../../../../../../rust/ad-script/semantic-cut";
+import type { PictureTarget, SegmentSelection, UsedSemanticSource } from "../../../../../../rust/ad-script/semantic-cut";
+import { patchSegmentVisualCriteria, type VisualCriteriaPatch } from "../../../../../../rust/ad-script/task-visual-criteria";
 import type { ProductionVisualMemory } from "../../../../../../rust/ad-script/production-memory-conflict";
 import { semanticSource, selectSemanticSegment } from "../../../../../../rust/ad-script/semantic-selection.mjs";
 import { createCodexPiModel } from "./codex-provider";
@@ -27,13 +28,14 @@ const read = (times: number[], supplement: boolean, id: string) =>
 const resolve = (evidenceIds: number[], id: string) =>
 	functionCall("resolve", { outcome: "covered", detail: "", pictures: [{ ...picked, evidenceIds }] }, id);
 
-async function fixture({ steps, segmentId = "A", prior, usedSources, v33 = false, directClip = false, hits = 1, targetCount = 1, optionalSupport = false, codex, visualMemory }: {
+async function fixture({ steps, segmentId = "A", prior, usedSources, v33 = false, directClip = false, hits = 1, targetCount = 1, optionalSupport = false, codex, visualMemory, visual }: {
 	v33?: boolean; directClip?: boolean; hits?: number; targetCount?: number; optionalSupport?: boolean;
 	codex?: NonNullable<Parameters<typeof createCodexPiModel>[0]["invoke"]>;
 	steps: FauxResponseStep[]; segmentId?: string;
 	prior?: SegmentSelection;
 	usedSources?: UsedSemanticSource[];
 	visualMemory?: ProductionVisualMemory;
+	visual?: VisualCriteriaPatch;
 }) {
 	const modelRuntime = await ModelRuntime.create({ credentials: new InMemoryCredentialStore(), modelsPath: null, refreshOnCreate: false });
 	const faux = fauxProvider();
@@ -48,11 +50,14 @@ async function fixture({ steps, segmentId = "A", prior, usedSources, v33 = false
 			(i < (hits - 1) % 12 ? 1 : 0) }, (_, n) => ({ ...crab.ranges[0], rangeId: "extra-" + i + "-" + n })),
 	}));
 	const catalog = { ...publication, candidates: [crab, ...sources] };
-	const targets = Array.from({ length: targetCount }, (_, i) => ({
+	const targets: PictureTarget[] = Array.from({ length: targetCount }, (_, i) => ({
 		id: i ? "second" : "crab-target", description: "蟹壳从切入到分开", tags: [], level: "must",
 	}));
 	if (optionalSupport)
 		targets.push({ id: "support", description: "展示剪切的使用体验", tags: [], level: "support" });
+	const manuscript = "剪开蟹壳。";
+	const segment = { id: segmentId, criteriaRevision: 1, text: manuscript, targets,
+		range: { start: 0, end: manuscript.length }, meaning: "厨房剪刀操作" };
 	const reads: Array<{ times: number[]; supplement: boolean; window?: { fromSec: number; toSec: number } }> = [];
 	const searches: string[][] = [];
 	const checkpoints: SegmentSelection[] = [];
@@ -61,8 +66,8 @@ async function fixture({ steps, segmentId = "A", prior, usedSources, v33 = false
 		run: (decide, signal) => selectSemanticSegment({
 			scope: { projectId: "P", taskId: "T", copyRevision: 1,
 				...(v33 && { protocol: "v3.3", directClip, skuId: "sku", mode: "generate", storyboardVersion: "19" }) },
-			segment: { id: segmentId, criteriaRevision: 1, text: "剪开蟹壳。", targets },
-			manuscript: "剪开蟹壳。", signal, skill: {
+			segment: visual ? patchSegmentVisualCriteria(segment, "crab-target", 1, visual) : segment,
+			manuscript, signal, skill: {
 				name: "clip-selection", version: "18", body: "用本次查片返回的 `assetId`、`publishedRunId` 和原片时码调用 `get_frames`。",
 			},
 			decide, prior, usedSources: usedSources as Parameters<typeof selectSemanticSegment>[0]["usedSources"],
@@ -102,6 +107,25 @@ test("N4's first search sees the scoped visual decision and unchanged manuscript
 		fauxAssistantMessage("查证完成"),
 	] });
 	expect(data.searches[0]).toEqual(["切开蟹壳", "平视全景"]);
+});
+
+test("N4 searches for the updated target while keeping the original manuscript", async () => {
+	const visual = { description: "允许看到已经分开的蟹壳，无需展示切入过程。", searchTerms: ["已分开的蟹壳"] };
+	const data = await fixture({ v33: true, visual, steps: [
+		context => {
+			const prompt = JSON.stringify(context);
+			expect(prompt).toContain(visual.description);
+			expect(prompt).toContain("userCriteriaRevision");
+			expect(prompt).toContain("剪开蟹壳。");
+			expect(prompt).not.toContain("蟹壳从切入到分开");
+			return functionCall("clip_search", { terms: ["剪刀", "蟹壳"] }, "query");
+		},
+		read([0.6, 0.85, 1.1], false, "read"),
+		resolve([0, 1, 2], "resolve"),
+		fauxAssistantMessage("查证完成"),
+	] });
+	expect(data.searches[0]).toEqual(["已分开的蟹壳", "剪刀", "蟹壳"]);
+	expect(data.result.selection.criteriaRevision).toBe(2);
 });
 
 test("Pi calls the actual segment engine one action at a time and sees validated frame bytes", async () => {

@@ -25,6 +25,7 @@ export interface PictureTarget {
 	level: "must" | "support" | "flexible";
 	tags: string[];
 	searchTerms?: string[];
+	userCriteriaRevision?: number;
 	/** Verbatim, uniquely located text inside its semantic segment. */
 	quote?: string;
 	visualNeedIndices?: number[];
@@ -37,6 +38,7 @@ export interface SemanticSegment {
 	range: CopyRange;
 	meaning: string;
 	targets: PictureTarget[];
+	searchClues?: import("./task-continuation").SearchClue[];
 	contextSegmentIds?: string[];
 	estimatedSeconds?: number;
 }

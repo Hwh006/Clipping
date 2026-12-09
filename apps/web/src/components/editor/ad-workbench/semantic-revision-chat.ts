@@ -11,7 +11,7 @@ import {
 } from "../../../../../../rust/ad-script/semantic-picture-edit";
 import { semanticSubtitleText } from "../../../../../../rust/ad-script/semantic-cut";
 import type { WaitingSlot } from "../../../../../../rust/ad-script/conversation";
-import { directSemanticEdit, samePiEditVersion, type PiSemanticEditPlan } from "../../../../../../rust/ad-script/pi-edit";
+import { samePiEditVersion, type PiSemanticEditPlan } from "../../../../../../rust/ad-script/pi-edit";
 import { readSemanticEdits, selectSemanticEdit } from "./semantic-edit-history";
 import type { ChatTurn } from "./chat-sidebar";
 import {
@@ -98,7 +98,7 @@ export async function handleSemanticRevisionChat({
 		: previewOnly && parsed && parsed.kind !== "sources" ? { ...parsed, preview: true } : parsed;
 	if (request?.kind === "sources")
 		return replyTimelineSources({ request, projectId, editor, cards: semanticCards, signal });
-	if (plan && (plan.originalMessage !== message || (!plan.request.preview && !directSemanticEdit(message, plan.request)) || plan.scope.projectId !== projectId ||
+	if (plan && (plan.originalMessage !== message || plan.scope.projectId !== projectId ||
 		plan.productionId !== productionId))
 		return { text: "本次提案与实际会话或项目不符，请重新定位调整。" };
 	const confirming = !previewOnly && !selectedSlot && confirmsSemanticEdit(message);

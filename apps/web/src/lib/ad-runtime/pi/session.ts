@@ -212,10 +212,11 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 		exposure: "direct",
 		executionMode: tool.parallel ? "parallel" : "sequential",
 		async execute(callId, args, agentSignal) {
-			const call = { callId, name: tool.name, stage };
+			const callStage = pendingStage?.stage ?? stage;
+			const call = { callId, name: tool.name, stage: callStage };
 			const signal = agentSignal ? AbortSignal.any([stop.signal, agentSignal]) : stop.signal;
 			signal.throwIfAborted();
-			if (!tool.stages.includes(stage) || pendingStage)
+			if (!tool.stages.includes(stage) || !tool.stages.includes(callStage))
 				throw new Error("工具资格已变化，请在收到新的宿主回执后按可用工具重试。当前阶段 " + stage + "，可用 " + activeNames().join("、"));
 			if (used.toolCalls >= limits.toolCalls || inFlight >= limits.concurrency) {
 				stopRun("tool-budget");
@@ -240,11 +241,11 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 				if (receipt.progressKey !== undefined) {
 					if (!seenProgress.has(receipt.progressKey)) progress++;
 					seenProgress.add(receipt.progressKey);
-				} else if (receipt.status === "completed" && (receipt.nextStage && receipt.nextStage !== stage ||
-					!receipts.slice(0, -1).some((entry) => entry.name === call.name && entry.stage === stage &&
+				} else if (receipt.status === "completed" && (receipt.nextStage && receipt.nextStage !== callStage ||
+					!receipts.slice(0, -1).some((entry) => entry.name === call.name && entry.stage === callStage &&
 						JSON.stringify(entry.receipt.value) === JSON.stringify(receipt.value)))) progress++;
-				if (!signal.aborted && (receipt.status === "completed" || receipt.status === "retryable") && receipt.nextStage && receipt.nextStage !== stage) {
-				if (tool.parallel) throw new Error("Only sequential tools may advance a stage");
+				if (!signal.aborted && (receipt.status === "completed" || receipt.status === "retryable") && receipt.nextStage && receipt.nextStage !== callStage) {
+					if (tool.parallel) throw new Error("Only sequential tools may advance a stage");
 					pendingStage = { stage: receipt.nextStage, callId };
 				}
 				emit({ type: "tool_finished", ...call, status: receipt.status });

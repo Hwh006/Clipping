@@ -255,3 +255,12 @@ test("chat export requires an actual user directive", () => {
 	expect(requestsChatExport("请先不要导出")).toBe(false);
 	expect(requestsChatExport("如果没问题才导出")).toBe(false);
 });
+
+test("delegated production and export are authorized by their host-bound turn", () => {
+	const source = { kind: "project-turn", id: "user-1", text: "照这个来，文件也发我一份。" };
+	const production = { format: "semantic-cut-v1", productionId: "production-1" };
+	expect(acceptsConfirmation("export_start", "chat", source)).toBe(true);
+	expect(acceptsConfirmation("timeline_generate", "chat", source, production)).toBe(true);
+	expect(acceptsConfirmation("timeline_generate", "chat", source, { ...production, productionId: undefined })).toBe(false);
+	expect(acceptsConfirmation("export_start", "chat", { ...source, kind: "model" })).toBe(false);
+});

@@ -20,8 +20,8 @@ test("Pi binds a natural-language replacement to the actual latest receipt and p
 	});
 	expect(acceptsConfirmation("timeline_replace_shot", "chat", { kind: "user-message", id: "direct", text: message },
 		{ format: SEMANTIC_CUT_FORMAT, authorizedEdit: proposed!.request })).toBe(true);
-	expect(bind({ ...replacement, target: { query: "剪鸡肉" } })?.request.preview).toBe(true);
-	expect(bind({ ...replacement, visual: "模型编出的要求" })).toBeUndefined();
+	expect(bind({ ...replacement, target: { query: "用剪刀处理螃蟹" }, visual: "动作近景" })?.request.preview).toBe(false);
+	expect(bind(replacement, "能不能帮我把剪蟹那段换成一条新特写？")?.request.preview).toBe(false);
 	expect(bind({ ...replacement, target: {} })).toBeUndefined();
 	const request = { name: "timeline_replace_shot" as const, entry: "chat" as const };
 	const input = { format: SEMANTIC_CUT_FORMAT, proposalId: "retained-preview" };
@@ -44,18 +44,19 @@ test("revision, scene, task or version drift rejects the candidate and invalidat
 		expect(bindPiSemanticEdit({ message, candidate: { ...receipt, ...changed, edit: replacement }, baseline, history })).toBeUndefined();
 		expect(samePiEditVersion(baseline, { ...baseline, ...changed })).toBe(false);
 	}
-	expect(bindPiSemanticEdit({ message, candidate: { ...receipt, approval: true, edit: replacement }, baseline, history })).toBeUndefined();
+	expect(bindPiSemanticEdit({ message, candidate: { edit: replacement }, baseline, history })?.scope).toEqual(baseline);
+	expect(bindPiSemanticEdit({ message: message + "，只看方案", candidate: { ...receipt, approval: true, edit: replacement }, baseline, history })?.request.preview).toBe(true);
 });
 
 test("history, local copy, fill and duration preserve their actual user constraints", () => {
-	expect(bind({ kind: "restore", sourceVersion: 1 }, "整版退回到 V1 保存的样子")?.request).toEqual({ kind: "restore", sourceVersion: 1, preview: true });
+	expect(bind({ kind: "restore", sourceVersion: 1 }, "整版退回到 V1 保存的样子")?.request).toEqual({ kind: "restore", sourceVersion: 1, preview: false });
 	expect(bind({ kind: "restore", sourceVersion: 1 }, "整版退回到 V3 保存的样子")).toBeUndefined();
 	expect(bind({ kind: "reference", sourceVersion: 1, source: { atSec: 8 }, target: { query: "剪蟹" } }, "剪蟹那段换回 V1 第 8 秒用的画面")?.request).toMatchObject({ kind: "reference", sourceVersion: 1, source: { atSec: 8 } });
 	const crossTask = new Map([[1, { ...history.get(1)!, taskId: "different-task" }]]);
 	expect(bindPiSemanticEdit({ message: "恢复 V1 的整版", candidate: { ...receipt, edit: { kind: "restore", sourceVersion: 1 } }, baseline, history: crossTask })).toBeUndefined();
-	expect(bind({ kind: "copy", original: "原句", replacement: "新品上线" }, "最后一句文案改为新品上线")?.request).toMatchObject({ kind: "copy", original: "原句", replacement: "新品上线", preview: true });
-	expect(bind({ kind: "copy", original: "原句", replacement: "编造的新句" }, "最后一句文案改为新品上线")).toBeUndefined();
+	expect(bind({ kind: "copy", original: "原句", replacement: "新品上线" }, "最后一句文案改为新品上线")?.request).toMatchObject({ kind: "copy", original: "原句", replacement: "新品上线", preview: false });
+	expect(bind({ kind: "copy", original: "原句", replacement: "编造的新句" }, "把文案「原句」改成「新品上线」")?.request.preview).toBe(true);
 	expect(bind({ kind: "fill", target: { segmentNumber: 2 } }, "把第 2 段缺的画面补回来")?.request).toMatchObject({ kind: "fill", target: { segmentNumber: 2 } });
 	expect(bind({ ...replacement, visual: undefined, requestedSeconds: 2.5 }, "剪蟹画面时长为 2.5 秒，换一个近景")?.request).toMatchObject({ requestedSeconds: 2.5 });
-	expect(bind({ ...replacement, visual: undefined, requestedSeconds: 2.5 }, "把成片在 2.5 秒那个画面换一个近景")).toBeUndefined();
+	expect(bind({ ...replacement, target: { segmentNumber: 1 } }, "把第 2 段的画面换成操作特写")?.request.preview).toBe(true);
 });

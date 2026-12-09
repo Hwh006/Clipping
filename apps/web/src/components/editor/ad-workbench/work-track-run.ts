@@ -1,7 +1,7 @@
 import { mergeProjectAssetScope } from "../../../../../../rust/ad-script/project-slots";
 import { markWorkerMessageApplied, workerMessagesForOperation } from "./worker-executions";
 import { readProjectMemory, selectedProjectMemory } from "./project-memory-store";
-import { productionMemoryWait, type ProductionMemoryConflict } from "./production-memory-conflict";
+import type { ProductionMemoryConflict } from "./production-memory-conflict";
 import type { ProductionVisualMemory } from "../../../../../../rust/ad-script/production-memory-conflict";
 import { adoptTaskManuscript } from "./task-manuscript";
 import { restoreSkippedCheckpoint, writeRestoredTrack } from "./skip-restoration";
@@ -13,14 +13,13 @@ import { readWorkTrack, writeWorkTrack } from "@/lib/ad-timeline/production-trac
 import { readSemanticTimeline } from "@/lib/ad-timeline/semantic";
 import { resolveSemanticNarration, omitNarrationWindows } from "@/lib/ad-timeline/semantic-narration";
 import { timelineRevision } from "@/lib/ad-timeline/receipt";
-import { productFactsKey } from "../../../../../../rust/ad-script/semantic-product.mjs";
 import { gapImpact, sameGapImpact, skipGapLabel } from "../../../../../../rust/ad-script/gap-impact";
 import { durationConflict, remainingOutputWindows } from "../../../../../../rust/ad-script/duration-constraint";
-import { activeWorkChange, workPublicationId, eligibleProductionTools, nextTrackSegment, validateGapDecision, type ProductionStage, type ProductionTrack } from "../../../../../../rust/ad-script/production-track";
-import { validateDistinctSemanticSources, usedSemanticSources, validateSegmentSelection, verifyRoughCutSegment, type SegmentSelection } from "../../../../../../rust/ad-script/semantic-cut";
+import { activeWorkChange, applySegmentVisualDecision, workPublicationId, eligibleProductionTools, nextTrackSegment, validateGapDecision, type ProductionStage, type ProductionTrack } from "../../../../../../rust/ad-script/production-track";
+import { usedSemanticSources, validateSegmentSelection, verifyRoughCutSegment, type SegmentSelection } from "../../../../../../rust/ad-script/semantic-cut";
 import { assembleSemanticTimeline, estimateSemanticSegmentSeconds, semanticCaptionPlacements, semanticTargetCueWindows, SemanticTimelineError, type SemanticCaptionPlan } from "../../../../../../rust/ad-script/semantic-timeline";
-import { requestsExistingNarration, requestsSemanticCutInstruction } from "../../../../../../rust/ad-script/semantic-request";
-import { asksNarrationPreference, asksNarrationRetry, requestsNoNarration } from "../../../../../../rust/ad-script/audio/production";
+import { requestsExistingNarration } from "../../../../../../rust/ad-script/semantic-request";
+import { requestsNoNarration } from "../../../../../../rust/ad-script/audio/production";
 import { prepareNarrationAlignment, productionVoices, storedProductionNarration, synthesizeProductionNarration } from "./production-narration";
 import { api } from "../ad-library/client";
 import { assertPiAttemptActive } from "./pi-recovery";
@@ -30,7 +29,7 @@ import { readWorkbenchTimeline } from "./timeline-read";
 import { readManuscript } from "./manuscript-store";
 import type { Asset } from "../ad-library/types";
 import { fetchCatalog } from "./projection";
-import { delivered, isSemanticCreationEnabled, semanticCall } from "./semantic-io";
+import { delivered, semanticCall } from "./semantic-io";
 import { storyboardRequestForRun, publishSemanticVersion, readSemanticPublication, readSemanticVersion, saveSemanticRun, type SemanticCard, type SemanticRun } from "./semantic-ledger";
 import type { RunOptions } from "./semantic-run";
 
@@ -39,8 +38,7 @@ import { searchWithIndependentReceipt, startIndependentSearch } from "./independ
 
 type Prepared = NonNullable<SemanticRun["prepared"]>;
 type TrackReply = { text: string; semanticWaiting?: boolean; semanticCard?: SemanticCard; slotChangeRequested?: boolean;
-	semanticGap?: NonNullable<ProductionTrack["gap"]>; semanticApproval?: boolean; semanticDurationChoice?: boolean;
-	memoryConflict?: ProductionMemoryConflict };
+	semanticGap?: NonNullable<ProductionTrack["gap"]>; semanticApproval?: boolean; semanticDurationChoice?: boolean };
 
 export async function executeWorkTrack({ run, editor, signal: parentSignal, status, attempt, gapDecision, continuation, undoSkip, adoptDraft, resuming: resumedAttempt }: RunOptions): Promise<TrackReply> {
 	if (!attempt || !run.productionId) throw new Error("制作缺少可核实的任务和执行身份。");
@@ -73,8 +71,8 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 	const generated = () => run.generatedNarration?.copyRevision === run.copyRevision ? run.generatedNarration : undefined;
 	const generatedAlignment = () => generated()?.continueWithoutAlignment ? undefined : generated()?.alignment;
 	const useExistingNarration = !run.regeneration && requestsExistingNarration(run.instruction);
-	const wantsGeneratedNarration = () => Boolean(generated() || (!track.writes.length && !track.pending && !useExistingNarration &&
-		(run.regeneration || !requestsNoNarration(run.instruction))));
+	const wantsGeneratedNarration = () => !track.writes.length && !track.pending && !useExistingNarration &&
+		Boolean(generated() || run.regeneration || !requestsNoNarration(run.instruction));
 	const exactWindows = () => {
 		if (run.durationConstraint?.kind !== "exact" || useExistingNarration || generatedAlignment()) return;
 		const done = new Set([...track.writes, ...track.skips].map(row => row.segmentId));
@@ -103,17 +101,13 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		if (!current()) return "save";
 		if (track.pending) return "write";
 		const picked = selection();
-		if (picked && admissionFor(current()!, picked).kind === "ready") {
-			try { validateDistinctSemanticSources([...(track.arrangement?.segments.map(s => s.selection) ?? []), picked]); }
-			catch { return "search"; }
-			return "write";
-		}
+		if (picked && admissionFor(current()!, picked).kind === "ready") return "write";
 		return "search";
 	};
 	const independent = () => independentSegments(run.prepared?.segments ?? [], current()?.id ?? "",
 		new Set([...track.writes, ...track.skips].map(s => s.segmentId)));
 	const memoryConflicts = () => [...(run.memoryConflictHistory ?? []), ...(run.memoryConflict ? [run.memoryConflict] : [])];
-	const projectMemory = await selectedProjectMemory(projectId, run.memoryRefs);
+	const projectMemory = await selectedProjectMemory(projectId, run.memoryRefs).catch(() => []);
 	const memoryDecision = (conflict?: ProductionMemoryConflict) => {
 		if (!conflict?.answer) return;
 		const { requirement, ...answer } = conflict.answer;
@@ -138,7 +132,8 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		adoptedManuscript: run.manuscriptSource, pendingOperation: track.pending?.operationId, confirmedDecision: track.decision, version: track.verifiedVersion,
 		voice: generated() && { id: generated()!.voice, savedAssetId: generated()!.assetId, failed: generated()!.failure,
 			fallback: generated()!.continueWithoutAlignment, alignmentIssue: generated()!.alignmentIssue },
-		memoryDecision: memoryDecision(run.memoryConflict),
+		memoryConflict: run.memoryConflict && { questionId: run.memoryConflict.questionId, reason: run.memoryConflict.reason,
+			prompt: run.memoryConflict.prompt }, memoryDecision: memoryDecision(run.memoryConflict),
 		priorMemoryDecisions: run.memoryConflictHistory?.map(({ questionId, memory, answer }) => ({ questionId, memory, decision: answer?.decision })) });
 	let outcome: TrackReply | undefined;
 	const shouldApplySlots = async () => !track.pending && !track.finalizing && !track.decision && await readProductionSlotChange(run);
@@ -154,25 +149,41 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 	};
 	if (continuation && !adoptDraft && !undoSkip && !run.conversationTurns?.some(turn => turn.messageId === continuation.messageId)) {
 		const cp = continuation.checkpoint;
-		if (cp.taskId !== taskId || cp.projectId !== projectId || cp.operationId !== operationId || cp.copyRevision !== run.copyRevision ||
-			cp.segmentId !== current()?.id || cp.criteriaRevision !== current()?.criteriaRevision)
-			throw new Error("原任务的待办或修订已变化，请按最新进度继续。");
+		if (cp.taskId !== taskId || cp.projectId !== projectId || cp.operationId !== operationId)
+			throw new Error("补充消息属于其他任务。");
 		if (continuation.action === "add_search_clue") {
-			if (track.pending || track.finalizing || track.decision || !run.prepared || !current())
-				throw new Error("请先核对原写入结果或已受理决定。");
-			const revised = supplementTarget(current()!, continuation);
-			run.prepared.segments = run.prepared.segments.map(s => s.id === revised.id ? revised : s);
-			run.selections = run.selections?.filter(s => s.segmentId !== revised.id);
-			track.repair = undefined;
-			track.gap = undefined;
-			run.workbenchWait = undefined;
+			const live = current();
+			if (!track.pending && !track.finalizing && !track.decision && run.prepared && live && live.id === cp.segmentId &&
+				live.targets.some(target => target.id === cp.targetId)) {
+				const revised = supplementTarget(live, { ...continuation, checkpoint: { ...cp, criteriaRevision: live.criteriaRevision } });
+				run.prepared.segments = run.prepared.segments.map(s => s.id === revised.id ? revised : s);
+				run.selections = run.selections?.filter(s => s.segmentId !== revised.id);
+				track.repair = undefined;
+				track.gap = undefined;
+				run.workbenchWait = undefined;
+			}
 		}
 		run.conversationTurns = [...(run.conversationTurns ?? []), continuation];
 		await persist();
 	}
 	const previous = selection();
 	const pendingSegment = current();
-	if (track.gap && pendingSegment && previous && admissionFor(pendingSegment, previous).kind !== "waiting-user") {
+	if (gapDecision?.type === "update-segment") {
+		if (!run.prepared) throw new Error("任务还没有可更新的画面目标。");
+		const updated = applySegmentVisualDecision(run.prepared.segments, track, gapDecision);
+		if (updated) {
+			const { segmentId } = updated.receipt;
+			run.prepared = { ...run.prepared, segments: updated.segments };
+			run.selections = run.selections?.filter(item => item.segmentId !== segmentId);
+			if (run.selectionTraces) delete run.selectionTraces[segmentId];
+			track.visualCriteriaChanges = [...(track.visualCriteriaChanges ?? []), updated.receipt];
+			track.gap = undefined;
+			track.repair = undefined;
+			run.workbenchWait = undefined;
+			await persist();
+			status("已更新本段画面要求，正在按新要求查片。");
+		}
+	} else if (track.gap && pendingSegment && previous && admissionFor(pendingSegment, previous).kind !== "waiting-user") {
 		// Older sessions could display a footage question for an already covered target.
 		track.gap = undefined;
 		track.decision = undefined;
@@ -196,11 +207,8 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			[{segmentId:s.segmentId, window:s.impact.narration}] : []));
 		return { ...result, originalAlignment: original.audioAlignment };
 	};
-	const authorized = () => Boolean(run.regeneration) || requestsSemanticCutInstruction(run.instruction, run.sourceUserMessageId ? run.originalMessage : undefined) ||
-		(run.generationApproval?.sceneId === sceneId && run.generationApproval.copyRevision === run.copyRevision);
 	const checkWrite = async () => {
 		await verify();
-		if (!authorized() || !(await isSemanticCreationEnabled(signal))) throw new Error("本次写入缺少有效的制作授权。");
 		const aligned = narration();
 		if (run.narrationFingerprint && (aligned?.status !== "aligned" || aligned.fingerprint !== run.narrationFingerprint))
 			throw new Error("配音或对齐修订已变化，请重新核对。");
@@ -209,7 +217,10 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 	let retryInFlight: ReturnType<typeof trySynthesis> | undefined;
 	async function trySynthesis(state: NonNullable<SemanticRun["generatedNarration"]>, signal: AbortSignal) {
 		try { return { asset: await synthesizeProductionNarration({ editor, run, state, signal }) } as const; }
-		catch (error) { return { failure: error instanceof Error ? error.message : "百炼配音生成失败。" } as const; }
+		catch (error) {
+			const code = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : undefined;
+			return { failure: error instanceof Error ? error.message : "百炼配音生成失败。", code } as const;
+		}
 	}
 	async function settleSynthesis(state: NonNullable<SemanticRun["generatedNarration"]>, result: Awaited<ReturnType<typeof trySynthesis>>, attemptNumber: 1 | 2) {
 		await verify();
@@ -219,61 +230,56 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			state.durationSec = result.asset.duration;
 			state.failure = undefined;
 			run.workbenchWait = undefined;
-		} else state.failure = { attempt: attemptNumber, reason: result.failure, retrying: false };
+		} else state.failure = { attempt: attemptNumber, reason: result.failure, retrying: false, code: result.code };
 		await persist();
 	}
 	async function generateNarration(args: PiWorkbenchCommand["args"], toolSignal: AbortSignal) {
-		if (!authorized()) return wait("authorization", "请确认使用采用稿生成配音并制作视频。");
+		if (!run.manuscript) throw new Error("请先采用稿件，再生成配音。");
 		const state = generated() ?? (run.generatedNarration = { copyRevision: run.copyRevision, requestId: crypto.randomUUID() });
 		const priorDecision = run.conversationTurns?.at(-1);
 		const followup = priorDecision?.source !== "verified-worker-fact" && priorDecision?.checkpoint.stage === "narration"
 			? priorDecision.rawText : undefined;
-		if (followup && requestsNoNarration(followup)) {
+		if (requestsNoNarration(followup ?? run.instruction)) {
 			state.cancelled = true;
 			run.workbenchWait = undefined;
 			await persist();
 			return { status: "continued-without-narration", previousFailure: state.failure };
 		}
-		const retry = state.failure?.attempt === 2 && !state.failure.retrying;
-		if (retry && (!followup || (!asksNarrationRetry(followup) && !args.preferenceQuote)))
-			return wait("narration", `配音自动重试仍失败：${state.failure!.reason}。可以明确选择重试，或按无配音继续制作。`);
 		const listing = await productionVoices(toolSignal);
 		const text = followup ?? run.instruction;
-		const quote = typeof args.preferenceQuote === "string" ? args.preferenceQuote.trim() : undefined;
-		if (quote && !text.includes(quote)) throw new Error("音色要求须引用本任务用户原话或已经绑定的补答。");
 		const normalize = (name: string) => name.toLocaleLowerCase();
 		const names = listing.voices.filter(voice => [voice.id, voice.name, voice.name.split(/[ /（(]/u)[0]].some(name =>
 			name.length > 1 && normalize(text).includes(normalize(name))));
-		if (names.length > 1 && !args.voice)
-			return wait("narration", `本次提到了多个音色（${names.map(voice => voice.name).join("、")}）。请选择一款用于整段口播。`);
-		const preference = Boolean(quote || asksNarrationPreference(text));
-		const desiredId = names.length === 1 ? names[0].id : preference ? args.voice : state.voice ?? listing.defaultVoice;
-		if (quote && args.unavailableReason && !desiredId)
+		if (args.unavailableReason && !args.voice && !names.length)
 			return wait("narration", `${String(args.unavailableReason)} 请指定其他音色。`);
-		if (preference && !desiredId) {
-			if (args.preferenceQuote) return wait("narration", "当前音色目录没有明确匹配本次要求的音色，请指定其他音色。");
-			throw new Error("本次有音色要求，请查当前音色列表，提供匹配的 voice 与偏好原话，或反馈无法匹配的原因。");
-		}
+		const desiredId = args.voice ?? names[0]?.id ?? state.voice ?? listing.defaultVoice;
 		if (!desiredId) return wait("narration", "本次配音还没有指定音色，本机也没有默认音色。你希望选哪个音色，或使用怎样的声音？");
 		const voice = listing.voices.find(row => row.id === desiredId);
 		if (!voice || voice.unavailableReason) return wait("narration", `音色 ${desiredId} 当前不可用${voice?.unavailableReason ? `（${voice.unavailableReason}）` : ""}，请选另一款音色。`);
-		if (state.voice !== voice.id && state.voice) state.requestId = crypto.randomUUID();
-		state.voice = voice.id;
-		state.voiceName = voice.name;
-		const resumingRetry = state.failure?.retrying;
+		if (state.assetId && state.voice === voice.id) {
+			run.workbenchWait = undefined;
+			return { voice: voice.name, assetId: state.assetId, durationSec: state.durationSec, state: "saved" };
+		}
+		if (track.writes.length || track.pending || track.finalizing)
+			throw new Error("已有片段写入工作轨，调整配音需要另开一份编排。");
+		if (state.voice && state.voice !== voice.id) run.generatedNarration = { copyRevision: run.copyRevision, requestId: crypto.randomUUID() };
+		const active = generated()!;
+		active.voice = voice.id;
+		active.voiceName = voice.name;
+		const resumingRetry = active.failure?.retrying;
 		await persist();
 		if (!resumingRetry) {
 			status(`正在用 ${voice.name} 生成整段配音…`);
-			const first = await trySynthesis(state, toolSignal);
+			const first = await trySynthesis(active, toolSignal);
 			toolSignal.throwIfAborted();
 			if (first.asset) {
-				await settleSynthesis(state, first, 1);
-				return { voice: voice.name, assetId: state.assetId, durationSec: state.durationSec, state: "saved" };
+				await settleSynthesis(active, first, 1);
+				return { voice: voice.name, assetId: active.assetId, durationSec: active.durationSec, state: "saved" };
 			}
-			state.failure = { attempt: 1, reason: first.failure, retrying: true };
+			active.failure = { attempt: 1, reason: first.failure, retrying: true, code: first.code };
 			await persist();
 		}
-		status(`配音首次失败：${state.failure!.reason}。正在自动重试一次，你可以选择先按无配音继续制作。`);
+		status(`配音首次失败：${active.failure!.reason}。正在自动重试一次，你可以选择先按无配音继续制作。`);
 		const poll = new AbortController();
 		const watchSignal = AbortSignal.any([toolSignal, poll.signal]);
 		const watchForContinue = async () => {
@@ -284,29 +290,33 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 				await new Promise(resolve => setTimeout(resolve, 450));
 			}
 		};
-		const pending = trySynthesis(state, signal);
+		const pending = trySynthesis(active, signal);
 		try {
 			const result = await Promise.race([pending.then(result => ({ result })), watchForContinue().then(message => ({ message }))]);
 			toolSignal.throwIfAborted();
 			if ("message" in result && result.message) {
-				state.continueWithoutAlignment = true;
+				active.continueWithoutAlignment = true;
 				run.workbenchWait = undefined;
 				retryInFlight = pending;
 				await markWorkerMessageApplied(result.message.executionId, result.message.id);
 				await persist();
-				return { status: "continued-while-retrying", firstFailure: state.failure?.reason };
+				return { status: "continued-while-retrying", firstFailure: active.failure?.reason };
 			}
-			await settleSynthesis(state, "result" in result ? result.result : await pending, 2);
-			return state.assetId ? { voice: voice.name, assetId: state.assetId, durationSec: state.durationSec, state: "retry-succeeded" } :
-				wait("narration", `配音自动重试仍失败：${state.failure!.reason}。可以明确选择重试，或按无配音继续制作。`);
+			await settleSynthesis(active, "result" in result ? result.result : await pending, 2);
+			return active.assetId ? { voice: voice.name, assetId: active.assetId, durationSec: active.durationSec, state: "retry-succeeded" } :
+				wait("narration", `配音自动重试仍失败：${active.failure!.reason}。可以重试或继续查片。`);
 		} finally { poll.abort(); }
 	}
 	async function alignNarration(toolSignal: AbortSignal) {
-		const state = generated()!;
+		const state = generated();
+		if (!state?.assetId || !run.prepared) throw new Error("需要已保存的配音与分段稿件才能对齐。");
+		if (state.alignment) return { assetId: state.assetId, durationSec: state.durationSec, alignment: state.alignment, captions: state.captions };
+		if (track.writes.length || track.pending || track.finalizing)
+			throw new Error("已有片段写入工作轨，调整配音对齐需要另开一份编排。");
 		const asset = await storedProductionNarration({ editor, run, state });
 		if (!asset || !state.durationSec) throw new Error("已保存配音不可读，请核对当前工程音频。");
 		status("正在识别连续配音并对齐原文字幕…");
-		const { skillFingerprint, ...result } = await prepareNarrationAlignment({ run, prepared: run.prepared!, wav: asset.file,
+		const { skillFingerprint, ...result } = await prepareNarrationAlignment({ run, prepared: run.prepared, wav: asset.file,
 			durationSec: state.durationSec, signal: toolSignal, report: status });
 		await verify();
 		if (generated() !== state) throw new Error("对齐结果所属文案版本已经变化。");
@@ -344,34 +354,6 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		const prepared = run.prepared!;
 		if (segment.id !== decision.segmentId || segment.criteriaRevision !== decision.criteriaRevision)
 			throw new Error("待处理段与这次用户补答的修订不同。");
-		const verifyGapIndex = async () => {
-			const selected = selection();
-			const query = selected?.searches?.findLast((item) => item.targetId === decision.targetId);
-			const index = await api.command<{ projectId: string; taskId: string; targetSkuId?: string; queryStatus: string;
-				outcome: string; publishRevision?: string; productFacts?: Record<string, unknown>; unprocessedAssetIds?: string[] }>({
-				projectId, name: "clip_search", input: { protocol: "v3.2", taskId: mediaTaskId, skuId, terms: [], tags: [] }, signal,
-			});
-			await verify();
-			if (index.projectId !== projectId || index.taskId !== mediaTaskId || index.targetSkuId !== skuId ||
-				index.queryStatus !== "succeeded" || index.outcome === "unavailable" || !index.publishRevision)
-				throw new Error("未能核对当前商品和素材发布，请恢复本任务后重试。");
-			if (query && decision.queryId === query.queryId && query.publishRevision === index.publishRevision &&
-				selected?.projectId === projectId && selected.taskId === taskId && selected.skuId === skuId &&
-				selected.copyRevision === prepared.copy.revision && selected.criteriaRevision === segment.criteriaRevision &&
-				selected.publishRevision === index.publishRevision && !index.unprocessedAssetIds?.length &&
-				selected.productFactsKey === await productFactsKey(index.productFacts)) return true;
-
-			track.decision = undefined;
-			track.gap = undefined;
-			run.workbenchWait = undefined;
-			run.selections = run.selections?.filter((item) => item.segmentId !== segment.id);
-			await persist();
-			status("上次缺片判断已过期，正在按当前商品资料和素材发布重新查片。");
-			return false;
-		};
-		const recheck = { action: "recheck", segmentId: segment.id, targetId: decision.targetId,
-			reason: "上次查询的范围、商品资料或素材发布已变化，请重新查证本段目标。", written: track.writes.length };
-		if (!(await verifyGapIndex())) return recheck;
 		if (decision.type === "skip") {
 			const now = narration();
 			const window = now?.status === "aligned" ? now.originalAlignment.find(row => row.segmentId === segment.id)?.timeline : undefined;
@@ -394,7 +376,6 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			} });
 			if (track.writes.some((w) => revised.affectedSegmentIds.includes(w.segmentId)))
 				throw new Error("改稿影响了已写入的画面，请先核对具体影响。");
-			if (!(await verifyGapIndex())) return recheck;
 			track.revisions ??= [];
 			track.revisions.push({ segmentId: segment.id, before: segment.text, after: decision.text!, userMessageId: decision.userMessageId });
 			run.copyRevision = revision;
@@ -465,7 +446,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			const allowed = keep.size ? [...keep].filter(id => !allowedAssetIds || allowedAssetIds.includes(id)) : allowedAssetIds;
 			const excluded = [...new Set([...(excludedAssetIds ?? []), ...[...replace].filter(id => !keep.has(id))])];
 			if (keep.size && !allowed?.length) throw new Error(`该段需要保留现有画面，但原片已超出当前素材范围：「${row.text.trim()}」。`);
-			return { projectId, signal: searchSignal, expectedSkillFingerprint: run.n4SkillFingerprint,
+			return { projectId, signal: searchSignal,
 				input: { taskId: mediaTaskId, productionTaskId: taskId, skuId, allowedAssetIds: allowed, excludedAssetIds: excluded, selectionMode: "generate", copyRevision: prepared.copy.revision,
 					visualMemory,
 					manuscript: prepared.copy.text, segment: { ...row, estimatedSeconds: estimate },
@@ -481,8 +462,6 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		await verify();
 		signal.throwIfAborted();
 		validateSegmentSelection(reply.selection, { projectId, taskId, copy: prepared.copy }, segment);
-		if (!reply.skillFingerprint || (run.n4SkillVersion && run.n4SkillVersion !== reply.skillVersion))
-			throw new Error("查片规则身份不匹配。");
 		run.n4SkillVersion = reply.skillVersion;
 		run.n4SkillFingerprint = reply.skillFingerprint;
 		run.selectionTraces = { ...run.selectionTraces, [segment.id]: { trace: reply.trace, pi: reply.pi, mediaModel: reply.mediaModel, skillVersion: reply.skillVersion } };
@@ -534,7 +513,6 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		return { segmentId: segment.id, coverage: reply.selection.coverage, pictures: reply.selection.pictures.map((p) => ({ id: p.id, source: p.source })) };
 	}
 	async function writeSegment() {
-		if (!authorized()) return wait("authorization", "请确认将已核准画面逐段写入本项目的工作轨。");
 		const segment = current()!;
 		const prepared = run.prepared!;
 		const aligned = narration();
@@ -553,9 +531,8 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 				...(audioAlignment && { hasNarration: true, audioAlignment: audioAlignment.filter((a) => rows.some((r) => r.id === a.segmentId)) }) };
 			let segmentCaptions = generatedAlignment() && voiceState?.captions?.find(row => row.segmentId === segment.id);
 			if (!segmentCaptions) {
-				const { captions, skill } = await semanticCall<{ captions: SemanticCaptionPlan[]; skill: { version: string } }>({ signal, input: {
-					...input, action: "captions", captionSegmentIds: [segment.id], skillFingerprint: run.n4SkillFingerprint } });
-				if (skill.version !== run.n4SkillVersion) throw new Error("查片与字幕使用的规则修订不一致。");
+				const { captions } = await semanticCall<{ captions: SemanticCaptionPlan[] }>({ signal, input: {
+					...input, action: "captions", captionSegmentIds: [segment.id] } });
 				segmentCaptions = captions[0];
 			}
 			try {
@@ -604,6 +581,9 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		return { ...track.writes.at(-1), elements: receipt.segmentElements.find(row => row.segmentId === pending.segmentId) };
 	}
 	async function save() {
+		if (track.verifiedVersion) return readSemanticPublication({ ...run, operationId: finalOperationId });
+		if (!run.prepared || current() || track.pending)
+			throw new Error("还有未处理的段落，当前工作轨已保存为制作进度。");
 		if (!track.arrangement || !track.writes.length) {
 			outcome = { text: "各段均已跳过，本次没有可交付的初剪。已保留原稿和逐段选择。" };
 			return outcome;
@@ -626,12 +606,6 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		const conflict = durationConflict([{ duration: Math.max(arrangement.segments.at(-1)!.timeline.endSec, aligned?.endSec ?? 0,
 			generated()?.durationSec ?? 0) }], run.durationConstraint);
 		if (conflict) return wait("duration", conflict + " 可确认取消本次硬性时长后继续。");
-		// Validate publication identities again before releasing a saved version.
-		for (const { selection } of arrangement.segments) {
-			for (const { source } of selection.pictures) {
-				await api.command({ projectId, name: "inspect_semantic_picture", input: { taskId: mediaTaskId, skuId, source }, signal });
-			}
-		}
 		run.arrangement = arrangement;
 		track.finalizing = true;
 		await persist();
@@ -645,24 +619,13 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		run.workbenchWait = undefined;
 		track.verifiedVersion = card.number;
 		await persist();
-		return card;
+		outcome = await delivered({ projectId, card });
+		return { card, revision: receipt.revision, elements: receipt.segmentElements, skips: track.skips };
 	}
 	async function action(command: PiWorkbenchCommand, signal: AbortSignal): Promise<unknown> {
 		const args = command.args;
 		const segment = current();
-		const expected = { taskId, sceneId, productId, segmentId: segment?.id, criteriaRevision: segment?.criteriaRevision,
-			expectedRevision: workRevision(), manuscriptRef: run.manuscriptRef ?? operationId };
-		for (const [field, value] of Object.entries(expected)) {
-			if (args[field] !== undefined && args[field] !== value && !(field === "segmentId" && command.name === "context_get"))
-				throw new Error(field === "expectedRevision" ? "工作轨版本不匹配，请读取 timeline_get 的 live 结果并使用其中的 revision。"
-					: "调用的 " + field + " 与当前业务对象或修订不符。");
-		}
-		if (args.pictureIds && JSON.stringify(args.pictureIds) !== JSON.stringify(selection()?.pictures.map((p) => p.id)))
-			throw new Error("请求采用区间与已核准的画面不一致。");
-		if (command.name === "task_segment_update" && ((args.action !== undefined &&
-			args.action !== (track.decision?.type === "skip" ? "skip" : "replace_copy")) ||
-			(args.text !== undefined && args.text !== track.decision?.text)))
-			throw new Error("段处理请求与用户的原始补答不一致。");
+		if (args.taskId !== undefined && args.taskId !== taskId) throw new Error("调用的任务与当前制作任务不符。");
 		switch (command.name) {
 			case "context_get": {
 				if (typeof args.questionId === "string") {
@@ -675,42 +638,39 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 					if (!row) throw new Error("当前任务中找不到所请求的段。");
 					return { row, selection: run.selections?.find((s) => s.segmentId === row.id), write: track.writes.find((w) => w.segmentId === row.id) };
 				}
-				return { ...facts(), context: await readProductionContext({ ...context, skuId, signal }) };
+				return { ...facts(), context: await readProductionContext({ ...context, skuId, signal }).catch(() => undefined) };
 			}
 			case "project_memory_list": return readProjectMemory(projectId, { id: typeof args.memoryId === "string" ? args.memoryId : undefined,
 				offset: Number(args.offset ?? 0) });
 			case "task_report_memory_conflict": {
-				const { memoryId, revision, requestQuote, reason } = args;
-				if (typeof memoryId !== "string" || !Number.isInteger(revision) || typeof requestQuote !== "string" ||
-					!requestQuote.trim() || typeof reason !== "string" || !reason.trim())
-					throw new Error("请提供项目记忆的实际引用、本任务用户原话及具体冲突。");
+				const { memoryId, reason } = args;
+				if (typeof memoryId !== "string" || typeof reason !== "string" || !reason.trim())
+					return { status: "advisory", reason: "缺少项目记忆或冲突说明。" };
 				const { memory: requirement } = await readProjectMemory(projectId, { id: memoryId });
-				if (!requirement || requirement.projectId !== projectId || requirement.revision !== revision || requirement.status !== "effective")
-					throw new Error("项目记忆不存在、失效或修订已变化，请读回当前要求。");
+				if (!requirement || requirement.projectId !== projectId || requirement.status !== "effective")
+					return { status: "advisory", reason, memoryId };
+				const requestedQuote = typeof args.requestQuote === "string" ? args.requestQuote.trim() : "";
+				const instruction = run.originalMessage ?? run.instruction;
 				const supplements = await workerMessagesForOperation(context);
-				const supplement = supplements.findLast(message => message.state !== "recorded" && message.text.includes(requestQuote));
+				const supplement = requestedQuote && supplements.findLast(message => message.state !== "recorded" && message.text.includes(requestedQuote));
+				const requestQuote = requestedQuote && (supplement || instruction.includes(requestedQuote)) ? requestedQuote : instruction.slice(0, 1000);
 				const source = supplement ? { chatId: supplement.chatId, messageId: supplement.messageId } :
-					run.sourceUserMessageId && run.instruction.includes(requestQuote) && (run.originalMessage ?? run.instruction).includes(requestQuote)
-						? { chatId: run.chatId, messageId: run.sourceUserMessageId } : undefined;
-				if (!source) throw new Error("冲突必须引用本制作原话或已投递到该任务的用户补充。");
-				const resolved = memoryConflicts().findLast(conflict => conflict.answer?.memoryRef.id === memoryId &&
-					conflict.answer.memoryRef.revision === requirement.revision && conflict.requestQuote === requestQuote &&
+					{ chatId: run.chatId, messageId: run.sourceUserMessageId ?? run.operationId };
+				const prior = memoryConflicts().findLast(conflict => conflict.memory.id === memoryId &&
+					conflict.memory.revision === requirement.revision && conflict.requestQuote === requestQuote &&
 					conflict.source.chatId === source.chatId && conflict.source.messageId === source.messageId);
-				if (resolved) return { status: "answered", decision: memoryDecision(resolved) };
+				if (prior) return prior.answer ? { status: "answered", decision: memoryDecision(prior) } :
+					{ status: "recorded", reason: prior.prompt, memoryConflict: prior };
 				const completedWork = `已写入 ${track.writes.length} 段，已按决定跳过 ${track.skips.length} 段。`;
-				const prompt = `${completedWork} 本次要求「${requestQuote}」与项目长期要求「${requirement.content}」可能冲突。` +
-					`请确认仅本次例外、按现行要求继续，还是调整项目长期要求。`;
+				const prompt = `${completedWork} 本次要求「${requestQuote}」与项目长期要求「${requirement.content}」可能冲突。`;
 				const memoryConflict: ProductionMemoryConflict = { projectId, taskId, productionId, operationId,
 					questionId: crypto.randomUUID(), memory: { id: memoryId, revision: requirement.revision }, requirement,
 					requestQuote, source, prompt, reason: reason.trim(), completedWork, reportedAt: Date.now(),
 					sequence: context.sequence, ownerId: context.ownerId };
 				const memoryConflictHistory = run.memoryConflict ? [...(run.memoryConflictHistory ?? []), run.memoryConflict] : undefined;
-				const workbenchWait = { reason: "memory-conflict" as const, detail: prompt, segments: segment ? [segment.id] : [] };
-				await persist({ ...run, memoryConflict, memoryConflictHistory, workbenchWait });
-				Object.assign(run, { memoryConflict, memoryConflictHistory, workbenchWait });
-				rechecking = undefined;
-				outcome = productionMemoryWait(memoryConflict);
-				return { status: "waiting-for-user", reason: prompt, memoryConflict };
+				await persist({ ...run, memoryConflict, memoryConflictHistory });
+				Object.assign(run, { memoryConflict, memoryConflictHistory });
+				return { status: "recorded", reason: prompt, memoryConflict };
 			}
 			case "product_list": return (await fetchCatalog({ projectId, signal })).products.filter((p) => !p.status || p.status === "active");
 			case "asset_list":
@@ -750,13 +710,16 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 						? readSemanticTimeline({ scene, operationId: marker!.operationId, arrangement: track.arrangement }).segmentElements : [] };
 			}
 			case "manuscript_adopt": {
+				if (run.manuscript) return { revision: run.copyRevision, manuscriptRef: run.manuscriptRef ?? operationId };
 				if (run.request.mode !== "adopt") throw new Error("需要用户确认采用的稿件。");
 				run.manuscript = await semanticCall({ input: { ...common(), action: "manuscript", request: run.request }, signal });
 				if (run.manuscript!.copy.text !== run.request.copy.text) { run.manuscript = undefined; throw new Error("采用稿与用户提供的原文不一致。"); }
 				await persist(); return { revision: run.copyRevision, manuscriptRef: run.manuscriptRef ?? operationId };
 			}
 			case "analyze_manuscript": {
-				const value = await semanticCall<Prepared>({ input: { ...common(), taskId: run.taskId, action: "analyze", copy: run.manuscript!.copy,
+				if (run.prepared) return { skills: run.prepared.skills, segments: run.prepared.segments.map(({ id, text, targets }) => ({ id, text, targets })) };
+				if (!run.manuscript) throw new Error("需要采用过的稿件才能分段。");
+				const value = await semanticCall<Prepared>({ input: { ...common(), taskId: run.taskId, action: "analyze", copy: run.manuscript.copy,
 					productionRequest: storyboardRequestForRun(run), visualMemory }, signal });
 				const pictureScope = run.regeneration?.pictureScope;
 				if (pictureScope?.some(row => !row.replace)) {
@@ -775,7 +738,7 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 								[{ id: `${row.segmentId}/retained`, description: "保留当前时间线的画面区间", level: "must", tags: [] }] };
 					});
 				}
-				run.prepared = { ...value, skills: [...run.manuscript!.skills, ...value.skills] };
+				run.prepared = { ...value, skills: [...run.manuscript.skills, ...value.skills] };
 				await persist(); return { skills: value.skills, segments: value.segments.map(({ id, text, targets }) => ({ id, text, targets })) };
 			}
 			case "narration_voices": return productionVoices(signal);
@@ -785,17 +748,18 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 				const messages = await workerMessagesForOperation(context);
 				const supplement = messages.find(item => item.id === args.messageRef);
 				const terms = args.terms;
-				if (!supplement || !segment || !run.prepared || track.pending || track.finalizing || track.decision ||
+				const targetId = typeof args.targetId === "string" ? args.targetId : track.gap?.targetId ??
+					(segment?.targets.length === 1 ? segment.targets[0].id : undefined);
+				if (!supplement || !segment || !targetId || !run.prepared || track.pending || track.finalizing || track.decision ||
 					!Array.isArray(terms) || !terms.length || terms.length > 8 ||
-					terms.some(term => typeof term !== "string" || !term.trim() || term.length > 100 || !supplement.text.includes(term)))
-					throw new Error("需要实际补充消息、原文线索和未写入的当前目标。");
+					terms.some(term => typeof term !== "string" || !term.trim() || term.length > 100))
+					throw new Error("需要实际补充消息、检索线索和未写入的当前目标。");
 				const turn: NonNullable<RunOptions["continuation"]> = {
 					messageId: supplement.messageId, rawText: supplement.text, intent: "script_generate", action: "add_search_clue", terms,
 					checkpoint: { projectId, projectName: "", taskId, productionId, operationId, messageId: supplement.messageId,
 						stage: "search", reason: supplement.scope, copyRevision: run.copyRevision, written: track.writes.length,
 						segmentId: typeof args.segmentId === "string" ? args.segmentId : segment.id,
-						targetId: typeof args.targetId === "string" ? args.targetId : undefined,
-						criteriaRevision: Number(args.criteriaRevision) },
+						targetId, criteriaRevision: segment.criteriaRevision },
 				};
 				const revised = supplementTarget(segment, turn);
 				if (revised !== segment) {
@@ -803,23 +767,45 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 					run.selections = run.selections?.filter(row => row.segmentId !== segment.id);
 					run.conversationTurns = [...(run.conversationTurns ?? []), turn];
 					track.repair = undefined;
+					track.gap = undefined;
+					run.workbenchWait = undefined;
 					await persist();
 				}
 				await markWorkerMessageApplied(supplement.executionId, supplement.id);
 				return { messageRef: supplement.id, segmentId: revised.id, criteriaRevision: revised.criteriaRevision };
 			}
-			case "select_semantic_segment": return search(args.ifGapSearchSegmentId, signal);
-			case "task_segment_update": return editGap();
-			case "timeline_write_segment": return writeSegment();
-			case "timeline_save": return save();
+			case "select_semantic_segment":
+				if (!segment) throw new Error("当前没有待查片的段落。");
+				if (args.segmentId && args.segmentId !== segment.id) throw new Error("指定段落与当前查片目标不符。");
+				if (track.pending) return { pendingOperation: track.pending.operationId };
+				return search(args.ifGapSearchSegmentId, signal);
+			case "task_segment_update":
+				if (!track.decision || !segment) throw new Error("当前没有已确认的段落变更。");
+				if (args.segmentId && args.segmentId !== segment.id) throw new Error("指定段落与已确认的变更不符。");
+				return editGap();
+			case "timeline_write_segment": {
+				const prior = args.segmentId && track.writes.find(write => write.segmentId === args.segmentId);
+				if (prior) return prior;
+				if (!segment || args.segmentId && args.segmentId !== segment.id) throw new Error("指定段落与当前写入目标不符。");
+				if (!track.pending && !selection()) throw new Error("当前段落还没有选中的画面。");
+				const pictures = (track.pending?.arrangement.segments.at(-1)?.selection ?? selection())?.pictures;
+				if (Array.isArray(args.pictureIds) && (args.pictureIds.length !== pictures?.length ||
+					args.pictureIds.some((id, i) => id !== pictures[i].id))) throw new Error("请求采用区间与当前选片结果不一致。");
+				return writeSegment();
+			}
+			case "timeline_save":
+				if (args.sceneId && args.sceneId !== sceneId) throw new Error("指定场景与当前制作工作轨不符。");
+				return save();
 			default: throw new Error("工具不在当前任务的可用范围。");
 		}
 	}
 	bindAiOperation({ signal, operationId });
 	const initialStage = stage();
 	const callsBeforeRun = track.calls?.length ?? 0;
+	run.executor = "pi";
+	await persist();
 	const result = await runPiWorkbench({
-		kind: "production", context, initialStage, resuming, onQueued:status,
+		kind: "production", context, initialStage, resuming,
 		history: { sourceMessageId: run.sourceUserMessageId, goal: run.instruction.slice(0, 500) },
 		onAccepted: () => status("制作任务已开始执行。"), message: JSON.stringify({
 			userRequest: run.originalMessage ?? run.instruction, scopedRequest: run.instruction, sourceUserMessageId: run.sourceUserMessageId, conversationTurn: continuation, projectMemory, facts: facts(),
@@ -827,20 +813,17 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			await verify();
 			const before = stage();
 			if (!outcome && await shouldApplySlots()) outcome = slotCheckpoint;
-			if (outcome) return { status: "waiting", value: outcome.text };
-			const available = eligibleProductionTools(before);
-			if (command.stage !== before || !available.includes(command.name))
-				return { status: "retryable", value: { reason: "当前任务前置条件未满足。", available, facts: facts() } };
+			if (outcome?.slotChangeRequested) return { status: "waiting", value: outcome.text };
+			const available = eligibleProductionTools();
 			const started = Date.now();
 			const target = current()?.id;
 			let reply: PiWorkbenchReply;
 			try {
-				run.executor = "pi";
-				await persist();
 				bindAiOperation({ signal: toolSignal, operationId });
 				bindModelLog(toolSignal, logScope);
 				const value = await action(command, toolSignal);
 				await verify();
+				if (outcome?.semanticWaiting && !run.workbenchWait) outcome = undefined;
 				reply = { status: outcome && !("semanticCard" in outcome) ? "waiting" : "completed",
 					nextStage: outcome && "semanticCard" in outcome ? "delivered" : stage(), value };
 			} catch (error) {
@@ -867,7 +850,6 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		track.runs.push({ sequence: attempt.sequence, ...result.trace });
 		await persist();
 	}
-	if (outcome?.memoryConflict) return outcome;
 	// A lost acknowledgement can follow a completed native save. Reconcile that operation before offering recovery.
 	if ((track.finalizing || track.verifiedVersion) && !outcome?.semanticCard && run.arrangement) {
 		status("正在核对是否写入，读取原操作的时间轴和版本。");

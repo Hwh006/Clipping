@@ -121,7 +121,7 @@ export interface SemanticRun {
 		voiceName?: string;
 		assetId?: string;
 		durationSec?: number;
-		failure?: { attempt: 1 | 2; reason: string; retrying: boolean };
+		failure?: { attempt: 1 | 2; reason: string; retrying: boolean; code?: string };
 		continueWithoutAlignment?: boolean;
 		cancelled?: boolean;
 		captions?: import("../../../../../../rust/ad-script/semantic-timeline").SemanticCaptionPlan[];

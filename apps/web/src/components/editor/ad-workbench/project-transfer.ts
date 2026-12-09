@@ -9,23 +9,23 @@ import { timelineRevision } from "@/lib/ad-timeline/receipt";
 import { verifyRenderedVideo } from "@/lib/ad-timeline/verify-export";
 import { processMediaAssets } from "@/media/processing";
 import { isProjectObjectRef, matchesProjectRef } from "../../../../../../rust/ad-script/project-facts";
-import { requestsChatExport } from "../../../../../../rust/ad-script/tool-registry";
 import { api } from "../ad-library/client";
 import type { Asset, UploadCategory } from "../ad-library/types";
-import { fetchCatalog } from "./projection";
 import { readSemanticVersion } from "./semantic-ledger";
 
-export async function exportProjectFromChat({ editor, projectId, runId, request, ref, format, signal }: {
-	editor: EditorCore; projectId: string; runId: string; request: string; ref: unknown; format?: unknown; signal: AbortSignal;
+export async function exportProjectFromChat({ editor, projectId, taskId, runId, request, ref, format, signal }: {
+	editor: EditorCore; projectId: string; taskId?: string; runId: string; request: string; ref: unknown; format?: unknown; signal: AbortSignal;
 }): Promise<PiWorkbenchReply> {
-	if (!requestsChatExport(request)) return { status: "waiting", value: "导出需要用户明确指定实际操作。" };
 	const requestedVersion = request.match(/[VvＶｖ]\s*(\d+)/u)?.[1];
 	const reference = isProjectObjectRef(ref) && !ref.segmentId && ref.projectId === projectId ? ref : undefined;
-	if (ref && !reference || requestedVersion && reference?.version !== Number(requestedVersion))
+	if (ref && !reference || requestedVersion && !reference && !taskId)
 		return { status: "waiting", value: "请先定位用户要求导出的完整保存版本。" };
-	const saved = reference && await readSemanticVersion({ projectId, taskId: reference.taskId, number: reference.version });
+	const saved = reference ? await readSemanticVersion({ projectId, taskId: reference.taskId, number: reference.version }) :
+		requestedVersion && taskId ? await readSemanticVersion({ projectId, taskId, number: Number(requestedVersion) }) : undefined;
 	if (reference && (!saved || !matchesProjectRef(saved, reference)))
 		return { status: "expired", value: "所选版本已变化，请重新定位。" };
+	if (requestedVersion && !saved)
+		return { status: "no-match", value: "未找到指定保存版本。" };
 	return EditorCore.withProject(editor, projectId, async target => {
 		const scene = saved?.snapshot.scene ?? target.scenes.getActiveSceneOrNull();
 		if (!scene) return { status: "unresolved", value: "目标项目没有可导出的场景。" };
@@ -44,7 +44,7 @@ export async function exportProjectFromChat({ editor, projectId, runId, request,
 				input: { projectId, sceneId: scene.id, snapshotId: scene.id + "/" + snapshot.revision, settings: options } };
 			const started = await runEditorTool({
 				...identity, callId: crypto.randomUUID(), operationId,
-				confirmation: issueEditorConfirmation({ ...identity, source: { kind: "user-message", id: runId, text: request } }),
+				confirmation: issueEditorConfirmation({ ...identity, source: { kind: "project-turn", id: runId, text: request } }),
 				validateTarget: async () => {
 					signal.throwIfAborted();
 					const actual = target.scenes.getActiveSceneOrNull();
@@ -95,15 +95,6 @@ export async function uploadProjectFiles({ editor, projectId, files, skuId, cate
 	editor: EditorCore; projectId: string; files: File[]; skuId?: string; category?: UploadCategory; signal: AbortSignal;
 }): Promise<PiWorkbenchReply> {
 	if (!files.length) return { status: "waiting", value: "请在聊天中附上本次要上传的文件。" };
-	const visual = files.some(file => !file.type.startsWith("audio/"));
-	let selectedSku = skuId;
-	if (visual) {
-		const skus = (await fetchCatalog({ projectId, signal })).products.filter(product => !product.status || product.status === "active")
-			.flatMap(product => product.skus);
-		selectedSku ??= skus.length === 1 ? skus[0].id : undefined;
-		if (selectedSku && !skus.some(sku => sku.id === selectedSku) || !selectedSku && skus.length > 1)
-			return { status: "waiting", value: { detail: "请明确素材归属的规格。", skus: skus.map(({ id, name }) => ({ id, name })) } };
-	}
 	return EditorCore.withProject(editor, projectId, async target => {
 		const receipts: { filename: string; localId?: string; assetId?: string; status?: string; error?: string }[] = [];
 		for (const file of files) {
@@ -117,7 +108,7 @@ export async function uploadProjectFiles({ editor, projectId, files, skuId, cate
 				if (!local) throw new Error("素材未保存到项目。");
 				row.localId = local.id;
 				if (local.type !== "audio") {
-					const sent = await api.upload<Asset>({ file, options: { skuId: selectedSku, uploadCategory: category }, signal });
+					const sent = await api.upload<Asset>({ file, options: { skuId, uploadCategory: category }, signal });
 					row.assetId = sent.assetId;
 					const actual = await api.command<Asset>({ projectId, name: "asset_get", input: { assetId: sent.assetId }, signal });
 					if (actual.assetId !== sent.assetId) throw new Error("登记素材尚未读回。");

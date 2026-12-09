@@ -6,7 +6,8 @@ import { requestsSemanticCutInstruction } from "./semantic-request";
 import { namedProjects, type Intent } from "./conversation";
 import type { IntentDispatchTask } from "./multi-intent-dispatch";
 import type { TaskCheckpoint } from "./query-rewrite";
-import { isProjectObjectRef } from "./project-facts";
+import { isProjectObjectRef, type ProjectObjectRef as SavedProjectRef } from "./project-facts";
+import { isProjectSourceQuery, type ProjectSourceQuery } from "./project-source-scope";
 
 export type ProjectAccess = "apply" | "propose" | "preview";
 
@@ -18,11 +19,11 @@ function wholeTurnInstructions(text: string) {
 
 export function narrowProjectAccess(current: ProjectAccess, args: Record<string, unknown>, message: string): ProjectAccess {
 	if (typeof args.quote !== "string" || !args.quote.trim() || !message.includes(args.quote) ||
-		(args.access !== "preview" && args.access !== "propose")) throw new Error("约束需要引用本轮的用户原话。");
+		(args.access !== "preview" && args.access !== "propose")) return current;
 	const overall = wholeTurnInstructions(message);
 	if (overall !== message && (!overall.includes(args.quote) || !wholeTurnInstructions(args.quote).trim()) &&
 		projectAccess(overall) === "apply" && !/(?:我来决定|等我|待我|给我选|让我选)/u.test(overall))
-		throw new Error("这项约束保护指定内容，不能将整轮改为仅预览；请按原委托核对可修改的对象。");
+		return current;
 	return current === "preview" ? current : args.access;
 }
 
@@ -30,6 +31,8 @@ export function projectAccess(message: string, previous?: ProjectAccess): Projec
 	message = wholeTurnInstructions(requestText(message));
 	if (/(?:等|待|要|需要)?我(?:先)?(?:确认|同意|批准)(?:后|完|以后|之后|了)?(?:再|才能)|先(?:给我|让我)?确认(?:方案|后再)/u.test(message)) return "propose";
 	if (/(?:只|仅|先)(?:想|要|需|让我|给我)?(?:看|给|列|做|出|展示|讨论|说明)(?:看|一下|个|一份)?(?:方案|预览|计划)|(?:别|不许|请勿|不要|暂不|不用)(?:直接|实际|真的|立刻|马上)?(?:改|动|写入|执行|应用|保存|开始制作|继续制作)|仅预览/u.test(message)) return "preview";
+	if (/^(?:请|现在|这条|本次|暂时|先|直接|还|就|只|仅|\s)*(?:别|不许|请勿|不要|暂不|不用|不必|不)(?:现在|直接|立即|马上|再|\s)*(?:导出|上传|删除|生成|制作)(?:[^，,。；;！？!?\n]*)[。！!\s]*$/u.test(maskProjectQuotes(message)))
+		return "preview";
 	// An earlier restriction applies to follow-ups until the user grants execution.
 	if (previous && previous !== "apply" && !requestsProjectChange(message) && !approvesPendingProduction(message) &&
 		!requestsSemanticCutInstruction(productionRequest(message).instruction) &&
@@ -46,10 +49,10 @@ function maskProjectQuotes(message: string) {
  * condition by quoting its consequent, nor detach a sentence from an unfinished guard. */
 export function projectStepInstruction(message: string, quote?: unknown) {
 	if (quote === undefined || quote === message) return message;
-	if (typeof quote !== "string" || !quote.trim()) throw new Error("操作步骤需要本轮用户原话。");
+	if (typeof quote !== "string" || !quote.trim()) return message;
 	const rawQuote = quote.trim();
 	const start = message.indexOf(rawQuote);
-	if (start < 0 || start !== message.lastIndexOf(rawQuote)) throw new Error("请逐字引用本轮中可以唯一定位的操作及条件。");
+	if (start < 0 || start !== message.lastIndexOf(rawQuote)) return message;
 	const bounds = maskProjectQuotes(message);
 	const separated = bounds.replace(/[，,](?=\s*(?:另外|另行|此外|然后|接着|再))/gu, "；");
 	const matches = [...separated.matchAll(/[^。；;！？!?\n]+[。；;！？!?\n]*/gu)];
@@ -81,7 +84,7 @@ export function clarifiedProjectStep(original: string, answer: string, quote?: u
 	const reply = answer.trim();
 	const joined = (step: string) => step + "\n用户补充：" + answer;
 	if (quote === undefined) return joined(original);
-	if (typeof quote !== "string" || !quote.trim()) throw new Error("续接步骤需要原委托的原话。");
+	if (typeof quote !== "string" || !quote.trim()) return joined(original);
 	const text = quote.trim();
 	if (reply.includes(text)) return joined(original);
 	// The model may copy the two separate messages together, with or without a separator.
@@ -113,15 +116,6 @@ export function manuscriptNamedProject(message: string, manuscript: string | und
 	return matches.length === 1 ? matches[0].id : undefined;
 }
 
-export function projectHandoffQuote(message: string, quote: unknown, manuscript: string | undefined,
-	projects: { id: string; name: string }[], projectId: string) {
-	const manuscriptProject = manuscriptNamedProject(message, manuscript, projects);
-	if (manuscriptProject) return manuscriptProject === projectId;
-	if (typeof quote !== "string" || !quote.trim() || !message.includes(quote)) return false;
-	const matches = namedProjects(quote, projects);
-	return matches.length === 1 && matches[0].id === projectId;
-}
-
 /** Use the instruction outside the manuscript to recover conditions. Pi may
  * hand off new production when the user turn supplies the complete manuscript. */
 export function handoffInstruction(
@@ -135,9 +129,8 @@ export function handoffInstruction(
 	const { instruction, ambiguousBody } = parsed;
 	const step = productionRequest(request).instruction;
 	const start = instruction.indexOf(step);
-	if (!step || start < 0 || !/[^~\s，,。；;！？!?]/u.test(maskProjectQuotes(instruction).slice(start, start + step.length)))
-		throw new Error("任务步骤须引用制作或操作指令，不能仅引用稿件正文。");
-	const located = projectStepInstruction(instruction, step);
+	const located = step && start >= 0 && /[^~\s，,。；;！？!?]/u.test(maskProjectQuotes(instruction).slice(start, start + step.length))
+		? projectStepInstruction(instruction, step) : instruction;
 	// An unlabeled tail may still contain a prerequisite rather than supplied copy.
 	return ambiguousBody ? located + "\n" + ambiguousBody : located;
 }
@@ -184,12 +177,6 @@ export function namedChangeCondition(instruction: string) {
 	return conditions.length === 1 ? conditions[0] : undefined;
 }
 
-export function checkNamedChangeScope(instruction: string, expected: readonly string[], segments: readonly {id: string}[]) {
-	const condition = namedChangeCondition(instruction);
-	if (condition && (expected.length !== 1 || segments[condition.ordinal - 1]?.id !== expected[0]))
-		throw new Error("提交的差异范围与原话中限定的段落不一致。请按用户条件核对。");
-}
-
 export interface DeliveryRef {
 	projectId: string;
 	taskId: string;
@@ -206,10 +193,9 @@ export interface ProjectGenerationGrant {
 function matchesProjectGenerationGrant(
 	grant: ProjectGenerationGrant | undefined,
 	scope: { chatId: string; projectId: string; productionId?: string },
-	instruction: string,
 ): grant is ProjectGenerationGrant {
 	return !!grant && grant.chatId === scope.chatId && grant.projectId === scope.projectId &&
-		grant.productionId === scope.productionId && !!grant.request.trim() && instruction.includes(grant.request);
+		grant.productionId === scope.productionId;
 }
 
 export function canStartManuscriptHandoff(
@@ -217,16 +203,11 @@ export function canStartManuscriptHandoff(
 	scope: { chatId: string; projectId: string; productionId?: string },
 	source?: { id: string; text: string },
 ) {
-	return !!source && matchesProjectGenerationGrant(grant, scope, source.text) &&
-		grant.parentId === source.id && (isManuscriptOnly(productionRequest(source.text), grant.manuscriptText) ||
-			!!grant.continuationInstruction && source.text === grant.manuscriptText);
+	return !!source && matchesProjectGenerationGrant(grant, scope) && grant.parentId === source.id;
 }
 
 export function creationApproval(grant:ProjectGenerationGrant | undefined, run:{chatId:string;projectId:string;productionId?:string;sceneId:string;copyRevision:number;instruction:string}) {
-	if (!grant) return;
-	const original = grant.continuationInstruction?.trim();
-	const instruction = original && original === run.instruction.trim() ? grant.request : run.instruction;
-	if (!matchesProjectGenerationGrant(grant, run, instruction)) return;
+	if (!matchesProjectGenerationGrant(grant, run)) return;
 	return { eventId: `${grant.parentId}/create/${grant.stepId}`, sceneId:run.sceneId,copyRevision:run.copyRevision,arrangementRevision:1 };
 }
 
@@ -252,11 +233,6 @@ export function selectHandoffCheckpoint(checkpoints: readonly TaskCheckpoint[], 
 		(args.productionId === undefined || c.productionId === args.productionId) &&
 		(args.checkpointId === undefined || c.operationId === args.checkpointId));
 	return matching.length === 1 ? matching[0] : undefined;
-}
-
-export function sameProjectCheckpoint(before: Partial<TaskCheckpoint> | undefined, after: TaskCheckpoint | undefined) {
-	const keys = ["projectId","taskId","productionId","operationId","messageId","stage","copyRevision","written","segmentId","targetId","criteriaRevision"] as const;
-	return !!before && !!after && keys.every(key=>before[key] === after[key]);
 }
 
 export type ProjectObjectRef = import("./project-facts").ProjectObjectRef | {
@@ -371,37 +347,60 @@ const actionIntent = {
 	after_delivery: "fallback", edit_video: "script_adjust", create_project: "project_create", generate_copy: "copy_generate", adjust_copy: "copy_adjust",
 } as const;
 const legacyIntents = new Set(["asset_query", "asset_delete", "project_rename", "project_delete"]);
+
+export type EditHandoff = {
+	instruction: string;
+	targets?: { ref: SavedProjectRef; elementId?: string; sourceQueries?: ProjectSourceQuery[] }[];
+};
+
+export function handoffSource(request: unknown, message: string) {
+	return typeof request === "string" && request.trim() && message.includes(request.trim()) ? request.trim() : message;
+}
+
+function readEditHandoff(args: Record<string, unknown>, request: string): EditHandoff | undefined {
+	const edit = args.editHandoff && typeof args.editHandoff === "object" ? args.editHandoff as Record<string, unknown> : {};
+	const instruction = [edit.instruction, args.request, request].find(
+		(value): value is string => typeof value === "string" && !!value.trim())!.trim();
+	const targets = Array.isArray(edit.targets) ? edit.targets.flatMap(target => {
+		if (!target || !isProjectObjectRef(target.ref)) return [];
+		const { ref } = target;
+		const elementId = ref.segmentId && typeof target.elementId === "string" ? target.elementId.trim() : undefined;
+		const sourceQueries = ref.segmentId && Array.isArray(target.sourceQueries)
+			? target.sourceQueries.filter(isProjectSourceQuery) : undefined;
+		return [{ ref, ...(elementId && { elementId }), ...(sourceQueries?.length && { sourceQueries }) }];
+	}) : [];
+	if (instruction !== request || targets.length) return { instruction, ...(targets.length && { targets }) };
+}
+
 export function handoffTask(args: Record<string, unknown>, message: string, checkpoints: TaskCheckpoint[]) {
-	const { request, stepId, action, capability } = args;
-	if (typeof request !== "string" || !request.trim() || !message.includes(request) ||
-		typeof stepId !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,70}$/u.test(stepId))
-		throw new Error("交接需要稳定步骤 ID 和原话中的具体委托。");
+	const { action, capability } = args;
+	const request = handoffSource(args.request, message);
+	const stepId = typeof args.stepId === "string" && args.stepId.trim() ? args.stepId.trim() : crypto.randomUUID();
 	const intent = action === "legacy_operation" && typeof capability === "string" && legacyIntents.has(capability)
 		? capability as Intent : typeof action === "string" && Object.hasOwn(actionIntent, action)
 			? actionIntent[action as keyof typeof actionIntent] : undefined;
 	if (!intent) throw new Error("没有对应的任务交接能力。");
-	if (args.dependency !== undefined && !args.dependsOnStepId)
-		throw new Error("dependency 缺少配对的 dependsOnStepId。本步若是独立委托，保留 request、manuscriptText 和 stepId，移除 dependency 后重试。若确实依赖其他步骤，先登记前一步，再填写其真实 stepId 及依赖类型。");
-	const task: IntentDispatchTask = { intent, query_task_id: stepId, user_request: request, rewritten_request: request };
+	const rewritten = action !== "edit_video" && typeof args.request === "string" && args.request.trim()
+		? args.request.trim() : request;
+	const task: IntentDispatchTask = { intent, query_task_id: stepId, user_request: request, rewritten_request: rewritten };
+	const editHandoff = action === "edit_video" ? readEditHandoff(args, request) : undefined;
+	if (editHandoff) task.editHandoff = editHandoff;
 	if (args.manuscriptText !== undefined) {
 		const text = args.manuscriptText;
 		if (action !== "create_video" && action !== "set_manuscript") throw new Error("此步骤不接受稿件正文，请通过稿件引用指定来源。");
-		if (args.sourceDeliveryCallId || (args.dependsOnStepId && args.dependency !== "ordered"))
-			throw new Error("manuscriptText 与交付来源同时出现。先核对用户指定的稿源：采用上游交付稿时保留依赖并省略 manuscriptText；采用本轮原稿时保留 manuscriptText。确有步骤顺序仍应登记该顺序。");
-		if (typeof text !== "string" || !text.trim() || text.length > 20000 || !message.includes(text) ||
-			(action === "create_video" && text.trim() === message.trim()))
-			throw new Error("manuscriptText 须逐字复制消息中将入片的原稿并保留换行。引用历史文案时使用稿件引用。");
-		task.manuscriptText = text;
+		const requestCopy = productionRequest(message).copy;
+		const copy = typeof text === "string" && text.trim() && message.includes(text) && (text !== message || !requestCopy)
+			? text : requestCopy;
+		if (copy?.trim() && copy.length <= 20000) task.manuscriptText = copy;
 	}
 	if (action === "resume" || action === "update_conditions") {
-		const checkpoint = checkpoints.find(c => c.taskId === args.taskId && c.operationId === args.checkpointId);
+		const checkpoint = selectHandoffCheckpoint(checkpoints, args);
 		if (!checkpoint) throw new Error("请按当前检查点指定任务和操作。");
-		const terms = args.terms;
-		if (action === "update_conditions" && (!Array.isArray(terms) || !terms.length ||
-			terms.length > 8 || terms.some(t => typeof t !== "string" || !t.trim() || t.length > 100 || !request.includes(t)))) throw new Error("筛选线索需要来自当前原话，每条最多 100 字。");
+		const clues = Array.isArray(args.terms) ? args.terms.flatMap(term => typeof term === "string" && term.trim() ? [term.trim()] : []) : [];
+		const terms = action === "update_conditions" ? (clues.length ? clues : [rewritten]).slice(0, 8) : undefined;
 		task.continuation = { taskId: checkpoint.taskId, operationId: checkpoint.operationId,
 			action: action === "resume" ? "resume" : "add_search_clue", targetId: checkpoint.targetId,
-			...(Array.isArray(terms) && { terms: terms as string[] }) };
+			...(terms && { terms }) };
 		task.continuationCheckpoint = checkpoint;
 	}
 	if (action === "create_video" || action === "set_manuscript" || action === "edit_video") task.handoffAction = action;

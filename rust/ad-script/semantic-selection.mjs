@@ -718,6 +718,7 @@ export async function selectSemanticSegment({
 						manuscript,
 						segment,
 						activeTarget: target,
+						...(sourceTerms.length && { sourceTerms }),
 						contextSegments,
 						visualMemory,
 						placementDurationSec,

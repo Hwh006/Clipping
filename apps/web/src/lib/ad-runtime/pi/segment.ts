@@ -192,7 +192,8 @@ export async function drivePiSegment({ run, ready, signal, resources, onModelSta
 		}));
 		const result = await runOpenCutPi({
 			model: ready.model, modelRuntime: ready.modelRuntime, signal: live, resources,
-			systemPrompt: initialInstructions + "\n每次只调用一个声明的业务工具，对照回执结果再决定下一步。使用工具参数表达原规则中的 action，不要用正文输出 JSON。回执 newImageIds 按本次图像顺序对应实际实帧，先前图像留在上下文中。仅收到完成回执后结束。",
+			systemPrompt: initialInstructions + "\n每次只调用一个声明的业务工具，对照回执结果再决定下一步。使用工具参数表达原规则中的 action，不要用正文输出 JSON。回执 newImageIds 按本次图像顺序对应实际实帧，先前图像留在上下文中。仅收到完成回执后结束。" +
+				"\n带 userCriteriaRevision 的画面目标已经按用户补答更新。以该目标当前 description 判断画面是否合格；采用稿仍用于理解上下文和保留原字幕，不要根据原稿重新加回用户已取消的画面要求。仍用实际帧核对采用区间和播放时长。",
 			message: JSON.stringify(first.request.context), images: newImages(first.request),
 			tools, initialStage: stageFor(first.request), terminalStage: "resolved",
 			limits: { modelRounds: 25, toolCalls: 24, concurrency: 1, maxCost: 25, activeMs: 5 * 60 * 1000 },
@@ -255,8 +256,6 @@ export async function selectPiSegment({ request, body, projectId, signal = reque
 		throw Object.assign(problem("PI_MODEL_UNAVAILABLE", ready.reason), { status: 409 });
 	const skill = readPiSegmentSkill(expectedSkillFingerprint);
 	const resources = readPiResources("segment", skill);
-	if (expectedSkillFingerprint && expectedSkillFingerprint !== skill.fingerprint)
-		throw Object.assign(problem("PI_SKILL_CHANGED", "N4 规则已更新，请重新核对本轮查片。"), { status: 409 });
 	const nodeModule = process.getBuiltinModule("node:module") as typeof Module;
 	const library: LocalLibrary = nodeModule.createRequire(resolve(process.cwd(), "package.json"))(
 		"../../script/ad-library/local-library.mjs",
@@ -273,6 +272,7 @@ export async function selectPiSegment({ request, body, projectId, signal = reque
 	return {
 		...result,
 		skillFingerprint: skill.fingerprint,
+		...(expectedSkillFingerprint && expectedSkillFingerprint !== skill.fingerprint && { previousSkillFingerprint: expectedSkillFingerprint }),
 		mediaModel: { id: ready.model.id, provider: ready.model.provider, revision: route.revision },
 	};
 }

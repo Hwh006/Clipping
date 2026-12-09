@@ -17,6 +17,7 @@ export interface IntentDispatchTask extends QueryIntentTask {
 	editAccess?: import("./project-turn").ProjectAccess;
 	editRecoveryBaseline?: import("./edit-recovery").EditWorkerBaseline;
 	editTaskId?: string;
+	editHandoff?: import("./project-turn").EditHandoff;
 	productionSlots?: import("./project-slots").ProjectSlots;
 	editQuestionId?: string;
 	conversationOnly?: boolean;
@@ -171,7 +172,7 @@ export function intentDispatchGate({ taskId, relations, receipts }: {
 		if (relation.to !== taskId) continue;
 		const prior = relation.from ? receipt(relation.from) : undefined;
 		if (relation.type === "ordered") {
-			if (!prior || prior.state === "running") return { state: "waiting", reason: "等待先安排上一项。" };
+			if (prior?.state === "running") return { state: "waiting", reason: "等待先安排上一项。" };
 			continue;
 		}
 		if (relation.type === "depends_on") {
@@ -233,7 +234,7 @@ export async function dispatchIndependentTasks(tasks: IntentDispatchTask[], rela
 				[task, prior].every(t => ["script_generate", "script_adjust", "copy_generate", "copy_adjust", "asset_query"].includes(t.intent));
 			return !parallel && !independent && !separateProjects;
 		});
-		running.set(task.query_task_id, Promise.all(dependencies.map(d => running.get(d.query_task_id))).then(() => dispatch(task.query_task_id)));
+		running.set(task.query_task_id, Promise.allSettled(dependencies.map(d => running.get(d.query_task_id))).then(() => dispatch(task.query_task_id)));
 	}
 	const results = await Promise.allSettled(running.values());
 	const failure = results.find(r => r.status === "rejected");

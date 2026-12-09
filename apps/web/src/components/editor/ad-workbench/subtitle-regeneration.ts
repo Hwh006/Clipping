@@ -4,8 +4,7 @@ import { TICKS_PER_SECOND } from "@/wasm";
 import type { VideoElement } from "@/timeline/types";
 import { framePlaybackRole } from "../../../../../../rust/ad-script/semantic-window.mjs";
 import type { SelectionFrame } from "../../../../../../rust/ad-script/types";
-import { productionRequest } from "../../../../../../rust/ad-script/production-request";
-import { requestsSubtitleRegeneration, regenerationPictureOrdinals } from "../../../../../../rust/ad-script/audio/production";
+import { regenerationPictureOrdinals } from "../../../../../../rust/ad-script/audio/production";
 import { readLatestSemanticVersion, readSemanticRun, readSemanticVersion, readSemanticVersionRun, reserveSemanticRun } from "./semantic-ledger";
 import { executeSemanticRun } from "./semantic-run";
 
@@ -21,8 +20,6 @@ export async function regenerateFromSubtitles({ editor, projectId, taskId, opera
 	signal: AbortSignal;
 	status: (message: string) => void;
 }) {
-	if (!requestsSubtitleRegeneration(productionRequest(originalText).instruction) || !originalText.includes(text.trim()))
-		throw new Error("需要本轮用户明确委托根据现有字幕重新生成视频。");
 	if (!taskId) return { text: "请指定要根据字幕重新生成的原视频。", semanticWaiting: true as const };
 	const existing = await readSemanticRun({ projectId, operationId });
 	if (existing?.regeneration && existing.chatId === chatId && existing.taskId === taskId)

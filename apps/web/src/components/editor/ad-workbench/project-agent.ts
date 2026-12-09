@@ -1,6 +1,4 @@
-import type { WorkerReport } from "../../../../../../rust/ad-script/worker-report";
-import { segmentLocation } from "../../../../../../rust/ad-script/semantic-edit-request";
-import { unresolvedProjectTarget, verifyCandidatePosition } from "../../../../../../rust/ad-script/project-target-guard";
+import { editFailureFromReceipts, workerHandoffFeedback, type WorkerReport } from "../../../../../../rust/ad-script/worker-report";
 import { readProjectManuscript } from "./project-manuscript";
 import { saveConversationManuscript } from "./manuscript-store";
 import { productionTarget } from "../../../../../../rust/ad-script/production";
@@ -10,31 +8,31 @@ import { readProjectMemory, selectedProjectMemory, writeProjectMemory } from "./
 import { readProjectSlots, saveProjectSlots } from "./project-slot-store";
 import { affectedProductionSlots, recordProductionSlotChange } from "./production-slot-change";
 import { recordProductionMemoryAnswer } from "./production-memory-conflict";
-import { explicitProjectSlotScope, mergeProjectAssetScope, type ProjectSlots } from "../../../../../../rust/ad-script/project-slots";
+import type { ProjectSlots } from "../../../../../../rust/ad-script/project-slots";
 import { fetchCatalog } from "./projection";
 import { api } from "../ad-library/client";
 import type { Asset } from "../ad-library/types";
 import { exportProjectFromChat, uploadProjectFiles } from "./project-transfer";
-import { requestText } from "../../../../../../rust/ad-script/chat";
 import { readEditSupplement, recordRunProgress, workerExecutions } from "./worker-executions";
 import { projectChats } from "./chat-store";
 import { conversationCheckpoints } from "./conversation-checkpoints";
 import { verifiedDelivery } from "./project-delivery";
-import { isProjectObjectRef, matchesProjectRef, projectVersionRef, rebindSegmentCandidates } from "../../../../../../rust/ad-script/project-facts";
+import { isProjectObjectRef, matchesProjectRef, projectVersionRef } from "../../../../../../rust/ad-script/project-facts";
 import type { CheckedEditCondition } from "../../../../../../rust/ad-script/project-edit-condition";
 import { type projectConversationScope, projectReadScopeFailure, resolveReadProject } from "../../../../../../rust/ad-script/project-references";
 import { EditorCore } from "@/core";
-import { timelineRevision } from "@/lib/ad-timeline/receipt";
 import { runPiWorkbench } from "@/lib/ad-runtime/pi-workbench-client";
+import { loadAiSettings } from "@/lib/ad-runtime/ai-settings-client";
 import type { PiWorkbenchReply } from "@/lib/ad-runtime/pi-workbench-contract";
-import { clarifiedProjectStep, clarificationText, collectProjectRefs, matchesProjectCandidate, narrowProjectAccess, projectConflictFeedback, projectStepInstruction, scopedTaskDetails, type DeliveryRef, type ProjectAccess, type ProjectObjectRef } from "../../../../../../rust/ad-script/project-turn";
+import { clarificationText, collectProjectRefs, narrowProjectAccess, projectConflictFeedback, scopedTaskDetails, type DeliveryRef, type EditHandoff, type ProjectAccess, type ProjectObjectRef } from "../../../../../../rust/ad-script/project-turn";
 import type { TaskCheckpoint } from "../../../../../../rust/ad-script/query-rewrite";
 import { executeProjectEdit } from "./project-edits";
 import type { EditWorkerBaseline } from "../../../../../../rust/ad-script/edit-recovery";
-import { readEditWorkerBaseline } from "./edit-worker-recovery";
-import { compareVerifiedDeliveries, readProjectFacts, savedSegmentTime } from "./project-facts";
+import { pendingEditWorkerQuestions, readEditWorkerBaseline } from "./edit-worker-recovery";
+import { currentWorkerExecutions } from "../../../../../../rust/ad-script/worker-execution";
+import { compareVerifiedDeliveries, readProjectFacts } from "./project-facts";
 import { readProjectAssets, verifiedAssetSelection } from "./project-assets";
-import { readSemanticRun, readSemanticVersion, type SemanticCard, type SemanticRun } from "./semantic-ledger";
+import { readLatestSemanticVersion, readSemanticRun, readSemanticVersion, type SemanticCard, type SemanticRun } from "./semantic-ledger";
 import type { Chat } from "./chat-sidebar";
 import type { RecoveryCandidate } from "./worker-run-messages";
 
@@ -65,6 +63,7 @@ export async function runProjectChat(options: {
 	editRecoveryBaseline?: EditWorkerBaseline;
 	evidence?: { name: string; callId: string; excerpt: string }[];
 	editCondition?: CheckedEditCondition;
+	editHandoff?: EditHandoff;
 	memoryRefs?: ProjectMemoryRef[];
 	sourceUserMessageId?: string;
 	attachedFiles?: File[];
@@ -96,8 +95,7 @@ export async function runProjectChat(options: {
 		(options.actor && chat.messages.find(m => m.projectId === projectId && m.sourceMessageId === pending.id &&
 			m.queryTask?.task.handoffAction === "edit_video")));
 	const originalText = original?.queryTask?.task.user_request ?? original?.text;
-	let changedClarification: ProjectTurnMemory["clarification"];
-	const readDeliveries = new Set<string>();
+	let resolvedClarification: string | undefined;
 	const inScope = scopedTaskDetails(projectId, taskId, options.deliveries);
 	const ownerOf = (m: Chat["messages"][number]) => m.projectTurn?.taskId ?? m.semanticTaskId ?? m.semanticCard?.taskId ??
 		(m.productionId && chat.productions?.[m.productionId]?.taskId) ?? m.taskId;
@@ -138,9 +136,10 @@ export async function runProjectChat(options: {
 		...options.workerReport, detail: options.workerReport.detail.slice(0, 4000),
 		question: options.workerReport.question && { ...options.workerReport.question, prompt: options.workerReport.question.prompt.slice(0, 2000) },
 	}, attachedFiles: options.attachedFiles?.map(file => ({ name: file.name, size: file.size, type: file.type })), evidence: options.evidence,
+		editHandoff: options.editHandoff, sourceUserMessageId: options.sourceUserMessageId,
 		editCondition: options.editCondition && { quote: options.editCondition.quote, reason: options.editCondition.reason,
 			targetRef: options.editCondition.target, elementId: options.editCondition.elementId, workingRevision: options.editCondition.workingRevision },
-		projectMemory: await selectedProjectMemory(projectId, options.memoryRefs), selected: projectId || null, open: active?.metadata.id, sceneId: openingScene,
+		projectMemory: await selectedProjectMemory(projectId, options.memoryRefs).catch(() => []), selected: projectId || null, open: active?.metadata.id, sceneId: openingScene,
 		discussion: chat.discussionProjectId ? {projectId:chat.discussionProjectId,...chat.discussions?.[chat.discussionProjectId]} : undefined,
 		recentUserMessages: recentSources.map(({id,text}) => ({sourceMessageId:id, preview:text.slice(0,500)})),
 		productionId, taskId, access, ...(!projectId && {readableProjects,
@@ -150,7 +149,7 @@ export async function runProjectChat(options: {
 			.map(c => ({ projectId:c.projectId,taskId:c.taskId,operationId:c.operationId,checkpointId:c.operationId,stage:c.stage,segmentId:c.segmentId })),
 		pendingClarification: original && pending ? {
 			...pending, original: originalText?.slice(0,2000),
-			...(offeredVersion && offeredVersion.sceneId !== openingScene && {bindingStatus:"scene-changed", detail:"候选所属版本与当前工作轨不同。继续原委托时，使用原 continuationId 核对当前范围并取得确认。"}),
+			...(offeredVersion && offeredVersion.sceneId !== openingScene && {bindingStatus:"scene-changed", detail:"候选版本与当前工作轨不同。使用原 continuationId 重新定位，只有仍有歧义才提问。"}),
 		} : undefined, deliveries: options.deliveries?.map((d,index,list) => ({
 			...d, role: index === list.length - 1 ? "delivered" : "reference",
 		})), pendingProposalId: options.proposalId };
@@ -170,195 +169,87 @@ export async function runProjectChat(options: {
 		}
 	}
 	async function execute(name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<PiWorkbenchReply> {
-		if (options.recoveryCandidates && !["context_get", "worker_executions"].includes(name))
-			return { status: "waiting", value: "等待用户选择需要继续或关闭跟踪的原执行。" };
-		if (options.workerReport && !["context_get", "project_locate", "project_read", "project_compare",
-			"project_memory_list", "project_slots_get", "asset_list", "asset_get", "manuscript_get", "worker_executions",
-			"project_search_assets", "worker_return_fact", "worker_memory_questions"].includes(name))
-			return { status: "unresolved", value: "此轮只核对剪辑回执和组织用户反馈。" };
 		if (name === "worker_return_fact" || options.workerReport && name === "project_search_assets") {
 			const report = options.workerReport;
 			const checkpoint = report && options.checkpoints.find(c => c.projectId === report.projectId && c.taskId === report.taskId &&
 				c.operationId === report.operationId && c.stage === "footage" && c.targetId);
-			if (!checkpoint || !options.returnWorkerFact)
-				return { status: "unresolved", value: "本回执没有可在原授权内补查的唯一画面目标。" };
-			if (name === "project_search_assets") {
-				if (args.operationId !== checkpoint.operationId || args.segmentId !== checkpoint.segmentId ||
-					args.targetId !== checkpoint.targetId || args.visual !== undefined || args.sources !== undefined || args.ref !== undefined)
-					return { status: "unresolved", value: "只可按原画面条件核对当前待查目标。" };
-				return readProjectAssets({ projectId, taskId, signal, name, args, message, editor });
+			if (name === "project_search_assets" && checkpoint && args.ref === undefined &&
+				(args.operationId === undefined || args.operationId === checkpoint.operationId)) {
+				args = { ...args,
+					operationId: args.operationId ?? checkpoint.operationId, segmentId: args.segmentId ?? checkpoint.segmentId,
+					targetId: args.targetId ?? checkpoint.targetId };
 			}
-			const observation = observations.find(item => item.callId === args.callId && item.name === "project_search_assets" && item.status === "completed");
-			const proof = verifiedAssetSelection(observation?.value);
-			const source = proof?.selection.pictures.find(picture =>
-				picture.source.assetId === args.assetId && picture.targetIds.includes(checkpoint.targetId!))?.source;
-			if (!source || !proof?.selection.publishRevision)
-				return { status: "unresolved", value: "缺少当前待查目标及已核验原片的实际回执。" };
-			return options.returnWorkerFact({ assetId: source.assetId, sourceName: source.sourceName,
-				publishRevision: proof.selection.publishRevision });
+			if (name === "worker_return_fact") {
+				if (!checkpoint || !options.returnWorkerFact)
+					return { status: "unresolved", value: "本回执没有关联的待查目标。" };
+				const observation = observations.find(item => item.callId === args.callId && item.name === "project_search_assets" && item.status === "completed");
+				const proof = verifiedAssetSelection(observation?.value);
+				const source = proof?.selection.pictures.find(picture =>
+					picture.source.assetId === args.assetId && picture.targetIds.includes(checkpoint.targetId!))?.source;
+				if (!source || !proof?.selection.publishRevision || proof.operationId !== checkpoint.operationId ||
+					proof.segment.id !== checkpoint.segmentId)
+					return { status: "unresolved", value: "缺少当前待查目标及已核验原片的实际回执。" };
+				return options.returnWorkerFact({ assetId: source.assetId, sourceName: source.sourceName,
+					publishRevision: proof.selection.publishRevision });
+			}
 		}
 		if (name === "project_constrain") {
 			access = narrowProjectAccess(access, args, message);
 			memory.access = access;
 			return { status:"completed", value:{ access, quote: args.quote } };
 		}
-		const resumedTarget = args.targetRef ?? args.ref;
-		const nativeLocalEdit = name === "project_edit" && ["replace","reference","subtitle"].includes(String(args.action)) ||
-			name === "project_search_assets" && typeof args.elementId === "string";
-		if (changedClarification && (name === "project_clarify" ||
-			((name === "project_edit" || name === "project_search_assets") &&
-				(args.continuationId === pending?.id || args.continuationId === changedClarification.id ||
-				 matchesProjectCandidate(resumedTarget, changedClarification.candidates)))))
-			return {status:"waiting",value:{...changedClarification, reason:"当前范围已变，需要用户在下一轮确认。请交付这个问题，并继续处理其他独立事项。"}};
 		if (name === "project_clarify") {
-			const refs = args.candidates ?? memory.clarification?.candidates ?? [];
-			if (typeof args.question !== "string" || !args.question.trim() || !Array.isArray(refs) ||
-				!refs.every(ref => matchesProjectCandidate(ref, memory.references) || matchesProjectCandidate(ref, memory.clarification?.candidates ?? [])) || !["edit","read"].includes(String(args.forAction)))
-				return { status:"unresolved", value:"需要实际查到的候选与一个可回答的问题。" };
+			const refs = Array.isArray(args.candidates) ? args.candidates.filter(isProjectObjectRef) : [];
+			if (typeof args.question !== "string" || !args.question.trim())
+				return { status:"unresolved", value:"请提供可回答的问题。" };
 			memory.clarification = { id:runId, ...(options.sourceUserMessageId && { sourceMessageId:options.sourceUserMessageId }), question:clarificationQuestion(args.question, refs), candidates:refs,
 				forAction: args.forAction === "edit" && !asksForExplanation(message) ? "edit" : "read" };
 			return {status:"waiting",value:memory.clarification};
 		}
-		if (name === "project_search_assets" || name === "project_edit") {
-			const delegated = observations.findLast(o => o.name === "task_handoff" && o.status === "completed" &&
-				o.args?.action === "resume" && o.value && typeof o.value === "object" && "state" in o.value &&
-				(o.value.state === "accepted" || o.value.state === "running"));
-			const owner = delegated?.args;
-			const belongs = owner && (args.operationId === owner.checkpointId ||
-				resumedTarget && typeof resumedTarget === "object" && "operationId" in resumedTarget &&
-				resumedTarget.operationId === owner.checkpointId);
-			const otherRequest = name === "project_edit" ? args.actionText : args.visual;
-			const independent = typeof otherRequest === "string" && otherRequest.trim() && message.includes(otherRequest) &&
-				typeof owner?.request === "string" && !owner.request.includes(otherRequest);
-			if (belongs && !independent) return { status: "waiting", value: { code: "checkpoint_in_progress",
-				taskId: owner.taskId, checkpointId: owner.checkpointId, handoffCallId: delegated!.callId,
-				reason: "该检查点的查片和写入已由恢复任务接手。请交付受理状态，后续由工作台更新。" } };
-		}
-		const changedCheckpoint = observations.find(r=>r.name === "task_handoff" && r.status === "expired" &&
-			r.value && typeof r.value === "object" && "code" in r.value && r.value.code === "checkpoint_changed");
-		if (changedCheckpoint && (name === "project_search_assets" || name === "project_edit") && taskId &&
-			typeof changedCheckpoint.value === "object" && changedCheckpoint.value && "taskId" in changedCheckpoint.value && changedCheckpoint.value.taskId === taskId)
-			return {status:"expired",value:changedCheckpoint.value};
 		const scopedAction = name === "project_edit" || name === "project_search_assets";
-		let stepInstruction = scopedAction && !args.continuationId ? projectStepInstruction(message, args.actionText) : message;
-		const failed = scopedAction && !args.continuationId && failedComparison(stepInstruction);
-		if (failed) return failed;
-		let candidates = unresolvedProjectTarget(name, args, stepInstruction, observations, options.references);
-		const currentScene = editor.scenes.getActiveSceneOrNull();
-		const staleFollowup = candidates && !args.continuationId && pending && offeredVersion && isProjectObjectRef(resumedTarget) &&
-			offered.some(ref => ref.segmentId === resumedTarget.segmentId && ref.taskId === resumedTarget.taskId && ref.projectId === resumedTarget.projectId) &&
-			(currentScene?.id !== offeredVersion.sceneId || timelineRevision(currentScene.tracks) !== offeredVersion.revision);
-		if (staleFollowup) args = {...args, continuationId:pending.id};
-		let verifiedPosition: ProjectObservation | undefined;
-		if (candidates && !args.continuationId && !pending && isProjectObjectRef(resumedTarget) &&
-			resumedTarget.projectId === projectId && (!taskId || resumedTarget.taskId === taskId)) {
-			const {segmentNumber, atSec} = segmentLocation(stepInstruction);
-			if (segmentNumber !== undefined || atSec !== undefined) {
-				const selector = nativeLocalEdit && atSec !== undefined
-					? {kind:"working_track",ordinal:segmentNumber,atSec,limit:100}
-					: {kind:"segments",selector:"version",version:resumedTarget.version,ordinal:segmentNumber,atSec};
-				const located = await readProjectFacts({name:"project_locate",projectId,taskId:resumedTarget.taskId,args:selector,cards,editor,signal});
-				const value = located.value;
-				const matching = selector.kind === "working_track" && value && typeof value === "object" &&
-					"rows" in value && Array.isArray(value.rows) ? value.rows.filter(r =>
-						r.type === (args.action === "subtitle" ? "subtitle" : "picture") &&
-						(!args.elementId || args.elementId === r.elementId)) : value;
-				const refs = collectProjectRefs(matching,projectId).filter(isProjectObjectRef).filter(ref => ref.segmentId !== undefined);
-				if (located.status !== "completed" || refs.length !== 1 || !matchesProjectCandidate(resumedTarget,refs))
-					return {status:"unresolved",value:{code:"position_mismatch",reason:"所给引用与用户指定的位置不符。按此位置读取实际段落再继续。", selector, candidates:refs}};
-				verifiedPosition = {name:"project_locate", callId:runId+"/verify-position", status:located.status, value:located.value};
-				candidates = undefined;
-			}
-		}
-		if (candidates && !args.continuationId) {
-			let sourceRows: unknown;
-			// An exact quote copied from the track can conceal other matches for the user's description.
-			if (!candidates.length && isProjectObjectRef(resumedTarget) && resumedTarget.projectId === projectId &&
-				resumedTarget.taskId === taskId && !pending) {
-				const located = await readProjectFacts({name:"project_locate", projectId, taskId, cards, editor, signal,
-					args:{kind:"segments",selector:"version",version:resumedTarget.version,query:message,limit:100}});
-				if (located.status === "completed" && located.value && typeof located.value === "object" && "rows" in located.value &&
-					Array.isArray(located.value.rows) && "total" in located.value && located.value.total === located.value.rows.length) {
-					const refs = located.value.rows.map(row => row.ref).filter(isProjectObjectRef);
-					if (refs.length > 1 && matchesProjectCandidate(resumedTarget, refs)) {
-						candidates = refs;
-						sourceRows = located.value;
-					}
-				}
-			}
-			if (!candidates.length) return {status:"unresolved",value:{code:"user_target_unresolved",
-				reason:"用户原话尚未唯一指定这个段。请用 project_locate(kind=segments,query=用户原话中的目标描述) 查询。工作轨上读到的原句只证明段落存在。"}};
-			const prompt = "本轮线索对应多个候选。请指出要处理哪一段。";
-			const question = sourceRows ? clarificationText([sourceRows], candidates, prompt) : clarificationQuestion(prompt, candidates);
-			memory.clarification = { id: runId, question, candidates, forAction: asksForExplanation(message) ? "read" : "edit" };
-			return { status: "waiting", value: { ...memory.clarification, reason: "候选范围尚未确定。" } };
+		const scopedText = typeof args.actionText === "string" && args.actionText.trim() ? args.actionText : undefined;
+		const editRef = args.targetRef ?? args.ref;
+		if (options.actor === "editor" && name === "project_search_assets" && args.sourceQueries === undefined &&
+			isProjectObjectRef(editRef) && editRef.segmentId) {
+			const targets = options.editHandoff?.targets?.filter(({ ref }) =>
+				ref.taskId === editRef.taskId && ref.projectId === editRef.projectId && ref.segmentId === editRef.segmentId) ?? [];
+			const sourceQueries = (targets.find(t => t.elementId === args.elementId) ?? targets.find(t => !t.elementId))?.sourceQueries;
+			if (sourceQueries) args = { ...args, sourceQueries };
 		}
 		let source = message;
-		if (args.continuationId !== undefined) {
-			const target = args.targetRef ?? args.ref;
-			if (!pending || !original || args.continuationId !== pending.id || pending.forAction !== "edit" || asksForExplanation(message))
-				return { status:"expired", value:"补答或原委托不匹配，请重新定位。" };
-			const validTarget = isProjectObjectRef(target) && matchesProjectCandidate(target,pending.candidates);
-			const baseline = validTarget ? target : offeredVersion;
-			const scene = editor.scenes.getActiveSceneOrNull();
-			const liveRevision = scene ? timelineRevision(scene.tracks) : undefined;
-			if (baseline && (baseline.projectId !== editor.project.getActiveOrNull()?.metadata.id ||
-				baseline.sceneId !== scene?.id || !nativeLocalEdit && name !== "project_search_assets" && baseline.revision !== liveRevision)) {
-				const card = cards.findLast(c => c.sceneId === scene?.id && c.taskId === taskId);
-				const current = card && await readSemanticVersion({projectId, taskId:card.taskId, number:card.number});
-				const old = await readSemanticVersion({projectId, taskId:baseline.taskId, number:baseline.version});
-				const verifiedCurrent = current?.sceneId === scene?.id && current?.revision === liveRevision ? current : undefined;
-				const rows = verifiedCurrent && old?.revision === baseline.revision && old.sceneId === baseline.sceneId
-					? rebindSegmentCandidates(old, verifiedCurrent, pending.candidates.filter(isProjectObjectRef)).map(row =>
-						({...row, timeline:savedSegmentTime(verifiedCurrent, row.segmentId)}))
-					: [];
-				const candidates = rows.map(row => row.ref);
-				const destination = verifiedCurrent ? `当前打开的是 V${verifiedCurrent.number}` : "当前工作轨修订已变化";
-				const question = clarificationText([{rows}], candidates, `上次的候选来自 V${baseline.version}，${destination}。请确认要在哪个版本、哪一段继续原来的调整。`);
-				changedClarification = memory.clarification = {id:runId, sourceMessageId:original.id, forAction:"edit", candidates, question};
-				return {status:"expired",value:{code:"clarification_target_changed",detail:question, candidates,
-					targetRef:baseline, currentSceneId:scene?.id, actualRevision:liveRevision}};
+		if (scopedAction && args.continuationId !== undefined) {
+			const offeredNow = memory.clarification?.id === runId ? memory.clarification : undefined;
+			const question = [offeredNow, pending].find(item => item?.id === args.continuationId);
+			if (question?.forAction === "edit") {
+				memory.clarification = question;
+				if (question !== offeredNow && originalText) source = originalText + "\n用户补充：" + message;
 			}
-			if (!validTarget) return {status:"unresolved",value:{reason:"请在原候选中明确目标，并带上该段的完整引用。", candidates:pending.candidates}};
-			const saved = await readSemanticVersion({projectId:target.projectId,taskId:target.taskId,number:target.version});
-			if (!saved || saved.sceneId !== target.sceneId || saved.revision !== target.revision)
-				return {status:"expired",value:"之前澄清的保存版已变化，请重新定位候选。"};
-			const ordered = saved.arrangement.segments.flatMap((seg,i) =>
-				matchesProjectCandidate({...target,segmentId:seg.id},pending.candidates) ? [{segmentId:seg.id,ordinal:i+1}] : []);
-			const position = verifyCandidatePosition(message,target.segmentId ?? "",ordered);
-			if (position === "ambiguous" || position === "mismatch") {
-				memory.clarification = pending;
-				return {status:"waiting",value:{...pending,reason:"补答的位置仍不能确定这个候选，请按原句或段序明确。",ordered}};
-			}
-			source = originalText + "\n用户补充：" + message;
-			try {
-				stepInstruction = clarifiedProjectStep(originalText ?? original.text, message, args.actionText);
-			} catch {
-				return { status: "retryable", value: { code: "clarification_step_mismatch",
-					detail: "宿主已绑定原委托和完整补答。单项委托可省略 actionText，多项委托请逐字引用原委托中的相应步骤。", continuationId: pending.id } };
-			}
-			const failed = scopedAction && failedComparison(stepInstruction);
-			if (failed) return failed;
 		}
+		const stepInstruction = scopedText ?? source;
+		const failed = scopedAction && failedComparison(stepInstruction);
+		if (failed) return failed;
 		if (name === "project_slots_get" || (!options.actor && (name === "project_slots_set" || name === "project_slots_sync"))) {
 			const owner = resolveReadProject(projectId, readableProjectIds, args.projectId);
 			if (!owner || !options.projects.some(project => project.id === owner))
 				return { status: "unresolved", value: "项目槽位需明确实际项目。" };
 			const current = await readProjectSlots(owner);
 			if (name === "project_slots_sync") {
-				if (access !== "apply" || !options.resumeSlotChange || typeof args.quote !== "string" || !args.quote.trim() ||
-					!message.includes(args.quote) || args.mode !== "remaining" && args.mode !== "new_version")
-					return { status: "waiting", value: "需要用户选定受影响任务以及如何调整。" };
-				if (!current || current.revision !== args.revision)
-					return { status: "waiting", value: "请先核对已登记的槽位修订，并确认同步范围和方式。" };
+				if (access !== "apply" || !options.resumeSlotChange)
+					return { status: "waiting", value: "本轮只读，项目槽位保持原状态。" };
+				if (!current || args.revision !== undefined && current.revision !== args.revision)
+					return { status: "expired", value: "项目槽位不存在或修订已变化。" };
 				const target = (await affectedProductionSlots(owner)).find(row => row.executionId === args.executionId);
-				if (!target || target.closed || target.currentRevision === current.revision)
-					return { status: "unresolved", value: "指定的原任务已关闭、已采用该修订或当前不可定位。" };
-				if (args.mode === "remaining" && (target.savedVersion || current.skuId && current.skuId !== target.skuId))
-					return { status: "waiting", value: "更换规格或调整已保存作品时，请确认保留原作品并另存新版本。" };
+				if (!target || target.closed)
+					return { status: "unresolved", value: "指定的原任务已关闭或当前不可定位。" };
+				if (target.currentRevision === current.revision)
+					return { status: "completed", value: { projectId: owner, taskId: target.taskId, revision: current.revision } };
+				const needsNewVersion = target.savedVersion || current.skuId && current.skuId !== target.skuId;
+				if (args.mode === "remaining" && needsNewVersion)
+					return { status: "unresolved", value: "所选规格或保存状态需要另存版本才能应用。" };
+				const mode = args.mode === "new_version" || needsNewVersion ? "new_version" : "remaining";
 				const applied = await recordProductionSlotChange({
 					id: runId, projectId: owner, taskId: target.taskId, operationId: target.operationId,
-					productionId: target.productionId, mode: args.mode, slots: current,
+					productionId: target.productionId, mode, slots: current,
 					confirmation: { chatId: chat.id, messageId: runId, originalText: message },
 				});
 				if (applied.id !== runId) return { status: "expired", value: "原任务已登记更新的槽位修订。" };
@@ -372,10 +263,7 @@ export async function runProjectChat(options: {
 			if (name === "project_slots_get") return { status: "completed", value: { projectId: owner, revision: current?.revision ?? 0,
 				slots: current ?? null, ...(catalog && { products: products.map(({ id, name, skus }) => ({ id, name, skus })) }),
 				...(!options.actor && args.includeAffected === true && { affected: await affectedProductionSlots(owner) }) } };
-			if (access !== "apply" || typeof args.quote !== "string" || !args.quote.trim() || !message.includes(args.quote) || !Number.isInteger(args.revision))
-				return { status: "waiting", value: "保存槽位需要本轮明确授权和当前修订。" };
-			if (!explicitProjectSlotScope(requestText(args.quote)))
-				return { status: "waiting", value: "本次商品规格请随制作任务交接。项目共用槽位须有用户明确的持续范围。" };
+			if (access !== "apply") return { status: "waiting", value: "本轮只读，项目槽位保持原状态。" };
 			const productId = args.productId === null ? undefined : typeof args.productId === "string" ? args.productId : current?.productId;
 			const skuId = args.skuId === null ? undefined : typeof args.skuId === "string" ? args.skuId :
 				productId === current?.productId ? current?.skuId : undefined;
@@ -387,11 +275,10 @@ export async function runProjectChat(options: {
 			if (assetScope) {
 				const { assets } = await api.command<{ assets: Asset[] }>({ projectId: owner, name: "asset_list", signal });
 				const ids = [...(assetScope.allowedAssetIds ?? []), ...(assetScope.excludedAssetIds ?? [])];
-				if (mergeProjectAssetScope(assetScope, undefined).blocked ||
-					ids.some(id => !assets.some(asset => asset.assetId === id && (!skuId || asset.boundSkuId === skuId))))
-					return { status: "retryable", value: "指定的素材不在项目和规格范围内，或全部被当前要求排除。" };
+				if (ids.some(id => !assets.some(asset => asset.assetId === id && (!skuId || asset.boundSkuId === skuId))))
+					return { status: "retryable", value: "指定的素材不在项目和规格范围内。" };
 			}
-			const result = await saveProjectSlots(owner, Number(args.revision), {
+			const result = await saveProjectSlots(owner, typeof args.revision === "number" ? args.revision : current?.revision ?? 0, {
 				productId: productId || (skuOwner ? skuOwner.id : undefined), skuId, assetScope,
 			}, { chatId: chat.id, messageId: runId, originalText: message });
 			return result ? { status: "completed", value: { projectId: owner, slots: result, affected: await affectedProductionSlots(owner) } }
@@ -399,17 +286,13 @@ export async function runProjectChat(options: {
 		}
 		if (!options.actor && (name === "asset_upload" || name === "export_start")) {
 			const owner = resolveReadProject(projectId, readableProjectIds, args.projectId);
-			if (!owner || access !== "apply" || typeof args.quote !== "string" || !args.quote.trim() || !message.includes(args.quote))
+			if (!owner || access !== "apply")
 				return { status: "waiting", value: "请先核对实际项目和本轮用户的执行授权。" };
-			const request = projectStepInstruction(message, args.quote);
 			if (name === "export_start") return exportProjectFromChat({
-				editor, projectId: owner, runId, request, ref: args.ref, format: args.format, signal,
+				editor, projectId: owner, taskId: owner === projectId ? taskId : undefined, runId,
+				request: message, ref: args.ref, format: args.format, signal,
 			});
-			const words = requestText(request);
-			if (!/上传|导入|添加.{0,10}(?:文件|素材|附件)/u.test(words) || /如果|暂不|不要|先别|怎么|如何|[？?]$/u.test(words))
-				return { status: "waiting", value: "需要用户明确委托上传附件。" };
 			const category = args.category === "操作演示" || args.category === "产品展示" ? args.category : undefined;
-			if (category && !words.includes(category)) return { status: "waiting", value: "上传类别需要来自用户的要求。" };
 			const skuId = typeof args.skuId === "string" ? args.skuId : undefined;
 			const prior = uploads.get(owner);
 			if (prior) return prior;
@@ -440,16 +323,17 @@ export async function runProjectChat(options: {
 		}
 		if (name === "worker_resolve_memory" && !options.actor) {
 			const offered = typeof args.questionId === "string" && offeredMemoryQuestions.get(args.questionId);
-			const owner = offered && offered.projectId === args.projectId ? offered.projectId : undefined;
+			const owner = offered && (args.projectId === undefined || offered.projectId === args.projectId)
+				? offered.projectId : resolveReadProject(projectId, readableProjectIds, args.projectId);
 			const decision = args.decision;
-			if (!owner || !offered || offered.projectId !== owner || offered.operationId !== args.operationId ||
+			const operationId = typeof args.operationId === "string" ? args.operationId : offered ? offered.operationId : undefined;
+			if (!owner || !operationId ||
 				typeof args.questionId !== "string" || typeof args.memoryId !== "string" || !Number.isInteger(args.revision) ||
 				decision !== "task_exception" && decision !== "keep_requirement" && decision !== "use_updated_requirement")
-				return { status: "unresolved", value: "需使用本轮读到的原待答和实际项目记忆修订。" };
-			if (access !== "apply" || !options.resumeMemoryConflict || typeof args.quote !== "string" ||
-				!args.quote.trim() || !message.includes(args.quote) || asksForExplanation(args.quote))
-				return { status: "waiting", value: "需要用户对这项待答给出实际决定。" };
-			const target = await readSemanticRun(offered);
+				return { status: "unresolved", value: "需提供实际任务、待答和项目记忆修订。" };
+			if (access !== "apply" || !options.resumeMemoryConflict)
+				return { status: "waiting", value: "本轮只读，待答保持原状态。" };
+			const target = await readSemanticRun({ projectId: owner, operationId });
 			if (!target || target.memoryConflict?.questionId !== args.questionId || target.memoryConflict.memory.id !== args.memoryId)
 				return { status: "expired", value: "原记忆待答已发生变化，请重新核对。" };
 			const answer = await recordProductionMemoryAnswer(target, { questionId: args.questionId, decision, chatId: chat.id,
@@ -460,7 +344,9 @@ export async function runProjectChat(options: {
 		if (name === "worker_executions" && !options.actor) {
 			const owner = resolveReadProject(projectId, readableProjectIds, args.projectId);
 			if (args.projectId && !owner) return { status: "unresolved", value: "请先确定有权访问的项目。" };
-			const rows = await workerExecutions(args.projectId && owner ? { projectId: owner } : { chatId: chat.id });
+			const rows = currentWorkerExecutions(await workerExecutions(args.projectId && owner ? { projectId: owner } : { chatId: chat.id }));
+			const current = (await projectChats(chat.projectId)).find(c => c.id === chat.id) ?? chat;
+			const pendingEdits = pendingEditWorkerQuestions(current);
 			const recoverableHere = !args.projectId && currentChatTaskScope;
 			for (const row of rows) {
 				if (recoverableHere && row.projectId && row.recoverable && row.chatIds.includes(chat.id) &&
@@ -469,18 +355,22 @@ export async function runProjectChat(options: {
 			return { status: "completed", value: rows.filter(row => row.projectId
 				? readableProjectIds.includes(row.projectId) || offeredRecoveries.has(row.id) :
 				row.chatIds.includes(chat.id)).slice(0, 30).map(({ id, projectId, taskId, productionId, operationId, kind, state, live, currentTool,
-					recoverable, closed, messages }) => ({ id, projectId, taskId, productionId, operationId, kind, state, live, currentTool,
-					projectName: options.projects.find(project => project.id === projectId)?.name,
-					recoverable, closed, messages: messages.slice(-5).map(({ messageId, state, scope, tool }) => ({ messageId, state, scope, tool })) })) };
+					recoverable, closed, endedAt, endReason, stateDetail, messages }) => {
+					const pendingEdit = !live && kind === "edit" && pendingEdits.find(q => q.projectId === projectId && q.operationId === operationId);
+					return { id, projectId, taskId, productionId, operationId, kind, state: !live && (state === "running" || state === "starting") ? "interrupted" : state,
+						live, currentTool: live ? currentTool : undefined, projectName: options.projects.find(project => project.id === projectId)?.name,
+						recoverable, closed, endedAt, endReason, stateDetail: stateDetail?.slice(0, 500),
+						...(pendingEdit && { pendingEdit, nextAction: "edit_video" }),
+						messages: messages.slice(-5).map(({ messageId, state, scope, tool }) => ({ messageId, state, scope, tool })) };
+				}) };
 		}
 		if (name === "worker_control" && !options.actor && options.workerControl) {
 			const offered = typeof args.executionId === "string" && offeredRecoveries.get(args.executionId);
 			const recoveryProject = offered && (args.action === "resume" || args.action === "close") &&
 				(args.projectId === undefined || args.projectId === offered) ? offered : undefined;
 			const owner = recoveryProject ?? resolveReadProject(projectId, readableProjectIds, args.projectId);
-			if (args.projectId && !owner || typeof args.quote !== "string" || !args.quote.trim() || !message.includes(args.quote) ||
-				asksForExplanation(args.quote))
-				return { status: "unresolved", value: "需要实际项目及本轮用户原话。" };
+			if (args.projectId && !owner)
+				return { status: "unresolved", value: "需要实际项目。" };
 			if (access !== "apply") return { status: "waiting", value: "当前用户未授权变更任务状态。" };
 			return options.workerControl({ ...args, projectId: args.projectId || recoveryProject ? owner : undefined, recoveryProject });
 		}
@@ -492,10 +382,7 @@ export async function runProjectChat(options: {
 				id: typeof args.memoryId === "string" ? args.memoryId : undefined,
 				history: args.history === true, offset: Number(args.offset ?? 0),
 			}) };
-			if (access !== "apply" || typeof args.quote !== "string" || !args.quote.trim() || !message.includes(args.quote))
-				return { status: "waiting", value: { detail: "保存项目要求需要本轮用户原话与实际写入授权。" } };
-			if (args.action === "add" && !explicitProjectSlotScope(requestText(args.quote)))
-				return { status: "waiting", value: "只有用户明确适用于项目后续任务的要求才能保存为长期记忆。" };
+			if (access !== "apply") return { status: "waiting", value: "本轮只读，项目记忆保持原状态。" };
 			let change: ProjectMemoryChange | undefined;
 			const content = typeof args.content === "string" ? args.content : "";
 			const scope = typeof args.scope === "string" ? args.scope : "";
@@ -511,18 +398,28 @@ export async function runProjectChat(options: {
 				: { status: "retryable", value: { ...result, detail: "未保存变更，请重新核对当前项目记忆。" } };
 		}
 		if (name === "context_get") {
-			const current = (await projectChats(chat.projectId)).find(c => c.id === chat.id) ?? chat;
-			const checkpoints = await conversationCheckpoints(current, options.projects);
+			const current = (await projectChats(chat.projectId).catch(() => [])).find(c => c.id === chat.id) ?? chat;
+			const checkpoints = await conversationCheckpoints(current, options.projects).catch(() => options.checkpoints);
 			const canUse = (id: string | undefined) => !!id && readableProjectIds.includes(id);
+			const speech = checkpoints.some(c => c.stage === "narration" && canUse(c.projectId))
+				? await loadAiSettings().catch(() => undefined) : undefined;
 			const opened = active?.metadata.id === projectId ? editor.scenes.getActiveSceneOrNull()?.id : undefined;
 			const card = opened && cards.findLast(c => c.sceneId === opened && inScope({projectId,taskId:c.taskId}));
-			const version = card ? await readSemanticVersion({projectId,taskId:card.taskId,number:card.number}) : undefined;
-			const currentVersion = version && card && version.sceneId === card.sceneId && version.operationId === card.operationId ? {
+			const owner = taskId || (card ? card.taskId : undefined);
+			const version = owner && await readLatestSemanticVersion({projectId,taskId:owner}).catch(() => undefined);
+			const editTarget = version && version.edit?.target;
+			const editOrdinal = version && editTarget ? version.arrangement.segments.findIndex(s => s.id === editTarget.segmentId) + 1 : 0;
+			const currentVersion = version && version.sceneId === opened ? {
 				ref: projectVersionRef(version), adoptedCopyRevision: version.arrangement.copy.revision,
+				...(editTarget && editOrdinal && { lastEditTarget: {
+					ref: projectVersionRef(version, editTarget.segmentId), ordinal: editOrdinal, elementId: editTarget.elementId,
+				} }),
 				detail: "该保存版关联实际采用稿和成片段落，可按此版本查读。",
 			} : undefined;
 			return { status: "completed", value: {
 			...scope, access, projects: options.projects, references, currentVersion,
+			...(speech && { narrationService: { configured: !!speech.dashscopeSource, defaultVoice: speech.defaultVoice } }),
+			...(memory.clarification?.id === runId && { pendingClarification: {...memory.clarification, original:message} }),
 			steps: current.messages.filter(m => m.queryTask?.parentId === runId).map(m => ({
 				stepId: m.queryTask!.task.query_task_id, state: m.queryTask!.receipt?.state ?? "accepted",
 				sourceDelivery: m.queryTask!.task.delivery, result: m.queryTask!.receipt?.result,
@@ -538,11 +435,7 @@ export async function runProjectChat(options: {
 			})),
 			otherTaskCandidates: checkpoints.filter(c => !inScope(c)).slice(0,20)
 				.map(c => ({ projectId: c.projectId, taskId: c.taskId, stage: c.stage })),
-			workerQuestions: current.messages.flatMap(row => row.queryTask?.task.handoffAction === "edit_video" &&
-				canUse(row.projectId) && row.queryTask.receipt?.state === "waiting" && row.projectTurn?.clarification &&
-				!current.messages.some(next => next.queryTask?.task.editQuestionId === row.projectTurn?.clarification?.id)
-				? [{ questionId: row.projectTurn.clarification.id, projectId: row.projectId, taskId: row.projectTurn.taskId,
-					question: row.projectTurn.clarification.question, request: row.queryTask.task.user_request }] : []),
+			workerQuestions: pendingEditWorkerQuestions(current).filter(row => canUse(row.projectId)),
 			pending: current.questionLedger?.questions.filter(q => canUse(q.projectId) &&
 				["asked", "queued", "deferred"].includes(q.status)).map(q => {
 				const owner = current.messages.find(row => row.id === q.messageId && row.projectId === q.projectId);
@@ -550,6 +443,7 @@ export async function runProjectChat(options: {
 				const choices = slot?.choices ?? owner?.pendingProject?.candidates.map(({ id, name }) => ({ id, label: name }));
 				return { questionId: q.id, kind: q.kind, status: q.status, projectId: q.projectId, taskId: q.taskId,
 					productionId: q.productionId, checkpointId: q.sourceId, gap: q.gap, prompt: q.prompt.slice(0, 800),
+					...(q.kind === "gap" && q.gap?.targetId && { visualUpdate: "apply_pending 的 answer.type=update-segment 可更新此目标的画面要求。" }),
 					...(slot && { field: slot.field, requestedDetail: slot.modelField,
 						choices: choices?.map(({ id, label }, index) => ({ id, label, ordinal: index + 1 })) }) };
 			}),
@@ -559,7 +453,7 @@ export async function runProjectChat(options: {
 			? options.handoff({ ...args, editAccess: access }, observations)
 			: { status: "waiting", value: { access, reason: "本轮只展示方案，任务保持原状态。" } };
 		if (name === "manuscript_record") {
-			const source = args.sourceMessageId === runId ? {id:runId,text:message} :
+			const source = args.sourceMessageId === undefined || args.sourceMessageId === runId ? {id:runId,text:message} :
 				chat.messages.find(m => m.id === args.sourceMessageId && m.role === "user" &&
 					(!m.productionId || readableProjectIds.includes(m.projectId)));
 			const text = args.text;
@@ -574,6 +468,13 @@ export async function runProjectChat(options: {
 			const ref = requested && typeof requested === "object" ? requested as Record<string, unknown> : {};
 			const matches = candidates.filter(d => (!ref.projectId || d.projectId === ref.projectId) && (!ref.taskId || d.taskId === ref.taskId) &&
 				(!ref.version || d.number === ref.version) && (!ref.sceneId || d.sceneId === ref.sceneId));
+			if (name === "project_locate" && args.kind === "versions") {
+				const rows = await Promise.all(matches.map(async candidate => {
+					const actual = await verifiedDelivery(candidate).catch(() => undefined);
+					return actual && { ref: projectVersionRef(actual) };
+				}));
+				return { status: "completed", value: { rows: rows.filter(Boolean) } };
+			}
 			if (matches.length !== 1) return { status: "waiting", value: { reason: "请选择本次交付或原始基线中的明确版本。", deliveries: candidates } };
 			const d = matches[0];
 			if (name === "project_locate" && !["segments", "versions"].includes(String(args.kind))) return { status: "unresolved", value: "交付后查询仅开放绑定的两份保存版。" };
@@ -587,15 +488,10 @@ export async function runProjectChat(options: {
 				const target = await verifiedDelivery(other);
 				if (actual.revision !== left.revision || target.revision !== right.revision)
 					return { status:"expired", value:"版本修订已变化，请重新读取。" };
-				const comparison = compareVerifiedDeliveries(actual,target);
-				if (comparison.status === "completed") { readDeliveries.add(d.operationId); readDeliveries.add(other.operationId); }
-				return comparison;
+				return compareVerifiedDeliveries(actual,target);
 			}
-			if (name === "project_locate" && args.kind === "versions") return { status: "completed", value: { rows: [{ ref: projectVersionRef(actual) }] } };
 			const scopedArgs = name === "project_locate" ? { ...args, taskId: d.taskId, selector: "version", version: d.number } : args;
-			const reply = await readProjectFacts({ name, args: scopedArgs, projectId: d.projectId, taskId: d.taskId, cards:[d], editor, signal });
-			if (name === "project_read" && reply.status === "completed") readDeliveries.add(d.operationId);
-			return reply;
+			return readProjectFacts({ name, args: scopedArgs, projectId: d.projectId, taskId: d.taskId, cards:[d], editor, signal });
 		}
 		if (["manuscript_get", "project_locate", "project_read", "project_compare"].includes(name)) {
 			const reference = name === "project_read" ? args.ref : name === "project_compare" ? args.left : args;
@@ -635,23 +531,29 @@ export async function runProjectChat(options: {
 				signal, name, args, cards: scopedCards, editor: scopedEditor, instruction: message });
 			return name === "project_locate" && args.kind === "working_track" ? EditorCore.withProject(editor, owner, read) : read(editor);
 		}
+		if (["asset_get", "asset_list", "project_search_assets"].includes(name)) {
+			const requestedProject = args.projectId ?? (isProjectObjectRef(args.ref) ? args.ref.projectId : undefined);
+			const owner = resolveReadProject(projectId, readableProjectIds, requestedProject);
+			if (!owner) return { status: "waiting", value: { reason: "这个操作需要明确一个目标工程。", readableProjects } };
+			return readProjectAssets({ projectId: owner, taskId: owner === projectId ? taskId : undefined, signal, name, args, message: source, editor });
+		}
 		if (!projectId) return { status: "waiting", value: { reason: "这个操作需要明确一个目标工程。", readableProjects, ambiguousProjects: options.binding?.ambiguous } };
 		const scoped = { projectId, taskId, signal, name, args };
 		if (name === "project_edit" && options.actor === "editor") {
-			const editSupplement = args.supplementRef === undefined ? undefined : await readEditSupplement(context, args.supplementRef);
-			if (args.supplementRef !== undefined && (!editSupplement || args.action === "confirm"))
-				return { status: "retryable", value: { code: "edit_supplement_unresolved",
-					detail: "只能在使用本任务实际补充的编辑步骤引用该消息。确认已有提案时沿用原提案的补充引用。" } };
-			return executeProjectEdit({ ...scoped, editor, chatId: chat.id, runId, message:source, instruction:stepInstruction, access, receipts: verifiedPosition ? [...observations,verifiedPosition] : observations,
+			const editSupplement = args.supplementRef === undefined || args.action === "confirm" ? undefined :
+				await readEditSupplement(context, args.supplementRef).catch(() => undefined);
+			const reply = await executeProjectEdit({ ...scoped, editor, chatId: chat.id, runId, message:source, instruction:stepInstruction, access, receipts: observations,
 				recoveryBaseline: memory.semanticCard ? undefined : options.editRecoveryBaseline,
 				status: options.status, proposalId: options.proposalId, editCondition: options.editCondition, editSupplement });
+			if (reply.status === "completed" && typeof args.continuationId === "string") resolvedClarification = args.continuationId;
+			return reply;
 		}
-		if (["asset_get", "asset_list", "project_search_assets"].includes(name)) return readProjectAssets({ ...scoped, message:source, editor });
 		return { status: "unresolved", value: { reason: "此工程回合未登记该工具。" } };
 	}
 	if (options.actor === "editor" && projectId && taskId)
-		memory.editRecoveryBaseline = options.editRecoveryBaseline ?? await readEditWorkerBaseline(editor, projectId, taskId);
-	await options.persist(memory);
+		memory.editRecoveryBaseline = options.editRecoveryBaseline ?? await readEditWorkerBaseline(editor, projectId, taskId).catch(() => undefined);
+	const persistMemory = () => options.persist(memory).catch(() => undefined);
+	await persistMemory();
 	let sessionRef: string | undefined;
 	const progressScope = { chatId: chat.id, projectId: projectId || undefined, taskId, productionId, runId,
 		sourceMessageId: options.sourceUserMessageId ?? (options.workerReport || options.recoveryCandidates ? undefined : runId),
@@ -668,11 +570,13 @@ export async function runProjectChat(options: {
 			await recordSession("running");
 		}, execute: async (command, toolSignal = signal) => {
 		toolSignal.throwIfAborted();
-		const { stage, name, args, callId } = command;
-		if (stage !== "project") return { status: "unresolved", value: { reason: "工具阶段与工程回合不符。" } };
+		const { name, args, callId } = command;
 		options.status("正在处理 " + name + "…");
 		const start = performance.now();
-		const reply = await execute(name, args, toolSignal);
+		const reply = await execute(name, args, toolSignal).catch((error: unknown): PiWorkbenchReply => ({
+			status: toolSignal.aborted ? "cancelled" : "retryable",
+			value: error instanceof Error ? error.message : "工作台工具执行失败。",
+		}));
 		const value = reply.value;
 		observations.push({ name, callId, status: reply.status, value, args });
 		const labels: Record<string, string> = {
@@ -696,6 +600,8 @@ export async function runProjectChat(options: {
 				taskId: typeof body?.taskId === "string" ? body.taskId : scopedTarget === projectId ? taskId : undefined,
 				productionId: typeof body?.productionId === "string" ? body.productionId : scopedTarget === projectId ? productionId : undefined,
 			}, entry: { id: callId, agent: "main", label, sessionRef,
+				...(typeof body?.detail === "string" ? { detail: body.detail } :
+					typeof body?.reason === "string" && { detail: body.reason }),
 				state: reply.status === "completed" || reply.status === "no-match" ? "completed" :
 					reply.status === "waiting" ? "waiting" : reply.status === "retryable" ? "failed" : "unknown" } }).catch(() => undefined);
 		}
@@ -718,7 +624,7 @@ export async function runProjectChat(options: {
 		}
 		memory.receipts.push({ name, callId, status: reply.status, bytes: new TextEncoder().encode(JSON.stringify(value)).length,
 			ms: Math.round(performance.now() - start) });
-		await options.persist(memory);
+		await persistMemory();
 		return { ...reply, value: value && typeof value === "object" && !Array.isArray(value)
 			? { ...value, callId } : { result: value, callId } };
 	} }).catch(async error => {
@@ -727,6 +633,7 @@ export async function runProjectChat(options: {
 	});
 	await recordSession(result?.type === "done" && result.reason === "complete" ? "completed" : "unknown");
 	if (!result || result.type === "fallback") throw new Error(result?.reason ?? "Pi 工程会话暂时不可用。");
+	if (memory.clarification?.id === resolvedClarification) delete memory.clarification;
 	if (result.trace) {
 		const events = result.trace.events.filter((event): event is Record<string, unknown> => !!event && typeof event === "object");
 		memory.trace = { used: result.trace.used, reason: result.trace.reason, error: result.trace.error,
@@ -734,20 +641,25 @@ export async function runProjectChat(options: {
 				? e.tools.filter((t): t is string => typeof t === "string") : []))],
 			results: events.flatMap(e => e.type === "tool_finished" && typeof e.name === "string" &&
 				typeof e.status === "string" && typeof e.callId === "string" ? [{ name: e.name, status: e.status, callId: e.callId }] : []) };
-		await options.persist(memory);
+		await persistMemory();
 	}
-	const expected = new Set((options.deliveries ?? []).map(d => d.operationId)).size;
-	const complete = result.reason === "complete" && readDeliveries.size >= expected;
+	const complete = result.reason === "complete";
 	const pendingEdit = projectConflictFeedback(observations);
-	const answer = changedClarification ? [pendingEdit, changedClarification.question].filter(Boolean).join("\n") : pendingEdit && memory.clarification ? pendingEdit + "\n" + memory.clarification.question : pendingEdit ?? result.text.trim();
+	const handoffFeedback = !options.actor && !options.workerReport && workerHandoffFeedback(observations);
+	const independentResult = handoffFeedback && observations.some(entry => entry.status === "completed" &&
+		!["context_get", "worker_executions", "worker_control", "asset_list", "asset_get"].includes(entry.name));
+	const answer = pendingEdit && memory.clarification ? pendingEdit + "\n" + memory.clarification.question :
+		pendingEdit ?? (handoffFeedback ? [handoffFeedback, independentResult && result.text.trim()].filter(Boolean).join("\n\n") : result.text.trim());
 	const finalQuestion = memory.clarification;
 	const lastHostResolution = observations.findLast(o => o.name === "project_search_assets" || o.name === "project_edit" || o.name === "project_clarify");
 	const grounded = finalQuestion && lastHostResolution?.status === "waiting" && lastHostResolution.name !== "project_clarify" &&
 		!observations.some(o => o.name === "project_edit" && o.status === "completed") ? finalQuestion.question :
 		finalQuestion ? clarificationQuestion(answer, finalQuestion.candidates) : answer;
-	return { complete, text: [readDeliveries.size < expected ? "已保存交付版本，原查询尚未读齐所需工程事实。" : grounded, ...(result.reason === "complete" ? [] :
-		["本轮停止（" + result.reason + "），已记录 " + memory.receipts.length + " 次工具回执。"])].filter(Boolean).join("\n") || "本轮没有取得答复。",
-		projectTurn: memory, semanticCard: memory.semanticCard, semanticProposal: memory.semanticProposal };
+	const editFailure = options.actor === "editor" && !finalQuestion && !memory.semanticProposal ? editFailureFromReceipts(observations) : undefined;
+	const text = [grounded, ...(result.reason === "complete" ? [] :
+		["本轮停止（" + result.reason + "），已记录 " + memory.receipts.length + " 次工具回执。"])].filter(Boolean).join("\n") || "本轮没有取得答复。";
+	return { complete, text: editFailure ?? text, editFailure, endReason: result.reason, projectTurn: memory,
+		semanticCard: memory.semanticCard, semanticProposal: memory.semanticProposal };
 }
 
 function isCard(value: unknown): value is SemanticCard {

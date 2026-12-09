@@ -10,6 +10,7 @@ import {
 	type TimelineWindow,
 	type VerifiedPicture,
 } from "./semantic-cut";
+import { playbackTick } from "./semantic-window.mjs";
 
 type Version = SemanticVideoVersion<unknown>;
 type Kind = "replace" | "fill";
@@ -442,7 +443,7 @@ export function planSemanticPictureEdit(
 		);
 		const fitsRequested = (picture: VerifiedPicture) =>
 			requestedSeconds === undefined ||
-			near(sourceSpan(picture), requestedSeconds);
+			playbackTick(sourceSpan(picture)) === playbackTick(requestedSeconds);
 		const next = options.find(
 			(picture) =>
 				fitsRequested(picture) &&
@@ -473,14 +474,13 @@ export function planSemanticPictureEdit(
 				},
 			);
 		}
+		const boundary = request.expandedEndSec ?? original.endSec;
+		const end = startSec + sourceSpan(next);
 		arranged[index] = {
 			pictureId: oldPicture.id,
 			timeline: {
 				startSec,
-				endSec: Math.min(
-					request.expandedEndSec ?? original.endSec,
-					startSec + sourceSpan(next),
-				),
+				endSec: playbackTick(end) === playbackTick(boundary) ? boundary : Math.min(boundary, end),
 			},
 			picture: { ...next, id: oldPicture.id },
 		};

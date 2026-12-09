@@ -321,6 +321,11 @@ export function acceptsConfirmation(
 	input?: Record<string, unknown>,
 ) {
 	if (!source.id) return false;
+	if (entry === "chat" && source.kind === "project-turn") {
+		if (name === "export_start") return Boolean(source.text?.trim());
+		if (name === "timeline_generate") return Boolean(source.text?.trim()) && input?.format === SEMANTIC_CUT_FORMAT &&
+			typeof input.productionId === "string" && Boolean(input.productionId);
+	}
 	if (input?.format === SEMANTIC_CUT_FORMAT && semanticRevisionTools.some((entry) => entry === name)) {
 		if (entry === "chat" && source.kind === "project-turn") {
 			return Boolean(source.text?.trim()) && input.projectMessageId === source.id &&

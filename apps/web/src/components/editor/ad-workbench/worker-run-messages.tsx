@@ -22,11 +22,11 @@ const toolStates = { cancelled: "工具已中止", completed: "工具已完成",
 function attemptState(row: Row) {
 	if (row.closed) return "已关闭跟踪";
 	if (row.live && row.stopRequestedAt) return "已请求停止，等待确认";
+	if (row.state === "failed") return row.recoverable ? "本次执行失败，可恢复" : "本次执行失败";
 	if (row.recoverable || row.state === "unknown") return "执行结果待核对";
 	if (row.state === "starting") return "等待启动回执";
-	if (row.state === "running") return "剪辑 Agent 正在执行";
+	if (row.state === "running") return row.live ? "剪辑 Agent 正在执行" : "执行结果待核对";
 	if (row.state === "finished") return "本次执行已结束";
-	if (row.state === "failed") return "本次执行失败";
 	return row.resumedAt ? "原执行已中断，任务已续接" : "本次执行已中断";
 }
 
@@ -42,10 +42,12 @@ function taskHistory(group: Group) {
 	const recentReceipt = attempts.filter(row => !worker || row.id === worker.id ||
 		row.kind === "coordination" && row.operationId === worker.operationId).flatMap(row => row.progress ?? [])
 		.filter(entry => entry.businessState && (!worker || (entry.at ?? 0) >= (worker.startedAt ?? 0)))
+		.filter(entry => !worker || worker.live || entry.businessState !== "running")
 		.sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0];
 	const goal = worker?.goal ?? attempts.find(row => row.goal)?.goal;
 	const ref = current.taskId ?? current.productionId ?? (current.kind === "coordination" ? undefined : current.operationId);
-	const state = !current.closed && recentReceipt?.businessState ? businessStates[recentReceipt.businessState]
+	const state = !current.closed && recentReceipt?.businessState === "succeeded" && recentReceipt.resultRef && current.kind === "edit"
+		? "已保存" : !current.closed && recentReceipt?.businessState ? businessStates[recentReceipt.businessState]
 		: worker ? attemptState(worker) : undefined;
 	return { attempts, worker, title: goal || [taskNames[current.kind], ref?.slice(0, 8)].filter(Boolean).join(" · "), state };
 }

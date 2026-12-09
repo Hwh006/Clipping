@@ -1,7 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { buildProductionAudioAlignment, regenerationPictureOrdinals, requestsSubtitleRegeneration } from "./production";
+import { buildProductionAudioAlignment, narrationCredentialNowConfigured, regenerationPictureOrdinals, requestsSubtitleRegeneration } from "./production";
 
 describe("continuous narration production", () => {
+	test("saved tasks can retry a missing credential once the service reads it", () => {
+		const legacy = { reason: "请先在 AI 服务设置中配置百炼 API Key。" };
+		expect(narrationCredentialNowConfigured(legacy, false)).toBe(false);
+		expect(narrationCredentialNowConfigured(legacy, true)).toBe(true);
+		expect(narrationCredentialNowConfigured({ ...legacy, code: "NOT_CONFIGURED" }, true)).toBe(true);
+		expect(narrationCredentialNowConfigured({ reason: "百炼鉴权失败，请检查 API Key 和服务地域。", code: "AUTHENTICATION" }, true)).toBe(false);
+		expect(narrationCredentialNowConfigured(undefined, true)).toBe(false);
+	});
 	test("uses one contiguous footage window between caption groups while retaining the spoken pause", () => {
 		const segments = ["厨房剪刀", "拿取方便"].map((text, index) => ({
 			id: `s${index}`, text, range: { start: index * 4, end: (index + 1) * 4 },

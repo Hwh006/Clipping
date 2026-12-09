@@ -13,6 +13,24 @@ import { readLatestSemanticVersion, readProjectEditRecords, readSemanticVersion,
 import { readSemanticEditChanges } from "./semantic-edit-history";
 import { recordSavedSemanticRevision } from "./semantic-revision-run";
 import { saveEditSupplementReceipt } from "./worker-executions";
+import type { Chat } from "./chat-sidebar";
+
+export function pendingEditWorkerQuestions(chat: Chat) {
+	const resumed = new Set(chat.messages.flatMap(({ queryTask }) => {
+		const receipt = queryTask?.receipt;
+		return !receipt?.result?.delivery && ["failed", "blocked", "skipped"].includes(receipt?.state ?? "")
+			? [] : queryTask?.task.editQuestionId ?? [];
+	}));
+	return chat.messages.flatMap(row => {
+		const query = row.queryTask;
+		const clarification = row.projectTurn?.clarification;
+		return query?.task.handoffAction === "edit_video" && query.receipt?.state === "waiting" && clarification &&
+			!resumed.has(clarification.id) ? [{
+				questionId: clarification.id, projectId: row.projectId, taskId: row.projectTurn?.taskId,
+				operationId: row.sourceMessageId, question: clarification.question, request: query.task.user_request,
+			}] : [];
+	});
+}
 
 export async function readEditWorkerBaseline(editor: EditorCore, projectId: string, taskId: string) {
 	const saved = await readLatestSemanticVersion({ projectId, taskId });
@@ -120,8 +138,10 @@ export async function reconcileEditWorker({
 			serverInactive = response.ok && (await response.json()).editExecutionActive === false;
 		}
 	}
+	const lastEditTool = turn?.receipts.findLast(receipt => receipt.name === "project_edit" || receipt.name === "project_search_assets");
 	return {
-		state: editRecoveryOutcome({ savedVersions: deliveries.size, unverifiedWrites, executionFinished: worker.state === "finished",
+		state: editRecoveryOutcome({ savedVersions: deliveries.size, unverifiedWrites,
+			executionFinished: worker.state === "finished" && (!lastEditTool || lastEditTool.status === "completed"),
 			originalTargetCurrent: !!baseline, serverInactive }),
 		deliveries: [...deliveries.values()].sort((a, b) => a.number - b.number),
 		baseline,

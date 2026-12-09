@@ -25,7 +25,6 @@ import {
 	validateSegmentSelection,
 	type SegmentSelection,
 } from "../../../../../../rust/ad-script/semantic-cut";
-import { semanticCreationClosed } from "../../../../../../rust/ad-script/semantic-availability";
 import { requestsExistingNarration, requestsSemanticCutInstruction } from "../../../../../../rust/ad-script/semantic-request";
 import { api } from "../ad-library/client";
 import { readProductionContext } from "./production-context";
@@ -43,8 +42,8 @@ import {
 
 import { executeWorkTrack } from "./work-track-run";
 import { applyProductionSlotChange, readProductionSlotChange } from "./production-slot-change";
-import { productionMemoryWait, readProductionMemoryAnswer } from "./production-memory-conflict";
-import { delivered, isSemanticCreationEnabled, piSelectSegment, semanticCall } from "./semantic-io";
+import { readProductionMemoryAnswer } from "./production-memory-conflict";
+import { delivered, piSelectSegment, semanticCall } from "./semantic-io";
 export { delivered, isSemanticCreationEnabled, piSelectSegment, semanticCall } from "./semantic-io";
 
 import { workPublicationId, type UndoSkip } from "../../../../../../rust/ad-script/production-track";
@@ -77,14 +76,10 @@ async function refreshTaskMemoryConflict(run: SemanticRun) {
 	if (!stored?.memoryConflict || stored.taskId !== run.taskId || stored.productionId !== run.productionId) return;
 	run.memoryConflict = stored.memoryConflict;
 	run.memoryConflictHistory = stored.memoryConflictHistory;
-	if (stored.workbenchWait?.reason === "memory-conflict") run.workbenchWait = stored.workbenchWait;
 }
 
 async function executeSemanticAttempt(options: RunOptions) {
 	const { run } = options;
-	await refreshTaskMemoryConflict(run);
-	if (run.memoryConflict && !run.memoryConflict.answer && !await readProductionMemoryAnswer(run, run.memoryConflict))
-		return productionMemoryWait(run.memoryConflict);
 	const change = options.undoSkip ?? options.adoptDraft;
 	const earlier = change && (options.undoSkip ? run.track?.skipRestorations : run.track?.manuscriptAdoptions)?.find(row => row.userMessageId === change.userMessageId);
 	if (earlier && run.track?.latestChangeId && earlier.userMessageId !== run.track.latestChangeId) {
@@ -92,15 +87,14 @@ async function executeSemanticAttempt(options: RunOptions) {
 		return result ? delivered({projectId:run.projectId,card:result}) : {text:"已核对此次变更记录，制作任务随后已采用更新的决定。", semanticTaskId:run.taskId};
 	}
 	const saved = await readSemanticPublication({ ...run, operationId: workPublicationId(run) });
-	const pendingMemory = run.memoryConflict && !run.memoryConflict.answer;
 	const pendingSlots = run.productionId && await readProductionSlotChange(run);
-	if (!pendingMemory && saved && pendingSlots && pendingSlots.mode === "remaining")
+	if (saved && pendingSlots && pendingSlots.mode === "remaining")
 		return { text: "原任务已保存。应用新槽位需要另存新版本。", semanticWaiting: true };
-	if (!pendingMemory && saved && !pendingSlots && (!options.undoSkip || run.track?.latestChangeId === options.undoSkip.userMessageId) && (!options.adoptDraft || run.track?.latestChangeId === options.adoptDraft.userMessageId)) return delivered({ projectId: run.projectId, card: saved });
+	if (saved && !pendingSlots && (!options.undoSkip || run.track?.latestChangeId === options.undoSkip.userMessageId) && (!options.adoptDraft || run.track?.latestChangeId === options.adoptDraft.userMessageId)) return delivered({ projectId: run.projectId, card: saved });
 	const attempt = run.productionId ? await claimPiAttempt({
 		projectId: run.projectId, productionId: run.productionId, runId: run.operationId,
-		ownerId: crypto.randomUUID(), mode: options.undoSkip || options.adoptDraft || saved && (pendingSlots || pendingMemory) ? "correct" :
-			options.resuming || pendingSlots || pendingMemory ? "resume" : "start",
+		ownerId: crypto.randomUUID(), mode: options.undoSkip || options.adoptDraft || saved && pendingSlots ? "correct" :
+			options.resuming || pendingSlots ? "resume" : "start",
 	}) : undefined;
 	try {
 		const outcome = await EditorCore.withProject(options.editor, run.projectId, (editor) =>
@@ -120,12 +114,12 @@ async function executeSemanticAttempt(options: RunOptions) {
 async function executeAdmittedSemanticRun(options: RunOptions) {
 	const { run, signal, approvalEventId, relaxDuration, attempt } = options;
 	await refreshTaskMemoryConflict(run);
-	if (run.memoryConflict && !run.memoryConflict.answer) {
-		const confirmation = await readProductionMemoryAnswer(run, run.memoryConflict);
-		if (!confirmation) return productionMemoryWait(run.memoryConflict);
+	if (run.workbenchWait?.reason === "memory-conflict") run.workbenchWait = undefined;
+	const memoryConflict = run.memoryConflict;
+	const confirmation = memoryConflict && !memoryConflict.answer && await readProductionMemoryAnswer(run, memoryConflict).catch(() => undefined);
+	if (confirmation) {
 		signal.throwIfAborted();
-		run.memoryConflict = { ...run.memoryConflict, answer: confirmation.answer };
-		if (run.workbenchWait?.reason === "memory-conflict") run.workbenchWait = undefined;
+		run.memoryConflict = { ...memoryConflict, answer: confirmation.answer };
 		const memoryRef = confirmation.answer.memoryRef;
 		run.memoryRefs = (run.memoryRefs ?? []).filter(ref => ref.id !== memoryRef.id);
 		if (confirmation.current.status === "effective") run.memoryRefs.push(memoryRef);
@@ -174,7 +168,6 @@ async function executeAdmittedSemanticRun(options: RunOptions) {
 		return executeWorkTrack(options);
 	if (run.productionId && run.executor !== "semantic") {
 		const outcome = await runPiProduction({
-			onQueued: options.status,
 			context: {
 				projectId: run.projectId, conversationId: run.chatId, productionId: run.productionId,
 				taskId: run.taskId, runId: run.operationId,
@@ -276,8 +269,6 @@ async function runSemanticSteps({
 		};
 	};
 	if (!hasSavedScene) {
-		if (!(await isSemanticCreationEnabled(signal)))
-			throw new Error(semanticCreationClosed);
 		if (needsNarration) {
 			const narration = readSemanticNarrationSource({
 				editor,
@@ -419,13 +410,9 @@ async function runSemanticSteps({
 				contextSegments: segments.filter(({ id }) => segment.contextSegmentIds?.includes(id)),
 			};
 			const reply = gate
-				? await piSelectSegment<SegmentReply>({ projectId, input, signal, expectedSkillFingerprint: run.n4SkillFingerprint })
+				? await piSelectSegment<SegmentReply>({ projectId, input, signal })
 				: await api.command<SegmentReply>({ projectId, name: "select_semantic_segment", signal, input });
-			if (gate && !reply.skillFingerprint)
-				throw new Error("N4 未交付可核对的规则指纹。");
 			if (reply.skillFingerprint) run.n4SkillFingerprint = reply.skillFingerprint;
-			if (run.n4SkillVersion && run.n4SkillVersion !== reply.skillVersion)
-				throw new Error("查片期间 N4 版本已变化，请按新版规则开始一次新操作。");
 			run.n4SkillVersion = reply.skillVersion;
 			validateSegmentSelection(
 				reply.selection,
@@ -511,10 +498,8 @@ async function runSemanticSteps({
 						}),
 					};
 					plan ??= await semanticCall<CaptionReply>({
-						input: { ...input, action: "captions", skillFingerprint: run.n4SkillFingerprint }, signal,
+						input: { ...input, action: "captions" }, signal,
 					});
-					if (run.n4SkillVersion !== plan.skill.version)
-						throw new Error("查片与字幕编排使用的 N4 版本不一致。请按新版规则重新生成。");
 					try {
 						run.arrangement = assembleSemanticTimeline({ ...input, captions: plan.captions });
 					} catch (cause) {
@@ -565,7 +550,7 @@ async function runSemanticSteps({
 	signal.throwIfAborted();
 	const arrangement = run.arrangement;
 	if (!arrangement) throw new Error("尚未取得可保存的语义编排。");
-	const hasDirectAuthorization = requestsSemanticCutInstruction(run.instruction, run.sourceUserMessageId ? run.originalMessage : undefined);
+	const hasDirectAuthorization = Boolean(run.productionId) || requestsSemanticCutInstruction(run.instruction, run.sourceUserMessageId ? run.originalMessage : undefined);
 	const approval = run.generationApproval;
 	const approved = approval?.sceneId === sceneId && approval.copyRevision === copy.revision &&
 		approval.arrangementRevision === arrangement.revision;
@@ -578,6 +563,7 @@ async function runSemanticSteps({
 		sceneId,
 		copyRevision: copy.revision,
 		arrangementRevision: arrangement.revision,
+		...(run.productionId && { productionId: run.productionId }),
 		...(!hasDirectAuthorization && approved && { proposalId: operationId }),
 	};
 	const identity = {
@@ -592,8 +578,6 @@ async function runSemanticSteps({
 		const recovered = await reconcile();
 		if (recovered) return recovered;
 		await checkAttempt(true);
-		if (!(await isSemanticCreationEnabled(signal)))
-			throw new Error(semanticCreationClosed);
 		const sameNarrationFingerprint = () => {
 			const latest = readNarration();
 			return latest?.status === "aligned" && latest.fingerprint === narration?.fingerprint;
@@ -645,7 +629,7 @@ async function runSemanticSteps({
 	return step("timeline_generate", async () => {
 		const confirmation = issueEditorConfirmation({
 			...identity,
-			source: hasDirectAuthorization
+			source: run.productionId ? { kind: "project-turn", id: operationId, text: run.instruction } : hasDirectAuthorization
 				? { kind: "user-message", id: operationId, text: run.instruction }
 				: { kind: "button", id: approval!.eventId },
 		});

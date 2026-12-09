@@ -15,6 +15,7 @@ const actionNames: Record<QuestionAction["type"], string> = {
 	"undo-skip": "撤回该段的跳过决定",
 	approve: "确认制作",
 	"relax-duration": "取消时长限制并继续制作",
+	"update-segment": "更新该段画面要求并继续制作",
 };
 
 /** Persist the same scoped request for typed replies and choices on a question card. */

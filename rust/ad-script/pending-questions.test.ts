@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { acceptQuestion, captureQuestion, claimQuestionDecision, recordQuestionResult, routeQuestions, syncQuestions,
+import { acceptQuestion, bindAgentQuestionAction, captureQuestion, claimQuestionDecision, recordQuestionResult, routeQuestions, syncQuestions,
 	type QuestionObservation, type QuestionLedger } from "./pending-questions";
 const make = (id: string, segmentNumber: number): QuestionObservation => ({ id, projectId: id, taskId: "task-" + id, sourceId: "source-" + id,
 	messageId: "prompt-" + id, segmentNumber, kind: "gap", prompt: `第 ${segmentNumber} 段要跳过还是改稿？`,
@@ -19,6 +19,21 @@ function send(ledger: QuestionLedger, id: string, text: string, cardQuestionId?:
 	return { ledger: updated, results, route };
 }
 const shown = (ledger: QuestionLedger) => ledger.questions.find(q => q.status === "asked")?.id;
+
+test("an Agent can resume from natural language after reading a refreshed question", () => {
+	const input = "刚放进来了几个手柄开合的镜头，应该可以用在最后那段。";
+	const captured = captureQuestion(start(), { id:"reply", text:input });
+	const updated = { ...a, id:"A-refreshed", gap:{ ...a.gap!, criteriaRevision:2 } };
+	const live = syncQuestions(captured, [updated,b]);
+	const stale = live.questions.find(q => q.id === a.id)!;
+	const current = live.questions.find(q => q.id === updated.id)!;
+	expect(bindAgentQuestionAction(stale, {type:"retry"})).toBeUndefined();
+	const action = bindAgentQuestionAction(current, {type:"retry"})!;
+	expect(() => acceptQuestion(live,"reply",action)).toThrow();
+	expect(acceptQuestion(live,"reply",action,true).decision).toMatchObject({ type:"retry", taskId:a.taskId });
+	expect(bindAgentQuestionAction(current,{type:"revise",text:"改用手柄开合的镜头"}))
+		.toMatchObject({type:"revise",text:"改用手柄开合的镜头"});
+});
 
 describe("persisted workbench question ownership", () => {
 	test("a replay after refresh keeps its sent question while an identical fresh message answers B", () => {

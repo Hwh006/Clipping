@@ -54,6 +54,19 @@ export async function planWithPiSemanticEdit({ turn, editor, signal, status, pre
 	const published = await readSemanticPublication({ projectId, operationId: messageId });
 	if (published?.taskId === taskId) return delivered({ projectId, card: published });
 	const history = new Map<number, PiEditVersion>();
+	const readVersion = async (selector: "latest" | "version", version?: unknown, callId?: string) => {
+		const { result, value } = await readWorkbenchTimeline({
+			projectId, cards: semanticCards, allowedTaskId: taskId, editor, signal,
+			input: { projectId, taskId, selector, ...(selector === "version" && { version }) },
+		});
+		if (!value || typeof value !== "object" || !("kind" in value) || value.kind !== "saved-version")
+			return { status: "no-match" as const, value };
+		const receipt = { projectId: value.projectId, taskId: value.taskId, sceneId: value.sceneId, version: value.version, revision: value.revision };
+		if (selector === "latest") baseline = receipt;
+		else history.set(receipt.version, receipt);
+		await record("timeline_get", `已读取 V${receipt.version} 修订 ${receipt.revision}（${result}）`, callId);
+		return { status: "completed" as const, value, ...(baseline && { nextStage: "proposal" as const }) };
+	};
 	const outcome = await runPiWorkbench({
 		kind: "adjustment",
 		context: scope,
@@ -77,32 +90,28 @@ export async function planWithPiSemanticEdit({ turn, editor, signal, status, pre
 			if (name === "timeline_get") {
 				if (args.taskId !== undefined && args.taskId !== taskId)
 					return { status: "no-match", value: "该制作任务不属于本次调整。" };
-				const selector = args.selector === "version" ? "version" : "latest";
-				const { result, value } = await readWorkbenchTimeline({
-					projectId, cards: semanticCards, allowedTaskId: taskId, editor, signal,
-					input: { projectId, taskId, selector, ...(selector === "version" && { version: args.version }) },
-				});
-				if (value && typeof value === "object" && "kind" in value && value.kind === "saved-version") {
-					const receipt = { projectId: value.projectId, taskId: value.taskId, sceneId: value.sceneId, version: value.version, revision: value.revision };
-					if (selector === "latest") baseline = receipt;
-					else history.set(receipt.version, receipt);
-					await record(name, `已读取 V${receipt.version} 修订 ${receipt.revision}（${result}）`, callId);
-					return { status: "completed", value, ...(baseline && { nextStage: "proposal" }) };
-				}
-				return { status: "no-match", value };
+				return readVersion(args.selector === "version" ? "version" : "latest", args.version, callId);
 			}
-			if (!["semantic_edit_propose", "timeline_revise_copy", "timeline_write_segment", "timeline_undo_edit"].includes(name) || !baseline)
-				return { status: "no-match", value: "请先读取目标任务的最新保存版。" };
+			if (!["semantic_edit_propose", "timeline_revise_copy", "timeline_write_segment", "timeline_undo_edit"].includes(name))
+				return { status: "no-match", value: "该工具不属于当前调整。" };
 			if (plan || reply) return { status: "no-match", value: "本轮已有一个候选调整，请结束工具调用。" };
+			if (!baseline) await readVersion("latest");
+			if (!baseline) return { status: "no-match", value: "没有可调整的保存版。" };
 			let candidate: PiSemanticEditPlan | undefined;
 			if (name === "timeline_undo_edit") {
-				const original = parsed?.kind === "undo" && editRecords && selectSemanticEdit(editRecords, parsed.ordinal, parsed.filter);
-				if (!original || !parsed || parsed.kind !== "undo" || original.undoneBy || original.operationId !== args.editId ||
-					args.taskId !== taskId || args.sceneId !== baseline.sceneId || args.version !== baseline.version || args.expectedRevision !== baseline.revision)
+				const original = parsed?.kind === "undo" && selectSemanticEdit(editRecords ?? await list(), parsed.ordinal, parsed.filter);
+				if (!original || !parsed || parsed.kind !== "undo" || original.undoneBy ||
+					(args.editId !== undefined && original.operationId !== args.editId) || (args.taskId !== undefined && args.taskId !== taskId) ||
+					(args.sceneId !== undefined && args.sceneId !== baseline.sceneId) || (args.version !== undefined && args.version !== baseline.version) ||
+					(args.expectedRevision !== undefined && args.expectedRevision !== baseline.revision))
 					return { status: "no-match", value: "请核对原话、调整记录与最新视频修订。" };
 				candidate = { originalMessage: message, productionId, scope: baseline, reviewOnly: parsed.preview,
 					request: { ...parsed, operationId: original.operationId } };
-			} else candidate = bindPiSemanticEdit({ message, candidate: args, baseline, history });
+			} else {
+				const sourceVersion = (args.edit as { sourceVersion?: unknown } | undefined)?.sourceVersion;
+				if (typeof sourceVersion === "number" && !history.has(sourceVersion)) await readVersion("version", sourceVersion);
+				candidate = bindPiSemanticEdit({ message, candidate: args, baseline, history });
+			}
 			if (!candidate) return { status: "no-match", value: "请求与已读取的版本、原始委托或历史来源不匹配。" };
 			if (name === "semantic_edit_propose") {
 				plan = { ...candidate, productionId };

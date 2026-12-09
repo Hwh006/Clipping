@@ -55,6 +55,8 @@ export interface WorkerExecution {
 	state: "starting" | "running" | "finished" | "interrupted" | "unknown" | "failed";
 	updatedAt: number;
 	startedAt?: number;
+	endedAt?: number;
+	endReason?: string;
 	sourceMessageId?: string;
 	goal?: string;
 	sequence?: number;
@@ -94,7 +96,36 @@ export function recordEditSupplementReceipt(run: WorkerExecution, ref: EditSuppl
 
 export function needsWorkerRecovery(execution: WorkerExecution, active: boolean) {
 	return execution.kind !== "coordination" && !active && !execution.closed && !execution.resumedAt &&
-		["starting", "running", "interrupted", "unknown"].includes(execution.state);
+		(["starting", "running", "interrupted", "unknown"].includes(execution.state) ||
+			execution.state === "failed" && (execution.endReason === "model-error" || execution.endReason === "server-error"));
+}
+
+export type WorkerEnd = { state: "finished" | "failed" | "interrupted" | "unknown"; reason: string; detail?: string };
+
+export function finishWorkerExecution(row: WorkerExecution, end: WorkerEnd, now: number): WorkerExecution {
+	if (row.endedAt !== undefined) return row;
+	return { ...row, state: end.state, endReason: end.reason, stateDetail: end.detail, currentTool: undefined, endedAt: now, updatedAt: now };
+}
+
+export function interruptedWorkerWithoutOwner(row: WorkerExecution, now: number) {
+	if (row.endedAt !== undefined || (row.state !== "starting" && row.state !== "running")) return;
+	return finishWorkerExecution(row, {
+		state: "interrupted", reason: "owner-lost", detail: "执行窗口已断开，尚未收到会话终态回执。继续前会核对原写入结果。",
+	}, now);
+}
+
+/** Routing uses one current attempt per operation. History still includes every attempt. */
+export function currentWorkerExecutions<T extends WorkerExecution & { live: boolean }>(rows: readonly T[]) {
+	const ordered = [...rows].sort((a, b) => Number(b.live) - Number(a.live) ||
+		Number(Boolean(a.resumedAt)) - Number(Boolean(b.resumedAt)) ||
+		(b.startedAt ?? b.updatedAt) - (a.startedAt ?? a.updatedAt));
+	const seen = new Set<string>();
+	return ordered.filter(row => {
+		const key = JSON.stringify([row.projectId, row.operationId]);
+		if (seen.has(key)) return false;
+		seen.add(key);
+		return !row.resumedAt || row.live;
+	});
 }
 
 export function recordWorkerProgress(row: WorkerExecution, scope: WorkerRunScope, entry: WorkerRunProgress, now: number): WorkerExecution {

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { canVerifyFootageCondition, replacementRequirement, replaceProjectSegment, historicalProjectSegment } from "./project-picture-edit";
+import { canVerifyFootageCondition, replacementRequirement, replaceProjectSegment, historicalProjectSegment, reuseProjectSegment } from "./project-picture-edit";
 
 test("a selection receipt proves availability only for a positive footage condition", () => {
 	expect(canVerifyFootageCondition("如果找到合适的剪鸡素材，就替换第二段。")).toBe(true);
@@ -11,6 +11,17 @@ test("a selection receipt proves availability only for a positive footage condit
 		"如果找到素材，如果主管也确认，就换。",
 	])
 		expect(canVerifyFootageCondition(message)).toBe(false);
+});
+
+test("a rounded model out-point fits when it plays through the same native tick", () => {
+	const version = fixture();
+	const [target] = locateSemanticPictureEdit({ version,kind:"replace",elementId:"element-chicken" });
+	const exact = answer({ version,target,duration:2 });
+	exact.pictures[0].source.sourceOut -= 0.000000333333;
+	const result = planSemanticPictureEdit({version,target,selection:exact,requestedSeconds:2});
+	expect(result.arrangement.segments[0].pictures[0].timeline).toEqual({startSec:0,endSec:2});
+	exact.pictures[0].source.sourceOut -= 0.0003;
+	expect(() => planSemanticPictureEdit({version,target,selection:exact,requestedSeconds:2})).toThrow(/指定时长/);
 });
 import { undoSemanticArrangement } from "./semantic-undo";
 import {
@@ -564,4 +575,37 @@ test("a whole segment keeps captions and adjacent rows and can restore a histori
 	expect(restored.segments[0].selection.pictures).toEqual(row.selection.pictures);
 	expect(restored.segments[1]).toEqual(baseline.segments[1]);
 	expect(()=>replaceProjectSegment(baseline,requirement,{...selection,pictures:[picture({id:"new-cut",targetIds:[requirement.targets[0].id],duration:3})]})).toThrow(/时长/);
+});
+
+test("reuse original segment five for self-sharpening, with separate operation footage in segment five", () => {
+	const template = fixture().arrangement;
+	const lines = ["开场", "产品介绍", "剪食材", "最聪明的是它还做了自磨刃设计", "每次开合一直都很顺畅"];
+	let offset = 0;
+	let startSec = 0;
+	const segments = lines.map((text, index): ArrangedSegment => {
+		const duration = index === 4 ? 4.5 : index === 3 ? 3.5 : 2;
+		const id = "segment-" + (index + 1);
+		const timeline = { startSec, endSec:startSec + duration, basis:"estimated" as const };
+		const range = { start:offset, end:offset + text.length };
+		const targetId = "visual-" + id;
+		const footage = picture({ id:"original-" + id, targetIds:[targetId], duration });
+		startSec += duration;
+		offset = range.end;
+		return { ...template.segments[1], id, text, range, timeline, subtitles:[{range,timeline}],
+			targets:[{id:targetId,description:text,level:"must",tags:[]}], pictures:[{pictureId:footage.id,timeline}],
+			selection:{ ...template.segments[1].selection, segmentId:id, pictures:[footage],
+				coverage:[{targetId,status:"covered",pictureIds:[footage.id]}] } };
+	});
+	const baseline = { ...template, copy:{ ...template.copy, text:lines.join("") }, segments, durationSec:startSec };
+	const fourth = segments[3], fifth = segments[4];
+	const requirement = replacementRequirement(fifth, "用操作演示证明开合顺畅", 2);
+	const demonstration = picture({id:"operation-demo",targetIds:[requirement.targets[0].id],duration:4.5});
+	const updated = replaceProjectSegment(baseline, requirement, { ...fifth.selection, criteriaRevision:2, pictures:[demonstration],
+		coverage:[{targetId:requirement.targets[0].id,status:"covered",pictureIds:[demonstration.id]}] });
+	expect(() => reuseProjectSegment(baseline, fourth.id, baseline, fifth.id)).toThrow(/重用了同一原片/);
+	const result = reuseProjectSegment(updated, fourth.id, baseline, fifth.id);
+	expect(result.segments[3].selection.pictures[0].source).toMatchObject({sourceName:"original-segment-5.MP4",sourceIn:6,sourceOut:9.5});
+	expect(result.segments[3].subtitles).toEqual(fourth.subtitles);
+	expect(result.segments[4].selection.pictures).toEqual([demonstration]);
+	expect(result.segments.slice(0,3)).toEqual(segments.slice(0,3));
 });

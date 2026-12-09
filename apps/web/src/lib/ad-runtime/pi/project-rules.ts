@@ -7,11 +7,9 @@ import type { PiBusinessTool, PiReceipt } from "./session";
 
 // These instructions are used by the actual project session as well as the rule reader.
 export const projectEditPolicy = [
-	"段落引用绑定工程、任务、场景、保存版和修订。编辑前核对当前工作轨。",
-	"按原话授权的范围变更，段落画面操作保留文案、字幕、段长和其他元素。展示方案、等待确认和执行分别处理。",
-	"条件变更以主 Agent 已核实的条件交接为准。涉及版本差异时查全范围比较。证据不足或修订变化时，重新读取条件及目标。",
-	"每项写操作指定稳定且独立的 stepId。保存回执未知时先核对原操作，保存版本读回后才能交付。",
-	"撤销使用已保存的修改记录并核对受影响范围；后续重叠变化需要解决冲突。",
+	"使用实际项目、任务和版本引用定位剪辑。按用户委托变更，换画面时保留其他字段。",
+	"依据用户要求展示、提案或执行。条件与目标事实确实变化时重新核对。",
+	"重试时沿用同一操作标识。以实际保存回执交付，撤销使用修改历史。",
 ].join("\n");
 
 // Only these package resources may be opened. IDs are never interpreted as paths.
@@ -41,8 +39,8 @@ export async function readRulePage(
 	const identity = { resourceId: id, source, version, scope: "current" };
 	if (args.version !== undefined && args.version !== version)
 		return { status: "expired", value: { ...identity, missing: "所请求的规则版本未登记。请重新核对适用版本。" } };
-	if (!Number.isSafeInteger(offset) || offset < 1 || !Number.isSafeInteger(limit) || limit < 1 || limit > maxPageLines ||
-		(offset > 1 && !args.version)) return { status: "unresolved", value: { ...identity, missing: "续页必须带原版本，行号及每页行数须为有效正整数。", maxPageLines } };
+	if (!Number.isSafeInteger(offset) || offset < 1 || !Number.isSafeInteger(limit) || limit < 1 || limit > maxPageLines)
+		return { status: "unresolved", value: { ...identity, missing: "行号及每页行数须为有效正整数。", maxPageLines } };
 	const lines = body.toString("utf8").split("\n");
 	if (offset > lines.length) return { status: "no-match", value: { ...identity, totalLines: lines.length } };
 	const end = Math.min(offset + limit - 1, lines.length);
@@ -57,8 +55,8 @@ export async function readRulePage(
 	if (!count) return { status: "unresolved", value: { ...identity, missingLine: offset, reason: "该行超过字节上限。",
 		next: offset < lines.length ? { resourceId: id, version, offset: offset + 1 } : null } };
 	// Native read probes this constant pseudo-path before invoking the injected operations.
-	const directory = "/opencut-rule-resources";
-	const file = directory + "/text";
+	const directory = resolve("/opencut-rule-resources");
+	const file = resolve(directory, "text");
 	const checkFile = (path: string) => { if (path !== file) throw new Error("未登记的规则资源。"); };
 	const native = createReadTool(directory, { operations: {
 		access: async (path) => checkFile(path),
@@ -82,7 +80,7 @@ export function projectRuleTools(): PiBusinessTool[] {
 		stages: ["project"], parameters: Type.Object({}, { additionalProperties: false }),
 		execute: async () => ({ status: "completed", value: catalog.map(([resourceId, title]) => ({ resourceId, title })) }),
 	}, {
-		name: "rule_read", label: "读取规则正文", description: "按目录中的资源 ID 及行范围读取当前规则。历史实际输入和证据从工程记录读取。续页传回游标中的版本。",
+		name: "rule_read", label: "读取规则正文", description: "按资源 ID 和行范围读取当前规则。可在续页附版本以核对内容一致性。",
 		stages: ["project"], parameters: Type.Object({
 			resourceId: Type.String({ maxLength: 80 }), version: Type.Optional(Type.String({ maxLength: 100 })),
 			offset: Type.Optional(Type.Integer({ minimum: 1 })), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: maxPageLines })),

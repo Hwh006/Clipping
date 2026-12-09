@@ -2,7 +2,7 @@ import {
 	validateSegmentSelection, validateSemanticArrangement, validateDistinctSemanticSources,
 	type ArrangedSegment, type SegmentSelection, type SemanticArrangement, type SemanticSegment,
 } from "./semantic-cut";
-import { frameFitsPlacement, playbackTick, samePlaybackInterval } from "./semantic-window.mjs";
+import { frameFitsPlacement, frameMatchesSourceWindow, framePlaybackRole, playbackTick, samePlaybackInterval } from "./semantic-window.mjs";
 
 /** The saved media receipt proves a positive footage requirement; other predicates require their own evidence. */
 export function canVerifyFootageCondition(message: string) {
@@ -78,4 +78,41 @@ export function historicalProjectSegment(baseline: SemanticArrangement, targetId
 	};
 	const selection = { ...reference.selection, copyRevision: baseline.copy.revision, criteriaRevision: requirement.criteriaRevision };
 	return replaceProjectSegment(baseline, requirement, selection, reference);
+}
+
+/** Place explicitly requested existing footage in another caption window at its original speed. */
+export function reuseProjectSegment(baseline: SemanticArrangement, targetId: string, source: SemanticArrangement, sourceId: string) {
+	const target = baseline.segments.find(item => item.id === targetId);
+	const original = source.segments.find(item => item.id === sourceId);
+	if (!target || !original || targetId === sourceId || baseline.projectId !== source.projectId || baseline.taskId !== source.taskId ||
+		baseline.copy.skuId !== source.copy.skuId || !original.selection.publishRevision)
+		throw new Error("来源段与目标段必须属于同一项目、任务和商品规格。");
+	const requirement = replacementRequirement(target, "沿用已核对的「" + original.text.trim() + "」画面", target.criteriaRevision + 1);
+	const targetIds = requirement.targets.map(({ id }) => id);
+	const duration = playbackTick(target.timeline.endSec) - playbackTick(target.timeline.startSec);
+	let used = 0;
+	const pictures: SegmentSelection["pictures"] = [];
+	for (const placement of original.pictures) {
+		if (used === duration) break;
+		const picture = original.selection.pictures.find(({ id }) => id === placement.pictureId);
+		if (!picture || playbackTick(placement.timeline.startSec) - playbackTick(original.timeline.startSec) !== used) break;
+		const available = playbackTick(placement.timeline.endSec) - playbackTick(placement.timeline.startSec);
+		const length = Math.min(available, duration - used);
+		const range = length === available ? picture.source : { ...picture.source,
+			sourceOut: Math.min(picture.source.sourceOut, picture.source.sourceIn + length / 120_000) };
+		const evidence = length === available ? picture.evidence : picture.evidence.flatMap<(typeof picture.evidence)[number]>(frame => {
+			if (picture.sourceDurationSec === undefined) return frameMatchesSourceWindow(frame, range) ? [frame] : [];
+			const playbackRole = framePlaybackRole(frame, range, picture.sourceDurationSec);
+			return playbackRole === "playback" || playbackRole === "reference" ? [{ ...frame, playbackRole }] : [];
+		});
+		pictures.push({ ...picture, source:range, evidence, targetIds });
+		used += length;
+	}
+	if (used !== duration) throw new Error("来源段的连续画面不足以覆盖目标段，无法在保持原速和字幕时窗的情况下直接移用。");
+	return replaceProjectSegment(baseline, requirement, {
+		projectId: baseline.projectId, taskId: baseline.taskId, copyRevision: baseline.copy.revision,
+		segmentId: target.id, criteriaRevision: requirement.criteriaRevision, publishRevision: original.selection.publishRevision,
+		mode: "adjust", pictures,
+		coverage: targetIds.map(targetId => ({ targetId, status:"covered", pictureIds:pictures.map(({ id }) => id) })),
+	});
 }

@@ -43,7 +43,6 @@ export async function runPiProduction<T>({
 	process,
 	validate,
 	readContext,
-	onQueued,
 }: {
 	context: PiWorkbenchRequest["context"] & { projectId: string };
 	initialStage: Stage;
@@ -52,12 +51,10 @@ export async function runPiProduction<T>({
 	signal: AbortSignal;
 	validate?: () => Promise<void>;
 	readContext?: () => Promise<unknown>;
-	onQueued?: (reason: string) => void;
 	process: (gate: ProductionGate, signal: AbortSignal) => Promise<T>;
 }) {
 	const previous = await readSemanticRun({ projectId: context.projectId, operationId: context.runId });
-	if (legacyPiStage(previous, context) !== initialStage)
-		throw new Error("旧制作工具需要同一任务、操作和阶段的已保存记录。");
+	if (!legacyPiStage(previous, context)) throw new Error("找不到本次制作的原任务记录。");
 	await validate?.();
 	const stop = new AbortController();
 	const deadline = AbortSignal.timeout(piProductionTimeoutMs);
@@ -99,14 +96,13 @@ export async function runPiProduction<T>({
 			initialStage,
 			message,
 			signal: workSignal,
-			onQueued,
 			onAccepted() {
 				work = process(gate, workSignal)
 					.then((result) => { finished = { result }; }, (error) => { finished = { error }; })
 					.finally(() => next.resolve(undefined));
 			},
 			async execute(command): Promise<PiWorkbenchReply> {
-				if (command.name === "production_get_context" && command.stage === "manuscript" && readContext) {
+				if (command.name === "production_get_context" && readContext) {
 					await validate?.();
 					return { status: "completed", value: await readContext() };
 				}
@@ -115,7 +111,7 @@ export async function runPiProduction<T>({
 				await validate?.();
 				if (!action)
 					return { status: "waiting", value: finished && "result" in finished ? finished.result : "制作已停止。" };
-				if (action.tool !== command.name || toolStage[action.tool] !== command.stage)
+				if (action.tool !== command.name)
 					return { status: "retryable", value: "当前宿主步骤只接受 " + action.tool };
 				next = deferred<Action | undefined>();
 				const value = await action.execute();

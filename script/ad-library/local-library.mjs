@@ -329,7 +329,10 @@ async function openLibrary() {
 		const scope = semanticScope(body, projectId);
 		const { segment, manuscript, copyRevision, contextSegments, window, replaceSource, usedSources = [], repair } = body;
 		const visualMemory = orchestration ? body.visualMemory : undefined;
-		const sourceTerms = [];
+		const sourceHints = stringList(body.sourceHints, "素材名检索词");
+		if (sourceHints.length > 12 || sourceHints.some(hint => hint.length > 256))
+			throw error("素材名检索词长度或数量超出范围。", 422);
+		const sourceTerms = [...sourceHints];
 		if (scope.allowedAssetIds) {
 			const hidden = excludedAssets(projectId);
 			const visible = new Map(scopedFiles.all(id, scope.skuId).filter(a => !hidden.has(a.assetId)).map(a => [a.assetId, a.filename]));
@@ -392,6 +395,7 @@ async function openLibrary() {
 			const hashFor = subject => createHash("sha256").update(JSON.stringify([scope, copyRevision, manuscript, subject, contextSegments, window, replaceSource, usedSources, repair,
 				skill.version, skill.body, profile.modelId, profile.aiRevision,
 				...(visualMemory ? [visualMemory] : []),
+				...(sourceHints.length ? [sourceHints] : []),
 				...(window?.requireFullCoverage ? ["native-playback-window-v1"] : []),
 				...(orchestration ? [orchestration.decisionIdentity, "v3.3", mode] : [])])).digest("hex");
 			const inputHash = hashFor(segment);

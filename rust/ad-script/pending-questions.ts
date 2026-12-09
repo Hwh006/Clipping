@@ -1,5 +1,6 @@
 import { explicitlyRelaxesGap } from "./gap-impact";
 import type { ProductionTrack } from "./production-track";
+import { parseVisualCriteriaPatch, type VisualCriteriaPatch } from "./task-visual-criteria";
 
 type Gap = NonNullable<ProductionTrack["gap"]>;
 export interface QuestionObservation {
@@ -27,8 +28,9 @@ export interface SentQuestionMessage {
 }
 export interface QuestionAction {
 	questionId: string;
-	type: "skip" | "revise" | "retry" | "defer" | "reopen" | "undo-skip" | "approve" | "relax-duration";
+	type: "skip" | "revise" | "retry" | "defer" | "reopen" | "undo-skip" | "approve" | "relax-duration" | "update-segment";
 	text?: string;
+	visual?: VisualCriteriaPatch;
 	acceptImpact?: boolean;
 	nextQuestionId?: string;
 }
@@ -83,6 +85,7 @@ function validAction(question: WorkQuestion, action: QuestionAction) {
 	const gap = question.gap;
 	if (!gap) throw new Error("该答复不在此问题的可选操作中。");
 	if (action.type === "revise" && action.text?.trim() && action.text.length <= 20000) return;
+	if (action.type === "update-segment" && gap.targetId && parseVisualCriteriaPatch(action.visual)) return;
 	if (action.type === "skip") {
 		if (gap.impact ? action.acceptImpact : gap.canSkip) return;
 		throw new Error("跳过这段前需要确认当前配音、字幕及时长的具体影响。");
@@ -90,10 +93,29 @@ function validAction(question: WorkQuestion, action: QuestionAction) {
 	if (action.type === "retry" || action.type === "undo-skip") return;
 	throw new Error("请按此问题的可选操作提供完整答复。");
 }
-export function acceptQuestion(ledger: QuestionLedger, messageId: string, action: QuestionAction) {
+
+/** Bind an Agent decision to the observed question, without interpreting the user's prose again. */
+export function bindAgentQuestionAction(question: WorkQuestion, answer: unknown): QuestionAction | undefined {
+	if (!answer || typeof answer !== "object" || !openQuestion(question)) return;
+	const { type, text, acceptImpact } = answer as Record<string, unknown>;
+	const base = { questionId: question.id };
+	if (type === "approve" && question.kind === "approval") return { ...base, type };
+	if (type === "relax-duration" && question.kind === "duration") return { ...base, type };
+	if (question.kind !== "gap" || !question.gap) return;
+	if (type === "retry") return { ...base, type };
+	if (type === "update-segment" && question.gap.targetId) {
+		const visual = parseVisualCriteriaPatch((answer as Record<string, unknown>).visual);
+		return visual && { ...base, type, visual };
+	}
+	if (type === "skip" && (question.gap.impact ? acceptImpact === true : question.gap.canSkip))
+		return { ...base, type, acceptImpact: acceptImpact === true };
+	if (type === "revise" && typeof text === "string" && text.trim() && text.length <= 20000)
+		return { ...base, type, text };
+}
+export function acceptQuestion(ledger: QuestionLedger, messageId: string, action: QuestionAction, observedByAgent = false) {
 	const message = ledger.messages.find(m => m.id === messageId);
 	const question = ledger.questions.find(q => q.id === action.questionId);
-	if (!message || !question || !message.visibleQuestions.includes(question.id)) throw new Error("无法核对消息发送时的问题或所属任务。");
+	if (!message || !question || (!message.visibleQuestions.includes(question.id) && !observedByAgent)) throw new Error("无法核对消息发送时的问题或所属任务。");
 	const prior = ledger.decisions.find(d => d.messageId === messageId && d.questionId === question.id);
 	if (prior) return { ledger, decision: prior, dispatch: false };
 	if (message.cardQuestionId && message.cardQuestionId !== question.id) throw new Error("答复对象与点击的问题卡不符。");

@@ -9,7 +9,13 @@ import {
 	operationLabel,
 	toolEventStatus,
 } from "../../../../../../rust/ad-script/runtime-labels";
+import type { IntentDispatchReceipt } from "../../../../../../rust/ad-script/multi-intent-dispatch";
 import { ModelLogDetails } from "./model-log-details";
+
+const taskStatusText: Record<IntentDispatchReceipt["state"] | "accepted", string> = {
+	accepted: "剪辑待执行", running: "剪辑进行中", waiting: "剪辑待处理",
+	succeeded: "剪辑已完成", failed: "剪辑失败", blocked: "剪辑受阻", skipped: "剪辑已跳过",
+};
 
 function summarize(rows: RunEvent[]) {
 	const steps = new Map<string, { label: string; status?: string }>();
@@ -51,6 +57,9 @@ export function RuntimeEvents({
 	origin,
 	active,
 	outcome,
+	taskOutcome,
+	savedVersion,
+	awaitingDecision,
 	children,
 }: {
 	projectId: string;
@@ -64,6 +73,9 @@ export function RuntimeEvents({
 	origin?: { projectId: string; runId: string };
 	active: boolean;
 	outcome: "running" | "done" | "error" | "stopped";
+	taskOutcome?: IntentDispatchReceipt["state"] | "accepted";
+	savedVersion?: number;
+	awaitingDecision?: boolean;
 	children?: ReactNode;
 }) {
 	const [rows, setRows] = useState<RunEvent[]>([]);
@@ -127,6 +139,13 @@ export function RuntimeEvents({
 			: outcome === "running"
 				? "结果待核对"
 				: "未完成";
+	const turnStatus = outcome === "done" ? "已完成" : outcome === "error" ? "失败" :
+		outcome === "stopped" ? "已停止" : active ? "进行中" : "等待回执";
+	const taskStatus = taskOutcome === "succeeded" && savedVersion ? `已保存 V${savedVersion}` :
+		taskOutcome === "blocked" && outcome === "stopped" ? "剪辑已中断" :
+		taskOutcome === "running" && !active ? "剪辑回执待核对" :
+		taskOutcome === "waiting" && awaitingDecision ? "剪辑等待答复" :
+		taskOutcome && taskStatusText[taskOutcome];
 	return (
 		<ModelLogDetails
 			projectId={projectId}
@@ -138,7 +157,12 @@ export function RuntimeEvents({
 			parentTaskId={parentTaskId}
 			origin={origin}
 			active={active}
-			summary={steps.length ? <>运行记录（{steps.length}）{running && " · " + running.label}</> : "运行记录"}
+			summary={<>
+				运行记录{steps.length > 0 && `（${steps.length}）`}
+				<span role="status" className="ad-chat-turn-status">{turnStatus}</span>
+				{taskStatus && <span role="status" className="ad-chat-turn-status">{taskStatus}</span>}
+				{running && " · " + running.label}
+			</>}
 		>
 			{children}
 			{steps.length > 0 && <ol>

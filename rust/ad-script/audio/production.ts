@@ -13,6 +13,11 @@ export function asksNarrationRetry(text: string) {
 	return /(?:重试|再试|重新生成)(?:一下)?(?:配音|口播)?/u.test(text) && !/(?:别|不要|不用|无需|不想)(?:重试|再试)/u.test(text);
 }
 
+export function narrationCredentialNowConfigured(failure: { code?: string; reason: string } | undefined, configured: boolean) {
+	return configured && !!failure && (failure.code === "NOT_CONFIGURED" ||
+		(!failure.code && failure.reason.includes("请先在 AI 服务设置中配置百炼 API Key")));
+}
+
 export function asksNarrationPreference(text: string) {
 	return /(?:音色|男(?:声|音)|女(?:声|音)|童声|方言|(?:温柔|沉稳|活泼|甜美|低沉|磁性|清亮|成熟|年轻|沙哑).{0,6}(?:声|配音|口播))/u.test(text) &&
 		!/(?:默认音色|默认配音|照原音色)/u.test(text);

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const piProductionTimeoutMs = 30 * 60 * 1000;
+export const piTurnScopeLimit = 16_000;
 
 const id = z.string().min(1).max(250);
 export const piContextSchema = z.strictObject({
@@ -22,7 +23,7 @@ export const piRequestSchema = z.strictObject({
 
 	turn: z.strictObject({
 		history: z.array(z.strictObject({ role: z.enum(["user", "assistant"]), text: z.string().max(6000) })).max(30).optional(),
-		scope: z.string().max(16000).optional(),
+		scope: z.string().max(piTurnScopeLimit).optional(),
 		references: z.array(z.unknown()).max(64).optional(),
 		constraints: z.array(z.string().max(1000)).max(16).optional(),
 	}).optional(),

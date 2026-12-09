@@ -1,6 +1,6 @@
 import {
 	acceptQuestion, captureQuestion, claimQuestionDecision, recordQuestionResult, routeQuestions, syncQuestions,
-	type QuestionAction, type QuestionLedger, type QuestionObservation, type SentQuestionMessage,
+	type QuestionAction, type QuestionDecision, type QuestionLedger, type QuestionObservation, type SentQuestionMessage,
 } from "../../../../../../rust/ad-script/pending-questions";
 import type { Chat } from "./chat-sidebar";
 import type { SemanticRun } from "./semantic-ledger";
@@ -51,8 +51,8 @@ export function captureQuestionMessage(chat: Conversation, input: SentQuestionMe
 export function routeQuestionReply(chat: Conversation, messageId: string, projects: { id: string; name: string }[]) {
 	return routeQuestions(ledgerFor(chat), messageId, projects);
 }
-export function acceptQuestionReply(chat: Conversation, messageId: string, action: QuestionAction) {
-	const { ledger, decision, dispatch } = acceptQuestion(ledgerFor(chat), messageId, action);
+export function acceptQuestionReply(chat: Conversation, messageId: string, action: QuestionAction, observedByAgent = false) {
+	const { ledger, decision, dispatch } = acceptQuestion(ledgerFor(chat), messageId, action, observedByAgent);
 	return { chat: { ...chat, questionLedger: ledger }, decision, dispatch };
 }
 export function claimChatDecision(chat: Conversation, operationId: string) {
@@ -63,10 +63,15 @@ export function settleChatDecision(chat: Conversation, operationId: string, stat
 	return { ...chat, questionLedger: recordQuestionResult(ledgerFor(chat), operationId, status, receipt) };
 }
 /** Read the exact persisted user decision; unrelated progress never acknowledges it. */
-export function readGapDecisionResult(run: SemanticRun | undefined, q: QuestionObservation, userMessageId: string) {
-	if (!run?.track || run.projectId !== q.projectId || run.taskId !== q.taskId || run.operationId !== q.sourceId || !q.gap) return;
-	const receipt = [...run.track.skips, ...(run.track.revisions ?? []), ...(run.track.skipRestorations ?? []).flatMap(r => r.priorSkip ?? [])].find(r => r.userMessageId === userMessageId && r.segmentId === q.gap!.segmentId);
+export function readGapDecisionResult(run: SemanticRun | undefined, q: QuestionObservation, decision: QuestionDecision) {
+	const gap = q.gap;
+	if (!run?.track || run.projectId !== q.projectId || run.taskId !== q.taskId || run.operationId !== q.sourceId || !gap) return;
+	const receipt = decision.type === "update-segment"
+		? run.track.visualCriteriaChanges?.find(change => change.userMessageId === decision.messageId &&
+			change.segmentId === gap.segmentId && change.targetId === gap.targetId && change.criteriaRevision === gap.criteriaRevision + 1)
+		: [...run.track.skips, ...(run.track.revisions ?? []), ...(run.track.skipRestorations ?? []).flatMap(r => r.priorSkip ?? [])]
+			.find(r => r.userMessageId === decision.messageId && r.segmentId === gap.segmentId);
 	if (receipt) return { status: "applied" as const, receipt: JSON.stringify(receipt) };
-	if (run.track.decision?.userMessageId === userMessageId) return { status: "unknown" as const, receipt: "该操作已进入制作检查点，正在等待业务回执。" };
-	return { status: "not-applied" as const, receipt: "已核对原操作的制作检查点，未出现此消息对应的跳过或改稿回执。" };
+	if (run.track.decision?.userMessageId === decision.messageId) return { status: "unknown" as const, receipt: "该操作已进入制作检查点，正在等待业务回执。" };
+	return { status: "not-applied" as const, receipt: "已核对制作检查点，尚无此消息对应的段落变更回执。" };
 }

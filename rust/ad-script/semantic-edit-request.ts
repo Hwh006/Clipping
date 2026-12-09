@@ -98,7 +98,7 @@ function hasPartialRestoreTarget(action: string) {
 /** The Agent supplies the snapshot refs. Reject a whole-snapshot write when the instruction
  * names a narrower edit or identifies a different source version. */
 export function versionRestoreConflict(instruction: string, sourceVersion: number, currentVersion: number,
-	options: { mode?: "apply" | "propose" | "preview"; confirming?: boolean; message?: string } = {}) {
+	options: { mode?: "apply" | "propose" | "preview"; confirming?: boolean; message?: string; delegated?: boolean } = {}) {
 	const clean = (message: string) => productionRequest(message).instruction.replace(quote, "…");
 	const text = clean(instruction);
 	const whole = options.message ? clean(options.message) : text;
@@ -130,7 +130,7 @@ export function versionRestoreConflict(instruction: string, sourceVersion: numbe
 		const clause = part.trim().replace(/^(?:能(?:不能)?|可(?:不可以|以))帮我(.+?)(?:吗|呢)?[？?]?$/u, "请帮我$1");
 		return !readOnly.test(clause) && (restore.test(clause) || (options.confirming && confirms.test(clause)));
 	});
-	if (!grantsRestore && !(preview && mode !== "apply"))
+	if (!grantsRestore && !(preview && mode !== "apply") && (!options.delegated || readOnly.test(action.trim())))
 		return "当前原话没有明确委托整版恢复。可继续查询版本，或在用户要求查看影响时提供预览。";
 	const versions = [...new Set([...action.matchAll(/[VvＶｖ]\s*(\d+)/gu)].map(match => Number(match[1])))];
 	if ((stated?.kind === "restore" && stated.sourceVersion !== sourceVersion) ||

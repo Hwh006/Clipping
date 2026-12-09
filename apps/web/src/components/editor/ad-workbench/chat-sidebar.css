@@ -133,6 +133,11 @@
 .ad-chat-error {
 	padding: 0 10px;
 }
+.ad-chat-turn-status {
+	margin-inline-start: 0.5rem;
+	font-weight: 500;
+	color: var(--foreground);
+}
 .ad-conversation-menu {
 	z-index: 1;
 	margin: 4px 6px;

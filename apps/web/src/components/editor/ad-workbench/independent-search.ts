@@ -15,12 +15,13 @@ export interface SegmentReply {
 }
 export interface SearchInput {
 	taskId: string;
+	productionTaskId?: string;
 	skuId: string;
 	copyRevision: number;
 	segment: SemanticSegment;
 	visualMemory?: import("../../../../../../rust/ad-script/production-memory-conflict").ProductionVisualMemory;
 }
-type Conditions = { projectId: string; input: SearchInput; expectedSkillFingerprint?: string; signal: AbortSignal };
+type Conditions = { projectId: string; input: SearchInput; signal: AbortSignal };
 interface Job {
 	segmentId: string;
 	segmentNumber: number;
@@ -84,9 +85,8 @@ export async function startIndependentSearch(request: Conditions, waiting: Seman
 		try {
 			const reply = await piSelectSegment<SegmentReply>(request);
 			const { projectId, input } = request;
-			validateSegmentSelection(reply.selection, { projectId, taskId: input.taskId, copy }, input.segment);
-			if (!reply.skillFingerprint || reply.skillFingerprint !== request.expectedSkillFingerprint || reply.invalidated)
-				throw new Error("后段查片规则或素材发布已变化。");
+			validateSegmentSelection(reply.selection, { projectId, taskId: input.productionTaskId ?? input.taskId, copy }, input.segment);
+			if (reply.invalidated) throw new Error("后段查片用到的素材发布已变化。");
 			const complete = reply.selection.coverage.every(c => c.status !== "blocked" && c.status !== "pending");
 			await putJob(id, { ...job, status: complete ? "checked" : "paused", reply,
 				detail: complete ? undefined : "还有待核对的画面目标。" });
@@ -100,18 +100,17 @@ export async function startIndependentSearch(request: Conditions, waiting: Seman
 /** Reuse under unchanged inputs only after reading the current scoped publication and product facts. */
 export async function searchWithIndependentReceipt(request: Conditions) {
 	const id = key(request);
-	if (!(await getJob(id))) return piSelectSegment<SegmentReply>(request);
+	if (!(await getJob(id).catch(() => undefined))) return piSelectSegment<SegmentReply>(request);
 	return navigator.locks.request(lockName(id), { signal: request.signal }, async () => {
-		const job = await getJob(id);
+		const job = await getJob(id).catch(() => undefined);
 		const { projectId, input, signal } = request;
-		if (job?.status === "checked" && job.reply?.skillFingerprint === request.expectedSkillFingerprint &&
-			job.reply && job.conditions === JSON.stringify(input)) {
+		if (job?.status === "checked" && job.reply && job.conditions === JSON.stringify(input)) {
 			const index = await api.command<{ projectId: string; taskId: string; targetSkuId: string; queryStatus: string; outcome: string;
 				publishRevision?: string; productFacts?: Record<string, unknown>; unprocessedAssetIds?: string[] }>({
 				projectId, signal, name: "clip_search", input: { protocol: "v3.2", taskId: input.taskId, skuId: input.skuId, terms: [], tags: [] },
-			});
+			}).catch(() => undefined);
 			const { selection } = job.reply;
-			if (index.projectId === projectId && index.taskId === input.taskId && index.targetSkuId === input.skuId &&
+			if (index?.projectId === projectId && index.taskId === input.taskId && index.targetSkuId === input.skuId &&
 				index.queryStatus === "succeeded" && index.outcome !== "unavailable" && index.publishRevision &&
 				index.publishRevision === selection.publishRevision && !index.unprocessedAssetIds?.length &&
 				await productFactsKey(index.productFacts) === selection.productFactsKey) return job.reply;

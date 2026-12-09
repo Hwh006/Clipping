@@ -45,7 +45,7 @@ test("rejects rewrite output that alters the adopted copy", () => {
 	expect(parseQueryRewrite({ ...result, rewritten_query: original_query }, original_query).original_query).toBe(original_query);
 });
 
-test("scopes a continuation to its verified project, operation, target and criteria revision", async () => {
+test("a continuation keeps the verified target and uses its current criteria revision", async () => {
 	const { bindTaskContinuation, supplementTarget } = await import("./task-continuation");
 	const cp = { projectId: "a", projectName: "A", taskId: "t", operationId: "o", messageId: "card", stage: "paused",
 		reason: "查证暂停", copyRevision: 2, written: 7, segmentId: "s8", targetId: "g8", criteriaRevision: 3 };
@@ -61,5 +61,8 @@ test("scopes a continuation to its verified project, operation, target and crite
 	expect(next.targets).toEqual(segment.targets);
 	expect(next.criteriaRevision).toBe(4);
 	expect(supplementTarget(next, turn)).toEqual(next);
-	expect(() => supplementTarget(next, {...turn,messageId:"late"})).toThrow();
+	expect(supplementTarget(next, {...turn,messageId:"late"})).toMatchObject({
+		criteriaRevision:5, searchClues:[{messageId:"answer",previousRevision:3},{messageId:"late",previousRevision:4}],
+	});
+	expect(() => supplementTarget({ ...next, id:"s9" }, {...turn,messageId:"late"})).toThrow();
 });
