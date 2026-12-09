@@ -2,7 +2,11 @@
 
 Clipping 是一款在本机运行的网页视频编辑器，也是一套面向短视频广告的 AI 剪辑工作台。你可以手动剪辑，也可以把商品实拍素材和口播文案交给剪辑 Agent，让它按文案逐段找画面，把初剪放到可继续编辑的时间线上。
 
-[项目业务流程](#项目业务流程) · [快速开始](#快速开始) · [制作第一条广告](#制作第一条广告) · [开发与文档](#开发与文档)
+[项目作品示例](#项目作品示例) · [项目业务流程](#项目业务流程) · [快速开始](#快速开始) · [制作第一条广告](#制作第一条广告) · [开发与文档](#开发与文档)
+
+## 项目作品示例
+
+这是使用 Clipping 文案直剪流程制作并导出的短视频成片。[查看作品示例（MP4）](examples/copy-to-video-demo.mp4)
 
 ## 能做什么
 
@@ -94,10 +98,3 @@ NEXT_PUBLIC_SITE_URL=http://127.0.0.1:3101 \
 bun test rust/ad-script/semantic-timeline.test.ts
 node --test script/ad-library/semantic-selection.test.mjs
 ```
-
-- [广告工作台操作与实拍示例](docs/广告剪辑工作台.md)
-- [项目编辑与版本用例](docs/v3.5/acceptance.md)
-- [主 Agent 与剪辑 Agent 协同设计](docs/v3.6/coordination-design.md)
-- [V3.6.1 配音、字幕与独立原声验证记录](docs/v3.6.1/README.md)
-
-本项目基于 [OpenCut Classic 上游项目](https://github.com/OpenCut-app/opencut-classic) 开发。授权信息见 [MIT 许可证](LICENSE)。

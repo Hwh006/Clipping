@@ -19,7 +19,7 @@ export function readPiResources(kind: keyof typeof skillNames, pinnedSelection?:
 	const registry = skillRegistry();
 	const requireLocal = createRequire(resolve(process.cwd(), "package.json"));
 	const root = dirname(requireLocal.resolve("../../skills/registry.mjs"));
-	const indexPath = "docs/v3.2/pi-agent-sdk/Agent.md";
+	const indexPath = "skills/runtime/pi/Agent.md";
 	const index = readFileSync(resolve(root, "..", indexPath), "utf8");
 	const skills = skillNames[kind].map((name) => {
 		let skill;

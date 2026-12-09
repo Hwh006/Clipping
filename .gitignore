@@ -27,3 +27,5 @@ target/
 .cargo-tools/
 
 rust-migration-notes.md
+
+/docs/
