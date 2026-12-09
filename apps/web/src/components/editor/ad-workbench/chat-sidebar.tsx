@@ -25,7 +25,6 @@ import {
 	MessageSquare,
 	PanelRightClose,
 	PanelRightOpen,
-	Paperclip,
 	Plus,
 	Square,
 	X,
@@ -550,8 +549,6 @@ function ProjectChat({
 	const alive = useRef(true);
 	const call = useRef(0);
 	const textarea = useRef<HTMLTextAreaElement>(null);
-	const fileInput = useRef<HTMLInputElement>(null);
-	const [attachment, setAttachment] = useState<{ chatId: string; files: File[] }>();
 	const { text, setText, projectReferences, onTextChange, insertProjectReference } = useProjectMentionDraft(textarea);
 	const scroller = useRef<HTMLDivElement>(null);
 	const pref = "opencut-ad-chat:" + projectId;
@@ -714,27 +711,6 @@ function ProjectChat({
 		if (alive.current) await refresh();
 		return updated;
 	};
-	async function selectScope({ chat, nextId }: { chat: Chat; nextId: string }) {
-		await save({
-			chat,
-			edit: (saved) => ({
-				...saved,
-				selectedProjectId: nextId,
-				currentProductionId: chooseProduction({ records: Object.values(saved.productions ?? {}), selected: saved.currentProductionId, projectId: nextId })?.id,
-				projectIds: [...new Set([...saved.projectIds, nextId])],
-				bindings: {
-					...saved.bindings,
-					[nextId]: saved.bindings[nextId] ?? { projectId: nextId },
-				},
-			}),
-		});
-		setPreference({
-			key: "opencut-ad-chat:" + nextId + ":active",
-			value: chat.id,
-		});
-		setReferences(false);
-		setMedia(null);
-	}
 	function activate(chat: Chat) {
 		setActiveId(chat.id);
 		setBlank(chat);
@@ -1547,8 +1523,6 @@ function ProjectChat({
 		const inputId = delegatedAnswer?.messageId ?? crypto.randomUUID();
 		const shownQuestion = activeChat && currentChatQuestion(activeChat);
 		const rawInput = delegatedAnswer?.text ?? text;
-		const attachedFiles = !dispatched && !delegatedAnswer && attachment?.chatId === activeChat?.id
-			? attachment?.files : undefined;
 		const pendingItems = Object.values(activeChat?.bindings ?? {}).flatMap((binding) =>
 			[binding.pending, ...(binding.suspended ?? [])].flatMap((wait) => wait?.slot ? [{ projectId: binding.projectId, wait }] : []));
 		const shownRow = activeChat?.messages.find(item => item.id === shownQuestion?.messageId);
@@ -1630,7 +1604,6 @@ function ProjectChat({
 				title: saved.messages.length ? saved.title : input.slice(0, 48),
 				messages: [...saved.messages, ...(!delegatedAnswer ? [{
 					id: messageId, projectId: selectedId, runId, intent, role: "user", text: input, rawText: rawInput,
-					attachedFileNames: attachedFiles?.map(file => file.name),
 					state: "done",
 				} satisfies ChatMessage] : []), { id: pendingId, projectId: selectedId, runId, intent, sourceMessageId,
 					continuationParentId:delegatedAnswer?.messageId, role: "assistant", text: "", state: "running" }],
@@ -1682,7 +1655,7 @@ function ProjectChat({
 					const result = await runProjectChat({ editor, chat, message: input, runId: messageId, projectId: targetId,
 						taskId: boundTaskId, productionId: production?.id, projects: available, binding, checkpoints, access, signal,
 						cards: chat.messages.flatMap(m => m.projectId === targetId && m.semanticCard ? [m.semanticCard] : []),
-						references, clarification: prior?.clarification, attachedFiles,
+						references, clarification: prior?.clarification,
 						resumeSlotChange: target => resumeProductionHandoff({ target, turnId: messageId,
 							queuedText: "同步要求已登记，等待原任务到达可继续的检查点。" }),
 						resumeMemoryConflict: target => resumeProductionHandoff({ target, turnId: messageId,
@@ -1844,7 +1817,6 @@ function ProjectChat({
 							m.id === messageId ? { ...m, projectId: discussed, productionId:owner } : m) };
 					} });
 				});
-				if (attachedFiles?.length) setAttachment(current => current?.files === attachedFiles ? undefined : current);
 				if (completed.messages.some(m => m.queryTask?.parentId === messageId && !m.queryTask.receipt))
 					void dispatchQueryTasks(completed, messageId, signal).catch(err => { if (alive.current) setError(String(err)); });
 				return;
@@ -2867,28 +2839,6 @@ function ProjectChat({
 					<header className="ad-conversation-bar">
 						<MessageSquare size={16} />
 						<h2>AI 对话</h2>
-						{current && (
-							<select
-								aria-label="当前对话项目"
-								value={selectedId}
-								className="min-w-0 max-w-36 truncate bg-transparent text-xs"
-								onFocus={() => void refreshProjects().catch(() => {})}
-								onChange={(event) =>
-									void selectScope({
-										chat: current,
-										nextId: event.target.value,
-									}).catch((e) => setError(String(e)))
-								}
-							>
-								{projects.map((entry) => (
-									<option key={entry.id} value={entry.id}>
-										{entry.name}
-										{entry.id === projectId ? "（当前编辑器）" :
-											projects.some((other) => other.id !== entry.id && other.name === entry.name) ? `（${entry.id.slice(0, 8)}）` : ""}
-									</option>
-								))}
-							</select>
-						)}
 						{current && Object.keys(current.productions ?? {}).length > 1 && (
 							<select aria-label="当前制作任务" value={current.currentProductionId ?? ""}
 								onChange={(event) => {
@@ -3191,19 +3141,7 @@ function ProjectChat({
 										}
 									}}
 								/>
-								{attachment?.chatId === current?.id && attachment?.files.length ? <p className="ad-chat-text">
-									{attachment.files.map(file => file.name).join("、")}
-									<Button variant="ghost" size="icon" type="button" aria-label="移除待发送附件" onClick={() => setAttachment(undefined)}><X size={14} /></Button>
-								</p> : null}
 								<div className="ad-chat-controls">
-									<input type="file" ref={fileInput} hidden multiple accept="image/*,video/*,audio/*" onChange={event => {
-										const files = Array.from(event.currentTarget.files ?? []);
-										if (current?.id && files.length) setAttachment({ chatId: current.id, files });
-										event.currentTarget.value = "";
-									}} />
-									<Button variant="ghost" size="icon" type="button" title="附加素材" aria-label="附加素材" onClick={() => fileInput.current?.click()}>
-										<Paperclip size={16} />
-									</Button>
 									<Button
 										variant="ghost"
 										size="icon"

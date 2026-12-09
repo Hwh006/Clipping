@@ -40,7 +40,7 @@ NEXT_PUBLIC_SITE_URL=http://127.0.0.1:3101 \
   bun run dev --hostname 127.0.0.1 --port 3101
 ```
 
-1. 在 Chrome 打开 [http://127.0.0.1:3101/projects](http://127.0.0.1:3101/projects)，点击「创建第一个项目」，关闭首次欢迎提示。
+1. 在 Chrome 打开 [http://127.0.0.1:3101/projects](http://127.0.0.1:3101/projects)，点击「创建第一个项目」。
 2. 在「媒体」面板导入自己的 MP4，或使用仓库里的 [厨房剪刀样片](verification/ad-workbench/kitchen-scissors.mp4) 试剪。点击素材卡上的加号，将视频加入时间线。
 3. 播放预览，再点击右上角「导出」，使用默认的 MP4 格式。浏览器下载的视频能正常打开，就完成了第一次本地试剪。
 

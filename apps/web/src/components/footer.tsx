@@ -17,7 +17,6 @@ type CategoryLinks = Record<Category, FooterLink[]>;
 
 const links: CategoryLinks = {
 	resources: [
-		{ label: "开发路线图", href: "/roadmap" },
 		{ label: "更新日志", href: "/changelog" },
 		{ label: "博客", href: "/blog" },
 		{ label: "隐私政策", href: "/privacy" },

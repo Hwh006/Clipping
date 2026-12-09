@@ -31,10 +31,6 @@ export function Header() {
 
 	const links = [
 		{
-			label: "开发路线图",
-			href: "/roadmap",
-		},
-		{
 			label: "Contributors",
 			href: "/contributors",
 		},

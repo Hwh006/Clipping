@@ -1,10 +1,9 @@
 "use client";
 
 import { useState, useSyncExternalStore } from "react";
-import Link from "next/link";
 import { Button } from "../ui/button";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { ArrowLeft01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
 import { useRouter } from "next/navigation";
 
 const STORAGE_KEY = "mobile-acknowledged";
@@ -56,15 +55,9 @@ export function MobileGate({ children }: MobileGateProps) {
 						手机和 iPad 上的布局与功能可能异常，建议在电脑上打开。
 					</p>
 				</div>
-				<div className="flex items-center gap-3">
-					<Button onClick={handleContinue}>继续查看</Button>
-					<Button variant="ghost" asChild>
-						<Link href="/roadmap" className="flex items-center gap-1">
-							开发路线图
-							<HugeiconsIcon icon={ArrowRight01Icon} size={14} />
-						</Link>
-					</Button>
-				</div>
+				<Button className="self-start" onClick={handleContinue}>
+					继续查看
+				</Button>
 			</div>
 		</div>
 	);
