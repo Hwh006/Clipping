@@ -3192,7 +3192,6 @@ export function AdWorkbench({
 				projectId={projectId}
 				busy={locked}
 				status={status}
-				onStop={() => abort.current?.abort()}
 				onSend={send}
 				onResume={resumeConversation}
 				onOpenSemantic={(card) => void openSemantic(card)}

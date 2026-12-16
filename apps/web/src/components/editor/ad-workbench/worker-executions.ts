@@ -232,6 +232,12 @@ export async function stopWorkerExecution(id: string) {
 	return true;
 }
 
+/** A linked history entry in another conversation does not transfer ownership. */
+export async function stopChatWorkers(chatId: string) {
+	const active = [...liveWorkers].filter(([, worker]) => worker.context.conversationId === chatId);
+	await Promise.all(active.map(([id]) => stopWorkerExecution(id)));
+}
+
 export async function supplementWorker(id: string, message: WorkerMessage, toolId?: string) {
 	const stored = await updateWorker(id, row => row && !row.closed ? recordWorkerMessage(row, message) : undefined);
 	if (!stored) return;

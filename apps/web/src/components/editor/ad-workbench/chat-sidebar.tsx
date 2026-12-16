@@ -13,7 +13,6 @@ import { aiRequestHeaders, bindAiOperation, bindModelLog, openAiSettings, saveAi
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-	ArrowUp,
 	AtSign,
 	Check,
 	ChevronRight,
@@ -25,7 +24,6 @@ import {
 	PanelRightClose,
 	PanelRightOpen,
 	Plus,
-	Square,
 	X,
 } from "lucide-react";
 import {
@@ -35,8 +33,9 @@ import {
 } from "@/components/ui/resizable";
 import { useContainerSize } from "@/hooks/use-container-size";
 import { Button } from "@/components/ui/button";
+import { ChatComposerAction, chatComposerMode } from "./chat-composer-action";
 import { useOverlayOpenChange } from "@/components/ui/use-overlay-open-change";
-import { recordRunProgress, closeWorkerExecution, linkWorkerRecovery, stopWorkerExecution, supplementWorker, workerExecutions } from "./worker-executions";
+import { recordRunProgress, closeWorkerExecution, linkWorkerRecovery, stopWorkerExecution, stopChatWorkers, supplementWorker, workerExecutions } from "./worker-executions";
 import { editWorkerOutcome, shortWorkerCause, workerReportKey, workerReportText, type WorkerReport } from "../../../../../../rust/ad-script/worker-report";
 import { currentWorkerExecutions } from "../../../../../../rust/ad-script/worker-execution";
 import { WorkerRunMessages, type RecoveryCandidate, type RecoveryFeedback } from "./worker-run-messages";
@@ -304,7 +303,6 @@ export interface ChatSidebarProps {
 	projectId: string;
 	busy: boolean;
 	status: string;
-	onStop: () => void;
 	onSend: (turn: ChatTurn) => Promise<Reply>;
 	onResume: (input: {
 		sourceId: string;
@@ -480,7 +478,6 @@ function ProjectChat({
 	busy,
 	onSend,
 	onResume,
-	onStop,
 	onOpenSemantic,
 	collapsed,
 	onFold,
@@ -516,7 +513,8 @@ function ProjectChat({
 	const [references, setReferences] = useState(false);
 	const [search, setSearch] = useState("");
 	const [error, setError] = useState("");
-	const [activeRuns, setActiveRuns] = useState<Record<string, string>>({});
+	const [activeRuns, setActiveRuns] = useState<Record<string, { chatId: string; detail: string }>>({});
+	const pausedChats = useRef(new Set<string>());
 	const live = Object.keys(activeRuns).at(-1) ?? "";
 	useEffect(() => {
 		if (!live) return;
@@ -533,8 +531,9 @@ function ProjectChat({
 		controller: AbortController; sourceId: string; chatId: string; productionId?: string;
 	}>());
 	function reportStatus(id: string, detail: string) {
-		if (alive.current && controllers.current.has(id))
-			setActiveRuns((runs) => ({ ...runs, [id]: detail }));
+		const run = controllers.current.get(id);
+		if (alive.current && run && !run.controller.signal.aborted)
+			setActiveRuns((runs) => ({ ...runs, [id]: { detail, chatId: run.chatId } }));
 	}
 	function finishRun(id: string) {
 		controllers.current.delete(id);
@@ -543,6 +542,20 @@ function ProjectChat({
 			delete next[id];
 			return next;
 		});
+	}
+	function pauseChat(chatId: string, broadcast = true) {
+		// Cancel immediately, even if the browser is slow to persist its pause flags.
+		pausedChats.current.add(chatId);
+		setActiveRuns(runs => Object.fromEntries(Object.entries(runs).filter(([, run]) => run.chatId !== chatId)));
+		const sources = new Set<string>();
+		for (const run of controllers.current.values()) {
+			if (run.chatId !== chatId || run.controller.signal.aborted) continue;
+			sources.add(run.sourceId);
+			run.controller.abort();
+		}
+		if (broadcast) channel.current?.postMessage({ pauseChatId: chatId });
+		void Promise.all([stopChatWorkers(chatId), ...Array.from(sources, pauseTurn)])
+			.catch(error => { if (alive.current) setError("暂停记录未能完整保存。" + String(error)); });
 	}
 	const channel = useRef<BroadcastChannel | null>(null);
 	const alive = useRef(true);
@@ -568,6 +581,7 @@ function ProjectChat({
 		channel.current = notify;
 		if (notify)
 			notify.onmessage = ({ data }) => {
+				if (typeof data?.pauseChatId === "string") return pauseChat(data.pauseChatId, false);
 				if (!Array.isArray(data) || !data.includes(projectId)) return;
 				void refresh().catch((e) => setError(String(e)));
 			};
@@ -615,7 +629,7 @@ function ProjectChat({
 	}, [loaded, current]);
 
 	useEffect(() => {
-		if (!loaded || !current || (current.projectId && !projects.length)) return;
+		if (!loaded || !current || pausedChats.current.has(current.id) || (current.projectId && !projects.length)) return;
 		const parents = new Set(current.messages.flatMap(({ queryTask:q }) => q && (!q.receipt || (q.receipt.state === "waiting" && !q.issued && !q.openProject && !q.task.projectChoices) ||
 			(q.receipt.state === "running" && (q.task.intent === "project_create" || q.task.deferredRead))) ? [q.parentId] : []));
 		for (const parentId of parents) {
@@ -627,7 +641,11 @@ function ProjectChat({
 			controllers.current.set(parentId, {controller, sourceId:parentId, chatId:current.id});
 			// Another tab can still be registering dependent steps in the originating conversation.
 			void navigator.locks.request("ad-project-agent-turn:" + parentId, {mode:"shared", signal:controller.signal},
-				() => dispatchQueryTasks(current, parentId, controller.signal, true)).catch(e => { if (alive.current) setError(String(e)); }).finally(() => finishRun(parentId));
+				async () => {
+					if (await pausedAt(parentId)) return;
+					reportStatus(parentId, "正在核对项目任务…");
+					await dispatchQueryTasks(current, parentId, controller.signal, true);
+				}).catch(e => { if (alive.current && !controller.signal.aborted) setError(String(e)); }).finally(() => finishRun(parentId));
 		}
 	}, [loaded, current, projects]);
 
@@ -635,8 +653,11 @@ function ProjectChat({
 		if (!loaded || !aiSettings) return;
 		for (const chat of chats) for (const row of chat.messages) {
 			const report = workerReportFor(chat, row);
-			if (!report || row.projectAgentReview?.key === workerReportKey(report) || controllers.current.has("review/" + row.id)) continue;
-			void reviewWorkerReport(chat, row, report).catch(e => { if (alive.current) setError(String(e)); });
+			if (!report || pausedChats.current.has(chat.id) || row.state === "stopped" ||
+				row.projectAgentReview?.key === workerReportKey(report) || controllers.current.has("review/" + row.id)) continue;
+			void reviewWorkerReport(chat, row, report).catch(e => {
+				if (alive.current && e?.name !== "AbortError") setError(String(e));
+			});
 		}
 	}, [loaded, aiSettings, chats, projects]);
 
@@ -692,6 +713,11 @@ function ProjectChat({
 			.catch(() => {});
 	}, [current, selectedId]);
 	const working = !!live || busy;
+	const runningHere = Object.values(activeRuns).some(run => run.chatId === current?.id);
+	const awaitingReply = Boolean(current && (currentChatQuestion(current) || pendingEditWorkerQuestions(current).length ||
+		current.messages.some(row => row.role === "assistant" && !row.continuedBy && row.state === "done" &&
+			(row.semanticWaiting || row.waitingSlot || row.pendingProject || row.pendingBrief))));
+	const composerMode = chatComposerMode(runningHere, awaitingReply);
 	const activeContinuationTurns = new Set(current?.messages.flatMap(m =>
 		m.continuationParentId && m.state === "running" && m.id in activeRuns ? [m.continuationParentId] : []));
 	useEffect(() => {
@@ -738,6 +764,7 @@ function ProjectChat({
 		}
 	}
 	const canSend =
+		composerMode === "send" &&
 		!switchingService &&
 		loaded &&
 		Boolean(aiSettings) &&
@@ -795,9 +822,11 @@ function ProjectChat({
 		const runId = "review/" + row.id;
 		const abort = new AbortController();
 		controllers.current.set(runId, { controller: abort, sourceId: row.sourceMessageId!, chatId: chat.id });
+		reportStatus(runId, "正在核对剪辑回执…");
 		const key = workerReportKey(report);
 		try {
 			await navigator.locks.request("ad-worker-review:" + row.id, { signal: abort.signal }, async () => {
+				if (await pausedAt(row.sourceMessageId!)) return;
 				const live = (await projectChats(chat.projectId)).find(item => item.id === chat.id);
 				const current = live?.messages.find(item => item.id === row.id);
 				const latest = live && current && workerReportFor(live, current);
@@ -884,9 +913,10 @@ function ProjectChat({
 
 	async function requestRecoveryFeedback(chat: Chat, key: string, candidates: RecoveryCandidate[]) {
 		const id = "recovery-summary/" + chat.id;
-		if (!aiSettings || controllers.current.has(id)) return;
+		if (!aiSettings || pausedChats.current.has(chat.id) || controllers.current.has(id)) return;
 		const controller = new AbortController();
 		controllers.current.set(id, { controller, sourceId: id, chatId: chat.id });
+		reportStatus(id, "正在核对待恢复任务…");
 		try {
 			await navigator.locks.request(id, { signal: controller.signal }, async () => {
 				const saved = (await projectChats(chat.projectId)).find(item => item.id === chat.id);
@@ -1007,6 +1037,7 @@ function ProjectChat({
 						task.editCondition.target.taskId === task.editTaskId ? task.editCondition : undefined;
 					const rowController = new AbortController();
 					controllers.current.set(row.id, { controller: rowController, sourceId: row.sourceMessageId!, chatId: snapshot.id });
+					reportStatus(row.id, "正在核对调整范围…");
 					const editSignal = AbortSignal.any([signal, rowController.signal]);
 					const taskId = task.editTaskId;
 					const previous = snapshot.messages.findLast(item => item.id !== row.id && item.projectId === target &&
@@ -1571,6 +1602,7 @@ function ProjectChat({
 		const images = parentMessage?.images ?? [];
 		const input = dispatch?.task.user_request ?? rawInput;
 		if ((!dispatched && (delegatedAnswer ? !loaded : !canSend)) || !input || !activeChat) return;
+		if (!dispatched) pausedChats.current.delete(activeChat.id);
 		const confirmingEdit = !dispatched && !choice && confirmsSemanticEdit(input);
 		const messageId = dispatched?.row.sourceMessageId ?? inputId;
 		const sourceMessageId = choice?.pending.source.messageId ?? messageId;
@@ -1660,6 +1692,12 @@ function ProjectChat({
 						resumeMemoryConflict: target => resumeProductionHandoff({ target, turnId: messageId,
 							queuedText: "项目记忆决定已登记，等待原任务恢复并核对。" }),
 						workerControl: async args => {
+							if (args.action === "pause_all") {
+								if (typeof args.quote !== "string" || !args.quote.trim() || !input.includes(args.quote))
+									return { status: "unresolved", value: "暂停所有任务需要本轮的用户原话。" };
+								pauseChat(chat.id);
+								return { status: "completed", value: { state: "pause_requested", chatId: chat.id } };
+							}
 							const ownerProject = typeof args.projectId === "string" ? args.projectId : undefined;
 							const rows = await workerExecutions(ownerProject ? { projectId: ownerProject } : { chatId: chat.id });
 							const requested = rows.find(run => run.id === args.executionId && (!run.projectId ||
@@ -1842,7 +1880,9 @@ function ProjectChat({
 					} });
 				});
 				if (completed.messages.some(m => m.queryTask?.parentId === messageId && !m.queryTask.receipt))
-					void dispatchQueryTasks(completed, messageId, signal).catch(err => { if (alive.current) setError(String(err)); });
+					await dispatchQueryTasks(completed, messageId, signal).catch(err => {
+						if (alive.current && !signal.aborted) setError(String(err));
+					});
 			};
 			if (!dispatched && !choice && !replyTo && !distinct.length && !oldConfirmation) {
 				await runAgentTurn();
@@ -2566,7 +2606,7 @@ function ProjectChat({
 		} catch (e) {
 			const stopped = signal.aborted;
 			const detail = stopped
-				? "已停止本次回复。"
+				? "已请求暂停本对话的任务。未确认的写入将在恢复时核对。"
 				: e instanceof Error
 					? e.message
 					: "对话执行失败。";
@@ -2824,7 +2864,7 @@ function ProjectChat({
 			return reply;
 		} catch (cause) {
 			const stopped = runner.signal.aborted;
-			const detail = stopped ? "已停止本次续作。" : cause instanceof Error ? cause.message : "无法恢复项目任务。";
+			const detail = stopped ? "本次续作已暂停，未确认的写入将在恢复时核对。" : cause instanceof Error ? cause.message : "无法恢复项目任务。";
 			if (alive.current) {
 				if (explicit && !stopped) setError(detail);
 				await save({
@@ -2843,16 +2883,6 @@ function ProjectChat({
 		} finally {
 			finishRun(resultId);
 		}
-	}
-	function stopRun(id: string) {
-		const run = controllers.current.get(id);
-		if (!run) return;
-		void pauseTurn(run.sourceId).catch((error) => setError(String(error)));
-		run.controller.abort();
-	}
-	function stop() {
-		for (const [id, run] of controllers.current) if (run.chatId === current?.id) stopRun(id);
-		onStop();
 	}
 	return (
 		<aside
@@ -2990,13 +3020,16 @@ function ProjectChat({
 									const needsTarget = m.semanticQueued === true && m.projectId !== projectId && !m.productionId;
 									const waitingTask = task?.receipt?.state === "waiting";
 									const pendingDispatch = Boolean(task && m.text === "待执行" && (!task.receipt || task.receipt.state === "running"));
-									const progress = activeRuns[m.id] ?? "";
+									const progress = activeRuns[m.id]?.detail ?? "";
 									const toolProgress = progress && /^正在(?:处理 \w+|继续分派)…$/u.test(progress);
 									const logOnly = pendingDispatch || coveredByContinuation;
 									const report = workerReportFor(current, m);
 									const review = report && m.projectAgentReview?.key === workerReportKey(report) ? m.projectAgentReview : undefined;
 									const failedEdit = task?.task.handoffAction === "edit_video" && (task.receipt?.state === "failed" || task.receipt?.state === "blocked");
-									const displayText = failedEdit ? m.text : review?.text ?? (report ? "主 Agent 正在核对本项执行回执…" : m.text);
+									const displayText = failedEdit || m.state === "stopped" ? m.text :
+										review?.text ?? (report && activeRuns["review/" + m.id] && !m.semanticWaiting
+											? "主 Agent 正在核对本项执行回执…" : m.text);
+									const projectName = m.projectName ?? projects.find(p => p.id === m.projectId)?.name;
 									const queryContext = m.queryTurn?.input.business_context;
 									const logOriginProjectId = queryContext?.current_project?.projectId ?? queryContext?.open_project?.projectId;
 									return <article
@@ -3013,7 +3046,7 @@ function ProjectChat({
 										{m.role === "assistant" && !logOnly && (
 											<small className="ad-chat-sender">
 												<MessageSquare size={12} />
-												主 Agent{m.projectName && " · " + m.projectName}
+												主 Agent{projectName && " · " + projectName}
 											</small>
 										)}
 										{!logOnly && (m.state === "running" ? (
@@ -3172,7 +3205,8 @@ function ProjectChat({
 									rows={3}
 									aria-label="给剪辑 Agent 发消息"
 									disabled={!loaded}
-									placeholder="输入采用稿、剪辑需求，或调整当前视频…"
+									placeholder={composerMode === "pause" ? "任务执行中，暂停后可发消息…" : runningHere
+										? "可答复待办，或发送「暂停所有任务」…" : "输入采用稿、剪辑需求，或调整当前视频…"}
 									value={text}
 									onChange={onTextChange}
 									onKeyDown={(e) => {
@@ -3211,26 +3245,7 @@ function ProjectChat({
 									<option value="codex">Codex</option>
 									<option value="deepseek">DeepSeek</option>
 									</select>
-									{live ? (
-										<Button
-											size="icon"
-											variant="secondary"
-											title="停止回复"
-											aria-label="停止回复"
-											onClick={stop}
-										>
-											<Square size={12} />
-										</Button>
-									) : null}
-										<Button
-											type="submit"
-											size="icon"
-											title="发送消息"
-											aria-label="发送消息"
-											disabled={!canSend}
-										>
-											<ArrowUp />
-										</Button>
+									<ChatComposerAction mode={composerMode} canSend={canSend} onPause={() => current && pauseChat(current.id)} />
 								</div>
 							</form>
 						</ResizablePanel>
