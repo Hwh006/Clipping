@@ -17,7 +17,7 @@ try {
 		"components/editor/ad-workbench/work-track-run": "executeWorkTrack",
 		"../../../rust/ad-script/rolling-plan": "readCurrentPlan",
 		"lib/ad-runtime/generated-audio": "persistGeneratedAudio",
-		"components/editor/ad-workbench/semantic-ledger": "reserveSemanticRun, readSemanticRun, readLatestSemanticVersion, readSemanticVersion",
+		"components/editor/ad-workbench/semantic-ledger": "reserveSemanticRun, readSemanticRun, saveSemanticRun, readLatestSemanticVersion, readSemanticVersion",
 		"components/editor/ad-workbench/semantic-revision-chat": "handleSemanticRevisionChat",
 		"components/editor/ad-workbench/semantic-revision-run": "executeSemanticRevision",
 		"lib/ad-timeline/receipt": "timelineRevision",
@@ -72,6 +72,13 @@ async function replay(kind, routes) {
 			const request = { mode: "adopt", copy: { text, retain: [], source: "user" } };
 			const input = { ...scope, sceneId: "target", chatId: "chat", productId: "product", skuId: "sku",
 				instruction: narration ? "按原文生成，使用已保存的整稿口播" : "按原文生成，无配音", request };
+			if (kind === "subtitle") {
+				const legacy = { ...input, operationId: "legacy", sceneId: "previous", taskId: "old-task" };
+				if (pass === 1) await app.saveSemanticRun({ ...legacy, copyRevision: 7, executor: "semantic" });
+				const prior = await app.reserveSemanticRun(legacy);
+				if (prior.workflow || prior.rolling || prior.executor !== "semantic" || prior.copyRevision !== 7)
+					throw Error("existing task silently migrated or acquired synthetic review history");
+			}
 			const run = await app.reserveSemanticRun(input);
 			if (run.workflow !== "rolling-v3.6.2") throw Error("new run did not opt in");
 			const claim = { projectId: "p", runId: "delivery", productionId: "production",
