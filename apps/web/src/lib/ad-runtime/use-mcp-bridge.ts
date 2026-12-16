@@ -1,0 +1,149 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import type { EditorCore } from "@/core";
+import { storageService } from "@/services/storage/service";
+import { timelineRevision } from "@/lib/ad-timeline/receipt";
+
+type Command = { id: string; name: string; args: Record<string, unknown> };
+export type McpCall = Command & { signal: AbortSignal };
+type Host = {
+	editor: EditorCore;
+	ready: boolean;
+	busy?: boolean;
+	projectId?: string;
+	chatId?: string;
+	execute?: (call: McpCall) => Promise<unknown>;
+};
+
+const key = "opencut.mcp";
+const pairing = /^([1-9]\d{0,4})\.([0-9a-f]{64})$/;
+
+async function dispatch(host: Host, call: McpCall, open: (id: string) => void) {
+	const { editor, projectId, chatId } = host;
+	const { name, args, signal } = call;
+	if (!host.ready) throw new Error("工作台正在初始化。");
+	if (name === "project_list") {
+		const projects = await storageService.loadAllProjectsMetadata();
+		return { projects: projects.map(({ id, name, updatedAt }) => ({ projectId: id, name, updatedAt })), projectId, chatId };
+	}
+	if (name === "project_create") {
+		const id = await editor.project.createNewProject({ name: String(args.name), activate: false });
+		const stored = await storageService.loadProject({ id });
+		if (stored?.project.metadata.id !== id) throw new Error("未读回新项目，请核对项目列表。");
+		return { projectId: id, name: stored.project.metadata.name };
+	}
+	if (name === "project_open") {
+		const id = String(args.projectId);
+		if (id === projectId) return { projectId, chatId };
+		if (host.busy || editor.project.getExportState().isExporting) throw new Error("请先完成或暂停当前工作。");
+		if (!(await storageService.loadProject({ id }))) throw new Error("找不到目标项目。");
+		await editor.project.prepareExit();
+		signal.throwIfAborted();
+		open(id);
+		return { projectId: id };
+	}
+	const active = editor.project.getActiveOrNull();
+	if (!projectId || active?.metadata.id !== projectId || args.projectId !== projectId)
+		throw new Error("目标不是当前打开的工程，请先核对 project_get_context 或调用 project_open。");
+	if (args.chatId && chatId !== args.chatId) throw new Error("当前对话已切换，请先核对工程上下文。");
+	if (name === "project_get_context") {
+		const scene = editor.scenes.getActiveSceneOrNull();
+		return { projectId, name: active.metadata.name, chatId, busy: host.busy, sceneId: scene?.id,
+			revision: scene && timelineRevision(scene.tracks),
+			scenes: editor.scenes.getScenes().map(({ id, name }) => ({ sceneId: id, name })) };
+	}
+	if (!host.execute) throw new Error("请先打开工程。");
+	return host.execute(call);
+}
+
+/** No socket is created in a normal tab until the user explicitly pairs it. */
+export function useMcpBridge(host: Host) {
+	const router = useRouter();
+	const latest = useRef(host);
+	const [code, setCode] = useState("");
+	const [connected, setConnected] = useState(false);
+	const active = useRef<WebSocket | null>(null);
+	useEffect(() => { latest.current = host; });
+	useEffect(() => {
+		if (window === window.top && ["localhost", "127.0.0.1"].includes(location.hostname)) {
+			try { setCode(sessionStorage.getItem(key) ?? ""); } catch { /* optional */ }
+		}
+	}, []);
+	const identity = JSON.stringify({ type: "ready", projectId: host.projectId, chatId: host.chatId });
+	useEffect(() => {
+		if (connected && active.current?.readyState === WebSocket.OPEN) active.current.send(identity);
+	}, [identity, connected]);
+	useEffect(() => {
+		const match = pairing.exec(code);
+		if (!match || !host.ready) return;
+		let disposed = false;
+		let retry = 0;
+		let attempts = 0;
+		const calls = new Map<string, AbortController>();
+		const connect = () => {
+			const ws = new WebSocket("ws://127.0.0.1:" + match[1] + "/editor", "opencut." + match[2]);
+			active.current = ws;
+			ws.onopen = () => {
+				attempts = 0;
+				setConnected(true);
+			};
+			ws.onmessage = async (event) => {
+				const request = JSON.parse(event.data) as Command & { cancel?: string };
+				if (request.cancel) return calls.get(request.cancel)?.abort();
+				const { id } = request;
+				const controller = new AbortController();
+				calls.set(id, controller);
+				try {
+					let destination: string | undefined;
+					const value = await dispatch(latest.current, { ...request, signal: controller.signal }, (target) => { destination = target; });
+					if (ws.readyState !== WebSocket.OPEN) return;
+					ws.send(JSON.stringify({ id, value }));
+					if (destination) router.push("/editor/" + encodeURIComponent(destination));
+				} catch (error) {
+					if (ws.readyState === WebSocket.OPEN)
+						ws.send(JSON.stringify({ id, error: error instanceof Error ? error.message : String(error) }));
+				} finally {
+					calls.delete(id);
+				}
+			};
+			ws.onclose = () => {
+				if (disposed) return;
+				setConnected(false);
+				for (const controller of calls.values()) controller.abort();
+				if (++attempts < 4) retry = window.setTimeout(connect, 400 * attempts);
+				else {
+					sessionStorage.removeItem(key);
+					setCode("");
+				}
+			};
+		};
+		connect();
+		return () => {
+			disposed = true;
+			clearTimeout(retry);
+			for (const controller of calls.values()) controller.abort();
+			active.current?.close();
+			setConnected(false);
+		};
+	}, [code, host.ready, router]);
+
+	function toggle() {
+		if (code) {
+			sessionStorage.removeItem(key);
+			setCode("");
+			return;
+		}
+		const input = window.prompt("输入本机 OpenCut MCP 配对码。连接后，该 Agent 可以读取和操作此浏览器中的工程。")?.trim();
+		if (!input) return;
+		const match = pairing.exec(input);
+		if (!match || Number(match[1]) > 65535 || !["localhost", "127.0.0.1"].includes(location.hostname)) {
+			window.alert("请在本机工作台使用 connection_info 返回的完整配对码。");
+			return;
+		}
+		sessionStorage.setItem(key, input);
+		setCode(input);
+	}
+	return { connected, toggle, label: connected ? "断开 MCP 连接" : code ? "取消 MCP 连接" : "连接 MCP" };
+}

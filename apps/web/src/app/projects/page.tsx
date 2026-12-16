@@ -15,6 +15,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useEditor } from "@/editor/use-editor";
+import { useMcpBridge } from "@/lib/ad-runtime/use-mcp-bridge";
 import { useProjectsStore } from "./store";
 import type {
 	TProjectMetadata,
@@ -84,6 +85,7 @@ export default function ProjectsPage() {
 
 	const isLoading = useEditor((e) => e.project.getIsLoading());
 	const isInitialized = useEditor((e) => e.project.getIsInitialized());
+	useMcpBridge({ editor, ready: isInitialized });
 	const projectsToDisplay = useEditor((e) =>
 		e.project.getFilteredAndSortedProjects({ searchQuery, sortOption }),
 	);

@@ -12,6 +12,7 @@ import { previewCaptionUrl } from "@/lib/ad-script/preview-caption";
 import { aiRequestHeaders, bindAiOperation, bindModelLog, openAiSettings, saveAiSettings, useAiSettings, type AiProvider } from "@/lib/ad-runtime/ai-settings-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useMcpBridge } from "@/lib/ad-runtime/use-mcp-bridge";
 import {
 	AtSign,
 	Check,
@@ -717,6 +718,7 @@ function ProjectChat({
 			.catch(() => {});
 	}, [current, selectedId]);
 	const working = !!live || busy;
+	const mcp = useMcpBridge({ editor, projectId, chatId: current?.id, ready: loaded && !!current, busy: working });
 	const runningHere = Object.values(activeRuns).some(run => run.chatId === current?.id);
 	const awaitingReply = Boolean(current && (currentChatQuestion(current) || pendingEditWorkerQuestions(current).length ||
 		current.messages.some(row => row.role === "assistant" && !row.continuedBy && row.state === "done" &&
@@ -2965,6 +2967,10 @@ function ProjectChat({
 								})}
 							</select>
 						)}
+						<Button variant={mcp.connected ? "secondary" : "ghost"} size="sm"
+							title={mcp.label} aria-label={mcp.label} aria-pressed={mcp.connected} onClick={mcp.toggle}>
+							MCP{mcp.connected ? " · 已连接" : ""}
+						</Button>
 						<Button
 							variant="ghost"
 							size="icon"
