@@ -4,6 +4,7 @@ import type { RollingInput } from "./rolling-core";
 import type { SemanticArrangement, SegmentSelection, SemanticCopy } from "./semantic-cut";
 import type { RollingSession } from "./rolling-agent";
 import { currentAudioWindow } from "./rolling-plan";
+import { requireWriteRetry } from "./rolling-adjustment";
 
 const copy: SemanticCopy = { skuId: "sku", revision: 1, source: "user", retain: [], text: "看看外观。看看用法。" };
 const input: RollingInput = { projectId: "p", taskId: "t", runId: "r", sceneId: "s", mode: "generate",
@@ -65,6 +66,15 @@ test("two audio-located segments preserve the first track, recover a lost receip
 	expect(cp.core.phase).toBe("finalizing");
 	advance(cp, { type: "finalize", baseline: "rev2", operationId: "r" });
 	expect(cp.core.pending?.final).toBeTrue();
+	const final = cp.core.pending!;
+	advance(cp, { type: "receipt", result: "absent", operationId: final.operationId, fingerprint: final.fingerprint });
+	expect(() => requireWriteRetry(cp.core)).toThrow("重试写入");
+	advance(cp, { type: "pause", kind: "blocked", reason: "确认最终保存" });
+	cp = resumeWorkflow(structuredClone(cp), { ...input, attempt: 3 });
+	expect(() => requireWriteRetry(cp.core, false)).toThrow("重试写入");
+	requireWriteRetry(cp.core, true);
+	expect(() => advance(cp, { type: "finalize", baseline: "rev2", operationId: "other" })).toThrow();
+	advance(cp, { type: "finalize", baseline: "rev2", operationId: "r" });
 	confirmWrite(cp, "final-revision");
 	expect(cp.core.phase).toBe("completed");
 	expect(cp.core.receipts).toHaveLength(3);

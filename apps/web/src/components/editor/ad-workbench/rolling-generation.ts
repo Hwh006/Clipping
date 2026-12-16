@@ -13,12 +13,16 @@ import { durationConflict, remainingOutputWindows } from "../../../../../../rust
 import { countSubtitleCharacters, type SegmentSelection, type SemanticSegment } from "../../../../../../rust/ad-script/semantic-cut";
 import { semanticTargetCueWindows } from "../../../../../../rust/ad-script/semantic-timeline";
 import { workPublicationId } from "../../../../../../rust/ad-script/production-track";
+import { requireWriteRetry } from "../../../../../../rust/ad-script/rolling-adjustment";
+import { requestsSemanticCutInstruction } from "../../../../../../rust/ad-script/semantic-request";
+import { canonical } from "../../../../../../rust/ad-script/tool-registry";
 import { PiAttemptError, type PiExecutionAttempt } from "../../../../../../rust/ad-script/pi-recovery";
 import type { RunOptions } from "./semantic-run";
 import { delivered, semanticCall } from "./semantic-io";
 import { publishSemanticVersion, type SemanticRun } from "./semantic-ledger";
 import { recognizeNarration } from "./production-narration";
 import { saveRollingRun } from "./rolling-checkpoint";
+import { readProductionSlotChange } from "./production-slot-change";
 import { api } from "../ad-library/client";
 
 async function planCurrent(input: PlanInput, signal: AbortSignal): Promise<CurrentPlan> {
@@ -33,7 +37,7 @@ async function planCurrent(input: PlanInput, signal: AbortSignal): Promise<Curre
 type AudioWrite = Pick<Parameters<typeof writeWorkTrack>[0], "generatedNarration">["generatedNarration"];
 
 export async function generateRolling({
-	run, editor, signal, status, attempt, continuation, gapDecision, answer, restart, verify,
+	run, editor, signal, status, attempt, continuation, gapDecision, answer, restart, retryWrite, verify,
 	useExistingNarration, prepareVoice, audioWrite, visualMemory, startedAt,
 }: RunOptions & {
 	attempt: PiExecutionAttempt;
@@ -48,6 +52,7 @@ export async function generateRolling({
 	const binding = { editor, projectId, sceneId };
 	const mediaTaskId = run.mediaTaskId ?? taskId;
 	const publication = workPublicationId(run);
+	const authorizedRetry = retryWrite === true && !!run.rolling?.core.retry;
 	const track = run.track!;
 	const latest = () => track.writes.at(-1);
 	const baseline = () => latest()?.revision ?? "empty";
@@ -154,6 +159,7 @@ export async function generateRolling({
 				await persist();
 			}
 		}
+		requireWriteRetry(cp.core, authorizedRetry);
 		await persist();
 		const voiceWait = await prepareVoice();
 		if (voiceWait) return wait("narration", voiceWait);
@@ -208,6 +214,10 @@ export async function generateRolling({
 		while (true) {
 			await verify();
 			if (clock + Date.now() - startedAt >= taskTimeout) throw new RollingWait("timeout", "任务活动时间已达到 30 分钟。");
+			if (run.productionId && !track.pending && !track.finalizing && await readProductionSlotChange(run)) {
+				await persist();
+				return { text: "正在核对已确认的项目设置。", semanticWaiting: true, slotChangeRequested: true };
+			}
 			const previous = track.arrangement?.segments ?? [];
 			const startSec = previous.at(-1)?.timeline.endSec ?? 0;
 			if (cp.core.phase === "finalizing") {
@@ -278,7 +288,7 @@ export async function generateRolling({
 				window: window ? { ...window, basis: audio ? "audio-aligned" : "exact", requireFullCoverage: true }
 					: { startSec, endSec: startSec + segment.estimatedSeconds!, basis: "estimated" },
 			};
-			const patch = () => ({ segment: cp.preview!.segments.at(-1), grant, duration: run.durationConstraint,
+			const patch = () => ({ segment: cp.preview!.segments.at(-1), grant, duration: run.durationConstraint, visualMemory,
 				narration: run.narrationFingerprint ?? cp.audio?.assetId, mediaTaskId });
 			if (cp.core.phase === "executing") {
 				status("正在查证当前段的画面与剪点…");
@@ -311,6 +321,15 @@ export async function generateRolling({
 				continue;
 			}
 			const proposal = cp.core.proposal!;
+			if (canonical(proposal.patch) !== canonical(patch())) {
+				const reason = "有效要求、时间窗或素材授权已变化，请重新核对当前段。";
+				advance(cp, { type: "withdraw", reason });
+				track.pending = undefined;
+				cp.preview = undefined;
+				cp.replan = reason;
+				await persist();
+				continue;
+			}
 			const arrangement = cp.preview!;
 			const row = arrangement.segments.at(-1)!;
 			if (cp.core.phase === "reflecting") {
@@ -325,6 +344,10 @@ export async function generateRolling({
 				continue;
 			}
 			if (cp.core.phase !== "ready") throw new Error("待核对剪辑阶段：" + cp.core.phase);
+			const approval = run.generationApproval;
+			if (!run.productionId && !requestsSemanticCutInstruction(run.instruction, run.sourceUserMessageId ? run.originalMessage : undefined) &&
+				!(approval?.sceneId === sceneId && approval.copyRevision === copy.revision && approval.arrangementRevision === arrangement.revision))
+				return wait("authorization", "已核对当前段。请确认按采用稿逐段写入当前时间线，并保存为本项目的视频版本。");
 			const writeId = cp.core.retry?.operationId ?? publication + "/segment/" + segment.id + "/" + proposal.fingerprint;
 			advance(cp, { type: "write", actor: "main", operationId: writeId, fingerprint: proposal.fingerprint,
 				baseline: baseline(), patch: patch() });
