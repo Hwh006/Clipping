@@ -548,7 +548,8 @@ async function waitForReply(page, state, text) {
 	);
 }
 async function enableCodex(page) {
-	await page.getByLabel("AI 服务", { exact: true }).selectOption("codex");
+	await page.getByRole("button", { name: "AI 服务", exact: true }).click();
+	await page.getByRole("menuitemradio", { name: "Codex", exact: true }).click();
 }
 async function stopBeforeSecondSegment(page, start) {
 	blockInitialSecondSegment = {

@@ -191,13 +191,25 @@
 	gap: 2px;
 	flex-wrap: wrap;
 }
-.ad-chat-controls select {
+.ad-chat-controls .ad-chat-model-trigger {
 	min-width: 0;
-	flex: 1;
 	margin-right: auto;
-	background: var(--background);
 	color: var(--muted-foreground);
-	max-width: 55%;
+	max-width: calc(100% - 66px);
+	padding-inline: 6px;
+	gap: 5px;
+	font-size: 12px;
+}
+.ad-chat-model-trigger:hover,
+.ad-chat-model-trigger[data-state="open"] {
+	color: var(--foreground);
+	background: var(--accent);
+}
+.ad-chat-model-options[data-side="right"] {
+	translate: min(0px, calc(var(--radix-dropdown-menu-content-available-width) - 100%)) 0;
+}
+.ad-chat-model-options[data-side="left"] {
+	translate: max(0px, calc(100% - var(--radix-dropdown-menu-content-available-width))) 0;
 }
 .ad-chat-refs {
 	position: absolute;

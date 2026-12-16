@@ -9,7 +9,8 @@ import { boundProjectTask, handoffSource, handoffInstruction, handoffTask, manus
 
 
 import { previewCaptionUrl } from "@/lib/ad-script/preview-caption";
-import { aiRequestHeaders, bindAiOperation, bindModelLog, openAiSettings, saveAiSettings, useAiSettings, type AiProvider } from "@/lib/ad-runtime/ai-settings-client";
+import { aiRequestHeaders, bindAiOperation, bindModelLog, saveAiSettings, useAiSettings, type AiSettingsChange } from "@/lib/ad-runtime/ai-settings-client";
+import { ChatModelPicker } from "./chat-model-picker";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMcpBridge } from "@/lib/ad-runtime/use-mcp-bridge";
@@ -759,13 +760,12 @@ function ProjectChat({
 		focusChat(false);
 		onFold(value);
 	}
-	async function chooseAiService(provider: AiProvider) {
-		if (provider === aiSettings?.provider) return;
-		if (provider === "deepseek" && !aiSettings?.deepseekSource) return openAiSettings(true);
+	async function chooseAiService(change: AiSettingsChange) {
+		if (switchingService || working) return;
 		setSwitchingService(true);
 		setError("");
 		try {
-			await saveAiSettings({ provider });
+			await saveAiSettings(change);
 		} catch (cause) {
 			setError(cause instanceof Error ? cause.message : "切换 AI 服务失败。");
 		} finally {
@@ -3311,19 +3311,7 @@ function ProjectChat({
 									>
 										<AtSign />
 									</Button>
-									<select
-									aria-label="AI 服务"
-									value={aiSettings?.provider ?? ""}
-									disabled={working || switchingService || !aiSettings}
-									onChange={(event) => {
-										const value = event.currentTarget.value;
-										if (value === "codex" || value === "deepseek") void chooseAiService(value);
-									}}
-									>
-									{!aiSettings && <option value="">正在读取 AI 服务…</option>}
-									<option value="codex">Codex</option>
-									<option value="deepseek">DeepSeek</option>
-									</select>
+									<ChatModelPicker settings={aiSettings} busy={switchingService} working={working} onChange={chooseAiService} />
 									<ChatComposerAction mode={composerMode} canSend={canSend} onPause={() => current && pauseChat({ chatId: current.id })} />
 								</div>
 							</form>

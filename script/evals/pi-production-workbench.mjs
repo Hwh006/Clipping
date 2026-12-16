@@ -191,7 +191,8 @@ try {
 	await page.goto(origin + "/projects", { waitUntil: "domcontentloaded" });
 	await page.getByRole("button", { name: "创建第一个项目" }).click();
 	await page.waitForURL("**/editor/**");
-	await page.getByLabel("AI 服务", { exact: true }).selectOption("deepseek");
+	await page.getByRole("button", { name: "AI 服务", exact: true }).click();
+	await page.getByRole("menuitemradio", { name: "DeepSeek", exact: true }).click();
 	const field = page.getByLabel("给剪辑 Agent 发消息");
 	await field.fill("文案：\n" + copy);
 	await field.press("Enter");

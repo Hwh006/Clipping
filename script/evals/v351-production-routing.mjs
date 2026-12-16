@@ -140,7 +140,8 @@ try {
 	await page.waitForURL("**/editor/**");
 	a = new URL(page.url()).pathname.split("/").at(-1);
 	b = randomUUID();
-	await page.getByLabel("AI 服务", { exact: true }).selectOption("deepseek");
+	await page.getByRole("button", { name: "AI 服务", exact: true }).click();
+	await page.getByRole("menuitemradio", { name: "DeepSeek", exact: true }).click();
 	const field = page.getByLabel("给剪辑 Agent 发消息");
 	const send = async (text, name) => {
 		mode = name;

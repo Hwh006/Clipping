@@ -629,8 +629,8 @@ try {
 	await page.getByRole("button", { name: "创建第一个项目" }).click();
 	await page.waitForURL("**/editor/**");
 	const projectId = new URL(page.url()).pathname.split("/").at(-1);
-	const ai = page.getByLabel("AI 服务", { exact: true });
-	await ai.selectOption("codex");
+	await page.getByRole("button", { name: "AI 服务", exact: true }).click();
+	await page.getByRole("menuitemradio", { name: "Codex", exact: true }).click();
 	const field = page.getByLabel("给剪辑 Agent 发消息");
 	await field.fill("文案：\n" + copy);
 	await field.press("Enter");
