@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { withBotId } from "botid/next/config";
 import { withContentCollections } from "@content-collections/next";
 
-const nextConfig: NextConfig = {
+const nextConfig = {
 	devIndicators: false,
 	compiler: {
 		removeConsole: process.env.NODE_ENV === "production",
@@ -56,6 +56,6 @@ const nextConfig: NextConfig = {
 			},
 		],
 	},
-};
+} satisfies NextConfig;
 
 export default withContentCollections(withBotId(nextConfig));
