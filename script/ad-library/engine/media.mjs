@@ -1193,17 +1193,42 @@ export function createMediaService(
       !Number.isFinite(input.window?.toSec) || input.window.toSec > durationSec || input.window.fromSec < 0 ||
       times.some((time) => time < input.window.fromSec || time >= input.window.toSec)))
       throw mediaError('INVALID_TIMES', '补抽需要已核对原片的有限时码窗口。');
+    // A missing decoder affects this batch, not frames already published for
+    // the same run. Recheck availability on the next explicit tool call.
+    let decoderUnavailable;
     for (const requestedAtSec of times) {
       signal.throwIfAborted();
       let frame = next.get(runId, requestedAtSec) ?? tail;
       const exists = await stat(inside(project.path, frame.ref)).then((file) => file.isFile(), () => false);
       if (input.supplement && (!exists || Math.abs(frame.atSec - requestedAtSec) > 1e-6)) {
         const until = Math.min(requestedAtSec + 0.5, input.window.toSec);
-        const [decoded] = await videoFrames(inside(project.path, asset.mediaRef), requestedAtSec, until, signal, { allowEmpty: true });
+        let decoded;
+        let issue = decoderUnavailable;
+        if (!issue) {
+          try {
+            [decoded] = await videoFrames(inside(project.path, asset.mediaRef), requestedAtSec, until, signal,
+              { allowEmpty: true, includeTail: false });
+          } catch (error) {
+            signal.throwIfAborted();
+            const code = error.extra?.code;
+            if (!input.recoverFrames || !['FFMPEG_UNAVAILABLE', 'MEDIA_UNREADABLE', 'MEDIA_DECODE_TIMEOUT'].includes(code))
+              throw error;
+            issue = { code, detail: error.message };
+            if (code === 'FFMPEG_UNAVAILABLE') decoderUnavailable = issue;
+          }
+        }
         signal.throwIfAborted();
         const current = source(project.id, asset.assetId);
         if (current.publishedRunId !== runId || current.bindingRevision !== asset.bindingRevision)
           throw mediaError('QUERY_CHANGED', '补抽期间原片索引或绑定已更新。', 409);
+        if (issue) {
+          // Never substitute a thumbnail, an earlier tail or a frame from a
+          // different window. Preserve its actual PTS for evidence checks.
+          const cached = exists && frame.atSec >= requestedAtSec && frame.atSec < until;
+          frames.push({ requestedAtSec, frameAtSec: cached ? frame.atSec : null,
+            frameRef: cached ? frame.ref : null, decodeIssue: issue });
+          continue;
+        }
         if (!decoded) {
           frames.push({ requestedAtSec, frameAtSec: null, frameRef: null });
           continue;

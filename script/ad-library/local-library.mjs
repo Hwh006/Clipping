@@ -238,7 +238,8 @@ async function openLibrary() {
 			search: (terms, tags, signal) => command("clip_search", { ...scope, terms, tags, rankedOnly: true }, projectId, signal),
 			inspect: (index, source) => inspectSemanticSource(index, source, projectId),
 			read: ({ assetId, publishedRunId, durationSec }, times, signal) => readSelectionFrames({
-				...scope, assetId, publishedRunId, times, supplement: true, window: { fromSec: 0, toSec: durationSec },
+				...scope, assetId, publishedRunId, times, supplement: true, recoverFrames: true,
+				window: { fromSec: 0, toSec: durationSec },
 			}, projectId, signal),
 		};
 	}

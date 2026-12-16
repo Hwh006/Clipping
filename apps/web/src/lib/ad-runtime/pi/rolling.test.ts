@@ -93,6 +93,55 @@ test("editor loads the current tools and adds recovery instructions when continu
 	}
 });
 
+test("the editor sees the decode cause, recovers real cached images and charges each requested time once", async () => {
+	const root = await mkdtemp(join(tmpdir(), "opencut-frame-recovery-"));
+	const previous = process.env.OPENCUT_AD_HOME;
+	process.env.OPENCUT_AD_HOME = join(root, "library");
+	try {
+		const calls: number[][] = [];
+		const decodeIssue = { code: "FFMPEG_UNAVAILABLE", detail: "找不到 FFmpeg" };
+		const ready = await mockModel({ steps: [
+			["get_frames", { ...source, times: [0.1] }],
+			["get_frames", { ...source, times: [1, 1.1, 2] }],
+			["submit_proposal", {
+				pictures: [{ ...source, sourceIn: 0.9, sourceOut: 1.2, targetIds: ["goal"], evidenceIds: [1],
+					description: "已读展示", reason: "仅供复核" }],
+				coverage: [{ targetId: "goal", status: "covered", detail: "已核对" }], detail: "交回复核",
+			}],
+		], observe({ prompt, images, n }) {
+			if (n === 1) {
+				expect(prompt).toContain("找不到 FFmpeg");
+				expect(prompt).toContain("retryable");
+				expect(images).toBe(0);
+			}
+			if (n === 2) {
+				expect(prompt).toContain("cachedAtSec");
+				expect(prompt).toContain("missingTimes");
+				expect(images).toBe(1);
+			}
+		} });
+		const cut = await driveRollingAgent({
+			command: { role: "editor", input }, ready, signal: new AbortController().signal, checkpoint: () => {},
+			media: { ...media, async read(_asset, times) {
+				calls.push(times);
+				return times.map(requestedAtSec => requestedAtSec >= 1 && requestedAtSec < 1.3
+					? { requestedAtSec, frameAtSec: 1.3, frameRef: "/fixture/1.3", bytes, decodeIssue }
+					: { requestedAtSec, frameAtSec: null, frameRef: null, decodeIssue });
+			} },
+		});
+		if (cut.status !== "proposed") throw new Error(cut.status + " " + cut.detail);
+		expect(calls).toEqual([[0.1], [1, 1.1, 2]]);
+		expect(cut.state.budget.editor).toMatchObject({ get_frames: 2, frames: 4 });
+		expect(cut.state.frames).toHaveLength(1);
+		expect(cut.state.events.find(e => e.name === "get_frames" && e.status === "error")?.detail).toContain("0.1");
+		expect(cut.selection.pictures[0].evidence[0]).toMatchObject({ frameAtSec: 1.3, playbackRole: "reference" });
+	} finally {
+		if (previous === undefined) delete process.env.OPENCUT_AD_HOME;
+		else process.env.OPENCUT_AD_HOME = previous;
+		await rm(root, { recursive: true, force: true, maxRetries: 5 });
+	}
+});
+
 test("Pi editor and main keep separate tools, image evidence, checkpoints and independent dispatch counts", async () => {
 	const root = await mkdtemp(join(tmpdir(), "opencut-review-"));
 	const previous = process.env.OPENCUT_AD_HOME;

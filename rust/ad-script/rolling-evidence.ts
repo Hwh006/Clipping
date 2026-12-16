@@ -55,6 +55,7 @@ export interface RollingMedia {
 	inspect(index: Index, source: SourceIdentity & { sourceIn: number; sourceOut: number }): { asset: Candidate; identity: VerifiedPicture["source"] };
 	read(asset: Candidate, times: number[], signal: AbortSignal): Promise<{
 		frameRef: string | null; frameAtSec: number | null; requestedAtSec: number; bytes?: Uint8Array;
+		decodeIssue?: { code: string; detail: string };
 	}[]>;
 	validateSource(ref: SourceIdentity): boolean;
 	validateFrame(frame: Pick<SelectionFrame, "assetId" | "publishedRunId" | "frameAtSec" | "frameRef">): boolean;
@@ -66,7 +67,8 @@ function sameSource(a: SourceIdentity, b: SourceIdentity) {
 }
 
 function sameFrame(a: SelectionFrame, b: SelectionFrame) {
-	return sameSource(a, b) && a.frameAtSec === b.frameAtSec && a.requestedAtSec === b.requestedAtSec && a.frameRef === b.frameRef;
+	// Several requests can land on the very same published frame.
+	return sameSource(a, b) && a.frameAtSec === b.frameAtSec && a.frameRef === b.frameRef;
 }
 
 function assertTarget(input: CurrentInput, id: string) {
@@ -227,7 +229,11 @@ export class RollingEvidence {
 		const frames: SelectionFrame[] = [];
 		const images: Uint8Array[] = [];
 		const missingTimes: number[] = [];
-		for (const { requestedAtSec, frameAtSec, frameRef, bytes } of results) {
+		const decodeIssues = [];
+		for (const { requestedAtSec, frameAtSec, frameRef, bytes, decodeIssue } of results) {
+			if (decodeIssue) decodeIssues.push({
+				...decodeIssue, requestedAtSec, cachedAtSec: bytes?.length && frameRef ? frameAtSec : null,
+			});
 			if (!bytes?.length || !frameRef || frameAtSec == null) {
 				missingTimes.push(requestedAtSec);
 				continue;
@@ -243,7 +249,13 @@ export class RollingEvidence {
 				images.push(bytes);
 			}
 		}
-		return { images, value: { assetId, publishedRunId, frames, missingTimes, newImageIds: frames.map(f => f.id) } };
+		const value = { assetId, publishedRunId, frames, missingTimes, newImageIds: frames.map(f => f.id) };
+		if (!decodeIssues.length) return { images, value };
+		const timesText = decodeIssues.map(item => item.requestedAtSec).join("、");
+		const reasons = [...new Set(decodeIssues.map(item => item.detail))].join(" ");
+		const detail = (asset.sourceName || assetId) + " 在 " + timesText + " 秒补抽失败。" + reasons +
+			(frames.length ? " 已保留可读实帧，按实际帧时码判断。" : " 本次没有可核验的实帧。");
+		return { images, value: { ...value, decodeIssues, detail }, detail };
 	}
 
 	/** Reopen existing published frames only. New decoding requires a metered get_frames call. */

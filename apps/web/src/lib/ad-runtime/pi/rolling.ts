@@ -122,6 +122,14 @@ export async function driveRollingAgent({
 		switch (name) {
 			case "get_frames": {
 				const frames = await driver.read(parameters({ tool: read, args }), active);
+				if (frames.detail) {
+					active.throwIfAborted();
+					const usable = frames.images.length > 0;
+					driver.record({ name, callId, status: usable ? "completed" : "error", data: args, detail: frames.detail });
+					return usable
+						? { status: "completed", value: frames.value, images: frames.images.map(image) }
+						: { status: "retryable", value: { ...frames.value, error: frames.detail, request: args } };
+				}
 				value = frames.value;
 				images = frames.images.map(image);
 				break;
