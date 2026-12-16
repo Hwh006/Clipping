@@ -25,7 +25,7 @@ import { saveRollingRun } from "./rolling-checkpoint";
 import { readProductionSlotChange } from "./production-slot-change";
 import { api } from "../ad-library/client";
 
-async function planCurrent(input: PlanInput, signal: AbortSignal): Promise<CurrentPlan> {
+async function planCurrent({ input, signal }: { input: PlanInput; signal: AbortSignal }): Promise<CurrentPlan> {
 	const response = await fetch("/api/ad-runtime/plan", {
 		method: "POST", body: JSON.stringify(input), signal, headers: await aiRequestHeaders(signal),
 	});
@@ -59,10 +59,10 @@ export async function generateRolling({
 	const clock = restart && run.rolling?.core.wait?.kind === "timeout" ? 0 : run.rolling?.elapsedMs ?? 0;
 	const persist = () => {
 		if (run.rolling) run.rolling.elapsedMs = clock + Date.now() - startedAt;
-		return saveRollingRun(run, attempt);
+		return saveRollingRun({ run, attempt });
 	};
 	const projectName = editor.project.getActive().metadata.name;
-	const wait = async (reason: NonNullable<typeof run.workbenchWait>["reason"], detail: string) => {
+	const wait = async ({ reason, detail }: Pick<NonNullable<SemanticRun["workbenchWait"]>, "reason" | "detail">) => {
 		const segment = run.rolling?.current?.segment;
 		if (run.rolling && !["waiting", "completed"].includes(run.rolling.core.phase))
 			advance(run.rolling, { type: "pause", reason: detail, kind: reason === "duration" || reason === "authorization" ? "user" : "blocked" });
@@ -86,7 +86,7 @@ export async function generateRolling({
 		const reply = answer ?? gapDecision?.text ?? (gapDecision?.visual && JSON.stringify(gapDecision.visual)) ??
 			(continuation && continuation.action !== "resume" ? continuation.rawText : undefined);
 		if (run.rolling?.core.wait?.kind === "missing" && !reply)
-			return wait("footage", run.rolling.core.wait.reason);
+			return wait({ reason: "footage", detail: run.rolling.core.wait.reason });
 		const cp = run.rolling = resumeWorkflow(run.rolling, {
 			projectId, taskId, runId: operationId, sceneId, attempt: attempt.sequence,
 			mode: "generate", manuscript: copy.text, copyRevision: copy.revision,
@@ -162,7 +162,7 @@ export async function generateRolling({
 		requireWriteRetry(cp.core, authorizedRetry);
 		await persist();
 		const voiceWait = await prepareVoice();
-		if (voiceWait) return wait("narration", voiceWait);
+		if (voiceWait) return wait({ reason: "narration", detail: voiceWait });
 		const voice = await audioWrite();
 		if (cp.audio && cp.audio.assetId !== voice?.asset.id) throw new Error("配音版本已变化，请核对配音定位。");
 		const narration = () => {
@@ -179,7 +179,7 @@ export async function generateRolling({
 			return result;
 		};
 		const imported = narration();
-		const locate = async (plan: CurrentPlan, startSec: number) => {
+		const locate = async ({ plan, startSec }: { plan: CurrentPlan; startSec: number }) => {
 			if (imported) return currentAudioWindow(copy.text, plan, startSec, imported.audioAlignment[0]);
 			if (!voice || run.generatedNarration?.continueWithoutAlignment) return;
 			const { file, duration: durationSec, id: assetId } = voice.asset;
@@ -225,7 +225,7 @@ export async function generateRolling({
 				const generatedNarration = await audioWrite(true);
 				const conflict = durationConflict([{ duration: Math.max(startSec, imported?.endSec ?? 0,
 					generatedNarration?.asset.duration ?? 0) }], run.durationConstraint);
-				if (conflict) return wait("duration", conflict);
+				if (conflict) return wait({ reason: "duration", detail: conflict });
 				await actual();
 				run.arrangement = track.arrangement;
 				advance(cp, { type: "finalize", operationId: publication, baseline: baseline() });
@@ -247,12 +247,12 @@ export async function generateRolling({
 				status("正在结合全文和已写时间线规划第 " + (previous.length + 1) + " 段…");
 				cp.session = chargeEditorialRound(cp.session);
 				await persist();
-				const planned = await planCurrent({ projectId, taskId, segmentId, cursor, copy, instruction, pictureScope,
+				const planned = await planCurrent({ signal, input: { projectId, taskId, segmentId, cursor, copy, instruction, pictureScope,
 					revision: (cp.core.plan?.revision ?? 0) + 1, completed: completedCuts(previous),
 					feedback: cp.replan ?? cp.feedback, constraints: {
 						visualMemory, duration: run.durationConstraint,
 						importedCaptionRanges: imported?.audioAlignment[0].subtitles.map(c => c.range),
-					} }, signal);
+					} } });
 				await verify();
 				const { segment } = planned;
 				advance(cp, { type: "plan", segmentId, text: segment.text, range: segment.range, detail: planned, reason: cp.replan });
@@ -266,18 +266,19 @@ export async function generateRolling({
 			const segment = plan.segment;
 			let audio: Awaited<ReturnType<typeof locate>>;
 			try {
-				audio = await locate(plan, startSec);
+				audio = await locate({ plan, startSec });
 			} catch (error) {
 				if (signal.aborted || error instanceof DOMException && error.name === "TimeoutError") throw error;
 				const issue = "配音定位未完成。" + (error instanceof Error ? error.message : String(error));
 				if (cp.core.phase === "executing") cp.replan = issue;
-				return wait("narration", issue);
+				return wait({ reason: "narration", detail: issue });
 			}
 			const exact = run.durationConstraint?.kind === "exact" && !audio
 				? remainingOutputWindows([{ id: segment.id, weight: countSubtitleCharacters(segment.text) },
 					...(segment.range.end === copy.text.length ? [] : [{ id: "rest", weight: countSubtitleCharacters(copy.text.slice(segment.range.end)) }])],
 					startSec, run.durationConstraint.seconds).get(segment.id) : undefined;
-			if (!audio && run.durationConstraint?.kind === "exact" && !exact) return wait("duration", "已写段后没有足够的剩余时长。");
+			if (!audio && run.durationConstraint?.kind === "exact" && !exact)
+				return wait({ reason: "duration", detail: "已写段后没有足够的剩余时长。" });
 			const window = audio?.timeline ?? exact;
 			const common: CurrentInput = {
 				projectId, taskId, mediaTaskId, skuId, runId: operationId, mode: "generate", attempt: attempt.sequence,
@@ -298,7 +299,7 @@ export async function generateRolling({
 				if (pictureScope && !pictureScope.replace) {
 					picked = retainedCut(common, run.regeneration?.preservedPictures[segment.id], window);
 				} else {
-					const execution = await executeCurrent(common, signal, checkpoint);
+					const execution = await executeCurrent({ input: common, signal, checkpoint });
 					await verify();
 					reportProgress(cp, execution);
 					if (execution.status !== "proposed") { await persist(); continue; }
@@ -331,8 +332,9 @@ export async function generateRolling({
 			const row = arrangement.segments.at(-1)!;
 			if (cp.core.phase === "reflecting") {
 				status("主 Agent 正在核对实际剪入画面、原片上下文和前序素材…");
-				const result = await reflectCurrent({ ...common, proposal: proposalView(row), fingerprint: proposal.fingerprint,
-					selection: row.selection, timeline }, signal, checkpoint);
+				const result = await reflectCurrent({ signal, checkpoint, input: {
+					...common, proposal: proposalView(row), fingerprint: proposal.fingerprint, selection: row.selection, timeline,
+				} });
 				await verify();
 				reportProgress(cp, result);
 				if (result.status === "failed" && run.regeneration?.preservedPictures[segment.id])
@@ -344,7 +346,7 @@ export async function generateRolling({
 			const approval = run.generationApproval;
 			if (!run.productionId && !requestsSemanticCutInstruction(run.instruction, run.sourceUserMessageId ? run.originalMessage : undefined) &&
 				!(approval?.sceneId === sceneId && approval.copyRevision === copy.revision && approval.arrangementRevision === arrangement.revision))
-				return wait("authorization", "已核对当前段。请确认按采用稿逐段写入当前时间线，并保存为本项目的视频版本。");
+				return wait({ reason: "authorization", detail: "已核对当前段。请确认按采用稿逐段写入当前时间线，并保存为本项目的视频版本。" });
 			const writeId = cp.core.retry?.operationId ?? publication + "/segment/" + segment.id + "/" + proposal.fingerprint;
 			advance(cp, { type: "write", actor: "main", operationId: writeId, fingerprint: proposal.fingerprint,
 				baseline: baseline(), patch: patch() });
@@ -371,6 +373,6 @@ export async function generateRolling({
 		if (kind === "missing" && cp?.current) track.gap = { segmentId: cp.current.segment.id,
 			criteriaRevision: cp.current.segment.criteriaRevision, targetId: error instanceof RollingWait ? error.targetId : undefined,
 			canSkip: false, reason: message };
-		return wait(kind === "missing" ? "footage" : message.includes("配音") ? "narration" : "index-or-frames", message);
+		return wait({ reason: kind === "missing" ? "footage" : message.includes("配音") ? "narration" : "index-or-frames", detail: message });
 	}
 }

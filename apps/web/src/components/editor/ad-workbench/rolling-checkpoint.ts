@@ -5,7 +5,7 @@ import { saveSemanticRun, type SemanticRun } from "./semantic-ledger";
 // Only the latest complete snapshot needs another write. The ledger checks ownership in the same transaction.
 const pending = new Map<string, { snapshot: SemanticRun; failures: number; timer?: ReturnType<typeof setTimeout> }>();
 
-export async function saveRollingRun(run: SemanticRun, attempt?: PiExecutionAttempt) {
+export async function saveRollingRun({ run, attempt }: { run: SemanticRun; attempt?: PiExecutionAttempt }) {
 	const key = JSON.stringify([run.projectId, run.operationId, attempt?.ownerId, attempt?.sequence]);
 	const older = pending.get(key);
 	if (older?.timer) clearTimeout(older.timer);

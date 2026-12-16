@@ -1,12 +1,13 @@
 import type {
-	CurrentInput, ExecutionReply, ReflectInput, ReflectReply, RollingReply, RollingRequest, RollingSession,
+	CurrentInput, ReflectInput, RollingReply, RollingRequest, RollingSession,
 } from "../../../../../rust/ad-script/rolling-agent";
 import { aiRequestHeaders } from "./ai-settings-client";
 
 type Checkpoint = (state: RollingSession) => Promise<void> | void;
 type Event = { checkpoint: RollingSession } | { result: RollingReply } | { error: string };
+type Call<T> = { input: T; signal: AbortSignal; checkpoint?: Checkpoint };
 
-async function runCurrent(request: RollingRequest, signal: AbortSignal, checkpoint?: Checkpoint) {
+async function runCurrent({ input: request, signal, checkpoint }: Call<RollingRequest>) {
 	const response = await fetch("/api/ad-runtime/pi/rolling", {
 		method: "POST", headers: await aiRequestHeaders(signal), body: JSON.stringify(request), signal,
 	});
@@ -31,8 +32,6 @@ async function runCurrent(request: RollingRequest, signal: AbortSignal, checkpoi
 					await checkpoint?.(event.checkpoint);
 					continue;
 				}
-				if (request.role === "main" && (!("fingerprint" in event.result) || event.result.fingerprint !== request.input.fingerprint))
-					throw new Error("质检回执不属于当前提案。");
 				return event.result;
 			}
 		}
@@ -41,10 +40,15 @@ async function runCurrent(request: RollingRequest, signal: AbortSignal, checkpoi
 	}
 }
 
-export function executeCurrent(input: CurrentInput, signal: AbortSignal, checkpoint?: Checkpoint) {
-	return runCurrent({ role: "editor", input }, signal, checkpoint) as Promise<ExecutionReply>;
+export async function executeCurrent({ input, signal, checkpoint }: Call<CurrentInput>) {
+	const result = await runCurrent({ input: { role: "editor", input }, signal, checkpoint });
+	if ("fingerprint" in result) throw new Error("剪辑执行不能返回画面质检决定。");
+	return result;
 }
 
-export function reflectCurrent(input: ReflectInput, signal: AbortSignal, checkpoint?: Checkpoint) {
-	return runCurrent({ role: "main", input }, signal, checkpoint) as Promise<ReflectReply>;
+export async function reflectCurrent({ input, signal, checkpoint }: Call<ReflectInput>) {
+	const result = await runCurrent({ input: { role: "main", input }, signal, checkpoint });
+	if (!("fingerprint" in result) || result.fingerprint !== input.fingerprint)
+		throw new Error("质检回执不属于当前提案。");
+	return result;
 }

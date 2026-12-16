@@ -65,7 +65,7 @@ export async function executeWorkTrack(options: RunOptions): Promise<TrackReply>
 	const finalOperationId = workPublicationId(run);
 	const binding = { editor, projectId, sceneId };
 	const verify = () => assertPiAttemptActive({ attempt, signal, currentProjectId: () => editor.project.getActiveOrNull()?.metadata.id });
-	const persist = (snapshot = run) => rolling ? saveRollingRun(snapshot, attempt) : saveSemanticRun(snapshot, attempt);
+	const persist = (snapshot = run) => rolling ? saveRollingRun({ run: snapshot, attempt }) : saveSemanticRun(snapshot, attempt);
 	// Refresh can claim the original operation again before its first track checkpoint.
 	const resuming = Boolean(resumedAttempt || run.track);
 	const track = run.track ??= { writes: [], skips: [] };
