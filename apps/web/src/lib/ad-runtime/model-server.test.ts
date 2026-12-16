@@ -6,6 +6,10 @@ import { join } from "node:path";
 import { z } from "zod";
 import { modelProvider, runModel, toolEvidenceImage } from "./model-server";
 import type { ModelLogEvent } from "./model-log";
+import { skillRegistry } from "./skills-server";
+import { runRequestSkill } from "../../../../../rust/ad-script/request-skill";
+import { parseIntentPlan } from "../../../../../rust/ad-script/intent-recognition";
+import { parseQueryRewrite } from "../../../../../rust/ad-script/query-rewrite";
 
 const schema = { type: "object", properties: { rows: { type: "array" } } };
 const original = { ...process.env };
@@ -163,13 +167,24 @@ async function withCodexFixture(run: (fixture: { ack: string; state?: string }) 
 	try {
 		expect(runtime.spawn).toBe(cli);
 		await writeFile(script, `
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 let prompt = "";
 for await (const chunk of process.stdin) prompt += chunk;
 if (!prompt.trim()) process.exit(2);
 const [, , ack, state] = process.argv;
 const send = event => console.log(JSON.stringify(event));
+if (state === "rewrite") {
+	const schema = JSON.parse(readFileSync(process.argv[process.argv.indexOf("--output-schema") + 1], "utf8"));
+	const reading = Boolean(schema.properties.decision);
+	if (!reading && !schema.properties.original_query) process.exit(3);
+	const answer = reading ? { decision: { rule_read: ["understanding.md"] } } : {
+		original_query: "这条呢？", rewritten_query: "这条视频呢？", need_clarification: false, clarification_question: null,
+	};
+	writeFileSync(process.argv[process.argv.indexOf("--output-last-message") + 1], JSON.stringify(answer));
+	send({ type: "turn.completed", usage: { input_tokens: 100, output_tokens: 10 } });
+	process.exit(0);
+}
 const text = JSON.stringify({ rows: [] });
 if (state === "trace") {
 	send({ type: "item.completed", item: { id: "r", type: "reasoning", text: "简要说明" } });
@@ -187,6 +202,65 @@ else writeFileSync(process.argv[process.argv.indexOf("--output-last-message") + 
 		await rm(dir, { recursive: true, force: true });
 	}
 }
+
+test("Codex separates N0 resource selection and the final rewrite, recording both calls", () =>
+	withCodexFixture(async fixture => {
+		fixture.state = "rewrite";
+		const prompts: string[] = [];
+		const tokens: number[] = [];
+		const signal = AbortSignal.timeout(4000);
+		const raw = await runRequestSkill("query-rewrite", skillRegistry(), signal, options => runModel({
+			...options, signal, prompt: JSON.stringify({ query: "这条呢？" }),
+			route: { provider: "codex", mediaModel: "fixture", revision: "fixture", legacyMedia: false },
+			trace: event => { if (event.phase === "input") prompts.push(JSON.parse(event.text).prompt); },
+			onTokens: counts => tokens.push(counts.input + counts.output),
+		}));
+		expect(parseQueryRewrite(raw, "这条呢？").rewritten_query).toBe("这条视频呢？");
+		expect(prompts).toHaveLength(2);
+		expect(prompts[0]).not.toContain("【understanding.md】");
+		expect(prompts[1]).toContain("【understanding.md】");
+		expect(tokens).toEqual([110, 110]);
+	}));
+
+test("chat requests select only matching N0 actions and abort before a second dispatch", async () => {
+	configure("chat");
+	process.env.OPENCUT_AD_SCRIPT_MODEL = "deepseek-chat";
+	const query = "找一条全景";
+	const prompt = JSON.stringify({ original_query: query, rewritten_query: query, business_context: {} });
+	const plan = { status: "recognized", tasks: [{ query_task_id: "q1", intent: "asset_query", user_request: query,
+		rewritten_request: query, execution_constraints: [], continuation: null }],
+		execution_order: ["q1"], relations: [], response_constraints: [], clarification_question: null };
+	const savedFetch = globalThis.fetch;
+	try {
+		for (const cancel of [false, true]) {
+			const controller = new AbortController();
+			const { signal } = controller;
+			const calls: string[] = [];
+			stubFetch(async (_, init) => {
+				const body = requestBody.parse(JSON.parse(String(init?.body)));
+				const system = String(body.messages[0].content);
+				calls.push(system);
+				if (cancel) controller.abort(new Error("停止理解"));
+				return reply(JSON.stringify(calls.length === 1 ? { rule_read: ["intent-actions.md#asset_query"] } : plan));
+			});
+			const result = runRequestSkill("intent-recognition", skillRegistry(), signal,
+				options => runModel({ ...options, signal, prompt }));
+			if (cancel) {
+				await expect(result).rejects.toThrow("停止理解");
+				expect(calls).toHaveLength(1);
+				continue;
+			}
+			expect(parseIntentPlan(await result, query).tasks[0].intent).toBe("asset_query");
+			expect(calls).toHaveLength(2);
+			expect(calls[0]).toContain('"required":["rule_read"]');
+			expect(calls[1]).toContain("【intent-actions.md#asset_query】");
+			expect(calls[1]).not.toContain("【intent-actions.md#asset_delete】");
+			expect(calls[1]).toContain('"required":["status","tasks","execution_order"');
+		}
+	} finally {
+		globalThis.fetch = savedFetch;
+	}
+});
 
 test("Codex logs provider summary and incomplete output before the structured result completes", () =>
 	withCodexFixture(async ({ ack }) => {
