@@ -5,6 +5,7 @@ import { mkdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readable } from './files.mjs';
 import { writeAtomic } from './atomic.mjs';
+import { mediaExecutable } from './ffmpeg.mjs';
 
 const TOOL_DIR = '.film';
 
@@ -25,10 +26,10 @@ async function tool(/** @type {'ffmpeg' | 'ffprobe'} */ name, /** @type {string[
   slots.busy++;
   try {
     return await new Promise((resolve, reject) => {
-      execFile(name, args, { encoding: 'buffer', maxBuffer: 64 << 20, windowsHide: true }, (error, stdout, stderr) => {
+      execFile(mediaExecutable(name), args, { encoding: 'buffer', maxBuffer: 64 << 20, windowsHide: true }, (error, stdout, stderr) => {
         if (!error) return resolve(stderrOut ? stderr : stdout);
         if (/** @type {NodeJS.ErrnoException} */ (error).code === 'ENOENT') {
-          return reject(new MediaError(`${name} is not installed (macOS: brew install ffmpeg · Debian/Ubuntu: sudo apt install ffmpeg · Windows: winget install ffmpeg)`, 501));
+          return reject(new MediaError(`找不到 ${name}，请检查 ${name.toUpperCase()}_PATH 或系统 PATH。`, 501));
         }
         reject(new MediaError(stderr.toString().trim().split('\n').pop() || error.message));
       });

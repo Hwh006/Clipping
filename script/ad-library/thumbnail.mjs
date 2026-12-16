@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { access, mkdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { mediaExecutable } from "./engine/ffmpeg.mjs";
 
 const exec = promisify(execFile);
 const pending = new Map();
@@ -23,15 +24,17 @@ export async function firstFrame({ cacheDir, assetId, source }) {
 		await mkdir(cacheDir, { recursive: true });
 		const temp = join(cacheDir, randomUUID() + ".jpg");
 		try {
-			await exec("ffmpeg", [
+			await exec(mediaExecutable("ffmpeg"), [
 				"-nostdin", "-loglevel", "error", "-threads", "1", "-i", source,
 				"-map", "0:v:0", "-frames:v", "1", "-vf",
 				"scale='min(480,iw)':'min(480,ih)':force_original_aspect_ratio=decrease",
 				"-q:v", "3", "-threads", "1", temp,
-			], { timeout: 30000 });
+			], { timeout: 30000, windowsHide: true });
 			await rename(temp, path);
 			return path;
-		} catch {
+		} catch (error) {
+			if (error.code === "ENOENT")
+				throw Object.assign(new Error("找不到 FFmpeg，请检查 FFMPEG_PATH 或系统 PATH。"), { status: 503 });
 			throw Object.assign(new Error("无法读取素材首帧，请检查原文件和 FFmpeg。"), { status: 422 });
 		} finally {
 			await rm(temp, { force: true });

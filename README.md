@@ -34,7 +34,7 @@ flowchart LR
 
 ## 快速开始
 
-准备 Node.js 22.22 或更高版本、Bun 和桌面 Chrome。使用广告素材库的原片探测、解析或抽帧时，还需要确保 `ffmpeg` 和 `ffprobe` 在 `PATH` 里。素材引擎已随仓库提供，无需另装 OpenFilm。
+准备 Node.js 22.22 或更高版本、Bun 和桌面 Chrome。广告素材库的原片探测、解析和抽帧需要 `ffmpeg` 和 `ffprobe`。可用 `FFMPEG_PATH` 和 `FFPROBE_PATH` 指定可执行文件的绝对路径。Windows 还会自动查找 `%LOCALAPPDATA%\OpenCutClassic\ffmpeg\bin` 和该安装目录内的 `ffmpeg-版本号…\bin`。没有指定路径或本机安装时使用系统 `PATH`。素材引擎已随仓库提供，无需另装 OpenFilm。
 
 从仓库默认分支启动 Web 编辑器。
 

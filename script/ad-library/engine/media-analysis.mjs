@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { deepseekResponseLimit, deepseekThinking, isCodexModelId } from '../../../rust/ad-script/codex-model.mjs';
 import { legacyProviderKey, serviceUrl } from './provider.mjs';
 import { HttpError } from './http.mjs';
+import { mediaExecutable } from './ffmpeg.mjs';
 import { ALLOWED_TAG_DIMENSIONS, evidenceTags, uploadedCategory } from './media-rules.mjs';
 import { analysisSchema } from './luna-legacy-schema.mjs';
 import { indexAnalysisSchema, previousIndexAnalysisSchema } from './luna-schema.mjs';
@@ -187,7 +188,7 @@ const sourceImageTypes = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp':
 
 async function decodeFrames(args, signal) {
   try {
-    return await exec('ffmpeg', ['-nostdin', '-hide_banner', '-nostats', '-loglevel', 'info', '-y', ...args], {
+    return await exec(mediaExecutable('ffmpeg'), ['-nostdin', '-hide_banner', '-nostats', '-loglevel', 'info', '-y', ...args], {
       signal,
       timeout: 10 * 60_000,
       maxBuffer: 8 * 1024 * 1024,
@@ -195,7 +196,16 @@ async function decodeFrames(args, signal) {
     });
   } catch (error) {
     signal.throwIfAborted();
-    throw mediaError('MEDIA_UNREADABLE', '无法解码素材画面，请检查原片和 FFmpeg。');
+    if (['ENOENT', 'EACCES', 'EPERM', 'ENOEXEC'].includes(error.code)) {
+      const cause = error.code === 'ENOENT' ? '找不到 FFmpeg' : '无法启动 FFmpeg（' + error.code + '）';
+      throw mediaError('FFMPEG_UNAVAILABLE', cause + '，请检查 FFMPEG_PATH、执行权限或系统 PATH。', 503);
+    }
+    if (error.killed) throw mediaError('MEDIA_DECODE_TIMEOUT', 'FFmpeg 解码超时，请缩短读取区间后重试。');
+    if (error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER')
+      throw mediaError('MEDIA_UNREADABLE', 'FFmpeg 输出超出读取限制，请缩短读取区间。');
+    if (/Unrecognized option|No such filter/i.test(error.stderr))
+      throw mediaError('FFMPEG_UNAVAILABLE', '本机 FFmpeg 不支持所需的取帧参数或滤镜，请更换完整版本。', 503);
+    throw mediaError('MEDIA_UNREADABLE', 'FFmpeg 未能解码该段原片（退出码 ' + error.code + '）。');
   }
 }
 
