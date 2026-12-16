@@ -15,6 +15,11 @@ import { readMediaUsage } from "../ad-library/delete-copies";
 import type { Product, FrameResult } from "../ad-library/types";
 import { api } from "../ad-library/client";
 import { mcpTurnStatus } from "../../../../../../rust/ad-script/mcp-turn";
+import { uploadProjectFiles, exportProjectFromChat } from "./project-transfer";
+import { z } from "zod";
+
+const transferUrl = z.string().regex(/^http:\/\/127\.0\.0\.1:\d+\/media\/[a-f0-9-]+$/);
+const incoming = z.array(z.object({ url: transferUrl, name: z.string() })).min(1).max(50);
 
 async function frameImages({ result, signal }: { result: FrameResult; signal: AbortSignal }) {
 	const images = [];
@@ -50,6 +55,29 @@ export async function workbenchTool({ editor, chat, call }: { editor: EditorCore
 		return [...new Map(list.map(card => [JSON.stringify([card.taskId, card.number]), card])).values()];
 	};
 	switch (name) {
+		case "asset_upload": {
+			const files: File[] = [];
+			for (const file of incoming.parse(args.files)) {
+				const response = await fetch(file.url, { signal, redirect: "error" });
+				if (!response.ok) throw new Error("未能读取指定素材。");
+				const blob = await response.blob();
+				files.push(new File([blob], file.name, { type: blob.type }));
+			}
+			signal.throwIfAborted();
+			return uploadProjectFiles({ editor, projectId, files, signal,
+				skuId: typeof args.skuId === "string" ? args.skuId : undefined,
+				category: args.category === "操作演示" || args.category === "产品展示" ? args.category : undefined });
+		}
+		case "export_start": {
+			const destination = transferUrl.parse(args.destination);
+			return exportProjectFromChat({ editor, projectId, runId: call.id, signal,
+				request: String(args.request), format: args.format, ref: args.ref,
+				transfer: { expectedRevision: typeof args.expectedRevision === "string" ? args.expectedRevision : undefined,
+					save: async buffer => {
+						const response = await fetch(destination, { method: "POST", body: buffer, signal, redirect: "error" });
+						if (!response.ok) throw new Error("成片写入失败。");
+					} } });
+		}
 		case "task_status": {
 			const stored = (await projectChats(projectId)).find(c => c.id === chatId);
 			const messageId = "mcp-" + args.requestId;

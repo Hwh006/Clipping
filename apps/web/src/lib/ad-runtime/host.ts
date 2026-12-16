@@ -22,7 +22,7 @@ interface Identity {
 	input: Record<string, unknown>;
 }
 interface Authorization extends Identity {
-	source: { kind: "button" | "user-message" | "project-turn"; id: string; text?: string };
+	source: { kind: "button" | "user-message" | "project-turn" | "mcp-export"; id: string; text?: string };
 }
 type Confirmation = { binding: string; source: { kind: string; id: string } };
 const confirmations = new Map<string, Confirmation>();

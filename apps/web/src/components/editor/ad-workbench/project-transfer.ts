@@ -13,11 +13,14 @@ import { api } from "../ad-library/client";
 import type { Asset, UploadCategory } from "../ad-library/types";
 import { readSemanticVersion } from "./semantic-ledger";
 
-export async function exportProjectFromChat({ editor, projectId, taskId, runId, request, ref, format, signal }: {
+export async function exportProjectFromChat({ editor, projectId, taskId, runId, request, ref, format, signal, transfer }: {
 	editor: EditorCore; projectId: string; taskId?: string; runId: string; request: string; ref: unknown; format?: unknown; signal: AbortSignal;
+	transfer?: { expectedRevision?: string; save: (buffer: ArrayBuffer) => Promise<void> };
 }): Promise<PiWorkbenchReply> {
 	const requestedVersion = request.match(/[VvＶｖ]\s*(\d+)/u)?.[1];
 	const reference = isProjectObjectRef(ref) && !ref.segmentId && ref.projectId === projectId ? ref : undefined;
+	if (transfer && requestedVersion && reference?.version !== Number(requestedVersion))
+		return { status: "waiting", value: "指定的版号与导出引用不符。" };
 	if (ref && !reference || requestedVersion && !reference && !taskId)
 		return { status: "waiting", value: "请先定位用户要求导出的完整保存版本。" };
 	const saved = reference ? await readSemanticVersion({ projectId, taskId: reference.taskId, number: reference.version }) :
@@ -35,16 +38,18 @@ export async function exportProjectFromChat({ editor, projectId, taskId, runId, 
 		const options: ExportOptions = { ...DEFAULT_EXPORT_OPTIONS, format: format === "webm" ? "webm" : "mp4", fps: snapshot.settings.fps };
 		const operationId = runId + "/export/" + scene.id + "/" + snapshot.revision;
 		try {
+			if (transfer && !reference && transfer.expectedRevision !== snapshot.revision)
+				return { status: "expired", value: "当前工作轨已变化，请重新读取导出目标。" };
 			const expected = await getAdExportJob(scope);
 			if (expected?.operationId === operationId && expected.state === "rendered")
 				return { status: "completed", value: { state: "rendered", revision: snapshot.revision, filename: snapshot.filename + "." + options.format } };
 			if (expected?.state === "rendering" || target.project.getExportState().isExporting)
 				return { status: "waiting", value: "这个场景已在渲染，需等实际结果。" };
-			const identity = { name: "export_start" as const, entry: "chat" as const, runId, projectId,
+			const identity = { name: "export_start" as const, entry: transfer ? "mcp" as const : "chat" as const, runId, projectId,
 				input: { projectId, sceneId: scene.id, snapshotId: scene.id + "/" + snapshot.revision, settings: options } };
 			const started = await runEditorTool({
 				...identity, callId: crypto.randomUUID(), operationId,
-				confirmation: issueEditorConfirmation({ ...identity, source: { kind: "project-turn", id: runId, text: request } }),
+				confirmation: issueEditorConfirmation({ ...identity, source: { kind: transfer ? "mcp-export" : "project-turn", id: runId, text: request } }),
 				validateTarget: async () => {
 					signal.throwIfAborted();
 					const actual = target.scenes.getActiveSceneOrNull();
@@ -71,9 +76,14 @@ export async function exportProjectFromChat({ editor, projectId, taskId, runId, 
 				const mime = getExportMimeType({ format: options.format });
 				await verifyRenderedVideo({ buffer: result.buffer, mime });
 				signal.throwIfAborted();
+				if (transfer) await transfer.save(result.buffer);
+				signal.throwIfAborted();
 				const confirmed = await finishAdExport({ job: attempt.job, state: "rendered" });
 				if (!confirmed) throw new Error("导出任务已被更新，未提交本次下载。");
 				const filename = snapshot.filename + getExportFileExtension({ format: options.format });
+				if (transfer) return { status: "completed", value: {
+					state: "rendered", filename, sceneId: scene.id, revision: snapshot.revision, bytes: result.buffer.byteLength,
+				} };
 				downloadBuffer({ buffer: result.buffer, filename, mimeType: mime });
 				return { status: "completed", value: { state: "rendered", filename, revision: snapshot.revision, downloadRequested: true } };
 			} catch (error) {

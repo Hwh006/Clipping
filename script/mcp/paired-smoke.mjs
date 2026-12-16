@@ -5,6 +5,9 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { chromium } from "playwright-core";
 import { setTimeout as delay } from "node:timers/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 
 const origin = process.argv[2] || "http://127.0.0.1:3101";
 const browser = await chromium.launch({ channel: "chrome", headless: true });
@@ -13,6 +16,11 @@ const request = "把这条片里不合适的镜头调整一下。";
 const reply = "需要核对要调整的镜头。";
 const turns = [];
 const held = Promise.withResolvers();
+const output = await mkdtemp(join(tmpdir(), "opencut-mcp-export-"));
+const icons = fileURLToPath(new URL("../../apps/web/public/icons/", import.meta.url));
+const asset = { assetId: randomUUID(), status: "unbound", mediaRef: "fixture.png" };
+await page.route("**/api/ad-library/upload?**", route => route.fulfill({ json: asset }));
+await page.route("**/api/ad-library/command/asset_get?**", route => route.fulfill({ json: asset }));
 
 // Fixed model responses. The host still owns the handoff, scoped tool calls,
 // persisted worker question, coordinator review and cancellation.
@@ -50,12 +58,14 @@ try {
 } finally {
 	held.resolve();
 	await browser.close();
+	await rm(output, { recursive: true, force: true });
 }
 
 async function verifyPairedTurn({ page, projectId, request, reply }) {
 	const client = new Client({ name: "opencut-pairing", version: "1" });
 	const transport = new StdioClientTransport({ command: process.execPath,
-		args: [fileURLToPath(new URL("server.mjs", import.meta.url)), "--origin", new URL(page.url()).origin] });
+		args: [fileURLToPath(new URL("server.mjs", import.meta.url)), "--origin", new URL(page.url()).origin,
+			"--input-dir", icons, "--output-dir", output] });
 	const call = async (name, args = {}) => {
 		const result = await client.callTool({ name, arguments: args });
 		if (result.isError) throw new Error(result.content[0].text);
@@ -108,10 +118,67 @@ async function verifyPairedTurn({ page, projectId, request, reply }) {
 		for (let i = 0; i < 80 && (await call("task_status", pending)).state === "running"; i++) await delay(50);
 		assert.equal((await call("task_status", pending)).state, "stopped");
 		held.resolve();
+		await verifyTransfers({ call, projectId, page });
 		await disconnect.click();
 		await page.getByRole("button", { name: "连接 MCP", exact: true }).waitFor();
 		console.log("OpenCut MCP: pairing, draft, revision, replay, edit handoff, coordinator review and pause OK");
 	} finally {
 		await client.close();
 	}
+}
+
+async function verifyTransfers({ call, projectId, page }) {
+	async function transfer(name, args) {
+		const { transferId } = await call(name, { projectId, ...args });
+		for (let i = 0; i < 300; i++) {
+			const job = await call("transfer_get", { projectId, transferId });
+			if (job.state !== "running") return job;
+			await delay(100);
+		}
+		throw Error("File transfer timed out");
+	}
+	const outside = await transfer("asset_upload", { paths: ["../landing-page-dark.png"] });
+	assert.equal(outside.state, "failed");
+	assert.match(outside.detail, /input-dir/);
+	const upload = await transfer("asset_upload", { paths: ["android-icon-96x96.png"] });
+	assert.equal(upload.state, "completed", JSON.stringify(upload));
+	const mediaId = upload.receipt.value.receipts[0].localId;
+	assert.ok(mediaId);
+	// Seed a short ad track using the file actually written to the project's media store.
+	await page.evaluate(async ({ projectId, mediaId }) => {
+		const db = await new Promise((resolve, reject) => {
+			const req = indexedDB.open("video-editor-projects");
+			req.onsuccess = () => resolve(req.result);
+			req.onerror = () => reject(req.error);
+		});
+		await new Promise((resolve, reject) => {
+			const tx = db.transaction("projects", "readwrite");
+			const store = tx.objectStore("projects");
+			const read = store.get(projectId);
+			read.onsuccess = () => {
+				const project = read.result;
+				const scene = project.scenes.find(row => row.id === project.currentSceneId);
+				scene.tracks.main.adSkuId = "fixture";
+				scene.tracks.main.elements = [{ type: "image", name: "fixture", mediaId, id: "shot", startTime: 0,
+					duration: 30000, trimStart: 0, trimEnd: 0, hidden: false, params: {} }];
+				project.settings.canvasSize = { width: 320, height: 240 };
+				store.put(project);
+			};
+			tx.oncomplete = resolve;
+			tx.onabort = () => reject(tx.error);
+		});
+		db.close();
+	}, { projectId, mediaId });
+	await page.reload({ waitUntil: "domcontentloaded" });
+	await page.getByRole("button", { name: "断开 MCP 连接" }).waitFor();
+	const track = await call("timeline_get", { projectId, selector: "live" });
+	assert.equal(track.shots[0].segments[0].mediaId, mediaId);
+	const options = { request: "请导出当前成片", format: "mp4" };
+	assert.equal((await transfer("export_start", { ...options, expectedRevision: "stale" })).state, "expired");
+	const result = await transfer("export_start", { ...options, expectedRevision: track.revision });
+	assert.equal(result.state, "completed", JSON.stringify(result));
+	const buffer = await readFile(result.output.path);
+	assert.equal(buffer.length, result.output.bytes);
+	assert.equal(buffer.toString("ascii", 4, 8), "ftyp");
+	console.log("OpenCut MCP: import, reconnect, stale snapshot and verified MP4 export OK", buffer.length);
 }

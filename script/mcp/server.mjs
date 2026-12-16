@@ -5,6 +5,7 @@ import { z } from "zod";
 import { createBridge } from "./bridge.mjs";
 import { workspace } from "./workspace.mjs";
 import { registerWorkbench, id } from "./workbench.mjs";
+import { transfers } from "./transfers.mjs";
 
 const { values: options } = parseArgs({
 	options: {
@@ -12,6 +13,8 @@ const { values: options } = parseArgs({
 		origin: { type: "string", default: "http://127.0.0.1:3101" },
 		profile: { type: "string" },
 		channel: { type: "string" },
+		"input-dir": { type: "string" },
+		"output-dir": { type: "string" },
 	},
 });
 const url = new URL(options.origin);
@@ -19,7 +22,8 @@ if (!["127.0.0.1", "localhost"].includes(url.hostname) || url.protocol !== "http
 	url.origin !== options.origin || !["editor", "headless", "window"].includes(options.mode))
 	throw new Error("使用本地 OpenCut HTTP 源和 editor、headless 或 window 模式。");
 
-const bridge = await createBridge(options.origin);
+const files = transfers(options);
+const bridge = await createBridge(options.origin, files.handle);
 const host = workspace(bridge, options);
 const mcp = new McpServer({ name: "opencut", version: "1.0.0" }, {
 	instructions: "先调用 connection_info，检查项目和会话。新建后用 project_open 打开项目。写入中断时先读回，避免重复提交。",
@@ -42,8 +46,10 @@ function tool(name, description, properties, run, readOnlyHint = true) {
 }
 
 registerWorkbench(tool);
+files.install(tool, bridge);
 tool("connection_info", "查看连接。手动模式未连接时，将配对码交给本机用户，在剪辑 Agent 的 MCP 按钮中输入。", {},
 	() => ({ mode: options.mode, origin: options.origin, connected: Boolean(bridge.target),
+		canImport: Boolean(options["input-dir"]), canExport: Boolean(options["output-dir"]),
 		...(bridge.target || (options.mode === "editor" ? { pairingCode: bridge.code } : {})) }));
 tool("project_list", "列出已连接浏览器工作区内的工程。", {});
 tool("project_create", "新建空工程，返回实际保存的项目 ID，保留当前视图。", { name: id }, undefined, false);

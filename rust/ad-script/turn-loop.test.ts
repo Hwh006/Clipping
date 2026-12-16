@@ -51,7 +51,9 @@ test("registry does not offer workflow and export actions to the model", () => {
 	expect(
 		inputError("job_cancel", "chat", "A", { projectId: "A", jobRef: "j" }),
 	).toBeTruthy();
-	expect(toolRegistry.export_start.entries).toEqual(["button", "chat"]);
+	expect(toolRegistry.export_start.entries).toEqual(["button", "chat", "mcp"]);
+	expect(declarations().map(tool => tool.name)).not.toContain("export_start");
+	expect(toolRegistry.export_start.confirmation).toBe(true);
 	for (const entry of ["chat", "button"] as const) {
 		for (const bad of [
 			{ projectId: "B", storyboardId: "s", storyboardRevision: 2 },

@@ -10,7 +10,7 @@ import { visualDispatchCondition } from "./visual-dispatch-condition";
 
 type FieldType = "string" | "integer" | "number" | "array" | "object";
 type Fields = Record<string, FieldType>;
-export type ToolEntry = "chat" | "button" | "workflow";
+export type ToolEntry = "chat" | "button" | "workflow" | "mcp";
 export type BusinessResult =
 	| "success"
 	| "partial"
@@ -233,7 +233,7 @@ export const toolRegistry = {
 		"按确认快照受理渲染",
 		{ snapshotId: "string" },
 		{
-			entries: ["button", "chat"],
+			entries: ["button", "chat", "mcp"],
 			write: true,
 			confirm: true,
 			job: true,
@@ -321,6 +321,8 @@ export function acceptsConfirmation(
 	input?: Record<string, unknown>,
 ) {
 	if (!source.id) return false;
+	if (entry === "mcp") return name === "export_start" && source.kind === "mcp-export" &&
+		requestsChatExport(source.text ?? "") && typeof input?.snapshotId === "string" && !!input.snapshotId;
 	if (entry === "chat" && source.kind === "project-turn") {
 		if (name === "export_start") return Boolean(source.text?.trim());
 		if (name === "timeline_generate") return Boolean(source.text?.trim()) && input?.format === SEMANTIC_CUT_FORMAT &&

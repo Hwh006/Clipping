@@ -1,5 +1,17 @@
 import { expect, test } from "bun:test";
 import { mcpTurnStatus } from "./mcp-turn";
+import { acceptsConfirmation, inputError } from "./tool-registry";
+
+test("MCP export requires an explicit export request and a frozen snapshot; grants no timeline write access", () => {
+	const input = { projectId: "p", snapshotId: "scene/revision" };
+	const source = { kind: "mcp-export", id: "request", text: "导出当前成片" };
+	expect(inputError("export_start", "mcp", "p", input)).toBeFalsy();
+	expect(acceptsConfirmation("export_start", "mcp", source, input)).toBe(true);
+	expect(acceptsConfirmation("export_start", "mcp", { ...source, text: "先不要导出" }, input)).toBe(false);
+	expect(acceptsConfirmation("export_start", "mcp", source, {})).toBe(false);
+	expect(acceptsConfirmation("timeline_generate", "mcp", source, input)).toBe(false);
+	expect(inputError("timeline_replace_shot", "mcp", "p", input)).toBeTruthy();
+});
 
 const main = { role: "assistant", id: "reply", projectId: "p", sourceMessageId: "u",
 	state: "done", text: "已受理" } as const;
