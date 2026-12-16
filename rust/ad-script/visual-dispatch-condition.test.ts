@@ -17,6 +17,7 @@ test("cannot authorize a different action, an unresolved target, or a preview", 
 	for (const query of [
 		"找到剪鸡特写就换，找不到保留原镜头",
 		"找到剪鸡特写就换掉第二镜，找不到再考虑换别的",
+		"找到剪鸡特写就换掉第二镜，没找到切菜特写就保持原样",
 		"找到剪鸡特写就换掉第二镜，找不到就删除第二镜",
 		"找到剪鸡特写就换第二镜，暂不应用",
 		"先看方案，找到剪鸡特写就换第二镜",
