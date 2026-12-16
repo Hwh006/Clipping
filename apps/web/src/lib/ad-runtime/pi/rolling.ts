@@ -2,6 +2,7 @@ import type { Module } from "node:module";
 import { resolve } from "node:path";
 import { Type, type ImageContent, type TSchema } from "@earendil-works/pi-ai";
 import { Check } from "typebox/value";
+import { mediaRoute } from "../../../../../../rust/ad-script/codex-model.mjs";
 import {
 	reflectSkill, selectionSkill, type RollingRequest, type RollingReply, type RollingSession,
 } from "../../../../../../rust/ad-script/rolling-agent";
@@ -231,7 +232,7 @@ export async function runRollingAgent({ request, command, signal, checkpoint }: 
 	const { projectId, taskId, runId, segment, mediaTaskId, skuId, allowedAssetIds, excludedAssetIds } = command.input;
 	const route = await localAiSettings().aiRouteForRequest(request);
 	const main = command.role === "main";
-	const ready = await resolvePiModel(main ? route : { ...route, chatModel: route.mediaModel }, {
+	const ready = await resolvePiModel(main ? route : mediaRoute(route), {
 		requireActiveTool: true,
 		trace: modelTraceForRequest(request, { projectId, taskId, runId, segmentId: segment.id,
 			node: main ? "主 Agent 画面质检" : "剪辑 Agent 当前段执行" }),

@@ -275,15 +275,14 @@ function libraryTest(name, verify) {
   });
 }
 
-libraryTest('media profile pins the accepted Codex model and effort across settings changes', async ({ handle, headers, projectId, url }) => {
+libraryTest('media profile pins its own Codex model and compatible effort across chat and media changes', async ({ handle, headers, projectId, url }) => {
   const { updateAiSettings, beginAiOperation } = await import('../ad-runtime/ai-settings.mjs');
-  const models = ['gpt-6.3-astra', 'gpt-6.1-sol'].map(slug => ({ slug, visibility: 'list', input_modalities: ['text', 'image'],
-    supported_reasoning_levels: [{ effort: 'high' }, { effort: 'low' }] }));
+  const models = ['gpt-6.3-astra', 'gpt-6.1-sol'].map((slug, index) => ({ slug, visibility: 'list', input_modalities: ['text', 'image'],
+    supported_reasoning_levels: index === 0 ? [{ effort: 'high' }, { effort: 'low' }] : [{ effort: 'low' }] }));
   await writeFile(join(process.env.CODEX_HOME, 'models_cache.json'), JSON.stringify({ models }));
   const signal = new AbortController().signal;
-  await updateAiSettings({ codexModel: models[0].slug, reasoningEffort: 'high' }, signal);
+  await updateAiSettings({ codexModel: models[0].slug, mediaModel: models[1].slug, reasoningEffort: 'high' }, signal);
   const { token } = await beginAiOperation(new Request(url));
-  await updateAiSettings({ codexModel: models[1].slug, reasoningEffort: 'low' }, signal);
   const read = async extra => {
     const result = await handle(new Request(url + 'command/getMediaProfile?projectId=' + projectId, {
       method: 'POST', headers: { ...headers, 'content-type': 'application/json', ...extra }, body: '{}',
@@ -292,8 +291,12 @@ libraryTest('media profile pins the accepted Codex model and effort across setti
     const profile = await result.json();
     return [profile.modelId, profile.reasoningEffort, profile.transport];
   };
-  assert.deepEqual(await read({ 'x-opencut-ai-operation': token }), [models[0].slug, 'high', 'codex']);
+  assert.deepEqual(await read({}), [models[1].slug, 'default', 'codex']);
+  await updateAiSettings({ reasoningEffort: 'low' }, signal);
   assert.deepEqual(await read({}), [models[1].slug, 'low', 'codex']);
+  await updateAiSettings({ mediaModel: models[0].slug }, signal);
+  assert.deepEqual(await read({}), [models[0].slug, 'low', 'codex']);
+  assert.deepEqual(await read({ 'x-opencut-ai-operation': token }), [models[1].slug, 'default', 'codex']);
 });
 
 libraryTest('media GET opens on demand and survives cancellation with a read still in flight', async ({ t, home, projectId, handle, url, headers }) => {

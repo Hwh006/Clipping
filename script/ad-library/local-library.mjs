@@ -1,4 +1,5 @@
 import { rankSegmentCandidates } from "../../rust/ad-script/segment-ranking.mjs";
+import { mediaRoute } from "../../rust/ad-script/codex-model.mjs";
 import { randomUUID, createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { readFile, mkdir, rename, rm, stat } from "node:fs/promises";
@@ -65,7 +66,7 @@ const modelCommands = new Set([
 ]);
 
 async function aiProfileFor(request) {
-	const route = await aiRouteForRequest(request);
+	const route = mediaRoute(await aiRouteForRequest(request));
 	if (route.legacyMedia) return undefined;
 	return {
 		providerRef: route.provider === "codex" ? "openai" : "deepseek",

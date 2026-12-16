@@ -1,6 +1,7 @@
 import type { Module } from "node:module";
 import { resolve } from "node:path";
 import { Type, type ImageContent } from "@earendil-works/pi-ai";
+import { mediaRoute } from "../../../../../../rust/ad-script/codex-model.mjs";
 import type { SegmentSelection } from "../../../../../../rust/ad-script/semantic-cut";
 import { localAiSettings } from "../ai-settings-server";
 import { resolvePiModel, type PiModelResolution } from "./model-provider";
@@ -261,7 +262,7 @@ export async function selectPiSegment({ request, body, projectId, signal = reque
 	const selectionTrace = modelTraceForRequest(request, { ...logScope, node: resources ? "N4 查片与读帧" : "工程素材查证" });
 	const rewordTrace = resources && modelTraceForRequest(request, { ...logScope, node: "N3 局部检索条件" });
 	let modelStage: string;
-	const ready = await resolvePiModel({ ...route, chatModel: route.mediaModel }, {
+	const ready = await resolvePiModel(mediaRoute(route), {
 		requireActiveTool: true,
 		trace: selectionTrace && ((event) => (modelStage === "n3_reword" ? rewordTrace : selectionTrace)?.(event)),
 	});
