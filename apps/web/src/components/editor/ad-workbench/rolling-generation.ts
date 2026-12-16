@@ -11,6 +11,7 @@ import { chargeEditorialRound, type CurrentInput, type RollingSession } from "..
 import { mergeProjectAssetScope } from "../../../../../../rust/ad-script/project-slots";
 import { durationConflict, remainingOutputWindows } from "../../../../../../rust/ad-script/duration-constraint";
 import { countSubtitleCharacters, type SegmentSelection, type SemanticSegment } from "../../../../../../rust/ad-script/semantic-cut";
+import { semanticTargetCueWindows } from "../../../../../../rust/ad-script/semantic-timeline";
 import { workPublicationId } from "../../../../../../rust/ad-script/production-track";
 import { PiAttemptError, type PiExecutionAttempt } from "../../../../../../rust/ad-script/pi-recovery";
 import type { RunOptions } from "./semantic-run";
@@ -58,10 +59,12 @@ export async function generateRolling({
 	const projectName = editor.project.getActive().metadata.name;
 	const wait = async (reason: NonNullable<typeof run.workbenchWait>["reason"], detail: string) => {
 		const segment = run.rolling?.current?.segment;
+		if (run.rolling && !["waiting", "completed"].includes(run.rolling.core.phase))
+			advance(run.rolling, { type: "pause", reason: detail, kind: reason === "duration" || reason === "authorization" ? "user" : "blocked" });
 		run.workbenchWait = { reason, detail, segments: segment ? [segment.id] : [] };
 		await persist();
 		return { text: "「" + projectName + "」" + detail, semanticWaiting: true as const,
-			semanticGap: track.gap, semanticDurationChoice: reason === "duration" };
+			semanticGap: track.gap, semanticDurationChoice: reason === "duration", semanticApproval: reason === "authorization" };
 	};
 	try {
 		await verify();
@@ -155,14 +158,6 @@ export async function generateRolling({
 		const voiceWait = await prepareVoice();
 		if (voiceWait) return wait("narration", voiceWait);
 		const voice = await audioWrite();
-		if (voice && !run.generatedNarration?.continueWithoutAlignment && !cp.audio) {
-			status("正在识别整稿配音并定位原文字级时码…");
-			const durationSec = voice.asset.duration;
-			if (!durationSec) return wait("narration", "已保存的配音缺少有效时长。");
-			const words = await recognizeNarration(voice.asset.file, AbortSignal.any([signal, AbortSignal.timeout(toolTimeout)]));
-			cp.audio = { words, durationSec, assetId: voice.asset.id };
-			await persist();
-		}
 		if (cp.audio && cp.audio.assetId !== voice?.asset.id) throw new Error("配音版本已变化，请核对配音定位。");
 		const narration = () => {
 			if (!useExistingNarration) return;
@@ -178,7 +173,29 @@ export async function generateRolling({
 			return result;
 		};
 		const imported = narration();
-		const audioSource = cp.audio ?? imported?.audioAlignment[0];
+		const locate = async (plan: CurrentPlan, startSec: number) => {
+			if (imported) return currentAudioWindow(copy.text, plan, startSec, imported.audioAlignment[0]);
+			if (!voice || run.generatedNarration?.continueWithoutAlignment) return;
+			const { file, duration: durationSec, id: assetId } = voice.asset;
+			if (!durationSec) throw new Error("已保存的配音缺少有效时长。");
+			for (let round = 0; ; round++) {
+				const recognition = AbortSignal.any([signal, AbortSignal.timeout(toolTimeout)]);
+				try {
+					let source = cp.audio;
+					if (!source || round) {
+						status(round ? "正在重新核对当前段口播定位…" : "正在识别整稿配音并定位原文字级时码…");
+						source = { words: await recognizeNarration(file, recognition), durationSec, assetId };
+						recognition.throwIfAborted();
+					}
+					const audio = currentAudioWindow(copy.text, plan, startSec, source);
+					cp.audio = source;
+					return audio;
+				} catch (error) {
+					recognition.throwIfAborted();
+					if (round || cp.core.phase !== "executing") throw error;
+				}
+			}
+		};
 		const verifyWrite = async () => { await verify(); narration(); };
 		const grant = mergeProjectAssetScope(run.projectSlots?.assetScope, run.taskAssetScope);
 		if (grant.blocked) throw new Error("项目与任务授权范围内没有可用原片。");
@@ -235,7 +252,15 @@ export async function generateRolling({
 			}
 			const plan = cp.current!;
 			const segment = plan.segment;
-			const audio = audioSource && currentAudioWindow(copy.text, plan, startSec, audioSource);
+			let audio: Awaited<ReturnType<typeof locate>>;
+			try {
+				audio = await locate(plan, startSec);
+			} catch (error) {
+				if (signal.aborted || error instanceof DOMException && error.name === "TimeoutError") throw error;
+				const issue = "配音定位未完成。" + (error instanceof Error ? error.message : String(error));
+				if (cp.core.phase === "executing") cp.replan = issue;
+				return wait("narration", issue);
+			}
 			const exact = run.durationConstraint?.kind === "exact" && !audio
 				? remainingOutputWindows([{ id: segment.id, weight: countSubtitleCharacters(segment.text) },
 					...(segment.range.end === copy.text.length ? [] : [{ id: "rest", weight: countSubtitleCharacters(copy.text.slice(segment.range.end)) }])],
@@ -246,6 +271,9 @@ export async function generateRolling({
 				projectId, taskId, mediaTaskId, skuId, runId: operationId, mode: "generate", attempt: attempt.sequence,
 				planId: cp.core.plan!.id, revision: cp.core.plan!.revision, segment, copyRevision: copy.revision,
 				instruction, state: cp.session, feedback: cp.feedback, timeline, visualMemory,
+				cues: audio && semanticTargetCueWindows(segment, audio.subtitles).map(({ targetId, startSec, endSec }) => ({
+					targetId, startSec: startSec - audio.timeline.startSec, endSec: endSec - audio.timeline.startSec,
+				})),
 				allowedAssetIds: grant.allowedAssetIds, excludedAssetIds: grant.excludedAssetIds,
 				window: window ? { ...window, basis: audio ? "audio-aligned" : "exact", requireFullCoverage: true }
 					: { startSec, endSec: startSec + segment.estimatedSeconds!, basis: "estimated" },

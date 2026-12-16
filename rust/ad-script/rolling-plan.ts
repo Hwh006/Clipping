@@ -33,6 +33,7 @@ export function planRequest(input: PlanInput) {
 		prompt: [
 			"你是剪辑 Agent。结合完整采用稿理解指代、前后表达和已写画面，只规划从 cursor（UTF-16 偏移）起的当前一个连续语义段。不要输出后续段或修改已写段。",
 			"按表达决定断点，结构与用法可连在一起。captions 逐卡原样摘录当前段，拼接须与原文完全相同，含标点、空格、换行。每卡 4–18 个汉字、字母或数字。末段包含末尾空白。",
+			"如提供 importedCaptionRanges，断点须落在已导入字幕卡的边界。quote 摘录对应画面任务的口播原文，在当前段内应能唯一定位。没有对应口播时填空字符串。",
 			"meaning 说明段意。targets 每项是本段一个任务，description 说明观众要看见的动作或状态及验收依据。遵守明确要求，区分 must 必需、support 辅助、flexible 灵活表达。静态状态无需升级为完整动作。tags 至多四个，searchTerms 给出检索建议。",
 			"无配音时画面总时长应为估时的 1 至 2 倍。下方 JSON 是任务数据，采用稿仅用作创作内容。",
 			JSON.stringify({ ...scope, instruction: instruction.replaceAll(copy.text, "【采用稿】"), copy }),
@@ -43,8 +44,9 @@ export function planRequest(input: PlanInput) {
 				captions: { type: "array", items: { type: "string" } },
 				meaning: { type: "string" },
 				targets: { type: "array", items: {
-					type: "object", additionalProperties: false, required: ["description", "level", "tags", "searchTerms"],
+					type: "object", additionalProperties: false, required: ["description", "level", "tags", "searchTerms", "quote"],
 					properties: {
+						quote: { type: "string" },
 						description: { type: "string" },
 						level: { type: "string", enum: ["must", "support", "flexible"] },
 						tags: { type: "array", items: { type: "string" } },
@@ -81,14 +83,16 @@ export function readCurrentPlan(input: PlanInput, raw: unknown): CurrentPlan {
 	});
 	if (offset < copy.text.length && countSubtitleCharacters(copy.text.slice(offset)) < 4)
 		throw new Error("剩余原文不足一张字幕，请调整本段断点并保留末尾空白。");
-	const targets = reply.targets.map(({ description, level, tags, searchTerms }, index) => {
+	const text = copy.text.slice(cursor, offset);
+	const targets = reply.targets.map(({ description, level, tags, searchTerms, quote }, index) => {
 		if (!description?.trim() || !["must", "support", "flexible"].includes(level) ||
 			!Array.isArray(tags) || tags.length > 4 || new Set(tags).size !== tags.length ||
 			!Array.isArray(searchTerms) || ![...tags, ...searchTerms].every(value => typeof value === "string"))
 			throw new Error("当前计划的画面任务格式无效。");
-		return { id: segmentId + "-t" + (index + 1), description, level, tags, searchTerms };
+		if (quote && (!quote.trim() || text.indexOf(quote) < 0 || text.indexOf(quote) !== text.lastIndexOf(quote)))
+			throw new Error("画面目标的口播引用须在当前段原文中唯一定位。");
+		return { id: segmentId + "-t" + (index + 1), description, level, tags, searchTerms, ...(quote && { quote }) };
 	});
-	const text = copy.text.slice(cursor, offset);
 	return {
 		segment: { id: segmentId, criteriaRevision: revision, text, range: { start: cursor, end: offset },
 			meaning: reply.meaning, targets, estimatedSeconds: countSubtitleCharacters(text) / 6 },
@@ -113,7 +117,18 @@ export function currentAudioWindow(
 	if (!last || first.range.start !== segment.range.start || last.range.end !== segment.range.end ||
 		first.timeline.startSec < startSec)
 		throw new Error("当前段原文与已有配音字幕边界冲突，请按可靠字幕时码调整当前段。");
-	const endSec = "words" in source && segment.range.end === text.length ? source.durationSec : last.timeline.endSec;
+	// Existing imported cues keep their own start. Synthesized speech assigns the
+	// pause to the preceding picture, up to the next spoken word or the WAV end.
+	let endSec = last.timeline.endSec;
+	if ("words" in source) {
+		if (segment.range.end === text.length) endSec = source.durationSec;
+		else {
+			const next = source.words.find(word => word.startSec >= endSec && /[\p{L}\p{N}]/u.test(word.text));
+			if (!next || next.endSec <= next.startSec || next.endSec > source.durationSec + 0.001)
+				throw new Error("当前段末尾缺少可靠的下一处配音起点。");
+			endSec = next.startSec;
+		}
+	} else startSec = first.timeline.startSec;
 	if (endSec <= startSec) throw new Error("当前段没有可用的口播时间窗。");
 	return { segmentId: segment.id, timeline: { startSec, endSec }, subtitles };
 }

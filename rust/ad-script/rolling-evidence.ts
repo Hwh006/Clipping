@@ -169,12 +169,12 @@ export class RollingEvidence {
 	/** No frame paths, candidate bodies or old transcripts in the decision snapshot. */
 	message(initial: SelectionFrame[], productFacts?: Record<string, unknown>) {
 		const { projectId, taskId, runId, attempt, mode, planId, revision, segment, instruction, window,
-			sourceHints, feedback, visualMemory, timeline } = this.request.input;
+			sourceHints, feedback, visualMemory, timeline, cues } = this.request.input;
 		const { sessionId, searches, events, documents } = this.state;
 		const review = this.review;
 		return {
 			projectId, taskId, runId, attempt, sessionId, mode, planId, revision, segment, instruction, window, timeline,
-			budget: this.budget(), documents, feedback,
+			budget: this.budget(), documents, feedback, cues,
 			...(review ? {
 				fingerprint: review.fingerprint, proposal: review.proposal,
 				pictures: review.selection.pictures.map(({ id, source, targetIds, sourceDurationSec }) => ({ id, source, targetIds, sourceDurationSec })),

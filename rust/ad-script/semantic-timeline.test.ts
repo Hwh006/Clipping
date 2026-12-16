@@ -328,7 +328,24 @@ test("声称已覆盖的镜头必须出现在该项原文对应的字幕窗", ()
 	];
 	expect(() => assembleSemanticTimeline(input)).toThrow("未放到对应字幕");
 	intro.targets[0].quote = recommendation[0];
+	const aligned = assembleSemanticTimeline(input);
+	input.audioAlignment = aligned.segments.map(({ id, timeline, subtitles }) => ({ segmentId: id, timeline, subtitles }));
+	input.hasNarration = true;
+	const selection = input.selections[0];
+	selection.protocol = "v3.6.2";
+	selection.mode = "generate";
+	selection.skuId = input.copy.skuId;
+	selection.outputWindowSec = aligned.segments[0].timeline.endSec;
+	for (const picture of selection.pictures) {
+		picture.sourceDurationSec = 20;
+		picture.evidence[0].playbackRole = "playback";
+	}
 	expect(() => assembleSemanticTimeline(input)).not.toThrow();
+	intro.targets[0].quote = recommendation[2];
+	expect(() => assembleSemanticTimeline(input)).toThrow("未放到对应字幕");
+	intro.targets[0].quote = recommendation[0];
+	selection.pictures[1].source.sourceOut -= 0.2;
+	expect(() => assembleSemanticTimeline(input)).toThrow("缺少连续画面");
 });
 
 test("时间线生成工具按语义编排资源和原始用户授权分派，旧分镜调用保持可用", () => {

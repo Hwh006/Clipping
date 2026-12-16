@@ -146,7 +146,7 @@ export function semanticTargetCueWindows(
 
 export function validateSemanticCuePlacement(arrangement: SemanticArrangement) {
 	for (const segment of arrangement.segments) {
-		if (segment.selection.protocol === "v3.6.2") continue;
+		if (segment.selection.protocol === "v3.6.2" && segment.timeline.basis !== "audio-aligned") continue;
 		for (const cue of semanticTargetCueWindows(segment, segment.subtitles)) {
 			const covered = segment.selection.coverage.find(
 				(item) => item.targetId === cue.targetId && item.status === "covered",
@@ -168,7 +168,7 @@ export function validateSemanticCuePlacement(arrangement: SemanticArrangement) {
 export function validateContinuousSemanticFootage(arrangement: SemanticArrangement) {
 	let previousEnd = 0;
 	for (const segment of arrangement.segments) {
-		if (segment.selection.protocol === "v3.6.2") {
+		if (segment.selection.protocol === "v3.6.2" && segment.selection.outputWindowSec === undefined) {
 			previousEnd = segment.timeline.endSec;
 			continue;
 		}

@@ -236,11 +236,16 @@ export async function executeWorkTrack(options: RunOptions): Promise<TrackReply>
 	async function trySynthesis(state: NonNullable<SemanticRun["generatedNarration"]>, signal: AbortSignal) {
 		try { return { asset: await synthesizeProductionNarration({ editor, run, state, signal }) } as const; }
 		catch (error) {
+			if (rolling && signal.aborted) return { aborted: signal.reason } as const;
 			const code = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : undefined;
 			return { failure: error instanceof Error ? error.message : "百炼配音生成失败。", code } as const;
 		}
 	}
+	function retrySynthesis(state: NonNullable<SemanticRun["generatedNarration"]>) {
+		return trySynthesis(state, rolling ? AbortSignal.any([signal, AbortSignal.timeout(5 * 60_000)]) : signal);
+	}
 	async function settleSynthesis(state: NonNullable<SemanticRun["generatedNarration"]>, result: Awaited<ReturnType<typeof trySynthesis>>, attemptNumber: 1 | 2) {
+		if ("aborted" in result) throw result.aborted;
 		await verify();
 		if (generated() !== state) throw new Error("配音结果所属文案版本已经变化。");
 		if (result.asset) {
@@ -255,8 +260,9 @@ export async function executeWorkTrack(options: RunOptions): Promise<TrackReply>
 		if (!run.manuscript) throw new Error("请先采用稿件，再生成配音。");
 		const state = generated() ?? (run.generatedNarration = { copyRevision: run.copyRevision, requestId: crypto.randomUUID() });
 		const priorDecision = run.conversationTurns?.at(-1);
-		const followup = priorDecision?.source !== "verified-worker-fact" && priorDecision?.checkpoint.stage === "narration"
-			? priorDecision.rawText : undefined;
+		const followup = (rolling && !state.assetId ? options.answer : undefined) ??
+			(priorDecision?.source !== "verified-worker-fact" && priorDecision?.checkpoint.stage === "narration"
+				? priorDecision.rawText : undefined);
 		if (requestsNoNarration(followup ?? run.instruction)) {
 			state.cancelled = true;
 			run.workbenchWait = undefined;
@@ -290,6 +296,7 @@ export async function executeWorkTrack(options: RunOptions): Promise<TrackReply>
 			status(`正在用 ${voice.name} 生成整段配音…`);
 			const first = await trySynthesis(active, toolSignal);
 			toolSignal.throwIfAborted();
+			if ("aborted" in first) throw first.aborted;
 			if (first.asset) {
 				await settleSynthesis(active, first, 1);
 				return { voice: voice.name, assetId: active.assetId, durationSec: active.durationSec, state: "saved" };
@@ -308,7 +315,7 @@ export async function executeWorkTrack(options: RunOptions): Promise<TrackReply>
 				await new Promise(resolve => setTimeout(resolve, 450));
 			}
 		};
-		const pending = trySynthesis(active, signal);
+		const pending = retrySynthesis(active);
 		try {
 			const result = await Promise.race([pending.then(result => ({ result })), watchForContinue().then(message => ({ message }))]);
 			toolSignal.throwIfAborted();
@@ -352,7 +359,7 @@ export async function executeWorkTrack(options: RunOptions): Promise<TrackReply>
 		if (state?.continueWithoutAlignment && state.failure?.retrying && !retryInFlight) {
 			const stored = await storedProductionNarration({ editor, run, state });
 			if (stored) await settleSynthesis(state, { asset: stored }, 2);
-			else retryInFlight = trySynthesis(state, signal);
+			else retryInFlight = retrySynthesis(state);
 		}
 		if (state && retryInFlight && final) {
 			const result = await retryInFlight;

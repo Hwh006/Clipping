@@ -35,3 +35,19 @@ test("repeated utterances stay aligned to the correct UTF-16 range and never shi
 	expect(() => currentAudioWindow(text, second, 5, source)).toThrow();
 	expect(() => currentAudioWindow(text, first, 0, { ...source, words: [] })).toThrow();
 });
+
+test("spoken cues use the quoted words and preserve pauses without stretching subtitles", () => {
+	const target = { ...output.targets[0], quote: "看这里" };
+	const first = readCurrentPlan(input, { ...output, targets: [target] });
+	expect(first.segment.targets[0].quote).toBe("看这里");
+	expect(() => readCurrentPlan(input, { ...output, targets: [{ ...target, quote: "其他内容" }] })).toThrow("口播");
+	const source = { durationSec: 12, words: Array.from("先看这里先看这里", (text, i) => ({
+		text, startSec: i < 4 ? i + 0.5 : i + 2, endSec: i < 4 ? i + 1 : i + 3,
+	})) };
+	const cut = currentAudioWindow(text, first, 0, source);
+	expect(cut.timeline).toEqual({ startSec: 0, endSec: 6 });
+	expect(cut.subtitles[0].timeline).toEqual({ startSec: 0.5, endSec: 4 });
+	expect(currentAudioWindow(text, first, 0, { subtitles: cut.subtitles }).timeline)
+		.toEqual({ startSec: 0.5, endSec: 4 });
+	expect(() => currentAudioWindow(text, first, 0, { words: source.words.slice(0, 4), durationSec: 12 })).toThrow();
+});

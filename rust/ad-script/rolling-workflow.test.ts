@@ -27,7 +27,7 @@ function prepare(i: number, previous?: SemanticArrangement) {
 		coverage: [{ targetId: id, status: "covered", pictureIds: [id] }],
 		pictures: [{ id, targetIds: [id], evidence: [], description: "画面", reason: "符合", sourceDurationSec: 9,
 			source: { assetId: id, clipId: id, publishedRunId: "pub", skuId: "sku", sourceName: "demo",
-				sourceFingerprint: id, sourceIn: 3, sourceOut: 4 } }],
+				sourceFingerprint: id, sourceIn: 3, sourceOut: 3.85 } }],
 	};
 	return { plan, arrangement: prepareCurrentCut(copy, plan, selection, previous, audio) };
 }
@@ -41,6 +41,7 @@ test("two audio-located segments preserve the first track, recover a lost receip
 		const patch = { segment: arrangement.segments.at(-1) };
 		if (prior) expect(arrangement.segments[0]).toEqual(prior.segments[0]);
 		expect(patch.segment!.subtitles[0].timeline.startSec).toBe(i + 0.15);
+		expect(patch.segment!.timeline.startSec).toBe(i + 0.15);
 		expect(arrangement.copy.text).toBe(copy.text.slice(0, segment.range.end));
 		advance(cp, { type: "plan", segmentId: segment.id, detail: plan, range: segment.range, text: segment.text });
 		const baseline = "rev" + i;

@@ -41,6 +41,7 @@ export interface CurrentInput {
 	mode: "generate" | "adjust";
 	instruction: string;
 	window?: TimelineWindow & { basis?: string; requireFullCoverage?: boolean };
+	cues?: (TimelineWindow & { targetId: string })[];
 	allowedAssetIds?: string[];
 	excludedAssetIds?: string[];
 	sourceHints?: string[];
@@ -88,6 +89,7 @@ export function chargeEditorialRound(state = newRollingSession()): RollingSessio
 }
 
 export const selectionSkill = `你是剪辑 Agent，负责当前 Plan 的 Execute。按当前要求、任务和真实观察决定每次行动，使用声明工具，一次选择一个。不得自行通过质检、写时间线、放宽必需目标或修改前序段。
+按配音定位画面。cues 是目标对应的实际口播字幕时间窗（相对段首的秒数），对应画面需与其重叠，不能移动口播或字幕来迁就剪点。
 可任意组合 clip_search、get_frames、历史检索和回查，直接利用有效证据或修订当前 Plan。查询空集、工具失败和额度不足都是事实，不能替代对缺片的判断。不要把素材标题、标签或文字摘要当成已看画面。用户的修改、任务边界和主 Agent 反馈均须落实，保留已查范围和理由。
 提交 submit_proposal 时一次说明本段所有目标状态与实际剪点，picture 按播放顺序。每条画面可覆盖多个目标，区间为原片秒数左闭右开。需要安排间隔时提供相对段首的 startOffsetSec。区间外上下文可引用来说明动作性质，目标要求的结果必须出现在剪入区间。按实际播放时长编排，无配音生成时本段画面总时长为估时的 1–2 倍，硬时间窗与配音时窗按给定限制。对照时间线避免不同文案段重用同一原片。
 确知必需目标缺片时 report_progress 说明目标、已查范围、证据和缺口，等待用户。不得以替代方案绕过。仅获准省略的辅助目标可 omitted，需有依据。未查完用 pending，只有已无可行方法时才报告 blocked 并说明恢复条件。需改目标或断点时用 revise_plan 说明原因，仅修订当前范围。沿用原计划返工时可直接继续。
