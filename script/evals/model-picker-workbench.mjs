@@ -17,6 +17,8 @@ const codexModels = [
 ];
 const efforts = { codex: "default", deepseek: "off" };
 let codexModel = codexModels[1].id;
+// Existing profiles inherit the initial chat model once, then save each independently.
+let codexMediaModel = codexModel;
 let provider = "codex";
 let deepseekSource = "saved";
 const changes = [];
@@ -47,11 +49,12 @@ try {
 				changes.push(body);
 				provider = body.provider ?? provider;
 				codexModel = body.codexModel ?? codexModel;
+				codexMediaModel = body.mediaModel ?? codexMediaModel;
 				efforts[provider] = body.reasoningEffort ?? efforts[provider];
 			}
 			const chatModel = provider === "codex" ? codexModel : "deepseek-flash";
 			return route.fulfill({ json: {
-				provider, revision: String(changes.length), chatModel, mediaModel: chatModel,
+				provider, revision: String(changes.length), chatModel, mediaModel: provider === "codex" ? codexMediaModel : chatModel,
 				codexModels, reasoningEffort: efforts[provider], deepseekSource,
 				defaultVoice: null, dashscopeRegion: "beijing", dashscopeSource: null,
 			} });
@@ -68,6 +71,34 @@ try {
 	const trigger = page.getByRole("button", { name: "AI 服务", exact: true });
 	const model = page.getByRole("menuitem", { name: /^模型/ });
 	const strength = page.getByRole("menuitem", { name: /^思考强度/ });
+	const settings = page.getByRole("dialog", { name: "设置 · AI 服务" });
+	const chat = settings.getByRole("combobox", { name: "对话模型", exact: true });
+	const media = settings.getByRole("combobox", { name: "素材模型", exact: true });
+	const openSettings = async (chatId, mediaId) => {
+		await trigger.click();
+		await page.getByRole("menuitem", { name: "AI 服务设置" }).click();
+		assert.equal(await chat.inputValue(), chatId);
+		assert.equal(await media.inputValue(), mediaId);
+	};
+	const closeSettings = async () => {
+		await settings.locator("form").getByRole("button", { name: "关闭", exact: true }).click();
+		await settings.waitFor({ state: "hidden" });
+	};
+	const assertSaved = (count, field, value) => {
+		assert.equal(changes.length, count + 1);
+		assert.deepEqual(changes.at(-1), { action: "save", revision: String(count), [field]: value });
+	};
+	const changeSetting = async (select, field, value) => {
+		const count = changes.length;
+		await Promise.all([
+			page.waitForResponse(res => res.url().endsWith("/api/ai-settings") && res.request().method() === "POST"),
+			select.selectOption(value),
+		]);
+		await select.and(page.locator("select:enabled")).waitFor();
+		assertSaved(count, field, value);
+		assert.equal(await select.inputValue(), value);
+	};
+	const modelIds = select => select.locator("option").evaluateAll(rows => rows.map(row => row.value));
 	const option = name => page.getByRole("menuitemradio", { name, exact: true });
 	const selected = async name => {
 		const row = option(name);
@@ -78,8 +109,7 @@ try {
 		const count = changes.length;
 		await option(name).click();
 		await page.locator('[aria-label="AI 服务"][aria-expanded="false"]:enabled').waitFor();
-		assert.equal(changes.length, count + 1);
-		assert.equal(changes.at(-1)[field], value);
+		assertSaved(count, field, value);
 	};
 	const capture = async name => {
 		if (screenshots) await page.screenshot({ path: join(screenshots, name + ".png"), animations: "disabled" });
@@ -88,6 +118,12 @@ try {
 	await page.goto(new URL("/projects/chat", origin).href, { waitUntil: "domcontentloaded" });
 	const draft = page.getByLabel("给剪辑 Agent 发消息");
 	await draft.fill("一条尚未发送的消息");
+	await openSettings("gpt-6.2-sol", "gpt-6.2-sol");
+	for (const select of [chat, media]) {
+		assert.deepEqual(await modelIds(select), codexModels.map(item => item.id));
+		assert.ok(await select.isEnabled());
+	}
+	await closeSettings();
 	await trigger.click();
 	await selected("Codex");
 	await model.hover();
@@ -96,6 +132,23 @@ try {
 	await capture("codex-models");
 	await choose("6.3 Astra", "codexModel", "gpt-6.3-astra");
 	assert.match(await trigger.innerText(), /6\.3 Astra/);
+
+	// Each settings change takes effect immediately without a second save or a reload.
+	await openSettings("gpt-6.3-astra", "gpt-6.2-sol");
+	const behindDialog = page.getByRole("button", { name: "AI 服务", exact: true, includeHidden: true });
+	await changeSetting(media, "mediaModel", "gpt-5.6-terra");
+	assert.equal(await chat.inputValue(), "gpt-6.3-astra");
+	assert.match(await behindDialog.innerText(), /6\.3 Astra/);
+	await changeSetting(chat, "codexModel", "gpt-6.2-sol");
+	assert.equal(await media.inputValue(), "gpt-5.6-terra");
+	assert.match(await behindDialog.innerText(), /6\.2 Sol/);
+	await capture("codex-settings");
+	await closeSettings();
+	assert.match(await trigger.innerText(), /6\.2 Sol/);
+	await trigger.click();
+	await model.hover();
+	await selected("6.2 Sol");
+	await choose("6.3 Astra", "codexModel", "gpt-6.3-astra");
 	await trigger.click();
 	await strength.hover();
 	await selected("默认");
@@ -105,6 +158,13 @@ try {
 	await trigger.click();
 	await choose("DeepSeek", "provider", "deepseek");
 	await trigger.locator('img[src="/logos/others/deepseek.svg"]').evaluate(img => img.decode());
+	await openSettings("deepseek-flash", "deepseek-flash");
+	for (const select of [chat, media]) {
+		assert.deepEqual(await modelIds(select), ["deepseek-flash"]);
+		assert.ok(await select.isDisabled());
+	}
+	await capture("deepseek-settings");
+	await closeSettings();
 	await trigger.click();
 	await selected("DeepSeek");
 	assert.equal(await model.count(), 0);
@@ -120,6 +180,9 @@ try {
 	deepseekSource = null;
 	await page.setViewportSize({ width: 392, height: 720 });
 	await page.reload({ waitUntil: "domcontentloaded" });
+	await openSettings("gpt-6.3-astra", "gpt-5.6-terra");
+	await capture("narrow-settings");
+	await closeSettings();
 	await trigger.click();
 	await selected("Codex");
 	await model.hover();
@@ -131,10 +194,10 @@ try {
 	await selected("高");
 	await page.getByRole("menuitemradio", { name: /DeepSeek/ }).click();
 	await page.getByRole("dialog").getByLabel("DeepSeek API 密钥").waitFor();
-	assert.equal(changes.length, 5);
+	assert.equal(changes.length, 8);
 	assert.equal(provider, "codex");
 	assert.deepEqual(failures, []);
-	console.log("Model picker, provider-specific effort, reload, draft and missing-key checks passed.");
+	console.log("Model picker, independent chat and media settings, provider-specific effort, reload, draft and missing-key checks passed.");
 	if (screenshots) console.log("Screenshots", screenshots);
 } finally {
 	await browser.close();

@@ -30,6 +30,13 @@ const loginMessages = {
 	unavailable: "暂时无法检查 Codex 登录状态",
 };
 
+const selectClass = "border-border bg-input h-10 w-full min-w-0 rounded-md border px-3 text-sm outline-none focus-visible:border-primary/50 focus-visible:ring-2 focus-visible:ring-primary/20 disabled:opacity-60";
+
+const modelFields = [
+	{ id: "ai-chat-model", label: "对话模型", field: "chatModel", change: "codexModel" },
+	{ id: "ai-media-model", label: "素材模型", field: "mediaModel", change: "mediaModel" },
+] as const;
+
 export function AiSettingsDialog() {
 	const open = useAiSettings((state) => state.open);
 	const switchToDeepSeek = useAiSettings((state) => state.switchToDeepSeek);
@@ -41,6 +48,7 @@ export function AiSettingsDialog() {
 	const [error, setError] = useState("");
 	const [login, setLogin] = useState<keyof typeof loginMessages>();
 	const selectedProvider = switchToDeepSeek ? "deepseek" : settings?.provider;
+	const models = settings?.provider === "codex" ? (settings.codexModels ?? []) : [];
 	const canSaveKey =
 		selectedProvider === "deepseek" && !busy && Boolean(key.trim());
 	const dashscopeRegion = selectedRegion ?? settings?.dashscopeRegion ?? "beijing";
@@ -143,7 +151,7 @@ export function AiSettingsDialog() {
 								</label>
 								<select
 									id="ai-service"
-									className="border-border bg-input h-10 w-full min-w-0 rounded-md border px-3 text-sm outline-none focus-visible:border-primary/50 focus-visible:ring-2 focus-visible:ring-primary/20 disabled:opacity-50"
+									className={selectClass}
 									value={selectedProvider ?? ""}
 									disabled={busy || !settings}
 									onChange={(event) =>
@@ -158,20 +166,39 @@ export function AiSettingsDialog() {
 								</select>
 							</div>
 							{settings && selectedProvider === settings.provider && (
-								<dl className="bg-muted/25 grid grid-cols-2 gap-4 rounded-md border px-3 py-2.5">
-									<div className="min-w-0">
-										<dt className="text-muted-foreground text-xs">对话模型</dt>
-										<dd className="mt-1 font-mono text-xs break-all">
-											{settings.chatModel}
-										</dd>
-									</div>
-									<div className="min-w-0">
-										<dt className="text-muted-foreground text-xs">素材模型</dt>
-										<dd className="mt-1 font-mono text-xs break-all">
-											{settings.mediaModel}
-										</dd>
-									</div>
-								</dl>
+								<div className="grid gap-3 min-[460px]:grid-cols-2">
+									{modelFields.map(({ id, label, field, change }) => (
+										<div key={id} className="grid min-w-0 gap-2">
+											<label htmlFor={id} className="text-sm font-medium">{label}</label>
+											<select
+												id={id}
+												className={selectClass}
+												value={settings[field]}
+												title={settings[field]}
+												disabled={busy || models.length < 2}
+												onChange={(event) => {
+													const value = event.currentTarget.value;
+													if (value === settings[field]) return;
+													void perform(async () => {
+														await saveAiSettings({ [change]: value });
+													});
+												}}
+											>
+												{models.length === 0 && <option value={settings[field]}>{settings[field]}</option>}
+												{models.map(({ id, label, bundled }) => (
+													<option key={id} value={id} title={id}>
+														{label}{bundled && " · CLI 内置"}
+													</option>
+												))}
+											</select>
+										</div>
+									))}
+									<p className="text-muted-foreground col-span-full text-xs">
+										{settings.provider === "codex"
+											? "对话模型与聊天框同步，素材模型单独用于素材解析和选段。"
+											: "DeepSeek 当前仅提供一个模型。"}
+									</p>
+								</div>
 							)}
 						</div>
 						{selectedProvider && (
