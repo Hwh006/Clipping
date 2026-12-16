@@ -15,6 +15,8 @@ let browser;
 try {
 	const modules = {
 		"components/editor/ad-workbench/work-track-run": "executeWorkTrack",
+		"../../../rust/ad-script/rolling-plan": "readCurrentPlan",
+		"lib/ad-runtime/generated-audio": "persistGeneratedAudio",
 		"components/editor/ad-workbench/semantic-ledger": "reserveSemanticRun, readSemanticRun, readLatestSemanticVersion, readSemanticVersion",
 		"components/editor/ad-workbench/semantic-revision-chat": "handleSemanticRevisionChat",
 		"components/editor/ad-workbench/semantic-revision-run": "executeSemanticRevision",
@@ -42,13 +44,15 @@ try {
 		"/native.wasm": ["application/wasm", await readFile(glue + ".wasm")],
 	};
 	browser = await chromium.launch({ channel: "chrome", headless: true });
-	for (const kind of ["subtitle", "music_volume", "replace"]) await replay(kind, routes);
+	for (const kind of ["subtitle", "music_volume", "replace", "recognition-unavailable", "bad-words"]) await replay(kind, routes);
 } finally {
 	await browser?.close();
 	await rm(tmp, { recursive: true, force: true });
 }
 
 async function replay(kind, routes) {
+	const narration = kind === "recognition-unavailable" || kind === "bad-words";
+	const captions = narration ? ["先看外观，", "摸摸边缘。\n", "再看用法，", "轻轻一按。"] : ["先看外观。\n", "再看用法。"];
 	const context = await browser.newContext();
 	await context.route("**/*", route => {
 		const url = new URL(route.request().url());
@@ -59,15 +63,15 @@ async function replay(kind, routes) {
 	await page.goto(base);
 	for (const pass of [1, 2]) {
 		if (pass === 2) await page.reload();
-		const result = await page.evaluate(async ({ pass, kind }) => {
+		const result = await page.evaluate(async ({ pass, kind, narration, cards }) => {
 			const app = await import("/browser.js");
 			const visual = kind === "replace";
 			const scope = { projectId: "p", taskId: "task", operationId: "delivery", productionId: "production" };
-			const lines = ["先看外观。\n", "再看用法。"];
+			const lines = narration ? [cards[0] + cards[1], cards[2] + cards[3]] : cards;
 			const text = lines.join("");
 			const request = { mode: "adopt", copy: { text, retain: [], source: "user" } };
 			const input = { ...scope, sceneId: "target", chatId: "chat", productId: "product", skuId: "sku",
-				instruction: "按原文生成，无配音", request };
+				instruction: narration ? "按原文生成，使用已保存的整稿口播" : "按原文生成，无配音", request };
 			const run = await app.reserveSemanticRun(input);
 			if (run.workflow !== "rolling-v3.6.2") throw Error("new run did not opt in");
 			const claim = { projectId: "p", runId: "delivery", productionId: "production",
@@ -86,6 +90,36 @@ async function replay(kind, routes) {
 				adSource: { key: "/source/" + i, sourceUrl: "/source/" + i, sourceAssetId: "asset" + i,
 					sourceName: i + ".mp4", skuId: "sku", offset: 0 },
 			}));
+			// A decodable mono WAV, optionally silent outside the mock recognition intervals.
+			function tone(seconds, speech) {
+				const rate = 8000, samples = seconds * rate;
+				const wav = new ArrayBuffer(44 + samples);
+				const view = new DataView(wav), bytes = new Uint8Array(wav);
+				const tag = (offset, name) => bytes.set(new TextEncoder().encode(name), offset);
+				tag(0, "RIFF"); tag(8, "WAVEfmt "); tag(36, "data");
+				for (const [offset, value] of [[4, samples + 36], [16, 16], [24, rate], [28, rate], [40, samples]])
+					view.setUint32(offset, value, true);
+				for (const [offset, value] of [[20, 1], [22, 1], [32, 1], [34, 8]]) view.setUint16(offset, value, true);
+				for (let i = 0; i < samples; i++) {
+					const audible = !speech || speech.some(w => w.startSec <= i / rate && i / rate < w.endSec);
+					bytes[i + 44] = 128 + (audible ? 64 * Math.sin(2 * Math.PI * 440 * i / rate) : 0);
+				}
+				return new Blob([wav], { type: "audio/wav" });
+			}
+			const starts = [0.125, 1, 2.375, 3.125];
+			const words = narration ? Array.from(text.replace(/[^\p{L}]/gu, ""), (text, i) => {
+				const startSec = starts[Math.floor(i / 4)] + (i % 4) / 8;
+				return { text, startSec, endSec: startSec + 0.125 };
+			}) : [];
+			if (narration && pass === 1) {
+				const asset = await app.persistGeneratedAudio({ projectId: scope.projectId, voice: "voice", text,
+					requestId: "voice1", blob: tone(4, words) });
+				if (asset.duration !== 4 || asset.id !== "narration-voice1") throw Error("WAV ingestion failed");
+				run.generatedNarration = { assetId: asset.id, voice: "voice", requestId: "voice1",
+					copyRevision: run.copyRevision, durationSec: asset.duration };
+			} else if (narration && (run.generatedNarration?.assetId !== "narration-voice1" ||
+				run.rolling?.audio?.words?.length !== words.length || !run.rolling?.core.pending))
+				throw Error("missing audio state or pending write after reload");
 			const editor = {
 				project: { getActive: () => project, getActiveOrNull: () => project, saveCurrentProject: async () => {
 					if (editing) {
@@ -103,7 +137,8 @@ async function replay(kind, routes) {
 					getActiveSceneOrNull: () => scenes.find(s => s.id === active),
 					setScenes: next => { scenes = next.scenes; active = next.activeSceneId; },
 					switchToScene: async ({ sceneId }) => { active = sceneId; } },
-				playback: { pause() {}, seek() {} }, media: { getAssets: () => assets },
+				playback: { pause() {}, seek() {} },
+				media: { getAssets: () => assets, setAssets: ({ assets: next }) => assets.splice(0, assets.length, ...next) },
 				selection: { getSelectedElements: () => [] }, save: { getIsDirty: () => false },
 			};
 			app.storageService.loadProject = async () => {
@@ -112,8 +147,16 @@ async function replay(kind, routes) {
 			};
 			const network = window.fetch.bind(window);
 			const json = Response.json.bind(Response);
-			let editorRuns = 0;
+			let editorRuns = 0, asr = 0;
+			const observed = [];
 			window.fetch = async (url, init) => {
+				if (url === "/api/ad-script/audio/recognize") {
+					if (!narration || pass !== 1 || ++asr > 2 || init.body.size !== 32044) throw Error("unexpected recognition");
+					if (asr === 1) return kind === "bad-words" ? json({ words: words.slice(6) })
+						: json({ error: "injected ASR failure" }, { status: 503 });
+					return json({ words });
+				}
+				if (typeof url === "string" && url.includes("/audio/")) throw Error("unexpected synthesis " + url);
 				if (!init?.body) return network(url, init);
 				const data = JSON.parse(init.body);
 				if (url === "/api/ai-settings") return json({ token: "fixture" });
@@ -140,6 +183,10 @@ async function replay(kind, routes) {
 					if (i !== pass - 1 || data.copy.text !== text || data.cursor !== (i ? lines[0].length : 0))
 						throw Error("planning ahead of saved receipt");
 					log.push("plan:" + i);
+					if (narration) return json(app.readCurrentPlan(data, {
+						captions: cards.slice(2 * i, 2 * i + 2), meaning: "展示",
+						targets: [{ description: "展示", level: "must", tags: [], searchTerms: [], quote: i ? "用法" : "边缘" }],
+					}));
 					const range = { start: data.cursor, end: data.cursor + lines[i].length };
 					return json({ segment: { id: data.segmentId, criteriaRevision: 1, text: lines[i], range,
 						meaning: "展示", estimatedSeconds: 1, targets: [{ id: "goal", description: "展示", level: "must", tags: [] }] },
@@ -149,6 +196,13 @@ async function replay(kind, routes) {
 					if (editing && !visual) throw Error("non-visual edit must not invoke visual execution or review");
 					const { role, input } = data;
 					const state = input.state;
+					const target = input.segment.targets[0];
+					if (narration) {
+						const cue = input.cues?.[0], window = input.window;
+						if (window?.basis !== "audio-aligned" || !window.requireFullCoverage || input.cues?.length !== 1 ||
+							target.id !== cue.targetId) throw Error("missing narration timing or target binding");
+						observed.push([role, target.quote, window.startSec, window.endSec, cue.startSec, cue.endSec]);
+					}
 					if (editing && role === "editor") {
 						if (input.timeline.baselineVersion !== 1 || input.timeline.replaceSource?.assetId !== "asset1" ||
 							input.mode !== "adjust" || (editorRuns && input.feedback.feedback !== "动作不完整"))
@@ -166,10 +220,11 @@ async function replay(kind, routes) {
 						result.status = "proposed";
 						result.selection = { projectId: "p", taskId: "task", skuId: "sku", protocol: "v3.6.2", mode: input.mode,
 							segmentId: input.segment.id, criteriaRevision: input.segment.criteriaRevision, copyRevision: run.copyRevision, publishRevision: "v1",
-							coverage: [{ targetId: "goal", status: "covered", pictureIds: ["cut"] }],
-							pictures: [{ id: "cut", targetIds: ["goal"], reason: "符合", description: "展示", evidence: [frame],
+							coverage: [{ targetId: target.id, status: "covered", pictureIds: ["cut"] }],
+							pictures: [{ id: "cut", targetIds: [target.id], reason: "符合", description: "展示", evidence: [frame],
 								sourceDurationSec: 10, source: { assetId: frame.assetId, skuId: "sku", sourceIn: 2,
-									sourceOut: !editing && pass === 2 && editorRuns === 1 ? 3.5 : 3, publishedRunId: "v1",
+									sourceOut: narration ? (pass === 1 ? 4.375 : 3.625) :
+										!editing && pass === 2 && editorRuns === 1 ? 3.5 : 3, publishedRunId: "v1",
 									sourceName: i + ".mp4", sourceFingerprint: "hash" + i, clipId: "clip" + i } }] };
 					} else {
 						if (editing && (input.timeline[0].assetId !== "asset0" || input.timeline[1].assetId !== "asset1" ||
@@ -191,6 +246,23 @@ async function replay(kind, routes) {
 			const result = { log: [...log], detail: reply.text, phase: recorded.rolling?.core.phase, cursor: recorded.rolling?.core.cursor,
 				version: savedVersion?.number, clips: saved.at(-1).tracks.main.elements.map(el => el.mediaId),
 				receipts: recorded.rolling?.core.receipts.length, subtitles: saved.at(-1).tracks.overlay.flatMap(t => t.elements.map(e => e.params.content)) };
+			if (narration) {
+				const ticks = seconds => app.mediaTimeFromSeconds({ seconds });
+				const tracks = saved.at(-1).tracks;
+				const subs = tracks.overlay.flatMap(t => t.elements);
+				const voice = tracks.audio.flatMap(t => t.elements);
+				if (!assets.some(a => a.id === "narration-voice1" && a.file.size === 32044) ||
+					voice.length !== 1 || voice[0].mediaId !== "narration-voice1" || voice[0].startTime !== 0 || voice[0].duration !== ticks(4))
+					throw Error("missing, duplicated or misplaced native narration");
+				if (subs.length !== pass * 2 || subs.some((e, i) => e.params.content !== cards[i] ||
+					e.startTime !== ticks(starts[i]) || e.duration !== ticks(0.5))) throw Error("misaligned captions");
+				if (tracks.main.elements.length !== pass || tracks.main.elements.some((v, i) =>
+					v.startTime !== ticks(i ? 2.375 : 0) || v.duration !== ticks(i ? 1.625 : 2.375))) throw Error("misaligned picture");
+				if (recorded.generatedNarration.alignment.length !== pass || recorded.rolling.audio.words.length !== words.length ||
+					(pass === 2 && (savedVersion.arrangement.copy.text !== text ||
+						JSON.stringify(savedVersion.snapshot.scene.tracks) !== JSON.stringify(tracks)))) throw Error("alignment not persisted");
+				return { ...result, asr, observed };
+			}
 			if (pass === 1 || savedVersion?.number !== 1) return result;
 			editing = { projectId: scope.projectId, operationId: kind + "-edit" };
 			editorRuns = 0;
@@ -208,18 +280,8 @@ async function replay(kind, routes) {
 					log.length !== result.log.length || (await app.readLatestSemanticVersion(scope)).number !== 1)
 					throw Error("missing independent BGM must block before writing");
 				// Add a separate, locally decodable 2-second mono WAV just as a user would after the first prompt.
-				const rate = 8000, samples = 2 * rate;
-				const wav = new ArrayBuffer(44 + samples);
-				const view = new DataView(wav);
-				const bytes = new Uint8Array(wav);
-				const tag = (offset, name) => bytes.set(new TextEncoder().encode(name), offset);
-				tag(0, "RIFF"); tag(8, "WAVEfmt "); tag(36, "data");
-				for (const [offset, value] of [[4, samples + 36], [16, 16], [24, rate], [28, rate], [40, samples]])
-					view.setUint32(offset, value, true);
-				for (const [offset, value] of [[20, 1], [22, 1], [32, 1], [34, 8]]) view.setUint16(offset, value, true);
-				for (let i = 0; i < samples; i++) bytes[i + 44] = 128 + 64 * Math.sin(2 * Math.PI * 440 * i / rate);
-				const file = new File([wav], "bgm.wav", { type: "audio/wav" });
-				const decoded = await new OfflineAudioContext(1, samples, rate).decodeAudioData(await file.arrayBuffer());
+				const file = new File([tone(2)], "bgm.wav", { type: "audio/wav" });
+				const decoded = await new OfflineAudioContext(1, 16000, 8000).decodeAudioData(await file.arrayBuffer());
 				if (decoded.duration !== 2 || !decoded.getChannelData(0).some(Boolean)) throw Error("unreadable BGM");
 				assets.push({ id: "song", type: "audio", file, name: file.name, duration: decoded.duration, hasAudio: true });
 				const current = editor.scenes.getActiveScene();
@@ -235,6 +297,10 @@ async function replay(kind, routes) {
 					answer: "已补充独立背景音乐，请继续。" });
 			}
 			const edit = (await app.readSemanticRun(editing))?.rolling?.core;
+			const skip = edit?.history.find(row => row.event.type === "submit")?.reflect;
+			if (!visual && (skip?.actor !== "runtime" || skip.result !== "skipped" ||
+				skip.fingerprint !== review?.fingerprint || skip.reason !== review?.reason))
+				throw Error("skip evidence lost during publication");
 			const previous = await app.readSemanticVersion({ ...scope, number: 1 });
 			const latest = await app.readLatestSemanticVersion(scope);
 			const next = saved.find(scene => scene.id === latest.sceneId);
@@ -258,8 +324,14 @@ async function replay(kind, routes) {
 				captions: captions(next), savedCaptions: captions(latest.snapshot.scene), originalCaptions: captions(previous.snapshot.scene),
 			};
 			return result;
-		}, { pass, kind });
-		console.log(result);
+		}, { pass, kind, narration, cards: captions });
+		console.log(kind, result);
+		if (narration) {
+			assert.equal(result.asr, pass === 1 ? 2 : 0);
+			const offsets = pass === 1 ? ["边缘", 0, 2.375, 1, 1.5] : ["用法", 2.375, 4, 0, 0.5];
+			const roles = pass === 1 ? ["editor", "main"] : ["editor", "main", "editor", "main"];
+			assert.deepEqual(result.observed, roles.map(role => [role, ...offsets]));
+		}
 		if (pass === 1) {
 			assert.equal(result.phase, "waiting");
 			assert.match(result.detail, /injected receipt loss/);
@@ -270,9 +342,10 @@ async function replay(kind, routes) {
 			assert.equal(result.receipts, 3);
 			assert.equal(result.version, 1);
 			assert.deepEqual(result.clips, ["media0", "media1"]);
-			assert.deepEqual(result.subtitles, ["先看外观。\n", "再看用法。"]);
+			assert.deepEqual(result.subtitles, captions);
 			assert.deepEqual(result.log, ["plan:1", "execute:1", "reflect:failed", "execute:1", "reflect:passed",
 				"save:target:2", "save:target:2"]);
+			if (narration) continue;
 			const edit = result.adjustment;
 			assert.equal(edit.phase, "completed", edit.detail);
 			const music = kind === "music_volume";
@@ -292,6 +365,23 @@ async function replay(kind, routes) {
 			assert.deepEqual(edit.savedCaptions, edit.captions);
 			assert.deepEqual(edit.originalCaptions, result.subtitles);
 		}
+	}
+	if (narration) {
+		await page.reload();
+		const persisted = await page.evaluate(async () => {
+			const app = await import("/browser.js");
+			const version = await app.readLatestSemanticVersion({ projectId: "p", taskId: "task" });
+			const tracks = version.snapshot.scene.tracks;
+			const voice = await app.storageService.loadMediaAsset({ projectId: "p", id: "narration-voice1" });
+			const audio = await new OfflineAudioContext(1, 32000, 8000).decodeAudioData(await voice.file.arrayBuffer());
+			const pcm = audio.getChannelData(0);
+			return { version: version.number, clips: tracks.main.elements.length, captions: tracks.overlay.flatMap(t => t.elements).length,
+				voice: tracks.audio.flatMap(t => t.elements.map(e => e.mediaId)), duration: audio.duration,
+				silentGap: pcm.slice(12000, 19000).every(value => Math.abs(value) < 1e-6),
+				containsSignal: pcm.some(value => Math.abs(value) > 0.1) };
+		});
+		assert.deepEqual(persisted, { version: 1, clips: 2, captions: 4, voice: ["narration-voice1"],
+			duration: 4, silentGap: true, containsSignal: true });
 	}
 	await context.close();
 }
