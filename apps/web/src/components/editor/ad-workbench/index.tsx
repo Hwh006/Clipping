@@ -1898,7 +1898,8 @@ export function AdWorkbench({
 				const copyReply = pendingBrief && (pendingBrief.ambiguousBody !== undefined || pendingBrief.awaitingCopy)
 					? suppliedCopyReply(message) : undefined;
 				const sourceQuery = semanticEditRequest(message);
-				const projectReply = sourceQuery?.kind !== "music_volume" && !previewOnly && !visualCondition && !startSemanticCut && copyReply === undefined && await dispatchProjectChat({
+				const musicEdit = sourceQuery?.kind === "music_volume" || sourceQuery?.kind === "undo" && sourceQuery.filter === "music_volume";
+				const projectReply = !musicEdit && !previewOnly && !visualCondition && !startSemanticCut && copyReply === undefined && await dispatchProjectChat({
 					turn: {
 						messageId,
 						conversationId: chatId,
@@ -1926,7 +1927,7 @@ export function AdWorkbench({
 					message, messageId, chatId, productionId, targetProjectId: scope,
 					signal: activeSignal, selectedSlot, semanticCards, semanticProposal,
 				};
-				const hasExactEdit = sourceQuery?.kind === "music_volume" || sourceQuery?.kind === "restore" || sourceQuery?.kind === "subtitle" ||
+				const hasExactEdit = musicEdit || sourceQuery?.kind === "restore" || sourceQuery?.kind === "subtitle" ||
 					(sourceQuery?.kind === "undo" && sourceQuery.filter === "subtitle") ||
 					(sourceQuery?.kind === "replace" && sourceQuery.visual);
 				const piEdit = !visualCondition && !startSemanticCut && !pendingBrief && !selectedSlot && !images?.length &&
