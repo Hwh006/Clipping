@@ -522,7 +522,9 @@ export function planSemanticPictureEdit(
 		arranged.push(...published);
 		arranged.sort((a, b) => a.timeline.startSec - b.timeline.startSec);
 	}
-	const pictures = arranged.map(({ picture }) => picture);
+	const pictures = arranged.map(({ picture }) =>
+		selection.protocol === "v3.6.2" && prior.includes(picture) && picture.sourceDurationSec === undefined
+			? { ...picture, retainedLegacyProof: true as const } : picture);
 	const nextSegment: ArrangedSegment = {
 		...segment,
 		criteriaRevision: selection.criteriaRevision,
@@ -532,6 +534,8 @@ export function planSemanticPictureEdit(
 		})),
 		selection: {
 			...segment.selection,
+			...(selection.protocol === "v3.6.2" && { protocol: selection.protocol, mode: selection.mode,
+				skuId: selection.skuId, outputWindowSec: undefined }),
 			criteriaRevision: selection.criteriaRevision,
 			publishRevision: selection.publishRevision,
 			pictures,

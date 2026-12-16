@@ -50,6 +50,8 @@ export interface TimelineWindow {
 }
 
 export interface VerifiedPicture {
+	/** Pre-versioned proof retained unchanged beside a newly reviewed replacement. */
+	retainedLegacyProof?: true;
 	sourceDurationSec?: number;
 	id: string;
 	source: ChosenRange & { sourceName: string };
@@ -304,7 +306,7 @@ export function validateSegmentSelection(
 	for (const picture of selection.pictures) {
 		const { source } = picture;
 		const rolling = selection.protocol === "v3.6.2";
-		const classified = rolling || selection.protocol === "v3.3" || picture.sourceDurationSec !== undefined;
+		const classified = (rolling && !picture.retainedLegacyProof) || selection.protocol === "v3.3" || picture.sourceDurationSec !== undefined;
 		if (
 			!picture.id ||
 			pictures.has(picture.id) ||
@@ -320,7 +322,7 @@ export function validateSegmentSelection(
 			!picture.targetIds.length ||
 			new Set(picture.targetIds).size !== picture.targetIds.length ||
 			picture.targetIds.some((id) => !targets.has(id)) ||
-			(!rolling && !picture.evidence.length) ||
+			((!rolling || !classified) && !picture.evidence.length) ||
 			(classified && (
 				!Number.isFinite(picture.sourceDurationSec) ||
 				source.sourceOut > (picture.sourceDurationSec ?? 0) ||

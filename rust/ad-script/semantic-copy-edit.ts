@@ -410,12 +410,15 @@ export function completeSemanticCopyEdit({
 		);
 		return {
 			...preserved,
+			...(update.protocol === "v3.6.2" && { protocol: update.protocol, mode: update.mode,
+				skuId: update.skuId, outputWindowSec: undefined }),
 			publishRevision: update.publishRevision ?? preserved.publishRevision,
 			coverage: preserved.coverage.map(
 				(item) => replacements.get(item.targetId) ?? item,
 			),
 			pictures: [
-				...preserved.pictures,
+				...preserved.pictures.map(picture => update.protocol === "v3.6.2" && picture.sourceDurationSec === undefined
+					? { ...picture, retainedLegacyProof: true as const } : picture),
 				...update.pictures.map((picture) => ({
 					...picture,
 					id: rename(picture.id),

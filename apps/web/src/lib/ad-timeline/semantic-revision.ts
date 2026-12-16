@@ -604,7 +604,10 @@ async function editNativeTracks({
 	return addAutoSourceAudio({ tracks: { ...live.tracks, main, overlay }, videoIds: newPictureIds, assets: editor.media.getAssets() });
 }
 
-async function prepareNativeEditPatch(input: PublishRevision, provider: SemanticClipProvider): Promise<NativeEditPatch> {
+export async function prepareNativeEditPatch(
+	input: Pick<PublishRevision, "nativeEdit" | "arrangement" | "reference" | "editor">,
+	provider: SemanticClipProvider,
+): Promise<NativeEditPatch> {
 	const { nativeEdit: edit, arrangement } = input;
 	if (edit?.patch) return edit.patch;
 	const { target, text } = edit ?? {};

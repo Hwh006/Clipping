@@ -52,6 +52,9 @@ import { canonical } from "../../../../../../rust/ad-script/tool-registry";
 import { replacementRequirement, replaceProjectSegment, historicalProjectSegment, reuseProjectSegment } from "../../../../../../rust/ad-script/project-picture-edit";
 import { visualDispatchCondition } from "../../../../../../rust/ad-script/visual-dispatch-condition";
 import { playbackTick } from "../../../../../../rust/ad-script/semantic-window.mjs";
+import { advance, confirmWrite, RollingWait, taskTimeout } from "../../../../../../rust/ad-script/rolling-workflow";
+import { bindAiOperation, bindModelLog } from "@/lib/ad-runtime/ai-settings-client";
+import { approveAdjustment, persistAdjustment, ReviseCurrentPlan, selectAdjustment, startAdjustment } from "./rolling-revision";
 
 export const displaySecond = (seconds: number) =>
 	Number(seconds.toFixed(3)).toString();
@@ -100,6 +103,7 @@ export function nativeShotRequest(baseline: SavedSemanticVersion, scope: NativeE
 }
 
 function saveRevisionCheckpoint(run: SemanticRun) {
+	if (run.workflow) return persistAdjustment(run);
 	if (run.edit?.projectStep && run.edit.reviewOnly) return Promise.resolve();
 	return saveSemanticRun(run);
 }
@@ -123,6 +127,7 @@ async function scopedSelection({
 	usedSources: UsedSemanticSource[];
 	replaceSource?: { assetId: string; sourceIn: number; sourceOut: number };
 }) {
+	if (run.workflow) return selectAdjustment({ run, segment, signal, copyRevision, window, usedSources, replaceSource });
 	const receipt = await piSelectSegment<{
 		selection: SegmentSelection;
 		skillVersion: string;
@@ -528,24 +533,72 @@ export async function recordSavedSemanticRevision(run: SemanticRun, scene: TScen
 	});
 }
 
-export async function executeSemanticRevision({
-	verifyProjectGrant,
-	run,
-	editor,
-	signal,
-	status,
-}: {
+interface RevisionOptions {
 	verifyProjectGrant?: () => Promise<void>;
+	answer?: string;
+	restart?: boolean;
 	run: SemanticRun;
 	editor: EditorCore;
 	signal: AbortSignal;
 	status: (message: string) => void;
-}) {
+}
+
+export async function executeSemanticRevision(options: RevisionOptions) {
+	const { run, editor } = options;
+	if (!run.workflow) return revise(options);
+	const start = Date.now();
+	const elapsed = options.restart && run.rolling?.core.wait?.kind === "timeout" ? 0 : run.rolling?.elapsedMs ?? 0;
+	const signal = AbortSignal.any([options.signal, AbortSignal.timeout(Math.max(1, taskTimeout - elapsed))]);
+	bindAiOperation({ signal, operationId: run.operationId });
+	bindModelLog(signal, { projectId: run.projectId, taskId: run.taskId, runId: run.operationId });
+	const attempt = (run.rolling?.core.attempt ?? 0) + 1;
+	return navigator.locks.request("rolling-edit/" + run.projectId + "/" + run.operationId, { signal }, async () => {
+		try {
+			for (;;) {
+				try {
+					signal.throwIfAborted();
+					return await revise({ ...options, signal }, attempt);
+				} catch (error) {
+					if (!(error instanceof ReviseCurrentPlan)) throw error;
+					await persistAdjustment(run);
+				}
+			}
+		} catch (error) {
+			const cp = run.rolling;
+			if (!cp || cp.core.phase === "completed") throw error;
+			const timeout = signal.reason?.name === "TimeoutError";
+			const detail = timeout ? "调整任务已超时，请确认是否重新开始。" : signal.aborted ? "调整已暂停。" :
+				error instanceof Error ? error.message : String(error);
+			const kind = timeout ? "timeout" : signal.aborted ? "user" : error instanceof RollingWait ? error.kind :
+				detail.includes("额度耗尽") ? "budget" : "blocked";
+			if (cp.core.phase !== "waiting") advance(cp, { type: "pause", kind, reason: detail });
+			run.workbenchWait = { reason: kind === "missing" ? "footage" : "index-or-frames",
+				detail, segments: run.edit?.target ? [run.edit.target.segmentId] : [] };
+			const name = editor.project.getActiveOrNull()?.metadata.name ?? run.projectId;
+			return { text: "「" + name + "」" + detail, semanticWaiting: true, semanticTaskId: run.taskId };
+		} finally {
+			if (run.rolling) {
+				run.rolling.elapsedMs = elapsed + Date.now() - start;
+				await persistAdjustment(run);
+			}
+		}
+	});
+}
+
+async function revise({ verifyProjectGrant, run, editor, signal, status, answer, restart }: RevisionOptions, attempt?: number) {
 	const { projectId, taskId, operationId, sceneId, edit } = run;
 	if (!edit) throw new Error("找不到原调整任务。");
 	if (!edit.request.preview && edit.reviewOnly) throw new Error("本次调整为只读预览。");
 	const already = await readSemanticPublication(run);
-	if (already) return delivered({ projectId, card: already });
+	if (already) {
+		if (run.rolling?.core.pending) {
+			const saved = await readSemanticVersion({ projectId, taskId, number: already.number });
+			if (saved?.operationId !== operationId || saved.sceneId !== sceneId) throw new Error("调整结果与当前写入操作不符。");
+			if (run.rolling.core.wait) advance(run.rolling, { type: "resume", attempt: attempt!, answer });
+			confirmWrite(run.rolling, saved.revision);
+		}
+		return delivered({ projectId, card: already });
+	}
 	const baseline = await readSemanticVersion({
 		projectId,
 		taskId,
@@ -601,6 +654,24 @@ export async function executeSemanticRevision({
 		)
 			throw new Error("原时间线已在编辑器中更新，调整依据已失效。");
 	};
+	if (run.workflow) {
+		if (!run.rolling?.core.pending) await checkBaseline();
+		const cp = await startAdjustment(run, baseline, signal, answer, restart, attempt);
+		const pending = cp.core.pending;
+		if (pending) {
+			const project = (await storageService.loadProject({ id: projectId }))?.project;
+			if (!project || pending.operationId !== operationId) throw new Error("调整操作待核对，原工程或写入意图不可用。");
+			const scene = project.scenes.find(item => item.id === sceneId);
+			if (scene) {
+				const card = await recordSavedSemanticRevision(run, scene, editor.media.getAssets());
+				confirmWrite(cp, timelineRevision(scene.tracks));
+				return delivered({ projectId, card });
+			}
+			if (editor.scenes.getScenes().some(row => row.id === sceneId)) throw new Error("调整场景尚未完成持久化，不能重复写入。");
+			await checkBaseline();
+			advance(cp, { type: "receipt", operationId, result: "absent", fingerprint: pending.fingerprint });
+		}
+	}
 	let undoSnapshot: SavedSemanticVersion | undefined;
 	let undoMedia: SavedSemanticVersion | undefined;
 	if (edit.request.kind === "undo" && (!run.arrangement || !edit.projectStep || !editor.scenes.getScenes().some(scene => scene.id === sceneId))) {
@@ -698,6 +769,10 @@ export async function executeSemanticRevision({
 			...(edit.piProposal && { semanticTaskId: taskId }),
 			text: `${summary}\n发送「确认执行方案」可保存新版本。`,
 		};
+	}
+	if (run.workflow) {
+		status("正在核对调整范围和实际画面变化…");
+		await approveAdjustment(run, editor, baseline, reference, signal, checkBaseline);
 	}
 	const name:
 		| "timeline_restore"
@@ -836,6 +911,11 @@ export async function executeSemanticRevision({
 	}
 	if (receipt.status !== "completed" || !receipt.value)
 		throw staleReason ?? new Error(receipt.message ?? "视频调整保存结果待核对。");
+	if (run.rolling) {
+		const version = await readSemanticVersion({ projectId, taskId, number: receipt.value.number });
+		if (version?.operationId !== operationId || version.sceneId !== sceneId) throw new Error("调整版本仍待核对。");
+		confirmWrite(run.rolling, version.revision);
+	}
 	const result = await delivered({ projectId, card: receipt.value });
 	return {
 		...result,

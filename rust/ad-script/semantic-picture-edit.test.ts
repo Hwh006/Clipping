@@ -24,6 +24,9 @@ test("a rounded model out-point fits when it plays through the same native tick"
 	expect(() => planSemanticPictureEdit({version,target,selection:exact,requestedSeconds:2})).toThrow(/指定时长/);
 });
 import { undoSemanticArrangement } from "./semantic-undo";
+import { adjustmentDiff } from "./rolling-adjustment";
+import { advance, resumeWorkflow } from "./rolling-workflow";
+import { arrangeSubtitleEdit } from "./semantic-subtitle-edit";
 import {
 	historicalPictureSelection,
 	locateSemanticPictureEdit,
@@ -247,6 +250,30 @@ function answer({
 		})),
 	};
 }
+
+test("V3.6.2 classifies the final diff on a legacy saved scene, including mixed changes", () => {
+	const version = fixture();
+	const before = version.arrangement;
+	const [target] = locateSemanticPictureEdit({ version, kind: "replace", elementId: "element-chicken" });
+	const selection = answer({ version, target, duration: 2 });
+	Object.assign(selection, { protocol: "v3.6.2", mode: "adjust", skuId: copy.skuId });
+	selection.pictures[0].sourceDurationSec = 10;
+	selection.pictures[0].evidence[0].playbackRole = "playback";
+	const replaced = planSemanticPictureEdit({ version, target, selection }).arrangement;
+	const subtitle = (baseline: typeof before) => arrangeSubtitleEdit({ baseline, segmentId: "food",
+		request: { kind: "subtitle", preview: false, replacement: "字幕更新", target: { segmentNumber: 1 } } });
+	for (const [after, visual] of [[subtitle(before), false], [replaced, true], [subtitle(replaced), true]] as const) {
+		const cp = resumeWorkflow(undefined, { mode: "adjust", projectId: before.projectId, taskId: before.taskId,
+			runId: "adjust", sceneId: "new-version", attempt: 1, targets: ["food"] });
+		advance(cp, { type: "plan", segmentId: "food", detail: { target } });
+		const { beforePictures, afterPictures, changed } = adjustmentDiff(before, after);
+		expect(changed.map(row => row.id)).toEqual(visual ? ["food"] : []);
+		advance(cp, { type: "submit", beforePictures, afterPictures, baseline: version.revision, patch: after });
+		expect(cp.core.phase).toBe(visual ? "reflecting" : "ready");
+		expect(cp.core.reflect?.result).toBe(visual ? undefined : "skipped");
+		expect(after.segments[1]).toEqual(before.segments[1]);
+	}
+});
 
 test("同一描述有两条时返回各自的真实元素和时码，缺鱼时不会定位到别的食材", () => {
 	const version = fixture();
