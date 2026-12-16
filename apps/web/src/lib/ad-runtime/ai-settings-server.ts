@@ -11,6 +11,7 @@ export type AiRoute = {
 	chatModel?: string;
 	mediaModel: string;
 	reasoningEffort?: string;
+	mediaReasoningEffort?: string;
 	legacyMedia: boolean;
 	credentialRef?: string;
 };

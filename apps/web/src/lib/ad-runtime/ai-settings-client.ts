@@ -6,6 +6,7 @@ export type DashscopeRegion = "beijing" | "singapore";
 export type AiSettingsChange = {
 	provider?: AiProvider;
 	codexModel?: string;
+	mediaModel?: string;
 	reasoningEffort?: string;
 	deepseekKey?: string;
 	dashscopeKey?: string;

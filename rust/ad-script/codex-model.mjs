@@ -36,9 +36,9 @@ export function codexModelLabel(id) {
 	return id.replace(/^gpt-/, "").split("-").map(part => part.charAt(0).toUpperCase() + part.slice(1)).join(" ");
 }
 
-// One model handles both chat and image evidence. Never publish prompts,
-// private model entries or other CLI configuration to the workbench.
-export function codexModelChoices(catalog, current = codexModel, bundled = null) {
+// Both chat review and footage selection can receive image evidence. Never
+// publish prompts, private entries or other CLI configuration to the workbench.
+export function codexModelChoices(catalog, current = codexModel, bundled = null, media = current) {
 	const choices = new Map();
 	function add(entry, fromBundle) {
 		const id = entry?.slug;
@@ -51,37 +51,58 @@ export function codexModelChoices(catalog, current = codexModel, bundled = null)
 	// The account catalog takes precedence, including its per-model effort limits.
 	if (Array.isArray(catalog?.models)) for (const entry of catalog.models) add(entry, false);
 	if (Array.isArray(bundled?.models)) for (const entry of bundled.models) add(entry, true);
-	// Keep the active preference readable during an offline restart.
-	if (!choices.has(current))
-		choices.set(current, { id: current, label: codexModelLabel(current), efforts: ["default"] });
+	// Keep both saved preferences readable during an offline restart.
+	for (const id of [current, media]) {
+		if (!choices.has(id) && isCodexModelId(id))
+			choices.set(id, { id, label: codexModelLabel(id), efforts: ["default"] });
+	}
 	return [...choices.values()];
 }
 
 export function modelPreferences(saved, provider) {
 	if (provider === "deepseek")
 		return { reasoningEffort: saved.deepseekEffort ?? "off" };
+	const chat = isCodexModelId(saved.codexModel) ? saved.codexModel : codexModel;
+	// Before independent selection, a saved Codex model applied to both roles.
+	const media = isCodexModelId(saved.codexMediaModel) ? saved.codexMediaModel : chat;
 	return {
-		codexModel: isCodexModelId(saved.codexModel) ? saved.codexModel : codexModel,
+		codexModel: chat,
+		mediaModel: media,
 		reasoningEffort: saved.codexEffort ?? "default",
+		mediaReasoningEffort: media !== chat ? saved.codexMediaEffort ?? "default" : undefined,
 	};
+}
+
+/**
+ * @template {{mediaModel: string, reasoningEffort?: string, mediaReasoningEffort?: string}} T
+ * @param {T} route
+ */
+export function mediaRoute(route) {
+	return { ...route, chatModel: route.mediaModel, reasoningEffort: route.mediaReasoningEffort ?? route.reasoningEffort };
 }
 
 // Preserve a provider's own preference when switching. A newly selected
 // model may have a smaller set of efforts than the previously active one.
 export function updateModelPreferences(saved, provider, change, choices) {
-	const { codexModel: selected, reasoningEffort } = change;
+	const { codexModel: selected, mediaModel, reasoningEffort } = change;
 	if (provider === "deepseek") {
-		if (selected !== undefined || !deepseekEfforts.includes(reasoningEffort))
+		if (selected !== undefined || mediaModel !== undefined || !deepseekEfforts.includes(reasoningEffort))
 			throw new Error("请选择 DeepSeek 支持的思考强度。");
 		return { deepseekEffort: reasoningEffort };
 	}
 	const current = modelPreferences(saved, "codex");
 	const model = choices.find(item => item.id === (selected === undefined ? current.codexModel : selected));
-	if (!model) throw new Error("所选模型不在本机 Codex 的可用列表中，请刷新后重试。");
+	const media = choices.find(item => item.id === (mediaModel === undefined ? current.mediaModel : mediaModel));
+	if (!model || !media) throw new Error("所选模型不在本机 Codex 的可用列表中，请刷新后重试。");
 	if (reasoningEffort !== undefined && !model.efforts.includes(reasoningEffort))
 		throw new Error("所选 Codex 模型不支持此思考强度。");
+	const codexEffort = reasoningEffort ?? (
+		model.id === current.codexModel || model.efforts.includes(current.reasoningEffort) ? current.reasoningEffort : "default"
+	);
 	return {
 		codexModel: model.id,
-		codexEffort: reasoningEffort ?? (model.efforts.includes(current.reasoningEffort) ? current.reasoningEffort : "default"),
+		codexEffort,
+		codexMediaModel: media.id,
+		codexMediaEffort: media.efforts.includes(codexEffort) ? codexEffort : "default",
 	};
 }

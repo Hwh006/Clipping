@@ -3,7 +3,7 @@ import { mkdtemp, rm, stat, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { codexModelChoices, updateModelPreferences } from "../../rust/ad-script/codex-model.mjs";
+import { codexModelChoices, mediaRoute, modelPreferences, updateModelPreferences } from "../../rust/ad-script/codex-model.mjs";
 import {
 	aiRouteForRequest,
 	beginAiOperation,
@@ -35,7 +35,20 @@ test("Codex combines public CLI alternatives with account effort limits without 
 	]);
 });
 
-test("Codex choices come from visible image models, validate their efforts and pin operations across changes", async t => {
+test("the first chat change preserves a pre-upgrade material model even when the CLI is offline", () => {
+	const old = { codexModel: "gpt-6.2-sol", codexEffort: "high" };
+	const before = modelPreferences(old, "codex");
+	assert.equal(before.mediaModel, old.codexModel);
+	const choices = codexModelChoices(null, old.codexModel, null, "gpt-6.3-astra");
+	assert.deepEqual(choices.map(model => model.id), ["gpt-6.2-sol", "gpt-6.3-astra"]);
+	const change = updateModelPreferences(old, "codex", { codexModel: "gpt-6.3-astra" }, choices);
+	assert.equal(modelPreferences(change, "codex").mediaModel, old.codexModel);
+	const mediaOnly = updateModelPreferences(old, "codex", { mediaModel: "gpt-6.3-astra" }, choices);
+	assert.equal(mediaOnly.codexModel, old.codexModel);
+	assert.equal(mediaOnly.codexEffort, old.codexEffort);
+});
+
+test("Codex validates independent chat and media choices and pins both across changes", async t => {
 	const dir = await mkdtemp(join(tmpdir(), "opencut-model-picker-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	for (const [name, value] of Object.entries({
@@ -70,21 +83,35 @@ test("Codex choices come from visible image models, validate their efforts and p
 	const signal = new AbortController().signal;
 	const save = change => updateAiSettings(change, signal);
 	for (const change of [{ codexModel: "gpt-other" }, { codexModel: "gpt-6.2-sol", reasoningEffort: "max" },
+		{ mediaModel: "gpt-other" }, { mediaModel: "gpt-no-images" },
+		{ codexModel: "gpt-6.3-astra", mediaModel: "gpt-x --model other" },
 		{ reasoningEffort: 'high" -c "x' }]) {
 		await assert.rejects(save(change), { code: "INVALID_MODEL_PREFERENCE" });
 	}
 	const selected = await save({ revision: initial.revision, codexModel: "gpt-6.3-astra", reasoningEffort: "high" });
 	assert.equal(selected.chatModel, "gpt-6.3-astra");
-	assert.equal(selected.mediaModel, selected.chatModel);
+	assert.equal(selected.mediaModel, initial.mediaModel);
+	const split = await save({ revision: selected.revision, mediaModel: "gpt-6.2-sol" });
+	assert.equal(split.chatModel, selected.chatModel);
+	assert.equal(split.reasoningEffort, "high");
+	assert.equal(split.mediaModel, "gpt-6.2-sol");
+	assert.deepEqual(await readAiSettings(), split);
 	const op = await beginAiOperation(request());
-	await assert.rejects(save({ revision: initial.revision, reasoningEffort: "low" }), { code: "AI_SETTINGS_CHANGED" });
-	const switched = await save({ revision: selected.revision, codexModel: "gpt-6.2-sol" });
+	await assert.rejects(save({ revision: selected.revision, mediaModel: selected.chatModel }), { code: "AI_SETTINGS_CHANGED" });
+	const same = await save({ revision: split.revision, mediaModel: selected.chatModel });
+	assert.equal(mediaRoute(await aiRouteForRequest(request())).reasoningEffort, "high");
+	const switched = await save({ revision: same.revision, codexModel: "gpt-6.2-sol" });
+	assert.equal(switched.mediaModel, same.mediaModel);
 	assert.equal(switched.reasoningEffort, "default");
+	await save({ reasoningEffort: "low" });
+	assert.equal(mediaRoute(await aiRouteForRequest(request())).reasoningEffort, "low");
 	await save({ reasoningEffort: "medium" });
+	assert.equal(mediaRoute(await aiRouteForRequest(request())).reasoningEffort, "default");
 	const deepseek = await save({ provider: "deepseek" });
 	assert.equal(deepseek.reasoningEffort, "off");
 	assert.deepEqual(deepseek.codexModels, []);
 	await assert.rejects(save({ codexModel: "gpt-6.3-astra" }), { code: "INVALID_MODEL_PREFERENCE" });
+	await assert.rejects(save({ mediaModel: "gpt-6.3-astra" }), { code: "INVALID_MODEL_PREFERENCE" });
 	await assert.rejects(save({ reasoningEffort: "medium" }), { code: "INVALID_MODEL_PREFERENCE" });
 	await save({ reasoningEffort: "max" });
 	const cold = await import("./ai-settings.mjs?model-picker");
@@ -93,15 +120,19 @@ test("Codex choices come from visible image models, validate their efforts and p
 	assert.equal(active.reasoningEffort, "max");
 	const saved = JSON.parse(await readFile(join(dir, "library.ai-settings.json"), "utf8"));
 	assert.equal(saved.codexEffort, "medium");
+	assert.equal(saved.codexMediaModel, "gpt-6.3-astra");
 	assert.equal(saved.deepseekEffort, "max");
 	assert.deepEqual(updateModelPreferences(saved, "codex", { codexModel: "gpt-6.2-sol" }, initial.codexModels),
-		{ codexModel: "gpt-6.2-sol", codexEffort: "medium" });
+		{ codexModel: "gpt-6.2-sol", codexEffort: "medium", codexMediaModel: "gpt-6.3-astra", codexMediaEffort: "default" });
 	const resumed = await cold.beginAiOperation(request(), op.operationId);
 	for (const { token } of [op, resumed]) {
 		const pinned = await cold.aiRouteForRequest(request(token));
 		assert.equal(pinned.chatModel, "gpt-6.3-astra");
 		assert.equal(pinned.reasoningEffort, "high");
-		assert.equal(pinned.revision, selected.revision);
+		assert.equal(pinned.mediaModel, "gpt-6.2-sol");
+		assert.equal(mediaRoute(pinned).chatModel, "gpt-6.2-sol");
+		assert.equal(mediaRoute(pinned).reasoningEffort, "default");
+		assert.equal(pinned.revision, split.revision);
 	}
 });
 

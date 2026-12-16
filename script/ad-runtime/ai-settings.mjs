@@ -97,12 +97,12 @@ function readBundledModels() {
 
 async function localCodexModels(saved) {
 	const home = process.env.CODEX_HOME || join(homedir(), ".codex");
-	const current = modelPreferences(saved, "codex").codexModel;
+	const { codexModel: current, mediaModel } = modelPreferences(saved, "codex");
 	const [catalog, bundled] = await Promise.all([
 		readFile(join(home, "models_cache.json"), "utf8").then(JSON.parse).catch(() => null),
 		readBundledModels(),
 	]);
-	return codexModelChoices(catalog, current, bundled);
+	return codexModelChoices(catalog, current, bundled, mediaModel);
 }
 
 function routeFor(saved) {
@@ -117,8 +117,9 @@ function routeFor(saved) {
 		provider,
 		revision: saved.revision ?? "initial",
 		chatModel: model,
-		mediaModel: model,
+		mediaModel: preferences.mediaModel ?? model,
 		reasoningEffort: preferences.reasoningEffort,
+		...(preferences.mediaReasoningEffort !== undefined && { mediaReasoningEffort: preferences.mediaReasoningEffort }),
 		// Existing isolated media fixtures use a loopback Responses API instead of a logged-in CLI.
 		legacyMedia:
 			!saved.provider &&
@@ -219,9 +220,11 @@ async function acceptedRoute(request) {
 
 function executionRoute(route) {
 	// Older operations had no user-selected model and were migrated to Sol.
-	// New tickets pin the same selected model for text and image evidence.
+	// A split route includes the material model's compatible effort. Earlier
+	// user-selected tickets only carried a shared model and effort.
 	if (route.provider !== "codex" || (route.reasoningEffort !== undefined &&
-		route.chatModel === route.mediaModel && isCodexModelId(route.chatModel))) return route;
+		isCodexModelId(route.chatModel) && isCodexModelId(route.mediaModel) &&
+		(route.chatModel === route.mediaModel || route.mediaReasoningEffort !== undefined))) return route;
 	return { ...route, chatModel: codexModel, mediaModel: codexModel };
 }
 
@@ -311,12 +314,12 @@ async function validateDeepSeek(key, signal) {
 }
 
 export async function updateAiSettings(
-	{ provider, codexModel: selectedModel, reasoningEffort, deepseekKey, dashscopeKey, dashscopeRegion, defaultVoice, revision },
+	{ provider, codexModel: selectedModel, mediaModel, reasoningEffort, deepseekKey, dashscopeKey, dashscopeRegion, defaultVoice, revision },
 	signal,
 ) {
 	if (provider !== undefined && provider !== "codex" && provider !== "deepseek")
 		throw failure("INVALID_PROVIDER", "请选择 Codex 或 DeepSeek。");
-	if ([provider, selectedModel, reasoningEffort, deepseekKey, dashscopeKey, dashscopeRegion, defaultVoice].every((value) => value === undefined))
+	if ([provider, selectedModel, mediaModel, reasoningEffort, deepseekKey, dashscopeKey, dashscopeRegion, defaultVoice].every((value) => value === undefined))
 		throw failure("EMPTY_UPDATE", "请选择服务或填写密钥。");
 	if (deepseekKey !== undefined && typeof deepseekKey !== "string")
 		throw failure("INVALID_KEY", "请粘贴 DeepSeek 密钥。");
@@ -347,13 +350,13 @@ export async function updateAiSettings(
 			provider: provider ?? saved.provider,
 			revision: randomUUID(),
 		};
-		if (selectedModel !== undefined || reasoningEffort !== undefined) {
+		if (selectedModel !== undefined || mediaModel !== undefined || reasoningEffort !== undefined) {
 			const active = provider ?? route.provider;
 			const choices = active === "codex" ? await localCodexModels(saved) : [];
 			signal.throwIfAborted();
 			try {
 				Object.assign(next, updateModelPreferences(saved, active, {
-					codexModel: selectedModel, reasoningEffort,
+					codexModel: selectedModel, mediaModel, reasoningEffort,
 				}, choices));
 			} catch (error) {
 				throw failure("INVALID_MODEL_PREFERENCE", error.message);

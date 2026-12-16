@@ -12,6 +12,7 @@ const payload = z.discriminatedUnion("action", [
 		action: z.literal("save"),
 		provider: z.enum(["codex", "deepseek"]).optional(),
 		codexModel: z.string().min(1).max(100).optional(),
+		mediaModel: z.string().min(1).max(100).optional(),
 		reasoningEffort: z.string().min(1).max(20).optional(),
 		deepseekKey: z.string().max(512).optional(),
 		dashscopeKey: z.string().max(512).optional(),
