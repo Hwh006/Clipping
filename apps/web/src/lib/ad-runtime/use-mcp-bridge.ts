@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 import type { EditorCore } from "@/core";
@@ -62,36 +62,61 @@ async function dispatch({ host, call, open }: { host: Host; call: McpCall; open:
 	return host.execute(call);
 }
 
-/** No socket is created in a normal tab until the user explicitly pairs it. */
+async function discover(signal: AbortSignal, wait: boolean) {
+	const response = await fetch("/api/mcp/editor", {
+		method: "POST", cache: "no-store", redirect: "error",
+		headers: { "x-opencut-mcp": wait ? "wait" : "discover" }, signal,
+	});
+	return response.status === 200 ? response.text() : "";
+}
+
+/** A managed browser belongs to its launcher. Ordinary tabs discover a local editor server. */
 export function useMcpBridge(host: Host) {
 	const router = useRouter();
 	const latest = useRef(host);
-	const [code, setCode] = useState(() => {
-		if (typeof window === "undefined" || window !== window.top || !["localhost", "127.0.0.1"].includes(location.hostname)) return "";
-		try { return sessionStorage.getItem(key) ?? ""; } catch { return ""; }
-	});
-	const [connected, setConnected] = useState(false);
 	const active = useRef<WebSocket | null>(null);
 	useEffect(() => { latest.current = host; });
 	const identity = JSON.stringify({ type: "ready", projectId: host.projectId, chatId: host.chatId });
+	const readyMessage = useRef(identity);
 	useEffect(() => {
-		if (connected && active.current?.readyState === WebSocket.OPEN) active.current.send(identity);
-	}, [identity, connected]);
+		readyMessage.current = identity;
+		if (active.current?.readyState === WebSocket.OPEN) active.current.send(identity);
+	}, [identity]);
 	useEffect(() => {
-		const match = pairing.exec(code);
-		if (!match || !host.ready) return;
-		let disposed = false;
+		if (!host.ready || window !== window.top || location.protocol !== "http:" ||
+			!["localhost", "127.0.0.1"].includes(location.hostname)) return;
+		let managed: string | null = null;
+		try {
+			if (sessionStorage.getItem("opencut.mcp.managed") === "1")
+				managed = sessionStorage.getItem(key) ?? "";
+			else sessionStorage.removeItem(key); // Retire manual pairing codes.
+		} catch { return; }
+		const lifetime = new AbortController();
 		let retry = 0;
-		let attempts = 0;
+		let discovering = false;
+		let wait = false;
 		const calls = new Map<string, AbortController>();
-		const connect = () => {
+		const connect = async () => {
+			if (lifetime.signal.aborted || discovering || active.current || (managed === null && document.hidden)) return;
+			clearTimeout(retry);
+			discovering = true;
+			const code = managed ?? await discover(lifetime.signal, wait).catch(() => "");
+			discovering = false;
+			if (lifetime.signal.aborted || (managed === null && document.hidden)) return;
+			const match = pairing.exec(code);
+			if (!match || Number(match[1]) > 65535) {
+				wait = true;
+				if (managed === null) retry = window.setTimeout(connect, 1800);
+				return;
+			}
+			wait = false;
 			const ws = new WebSocket("ws://127.0.0.1:" + match[1] + "/editor", "opencut." + match[2]);
 			active.current = ws;
 			ws.onopen = () => {
-				attempts = 0;
-				setConnected(true);
+				if (!lifetime.signal.aborted) ws.send(readyMessage.current);
 			};
 			ws.onmessage = async (event) => {
+				if (lifetime.signal.aborted) return;
 				let request;
 				try { request = envelope.parse(JSON.parse(event.data)); }
 				catch { ws.close(1008); return; }
@@ -114,45 +139,21 @@ export function useMcpBridge(host: Host) {
 				}
 			};
 			ws.onclose = () => {
-				if (disposed) return;
-				setConnected(false);
+				if (lifetime.signal.aborted) return;
+				active.current = null;
 				for (const controller of calls.values()) controller.abort();
-				if (++attempts < 4) retry = window.setTimeout(connect, 400 * attempts);
-				else {
-					sessionStorage.removeItem(key);
-					setCode("");
-				}
+				retry = window.setTimeout(connect, 400);
 			};
 		};
-		connect();
+		document.addEventListener("visibilitychange", connect);
+		void connect();
 		return () => {
-			disposed = true;
+			lifetime.abort();
+			document.removeEventListener("visibilitychange", connect);
 			clearTimeout(retry);
 			for (const controller of calls.values()) controller.abort();
 			active.current?.close();
-			setConnected(false);
+			active.current = null;
 		};
-	}, [code, host.ready, router]);
-
-	function connectWithCode(value: string) {
-		const input = value.trim();
-		const match = pairing.exec(input);
-		if (!["localhost", "127.0.0.1"].includes(location.hostname))
-			return "请在本机 OpenCut 工作台连接 MCP。";
-		if (!match || Number(match[1]) > 65535)
-			return "请输入 connection_info 返回的完整配对码。";
-		try {
-			sessionStorage.setItem(key, input);
-		} catch {
-			return "浏览器无法保存配对码，请允许此页面使用会话存储后重试。";
-		}
-		setCode(input);
-	}
-
-	function disconnect() {
-		sessionStorage.removeItem(key);
-		setCode("");
-	}
-
-	return { connected, connecting: Boolean(code) && !connected, connectWithCode, disconnect };
+	}, [host.ready, router]);
 }

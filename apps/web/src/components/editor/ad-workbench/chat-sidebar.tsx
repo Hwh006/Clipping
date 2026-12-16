@@ -14,7 +14,6 @@ import { ChatModelPicker } from "./chat-model-picker";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMcpBridge } from "@/lib/ad-runtime/use-mcp-bridge";
-import { McpPairingButton } from "./mcp-pairing-button";
 import { timelineRevision } from "@/lib/ad-timeline/receipt";
 import {
 	AtSign,
@@ -778,7 +777,7 @@ function ProjectChat({
 		loaded &&
 		Boolean(aiSettings) &&
 		Boolean(text.trim());
-	const mcp = useMcpBridge({ editor, projectId, chatId: current?.id, ready: loaded && !!current, busy: working,
+	useMcpBridge({ editor, projectId, chatId: current?.id, ready: loaded && !!current, busy: working,
 		hasDraft: Boolean(text),
 		execute: async call => {
 			if (!current) throw new Error("当前对话还未就绪。");
@@ -3008,7 +3007,6 @@ function ProjectChat({
 								})}
 							</select>
 						)}
-						<McpPairingButton {...mcp} />
 						<Button
 							variant="ghost"
 							size="icon"

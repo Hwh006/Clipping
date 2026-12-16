@@ -3,6 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { createBridge } from "./bridge.mjs";
+import { isLocalOrigin } from "./discovery.mjs";
 import { workspace } from "./workspace.mjs";
 import { registerWorkbench, id } from "./workbench.mjs";
 import { transfers } from "./transfers.mjs";
@@ -17,13 +18,11 @@ const { values: options } = parseArgs({
 		"output-dir": { type: "string" },
 	},
 });
-const url = new URL(options.origin);
-if (!["127.0.0.1", "localhost"].includes(url.hostname) || url.protocol !== "http:" ||
-	url.origin !== options.origin || !["editor", "headless", "window"].includes(options.mode))
+if (!isLocalOrigin(options.origin) || !["editor", "headless", "window"].includes(options.mode))
 	throw new Error("使用本地 OpenCut HTTP 源和 editor、headless 或 window 模式。");
 
 const files = transfers(options);
-const bridge = await createBridge(options.origin, files.handle);
+const bridge = await createBridge(options.origin, files.handle, { editor: options.mode === "editor" });
 const host = workspace(bridge, options);
 const mcp = new McpServer({ name: "opencut", version: "1.0.0" }, {
 	instructions: "先调用 connection_info，检查项目和会话。新建后用 project_open 打开项目。写入中断时先读回，避免重复提交。",
@@ -34,7 +33,7 @@ function tool(name, description, properties, run, readOnlyHint = true) {
 	mcp.registerTool(name, { description, inputSchema: z.strictObject(properties), annotations: { readOnlyHint } },
 		async (args, { signal }) => {
 			try {
-				if (name !== "transfer_get" && name !== "transfer_cancel") await host.ensure();
+				if (name !== "transfer_get" && name !== "transfer_cancel") await host.ensure(signal, name === "connection_info");
 				if (switching && !readOnlyHint) throw new Error("工程切换中，请等待 project_open 返回。");
 				const result = await (run ? run(args, signal) : bridge.call(name, args, signal));
 				const data = result && typeof result === "object" && !Array.isArray(result) ? result : { value: result ?? null };
@@ -49,10 +48,10 @@ function tool(name, description, properties, run, readOnlyHint = true) {
 
 registerWorkbench(tool);
 files.install(tool, bridge);
-tool("connection_info", "查看连接。手动模式未连接时，将配对码交给本机用户，在剪辑 Agent 的 MCP 按钮中输入。", {},
+tool("connection_info", "查看自动连接状态及当前工程和会话。未连接时按 hint 提示打开本机工作台。", {},
 	() => ({ mode: options.mode, origin: options.origin, connected: Boolean(bridge.target),
 		canImport: Boolean(options["input-dir"]), canExport: Boolean(options["output-dir"]),
-		...(bridge.target || (options.mode === "editor" ? { pairingCode: bridge.code } : {})) }));
+		...(bridge.target || (options.mode === "editor" ? { hint: host.hint } : {})) }));
 tool("project_list", "列出已连接浏览器工作区内的工程。", {});
 tool("project_create", "新建空工程，返回实际保存的项目 ID，保留当前视图。", { name: id }, undefined, false);
 tool("project_open", "切换至指定工程，等到剪辑 Agent 对话就绪。", { projectId: id }, async (args, signal) => {

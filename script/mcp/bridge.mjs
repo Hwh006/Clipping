@@ -2,16 +2,20 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { WebSocketServer } from "ws";
+import { registerEditor } from "./discovery.mjs";
 
 // One local MCP client pairs with one workbench tab. Reconnecting a tab never
 // replays a command whose outcome may already have been committed.
-export async function createBridge(origin, transfer) {
-	const secret = randomBytes(32).toString("hex");
+export async function createBridge(origin, transfer, { editor = false } = {}) {
+	const secret = editor ? undefined : randomBytes(32).toString("hex");
 	const pending = new Map();
 	const sockets = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 * 1024 });
 	let peer;
 	let target;
+	let registration;
 	const server = createServer((req, res) => {
+		if (registration && !peer && req.headers.host === address && req.url === "/discover")
+			return registration.issue(req, res);
 		if (req.headers.origin !== origin || req.headers.host !== address || !transfer) {
 			res.writeHead(403).end();
 			return;
@@ -27,9 +31,16 @@ export async function createBridge(origin, transfer) {
 	await once(server, "listening");
 	const port = server.address().port;
 	const address = "127.0.0.1:" + port;
+	if (editor) {
+		try { registration = registerEditor(origin, port); } catch (error) {
+			server.close();
+			throw error;
+		}
+	}
 	server.on("upgrade", (req, socket, head) => {
-		if (req.headers.origin !== origin || req.headers.host !== address || req.url !== "/editor" ||
-			req.headers["sec-websocket-protocol"] !== "opencut." + secret || peer) {
+		const protocol = req.headers["sec-websocket-protocol"];
+		if (req.headers.origin !== origin || req.headers.host !== address || req.url !== "/editor" || peer ||
+			(registration ? !registration.accept(protocol) : protocol !== "opencut." + secret)) {
 			socket.destroy();
 			return;
 		}
@@ -53,13 +64,13 @@ export async function createBridge(origin, transfer) {
 		});
 	});
 	return {
-		code: port + "." + secret,
+		code: editor ? undefined : port + "." + secret,
 		base: "http://" + address,
 		get target() { return target; },
 		call(name, args, signal, timeout = 60_000) {
 			return new Promise((resolve, reject) => {
 				signal?.throwIfAborted();
-				if (!target || peer?.readyState !== 1) throw new Error("请先用 connection_info 连接本地 OpenCut。");
+				if (!target || peer?.readyState !== 1) throw new Error("工作台未连接，请用 connection_info 核对当前连接。");
 				const id = randomUUID();
 				const cancel = () => {
 					if (peer?.readyState === 1) peer.send(JSON.stringify({ cancel: id }));
@@ -85,6 +96,7 @@ export async function createBridge(origin, transfer) {
 			sockets.close();
 			server.close();
 			server.closeAllConnections();
+			registration?.close();
 		},
 	};
 }
