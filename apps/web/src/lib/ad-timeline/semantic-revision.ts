@@ -604,10 +604,10 @@ async function editNativeTracks({
 	return addAutoSourceAudio({ tracks: { ...live.tracks, main, overlay }, videoIds: newPictureIds, assets: editor.media.getAssets() });
 }
 
-export async function prepareNativeEditPatch(
-	input: Pick<PublishRevision, "nativeEdit" | "arrangement" | "reference" | "editor">,
-	provider: SemanticClipProvider,
-): Promise<NativeEditPatch> {
+export async function prepareNativeEditPatch({ input, provider }: {
+	input: Pick<PublishRevision, "nativeEdit" | "arrangement" | "reference" | "editor">;
+	provider: SemanticClipProvider;
+}): Promise<NativeEditPatch> {
 	const { nativeEdit: edit, arrangement } = input;
 	if (edit?.patch) return edit.patch;
 	const { target, text } = edit ?? {};
@@ -792,7 +792,7 @@ async function writeSemanticRevision(input: PublishRevision) {
 		scene.tracks = await editNativeTracks({ input, live, provider });
 		if (input.correction?.audioTracks) scene.tracks.audio = replaceNarrationTracks(scene.tracks, input.correction.audioTracks);
 	}
-	const patch = nativeEdit ? await prepareNativeEditPatch(input, provider) : undefined;
+	const patch = nativeEdit ? await prepareNativeEditPatch({ input, provider }) : undefined;
 	if (patch) await nativeEdit!.record(patch);
 	signal?.throwIfAborted();
 	if (!patch) {

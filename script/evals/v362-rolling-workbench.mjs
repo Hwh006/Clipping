@@ -123,7 +123,9 @@ async function replay(kind, routes) {
 			const editor = {
 				project: { getActive: () => project, getActiveOrNull: () => project, saveCurrentProject: async () => {
 					if (editing) {
-						const intent = (await app.readSemanticRun(editing))?.rolling?.core;
+						const snapshot = (await app.readSemanticRun(editing))?.rolling;
+						if (!(snapshot?.elapsedMs > 0)) throw Error("active adjustment time was not checkpointed before writing");
+						const intent = snapshot.core;
 						if (!intent?.pending || intent.pending.operationId !== editing.operationId ||
 							intent.pending.fingerprint !== intent.reflect?.fingerprint) throw Error("missing bound write intent");
 						review = intent.reflect;

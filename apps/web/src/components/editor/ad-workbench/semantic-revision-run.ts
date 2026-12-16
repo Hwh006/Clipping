@@ -56,7 +56,7 @@ import { playbackTick } from "../../../../../../rust/ad-script/semantic-window.m
 import { advance, confirmWrite, RollingWait, taskTimeout } from "../../../../../../rust/ad-script/rolling-workflow";
 import { requireWriteRetry } from "../../../../../../rust/ad-script/rolling-adjustment";
 import { bindAiOperation, bindModelLog } from "@/lib/ad-runtime/ai-settings-client";
-import { approveAdjustment, persistAdjustment, ReviseCurrentPlan, selectAdjustment, startAdjustment } from "./rolling-revision";
+import { approveAdjustment, persistAdjustment, ReviseCurrentPlan, selectAdjustment, startAdjustment, trackAdjustmentTime } from "./rolling-revision";
 
 export const displaySecond = (seconds: number) =>
 	Number(seconds.toFixed(3)).toString();
@@ -550,7 +550,7 @@ interface RevisionOptions {
 export async function executeSemanticRevision(options: RevisionOptions) {
 	const { run, editor } = options;
 	if (!run.workflow) return revise(options);
-	const start = Date.now();
+	const start = performance.now();
 	const elapsed = options.restart && run.rolling?.core.wait?.kind === "timeout" ? 0 : run.rolling?.elapsedMs ?? 0;
 	const signal = AbortSignal.any([options.signal, AbortSignal.timeout(Math.max(1, taskTimeout - elapsed))]);
 	bindAiOperation({ signal, operationId: run.operationId });
@@ -558,12 +558,13 @@ export async function executeSemanticRevision(options: RevisionOptions) {
 	const attempt = (run.rolling?.core.attempt ?? 0) + 1;
 	const authorizedRetry = options.retryWrite === true ? run.rolling?.core.retry : undefined;
 	return navigator.locks.request("rolling-edit/" + run.projectId + "/" + run.operationId, { signal }, async () => {
+		const stopClock = trackAdjustmentTime({ run, elapsedMs: () => elapsed + Math.floor(performance.now() - start) });
 		try {
 			let retryWrite = !!authorizedRetry && authorizedRetry === run.rolling?.core.retry;
 			for (;;) {
 				try {
 					signal.throwIfAborted();
-					return await revise({ ...options, retryWrite, signal }, attempt);
+					return await revise({ ...options, retryWrite, signal, attempt });
 				} catch (error) {
 					retryWrite = false;
 					if (!(error instanceof ReviseCurrentPlan)) throw error;
@@ -584,15 +585,14 @@ export async function executeSemanticRevision(options: RevisionOptions) {
 			const name = editor.project.getActiveOrNull()?.metadata.name ?? run.projectId;
 			return { text: "「" + name + "」" + detail, semanticWaiting: true, semanticTaskId: run.taskId };
 		} finally {
-			if (run.rolling) {
-				run.rolling.elapsedMs = elapsed + Date.now() - start;
-				await persistAdjustment(run);
-			}
+			try {
+				if (run.rolling) await persistAdjustment(run);
+			} finally { stopClock(); }
 		}
 	});
 }
 
-async function revise({ verifyProjectGrant, run, editor, signal, status, answer, restart, retryWrite }: RevisionOptions, attempt?: number) {
+async function revise({ verifyProjectGrant, run, editor, signal, status, answer, restart, retryWrite, attempt }: RevisionOptions & { attempt?: number }) {
 	const { projectId, taskId, operationId, sceneId, edit } = run;
 	if (!edit) throw new Error("找不到原调整任务。");
 	if (!edit.request.preview && edit.reviewOnly) throw new Error("本次调整为只读预览。");

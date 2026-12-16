@@ -13,8 +13,19 @@ import { canonical } from "../../../../../../rust/ad-script/tool-registry";
 import type { SavedSemanticVersion, SemanticRun } from "./semantic-ledger";
 import { saveRollingRun } from "./rolling-checkpoint";
 
-export const persistAdjustment = (run: SemanticRun) => run.edit?.projectStep && run.edit.reviewOnly
-	? Promise.resolve() : saveRollingRun({ run });
+// Refresh can interrupt a long tool call before executeSemanticRevision reaches its finally block.
+const clocks = new WeakMap<SemanticRun, () => number>();
+
+export function trackAdjustmentTime({ run, elapsedMs }: { run: SemanticRun; elapsedMs: () => number }) {
+	clocks.set(run, elapsedMs);
+	return () => clocks.delete(run);
+}
+
+export async function persistAdjustment(run: SemanticRun) {
+	const elapsedMs = clocks.get(run);
+	if (elapsedMs && run.rolling) run.rolling.elapsedMs = elapsedMs();
+	if (!run.edit?.projectStep || !run.edit.reviewOnly) await saveRollingRun({ run });
+}
 
 export async function startAdjustment({
 	run, baseline, signal, answer, restart, attempt = 1,
@@ -122,10 +133,10 @@ export async function approveAdjustment({
 	const arrangement = run.arrangement!;
 	await checkBaseline();
 	if (edit.nativeTarget && !edit.nativePatch) {
-		edit.nativePatch = await prepareNativeEditPatch({
+		edit.nativePatch = await prepareNativeEditPatch({ input: {
 			arrangement, editor, reference, nativeEdit: { target: edit.nativeTarget, text: edit.nativeSubtitleText,
 				record: async patch => { edit.nativePatch = patch; } },
-		}, { editor, projectId: run.projectId, signal, mediaTaskId: run.mediaTaskId ?? run.taskId, updateProjectFrameRate: false });
+		}, provider: { editor, projectId: run.projectId, signal, mediaTaskId: run.mediaTaskId ?? run.taskId, updateProjectFrameRate: false } });
 	}
 	const live = () => editor.scenes.getScenes().find(scene => scene.id === baseline.sceneId);
 	const scene = live();
