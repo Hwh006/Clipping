@@ -1,12 +1,15 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RollingMedia } from "../../../../../../rust/ad-script/rolling-evidence";
 import { selectionSkill, type CurrentInput, type RollingSession } from "../../../../../../rust/ad-script/rolling-agent";
+import { localAiSettings } from "../ai-settings-server";
 import { rollingSkillPrompt } from "../skills-server";
 import { createCodexPiModel } from "./codex-provider";
-import { driveRollingAgent } from "./rolling";
+import * as provider from "./model-provider";
+import { driveRollingAgent, runRollingAgent } from "./rolling";
+import { selectPiSegment } from "./segment";
 
 const input: CurrentInput = {
 	projectId: "p", taskId: "t", runId: "r", skuId: "sku", attempt: 1, planId: "plan", revision: 1,
@@ -49,6 +52,34 @@ async function mockModel({ steps, observe }: {
 	});
 	return { status: "ready" as const, ...model };
 }
+
+test("segment search and editor use the media route while Reflect keeps the chat model and effort", async () => {
+	const request = new Request("http://localhost/");
+	const options = { request, signal: request.signal, checkpoint: () => {} };
+	const route = spyOn(localAiSettings(), "aiRouteForRequest").mockResolvedValue({
+		provider: "codex", revision: "accepted", legacyMedia: false,
+		chatModel: "gpt-chat", reasoningEffort: "high", mediaModel: "gpt-media", mediaReasoningEffort: "default",
+	});
+	const resolve = spyOn(provider, "resolvePiModel").mockResolvedValue({
+		status: "unavailable", provider: "codex", reason: "stop after routing",
+	});
+	try {
+		await expect(selectPiSegment({ request, projectId: input.projectId, body: {
+			selectionMode: "adjust", selectionPurpose: "project_search_assets",
+		} })).rejects.toThrow("stop after routing");
+		await expect(runRollingAgent({ ...options, command: { role: "editor", input } })).rejects.toThrow("stop after routing");
+		const selection = { ...input, segmentId: input.segment.id, criteriaRevision: 1, pictures: [], coverage: [] };
+		await expect(runRollingAgent({ ...options, command: { role: "main",
+			input: { ...input, selection, fingerprint: "fp", timeline: [], proposal: {} },
+		} })).rejects.toThrow("stop after routing");
+		expect(resolve.mock.calls.map(([r]) => [r.chatModel, r.reasoningEffort])).toEqual([
+			["gpt-media", "default"], ["gpt-media", "default"], ["gpt-chat", "high"],
+		]);
+	} finally {
+		resolve.mockRestore();
+		route.mockRestore();
+	}
+});
 
 test("editor loads the current tools and adds recovery instructions when continuing or receiving feedback", () => {
 	const first = selectionSkill(input, rollingSkillPrompt);

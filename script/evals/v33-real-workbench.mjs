@@ -87,10 +87,9 @@ try {
 	const settings = await page.request.get(origin + "/api/ai-settings").then((r) => r.json());
 	evidence.model = { provider: settings.provider, chatModel: settings.chatModel, mediaModel: settings.mediaModel };
 	const requestedModel = process.env.OPENCUT_V33_EXPECT_MODEL;
-	if (requestedModel) {
-		assert.equal(evidence.model.chatModel, requestedModel);
-		assert.equal(evidence.model.mediaModel, requestedModel);
-	}
+	const requestedMediaModel = process.env.OPENCUT_V33_EXPECT_MEDIA_MODEL ?? requestedModel;
+	if (requestedModel) assert.equal(evidence.model.chatModel, requestedModel);
+	if (requestedMediaModel) assert.equal(evidence.model.mediaModel, requestedMediaModel);
 	await page.addInitScript(() => {
 		localStorage.setItem("hasSeenOnboarding", "true");
 		localStorage.setItem("opencut-storage-persist-dismissed", "true");
