@@ -42,7 +42,7 @@ try {
 		"/native.wasm": ["application/wasm", await readFile(glue + ".wasm")],
 	};
 	browser = await chromium.launch({ channel: "chrome", headless: true });
-	for (const kind of ["subtitle", "music_volume"]) await replay(kind, routes);
+	for (const kind of ["subtitle", "music_volume", "replace"]) await replay(kind, routes);
 } finally {
 	await browser?.close();
 	await rm(tmp, { recursive: true, force: true });
@@ -61,6 +61,7 @@ async function replay(kind, routes) {
 		if (pass === 2) await page.reload();
 		const result = await page.evaluate(async ({ pass, kind }) => {
 			const app = await import("/browser.js");
+			const visual = kind === "replace";
 			const scope = { projectId: "p", taskId: "task", operationId: "delivery", productionId: "production" };
 			const lines = ["先看外观。\n", "再看用法。"];
 			const text = lines.join("");
@@ -76,11 +77,11 @@ async function replay(kind, routes) {
 				[app.buildDefaultScene({ name: "Main", isMain: true })];
 			let saved = structuredClone(scenes), active = scenes.at(-1).id;
 			const log = [];
-			let editing, skip;
+			let editing, review;
 			const project = { metadata: { id: "p", name: "测试项目" }, settings: { canvasSize: { width: 1080, height: 1920 },
 				background: { type: "color", color: "#000000" }, fps: { numerator: 30, denominator: 1 } } };
 			let lost = false;
-			const assets = lines.map((_, i) => ({
+			const assets = Array.from({ length: 4 }, (_, i) => ({
 				id: "media" + i, name: i + ".mp4", type: "video", file: new File([], i + ".mp4"), duration: 10, hasAudio: false,
 				adSource: { key: "/source/" + i, sourceUrl: "/source/" + i, sourceAssetId: "asset" + i,
 					sourceName: i + ".mp4", skuId: "sku", offset: 0 },
@@ -91,7 +92,7 @@ async function replay(kind, routes) {
 						const intent = (await app.readSemanticRun(editing))?.rolling?.core;
 						if (!intent?.pending || intent.pending.operationId !== editing.operationId ||
 							intent.pending.fingerprint !== intent.reflect?.fingerprint) throw Error("missing bound write intent");
-						skip = intent.reflect;
+						review = intent.reflect;
 					}
 					saved = structuredClone(scenes);
 					sessionStorage.saved = JSON.stringify(saved);
@@ -121,6 +122,7 @@ async function replay(kind, routes) {
 						data.scope.request.kind !== kind || data.scope.revision !== app.timelineRevision(saved.at(-1).tracks) ||
 						data.manuscript !== text || data.timeline.length !== 2) throw Error("wrong adjustment scope");
 					log.push("plan:" + kind);
+					if (visual) return json({ goal: "替换第二段画面", tasks: ["查找操作特写"], acceptance: ["展示完整操作"] });
 					return json(kind === "subtitle"
 						? { goal: "修改第二段字幕", tasks: ["替换字幕文本"], acceptance: ["画面、声音和其他字幕不变"] }
 						: { goal: "背景音乐音量减半", tasks: ["调整增益"], acceptance: ["画面、字幕和其他声音不变"] });
@@ -144,11 +146,16 @@ async function replay(kind, routes) {
 						captions: [range] });
 				}
 				if (url === "/api/ad-runtime/pi/rolling") {
-					if (editing) throw Error("non-visual edit must not invoke visual execution or review");
+					if (editing && !visual) throw Error("non-visual edit must not invoke visual execution or review");
 					const { role, input } = data;
 					const state = input.state;
-					if (input.timeline.length !== pass - 1) throw Error("expected actual timeline");
-					const i = pass - 1;
+					if (editing && role === "editor") {
+						if (input.timeline.baselineVersion !== 1 || input.timeline.replaceSource?.assetId !== "asset1" ||
+							input.mode !== "adjust" || (editorRuns && input.feedback.feedback !== "动作不完整"))
+							throw Error("lost version, adjustment scope or main-agent review feedback");
+					} else if (input.timeline.length !== (editing ? 2 : pass - 1)) throw Error("expected actual timeline");
+					// V1 uses assets 0 and 1. The adjustment tries 2, then 3 after review.
+					const i = editing ? 1 + editorRuns + Number(role === "editor") : pass - 1;
 					const frame = { assetId: "asset" + i, publishedRunId: "v1", frameAtSec: 2.1, requestedAtSec: 2.1,
 						frameRef: "f" + i, playbackRole: "playback", id: 1 };
 					const result = { state, detail: "fixture" };
@@ -157,15 +164,18 @@ async function replay(kind, routes) {
 						log.push("execute:" + i);
 						if (editorRuns > 2) throw Error("unexpected retry");
 						result.status = "proposed";
-						result.selection = { projectId: "p", taskId: "task", skuId: "sku", protocol: "v3.6.2", mode: "generate",
-							segmentId: input.segment.id, criteriaRevision: 1, copyRevision: run.copyRevision, publishRevision: "v1",
+						result.selection = { projectId: "p", taskId: "task", skuId: "sku", protocol: "v3.6.2", mode: input.mode,
+							segmentId: input.segment.id, criteriaRevision: input.segment.criteriaRevision, copyRevision: run.copyRevision, publishRevision: "v1",
 							coverage: [{ targetId: "goal", status: "covered", pictureIds: ["cut"] }],
 							pictures: [{ id: "cut", targetIds: ["goal"], reason: "符合", description: "展示", evidence: [frame],
 								sourceDurationSec: 10, source: { assetId: frame.assetId, skuId: "sku", sourceIn: 2,
-									sourceOut: pass === 2 && editorRuns === 1 ? 3.5 : 3, publishedRunId: "v1",
+									sourceOut: !editing && pass === 2 && editorRuns === 1 ? 3.5 : 3, publishedRunId: "v1",
 									sourceName: i + ".mp4", sourceFingerprint: "hash" + i, clipId: "clip" + i } }] };
 					} else {
+						if (editing && (input.timeline[0].assetId !== "asset0" || input.timeline[1].assetId !== "asset1" ||
+							input.selection.pictures[0].source.assetId !== frame.assetId)) throw Error("reviewing the wrong proposal");
 						result.status = pass === 2 && editorRuns === 1 ? "failed" : "passed";
+						if (result.status === "failed") result.detail = "动作不完整";
 						Object.assign(result, { evidence: [frame], fingerprint: input.fingerprint });
 						log.push("reflect:" + result.status);
 					}
@@ -183,11 +193,12 @@ async function replay(kind, routes) {
 				receipts: recorded.rolling?.core.receipts.length, subtitles: saved.at(-1).tracks.overlay.flatMap(t => t.elements.map(e => e.params.content)) };
 			if (pass === 1 || savedVersion?.number !== 1) return result;
 			editing = { projectId: scope.projectId, operationId: kind + "-edit" };
+			editorRuns = 0;
 			const music = kind === "music_volume";
 			let original = structuredClone(saved.at(-1));
 			let editReply = await app.handleSemanticRevisionChat({
 				editor, status() {}, engine: "codex",
-				turn: { message: music ? "将背景音乐音量降低到原来的 50%" : "把第二段字幕改为「再看细节。」", messageId: editing.operationId,
+				turn: { message: visual ? "将第二段的视频内容换成操作特写" : music ? "将背景音乐音量降低到原来的 50%" : "把第二段字幕改为「再看细节。」", messageId: editing.operationId,
 					chatId: input.chatId, productionId: input.productionId, targetProjectId: scope.projectId,
 					signal: new AbortController().signal, semanticCards: [reply.semanticCard] },
 			});
@@ -232,12 +243,15 @@ async function replay(kind, routes) {
 			const gain = scene => app.resolveEffectiveAudioGain({ element: scene.tracks.audio.at(-1).elements[0], localTime: 1 });
 			result.adjustment = {
 				detail: editReply?.text, phase: edit?.phase, history: edit?.history.map(row => row.event.type),
-				skip: skip?.result, reason: skip?.reason, logs: log.slice(result.log.length),
+				verdict: review?.result, reason: review?.reason, logs: log.slice(result.log.length),
 				version: latest.number, sceneId: latest.sceneId,
 				preserved: same(previous, savedVersion) && same(original, saved.find(scene => scene.id === original.id)),
 				verified: active === latest.sceneId && same(next, editor.scenes.getActiveScene()) &&
 					same(next, latest.snapshot.scene) && latest.revision === app.timelineRevision(next.tracks) &&
-					latest.revision === edit?.receipts[0]?.revision && same(next.tracks.main.elements, original.tracks.main.elements) &&
+					latest.revision === edit?.receipts[0]?.revision && (visual
+						? same(next.tracks.main.elements[0], original.tracks.main.elements[0]) &&
+							next.tracks.main.elements.length === 2 && next.tracks.main.elements[1].mediaId === "media3"
+						: same(next.tracks.main.elements, original.tracks.main.elements)) &&
 					(music ? same(next.tracks.overlay, original.tracks.overlay) : same(next.tracks.audio, original.tracks.audio)) &&
 					latest.arrangement.copy.text === text,
 				gainRatio: music ? gain(next) / gain(original) : undefined,
@@ -262,16 +276,19 @@ async function replay(kind, routes) {
 			const edit = result.adjustment;
 			assert.equal(edit.phase, "completed", edit.detail);
 			const music = kind === "music_volume";
-			assert.deepEqual(edit.history, [...(music ? ["pause", "resume"] : []), "plan", "submit", "write", "receipt"]);
-			assert.equal(edit.skip, "skipped");
+			const visual = kind === "replace";
+			assert.deepEqual(edit.history, [...(music ? ["pause", "resume"] : []), "plan", "submit",
+				...(visual ? ["reflect", "submit", "reflect"] : []), "write", "receipt"]);
+			assert.equal(edit.verdict, visual ? "passed" : "skipped");
 			assert.ok(edit.reason);
 			assert.equal(edit.version, 2);
 			assert.notEqual(edit.sceneId, "target");
-			assert.deepEqual(edit.logs, ["plan:" + kind, "save:" + edit.sceneId + ":2"]);
+			assert.deepEqual(edit.logs, ["plan:" + kind, ...(visual ? ["execute:2", "reflect:failed", "execute:3", "reflect:passed"] : []),
+				"save:" + edit.sceneId + ":2"]);
 			assert.equal(edit.preserved, true);
 			assert.equal(edit.verified, true);
 			if (music) assert.ok(Math.abs(edit.gainRatio - 0.5) < 1e-8);
-			assert.deepEqual(edit.captions, music ? result.subtitles : ["先看外观。\n", "再看细节。"]);
+			assert.deepEqual(edit.captions, kind === "subtitle" ? ["先看外观。\n", "再看细节。"] : result.subtitles);
 			assert.deepEqual(edit.savedCaptions, edit.captions);
 			assert.deepEqual(edit.originalCaptions, result.subtitles);
 		}
