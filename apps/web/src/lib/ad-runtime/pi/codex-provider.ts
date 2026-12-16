@@ -13,6 +13,7 @@ import { z } from "zod";
 import { codexModel, type AiRoute } from "../ai-settings-server";
 import { runModel, toolEvidenceImage, type ModelImage } from "../model-server";
 import type { ModelTrace } from "../model-log";
+import { requestMetrics } from "./session";
 
 const provider = "opencut-codex-cli";
 const assistantReply = z.strictObject({
@@ -122,6 +123,12 @@ export async function createCodexPiModel({ route, invoke = runModel, requireActi
 						(toolRequired ? "当前查证尚未结束，必须选择一个当前开放的工具执行下一步。" : "每次调用至多一个当前开放的工具。") +
 						"调用时填 tool 和符合该工具参数的 JSON 对象字符串 arguments_json，text 为 null。" +
 						"可以基于已有证据答复或需要用户明确范围时，填写 text，tool 和 arguments_json 为 null。attached_image 的序号对应本次附件顺序。";
+					const prompt = JSON.stringify({ history, active_tools: activeTools });
+					const metrics = requestMetrics(messages);
+					if (metrics) {
+						metrics.schemaChars = JSON.stringify(outputSchema).length;
+						metrics.serializedChars = systemPrompt.length + prompt.length + metrics.schemaChars;
+					}
 					let answer: ReturnType<typeof readReply>;
 					try {
 						answer = readReply(await invoke({
@@ -132,7 +139,7 @@ export async function createCodexPiModel({ route, invoke = runModel, requireActi
 								initial.usage.cacheRead = cached;
 								initial.usage.totalTokens = input + output;
 							},
-							prompt: JSON.stringify({ history, active_tools: activeTools }),
+							prompt,
 						}), toolNames);
 					} catch (error) {
 						if (!(error instanceof SyntaxError)) throw error;

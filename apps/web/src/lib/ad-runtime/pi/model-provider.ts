@@ -4,6 +4,7 @@ import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { localAiSettings, type AiRoute } from "../ai-settings-server";
 import { createCodexPiModel } from "./codex-provider";
 import type { ModelTrace } from "../model-log";
+import { requestMetrics } from "./session";
 
 export type PiModelResolution =
 	| { status: "ready"; modelRuntime: ModelRuntime; model: Model<Api> }
@@ -47,6 +48,11 @@ export async function createDeepSeekPiModel({
 				fetch: Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
 					const url = input instanceof Request ? input.url : String(input);
 					if (url !== chatEndpoint) throw new Error("DeepSeek 模型端点不符合工作台配置。");
+					const metrics = requestMetrics(context.messages);
+					if (metrics && typeof init?.body === "string") {
+						// Count the provider envelope separately from attached pixels.
+						metrics.serializedChars = init.body.replace(/data:image\/[^;]+;base64,[A-Za-z0-9+/=]+/g, "").length;
+					}
 					const response = await request(input, { ...init, redirect: "error" });
 					if (response.ok) return response;
 					await response.body?.cancel().catch(() => {});

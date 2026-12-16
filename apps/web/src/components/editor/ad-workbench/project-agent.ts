@@ -122,7 +122,10 @@ export async function runProjectChat(options: {
 	}
 	const history = chat.messages.filter(m => m.state === "done" && m.text && m.id !== runId &&
 		(relatedTurns.has(m.id) || projectId && inScope({projectId:m.projectId, taskId:ownerOf(m) ?? sourceTasks.get(m.runId)})))
-		.slice(-12).map(m => ({ role: m.role, text: m.text.slice(0, 1600) }));
+		.slice(-12).map(m => ({ role: m.role, sourceMessageId: m.id, text: m.text.slice(0, 1600) }));
+	const currentMessageId = options.sourceUserMessageId && chat.messages.some(m =>
+		m.id === options.sourceUserMessageId && m.role === "user" && m.text === message) ? options.sourceUserMessageId : runId;
+	const fullMessages = new Set([currentMessageId, runId, ...history.map(m => m.sourceMessageId)]);
 	const active = editor.project.getActiveOrNull();
 	const context = { conversationId: chat.id, runId, ...(projectId && { projectId }), ...(taskId && { taskId }), ...(productionId && { productionId }) };
 	const openingScene = active ? editor.scenes.getActiveSceneOrNull()?.id : undefined;
@@ -141,7 +144,9 @@ export async function runProjectChat(options: {
 			targetRef: options.editCondition.target, elementId: options.editCondition.elementId, workingRevision: options.editCondition.workingRevision },
 		projectMemory: await selectedProjectMemory(projectId, options.memoryRefs).catch(() => []), selected: projectId || null, open: active?.metadata.id, sceneId: openingScene,
 		discussion: chat.discussionProjectId ? {projectId:chat.discussionProjectId,...chat.discussions?.[chat.discussionProjectId]} : undefined,
-		recentUserMessages: recentSources.map(({id,text}) => ({sourceMessageId:id, preview:text.slice(0,500)})),
+		recentUserMessages: recentSources.map(({ id, text }) => ({
+			sourceMessageId: id, ...(!fullMessages.has(id) && { preview: text.slice(0, 500) }),
+		})),
 		productionId, taskId, access, ...(!projectId && {readableProjects,
 			...(options.binding?.ambiguous.length && {ambiguousProjects:options.binding.ambiguous,
 				detail:"存在同名项目，须用工作台的 @ 项目选择明确归属。其他已明确的工程仍可分别读取。"}),
@@ -153,7 +158,7 @@ export async function runProjectChat(options: {
 		} : undefined, deliveries: options.deliveries?.map((d,index,list) => ({
 			...d, role: index === list.length - 1 ? "delivered" : "reference",
 		})), pendingProposalId: options.proposalId };
-	const turn = { history, scope: JSON.stringify(scope), constraints: [access], references };
+	const turn = { currentMessageId, history, scope: JSON.stringify(scope), constraints: [access], references };
 	function clarificationQuestion(question: string, candidates: ProjectObjectRef[]) {
 		return clarificationText(observations.filter(o => o.name === "project_locate" && o.status === "completed")
 			.map(o => o.value), candidates, question);

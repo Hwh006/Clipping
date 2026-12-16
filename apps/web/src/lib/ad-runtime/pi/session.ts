@@ -11,7 +11,64 @@ import {
 	type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import type { PiResources } from "./resources";
-import { Type, getCurrentTools, normalizeContext, type ImageContent } from "@earendil-works/pi-ai";
+import { Type, getCurrentSystemPrompt, getCurrentTools, normalizeContext, type ImageContent, type Message } from "@earendil-works/pi-ai";
+
+export type RequestMetrics = {
+	stage: string;
+	sessionId: string;
+	provider: string;
+	toolChars: number;
+	redeclaredToolChars: number;
+	systemChars: number;
+	fullHistoryChars: number;
+	historyChars: number;
+	images: number;
+	schemaChars?: number;
+	serializedChars?: number;
+	inputTokens?: number;
+	cachedTokens?: number;
+	documentIds: string[];
+	coveredEventIds: string[];
+	summaryChars: number;
+	estimatedTokens?: number;
+	binding?: Record<string, string | number>;
+};
+
+// Each dispatch gets a separate messages array. Keep measurements outside
+// the transcript so the provider can report its actual serialized length.
+const measurements = new WeakMap<Message[], RequestMetrics>();
+export const requestMetrics = (messages: Message[]) => measurements.get(messages);
+
+export function historyCost(messages: Message[]) {
+	let images = 0;
+	let chars = 0;
+	for (const message of messages) {
+		if (message.role === "system") continue;
+		if (typeof message.content === "string") chars += message.content.length;
+		else for (const block of message.content) {
+			if (block.type === "image") images++;
+			else if (block.type === "text") chars += block.text.length;
+			else if (block.type === "thinking") chars += block.thinking.length;
+			else chars += JSON.stringify(block).length;
+		}
+	}
+	return { images, chars };
+}
+
+function measureRequest(messages: Message[], stage: string, sessionId: string,
+	provider: string, previous: Set<string>): RequestMetrics {
+	const tools = getCurrentTools(messages).map((tool) => JSON.stringify(tool));
+	const { images, chars } = historyCost(messages);
+	const metrics: RequestMetrics = {
+		stage, sessionId, provider, systemChars: getCurrentSystemPrompt(messages).length,
+		toolChars: tools.reduce((n, tool) => n + tool.length, 0),
+		redeclaredToolChars: tools.reduce((n, tool) => n + (previous.has(tool) ? tool.length : 0), 0),
+		historyChars: chars, fullHistoryChars: chars, images, documentIds: [], coveredEventIds: [], summaryChars: 0,
+	};
+	for (const tool of tools) previous.add(tool);
+	measurements.set(messages, metrics);
+	return metrics;
+}
 
 export type PiReceipt = {
 	status: "completed" | "waiting" | "no-match" | "expired" | "retryable" | "cancelled" | "unresolved";
@@ -94,7 +151,7 @@ export type PiRunResult = {
 	provider: string;
 	model: string;
 	sdkVersion: string;
-	used: { modelRounds: number; toolCalls: number; cost: number; autoRetries: number; elapsedMs: number; receiptBytes: number;
+	used: { modelRounds: number; toolCalls: number; cost: number; autoRetries: number; elapsedMs: number; receiptBytes: number; requests: RequestMetrics[];
 		tokens: { input: number; output: number; cached: number; total: number; measuredRounds: number } | null };
 	receipts: Array<CallIdentity & { receipt: Omit<PiReceipt, "images"> }>;
 };
@@ -153,12 +210,20 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 	const limits = runLimits(input.limits);
 	const tools: PiBusinessTool[] = [...input.tools];
 	const resources = input.resources;
+	const loaded = new Set<string>();
+	const skillId = ({ name, version, fingerprint }: PiResources["skills"][number]) =>
+		JSON.stringify([name, version, fingerprint]);
 	if (resources?.skills.length) tools.push({
 		name: "skill_get", label: "读取当前 Skill 规则", description: "按已登记名称读取当前作用域的完整 Skill 及引用。",
 		stages: [...new Set(input.tools.flatMap(({ stages }) => [...stages]))].filter((stage) => stage !== input.terminalStage),
 		parameters: Type.Object({ name: Type.String() }, { additionalProperties: false }),
 		async execute({ args }) {
 			const skill = resources.skills.find((item) => item.name === (args as { name: string }).name);
+			if (skill && loaded.has(skillId(skill))) {
+				const { name, version, fingerprint, path } = skill;
+				return { status: "completed", value: { loaded: true, name, version, fingerprint, path }, progressKey: fingerprint };
+			}
+			if (skill) loaded.add(skillId(skill));
 			return skill ? { status: "completed", value: skill, progressKey: skill.fingerprint } :
 				{ status: "retryable", value: { available: resources.skills.map(({ name }) => name) } };
 		},
@@ -185,7 +250,8 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 	let invalidReply: string | undefined;
 	let text = "";
 	const started = performance.now();
-	const used: PiRunResult["used"] = { modelRounds: 0, toolCalls: 0, cost: 0, autoRetries: 0, elapsedMs: 0, receiptBytes: 0, tokens: null };
+	const used: PiRunResult["used"] = { modelRounds: 0, toolCalls: 0, cost: 0, autoRetries: 0, elapsedMs: 0, receiptBytes: 0, tokens: null, requests: [] };
+	const previousDefinitions = new Set<string>();
 	const receipts: PiRunResult["receipts"] = [];
 	const activeNames = () => tools.filter((tool) => tool.stages.includes(stage)).map((tool) => tool.name);
 	const emit = (event: PiRunEvent) => input.onEvent?.(event);
@@ -287,7 +353,16 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 				emit({ type: "model_retry", stage, attempt: pendingRetry });
 				pendingRetry = undefined;
 			}
-			const tools = getCurrentTools(normalizeContext(context).messages).map(({ name }) => name);
+			const { messages } = normalizeContext(context);
+			if (resources) {
+				const prompt = getCurrentSystemPrompt(messages);
+				for (const skill of resources.skills) {
+					// Legacy N4 removes the publishedRunId field from the embedded tool example.
+					const body = skill.name === "clip-selection" ? skill.body.replaceAll("、`publishedRunId`", "") : skill.body;
+					if (body && (prompt.includes(skill.body) || prompt.includes(body))) loaded.add(skillId(skill));
+				}
+			}
+			const tools = getCurrentTools(messages).map(({ name }) => name);
 			const allowed = new Set(activeNames());
 			if (tools.length !== allowed.size || tools.some((name) => !allowed.has(name))) {
 				throw new Error("Pi model tools do not match the current stage");
@@ -295,7 +370,9 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 			emit({ type: "model_request", stage, round: used.modelRounds, tools, provider: model.provider, model: model.id });
 			stop.signal.throwIfAborted();
 			const signal = options?.signal ? AbortSignal.any([options.signal, stop.signal]) : stop.signal;
-			return input.modelRuntime.streamSimple(model, context, { ...options, maxRetries: 0, signal });
+			const outgoing = [...messages];
+			used.requests.push(measureRequest(outgoing, stage, session!.sessionId, model.provider, previousDefinitions));
+			return input.modelRuntime.streamSimple(model, { messages: outgoing }, { ...options, maxRetries: 0, signal });
 		});
 		({ session } = await createAgentSession({
 			model: input.model,
@@ -318,6 +395,11 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 			if (event.type === "message_end" && event.message.role === "assistant") {
 				const answer = event.message;
 				if (answer.usage?.totalTokens > 0) {
+					const request = used.requests.at(-1);
+					if (request) {
+						request.inputTokens = answer.usage.input + answer.usage.cacheRead;
+						request.cachedTokens = answer.usage.cacheRead;
+					}
 					const tokens = used.tokens ??= { input: 0, output: 0, cached: 0, total: 0, measuredRounds: 0 };
 					tokens.input += answer.usage.input;
 					tokens.output += answer.usage.output;

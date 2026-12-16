@@ -22,7 +22,8 @@ export const piRequestSchema = z.strictObject({
 	initialStage: z.enum(["manuscript", "analysis", "selection", "assembly", "generate", "adopt", "analyze", "narration", "align", "search", "write", "decision", "save", "verify"]).optional(),
 
 	turn: z.strictObject({
-		history: z.array(z.strictObject({ role: z.enum(["user", "assistant"]), text: z.string().max(6000) })).max(30).optional(),
+		currentMessageId: id.optional(),
+		history: z.array(z.strictObject({ role: z.enum(["user", "assistant"]), sourceMessageId: id.optional(), text: z.string().max(6000) })).max(30).optional(),
 		scope: z.string().max(piTurnScopeLimit).optional(),
 		references: z.array(z.unknown()).max(64).optional(),
 		constraints: z.array(z.string().max(1000)).max(16).optional(),
