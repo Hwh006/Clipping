@@ -11,7 +11,8 @@ import {
 	type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import type { PiResources } from "./resources";
-import { Type, getCurrentSystemPrompt, getCurrentTools, normalizeContext, type ImageContent, type Message } from "@earendil-works/pi-ai";
+import { Type, createAssistantMessageEventStream, getCurrentSystemPrompt, getCurrentTools, normalizeContext, type AssistantMessage, type ImageContent, type Message } from "@earendil-works/pi-ai";
+import type { WorkContext } from "../../../../../../rust/ad-script/working-context";
 
 export type RequestMetrics = {
 	stage: string;
@@ -28,9 +29,12 @@ export type RequestMetrics = {
 	inputTokens?: number;
 	cachedTokens?: number;
 	documentIds: string[];
+	recalledDocIds?: string[];
 	coveredEventIds: string[];
 	summaryChars: number;
 	estimatedTokens?: number;
+	estimateBasis?: string;
+	capacityShortfall?: number;
 	binding?: Record<string, string | number>;
 };
 
@@ -55,8 +59,9 @@ export function historyCost(messages: Message[]) {
 	return { images, chars };
 }
 
-function measureRequest(messages: Message[], stage: string, sessionId: string,
-	provider: string, previous: Set<string>): RequestMetrics {
+function measureRequest({ messages, stage, sessionId, provider, previous }: {
+	messages: Message[]; stage: string; sessionId: string; provider: string; previous: Set<string>;
+}): RequestMetrics {
 	const tools = getCurrentTools(messages).map((tool) => JSON.stringify(tool));
 	const { images, chars } = historyCost(messages);
 	const metrics: RequestMetrics = {
@@ -127,6 +132,7 @@ export type PiRunEvent =
 	| { type: "session_disposed" };
 
 export type PiRunInput = {
+	workContext?: WorkContext;
 	model: NonNullable<CreateAgentSessionOptions["model"]>;
 	modelRuntime: ModelRuntime;
 	systemPrompt: string;
@@ -161,7 +167,7 @@ const reservedToolNames = new Set([
 	"codemode", "code_mode", "execute", "tool_search", "select_shot",
 ]);
 
-function controlledResources(systemPrompt: string, resources?: PiResources): ResourceLoader {
+function controlledResources({ systemPrompt, resources }: { systemPrompt: string; resources?: PiResources }): ResourceLoader {
 	const extensionRuntime = createExtensionRuntime();
 	return {
 		getExtensions: () => ({ extensions: [], errors: [], runtime: extensionRuntime }),
@@ -182,7 +188,7 @@ function controlledResources(systemPrompt: string, resources?: PiResources): Res
 }
 
 /** Count actual SDK dispatches, including session retries. SDK transport retries are disabled. */
-function interceptModelRequests(runtime: ModelRuntime, stream: ModelRuntime["streamSimple"]): ModelRuntime {
+function interceptModelRequests({ runtime, stream }: { runtime: ModelRuntime; stream: ModelRuntime["streamSimple"] }): ModelRuntime {
 	return new Proxy(runtime, {
 		get(target, property) {
 			if (property === "streamSimple") return stream;
@@ -205,6 +211,21 @@ function runLimits(overrides?: Partial<PiRunLimits>): PiRunLimits {
 	return limits;
 }
 
+// Pi normally makes another provider request after the final tool. End that
+// SDK turn locally when the rolling agent has already handed off its decision.
+function endOfHandoff(model: PiRunInput["model"]) {
+	const stream = createAssistantMessageEventStream();
+	const message: AssistantMessage = {
+		role: "assistant", content: [], api: model.api, model: model.id, provider: model.provider,
+		timestamp: Date.now(), stopReason: "stop",
+		usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+	};
+	stream.push({ type: "done", reason: "stop", message });
+	stream.end();
+	return stream;
+}
+
 /** One active SDK prompt. OpenCut owns the durable task, each tool's validation, and its receipts. */
 export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 	const limits = runLimits(input.limits);
@@ -218,7 +239,8 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 		stages: [...new Set(input.tools.flatMap(({ stages }) => [...stages]))].filter((stage) => stage !== input.terminalStage),
 		parameters: Type.Object({ name: Type.String() }, { additionalProperties: false }),
 		async execute({ args }) {
-			const skill = resources.skills.find((item) => item.name === (args as { name: string }).name);
+			const name = args && typeof args === "object" && "name" in args ? args.name : undefined;
+			const skill = resources.skills.find(item => item.name === name);
 			if (skill && loaded.has(skillId(skill))) {
 				const { name, version, fingerprint, path } = skill;
 				return { status: "completed", value: { loaded: true, name, version, fingerprint, path }, progressKey: fingerprint };
@@ -228,6 +250,10 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 				{ status: "retryable", value: { available: resources.skills.map(({ name }) => name) } };
 		},
 	});
+	const work = input.workContext;
+	const archive = work ? await (await import("./work-context")).openWorkContext({ work, message: input.message }) : undefined;
+	if (archive) tools.push(...archive.tools([...new Set(tools.flatMap(t => t.stages))]
+		.filter(s => s !== input.terminalStage)));
 	const names = tools.map((tool) => tool.name);
 	if (new Set(names).size !== names.length || names.some((name) =>
 		!/^\w+$/.test(name) || reservedToolNames.has(name) || name.startsWith("mcp__") || name.startsWith("storyboard_"))) {
@@ -274,17 +300,17 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 		name: tool.name,
 		label: tool.label,
 		description: tool.description,
-		parameters: tool.parameters,
+		parameters: archive?.parameters(tool.parameters) ?? tool.parameters,
 		exposure: "direct",
 		executionMode: tool.parallel ? "parallel" : "sequential",
-		async execute(callId, args, agentSignal) {
+		async execute(...[callId, args, agentSignal]) {
 			const callStage = pendingStage?.stage ?? stage;
 			const call = { callId, name: tool.name, stage: callStage };
 			const signal = agentSignal ? AbortSignal.any([stop.signal, agentSignal]) : stop.signal;
 			signal.throwIfAborted();
 			if (!tool.stages.includes(stage) || !tool.stages.includes(callStage))
 				throw new Error("工具资格已变化，请在收到新的宿主回执后按可用工具重试。当前阶段 " + stage + "，可用 " + activeNames().join("、"));
-			if (used.toolCalls >= limits.toolCalls || inFlight >= limits.concurrency) {
+			if ((!work && used.toolCalls >= limits.toolCalls) || inFlight >= limits.concurrency) {
 				stopRun("tool-budget");
 				throw stop.signal.reason;
 			}
@@ -299,8 +325,11 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 				}
 				emit({ type: "tool_started", ...call, args });
 				signal.throwIfAborted();
-				const { images, ...receipt } = await tool.execute({ ...call, args, signal });
-				const receiptText = JSON.stringify(receipt);
+				const request = { ...call, args, signal };
+				const result = archive ? await archive.execute({ tool, call: request }) : { receipt: await tool.execute(request) };
+				const { images, ...receipt } = result.receipt;
+				const receiptText = JSON.stringify(archive ?
+					{ ...receipt, docId: result.docId, remainingBudget: work!.remainingBudget() } : receipt);
 				const content = [{ type: "text" as const, text: receiptText }, ...(images ?? [])];
 				used.receiptBytes += Buffer.byteLength(receiptText);
 				receipts.push({ ...call, receipt });
@@ -329,12 +358,13 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 
 	try {
 		stop.signal.throwIfAborted();
-		const modelRuntime = interceptModelRequests(input.modelRuntime, (model, context, options) => {
+		const modelRuntime = interceptModelRequests({ runtime: input.modelRuntime, stream: (model, context, options) => {
 			stop.signal.throwIfAborted();
 			if (model.provider !== input.model.provider || model.id !== input.model.id || model.api !== input.model.api) {
 				throw new Error("Pi selected a model different from the configured route");
 			}
-			if (used.modelRounds && input.terminalStage && stage !== input.terminalStage) {
+			if (work && stage === input.terminalStage) return endOfHandoff(model);
+			if (!work && used.modelRounds && input.terminalStage && stage !== input.terminalStage) {
 				noProgress = progress === beforeRound ? noProgress + 1 : 0;
 				// Two further decisions after the initial stall, all within the same run.
 				if (noProgress >= 3) {
@@ -343,11 +373,9 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 				}
 			}
 			beforeRound = progress;
-			if (used.modelRounds >= limits.modelRounds) stopRun("model-budget");
-			else if (used.cost + limits.costPerRound > limits.maxCost) stopRun("cost-budget");
+			if (!work && used.modelRounds >= limits.modelRounds) stopRun("model-budget");
+			else if (!work && used.cost + limits.costPerRound > limits.maxCost) stopRun("cost-budget");
 			stop.signal.throwIfAborted();
-			used.modelRounds++;
-			used.cost += limits.costPerRound;
 			if (pendingRetry !== undefined) {
 				used.autoRetries++;
 				emit({ type: "model_retry", stage, attempt: pendingRetry });
@@ -367,21 +395,28 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 			if (tools.length !== allowed.size || tools.some((name) => !allowed.has(name))) {
 				throw new Error("Pi model tools do not match the current stage");
 			}
-			emit({ type: "model_request", stage, round: used.modelRounds, tools, provider: model.provider, model: model.id });
-			stop.signal.throwIfAborted();
 			const signal = options?.signal ? AbortSignal.any([options.signal, stop.signal]) : stop.signal;
 			const outgoing = [...messages];
-			used.requests.push(measureRequest(outgoing, stage, session!.sessionId, model.provider, previousDefinitions));
+			const metrics = measureRequest({ messages: outgoing, stage, sessionId: session!.sessionId, provider: model.provider, previous: previousDefinitions });
+			archive?.assemble({ messages: outgoing, metrics, model });
+			signal.throwIfAborted();
+			work?.onModelDispatch();
+			used.modelRounds++;
+			if (!work) used.cost += limits.costPerRound;
+			used.requests.push(metrics);
+			emit({ type: "model_request", stage, round: used.modelRounds,
+				tools: getCurrentTools(outgoing).map(tool => tool.name), provider: model.provider, model: model.id });
+			signal.throwIfAborted();
 			return input.modelRuntime.streamSimple(model, { messages: outgoing }, { ...options, maxRetries: 0, signal });
-		});
+		} });
 		({ session } = await createAgentSession({
 			model: input.model,
 			modelRuntime,
-			resourceLoader: controlledResources(input.systemPrompt, resources),
+			resourceLoader: controlledResources({ systemPrompt: input.systemPrompt + (archive?.prompt ?? ""), resources }),
 			sessionManager: SessionManager.inMemory(),
 			settingsManager: SettingsManager.inMemory({
 				compaction: { enabled: false },
-				retry: { enabled: limits.autoRetries > 0, maxRetries: limits.autoRetries, provider: { maxRetries: 0 } },
+				retry: { enabled: !work && limits.autoRetries > 0, maxRetries: limits.autoRetries, provider: { maxRetries: 0 } },
 				cacheWarming: "off",
 				enableSkillCommands: false,
 			}),
@@ -392,7 +427,7 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 		input.onSession?.(session);
 		session.setActiveToolsByName(activeNames());
 		unsubscribe = session.subscribe((event) => {
-			if (event.type === "message_end" && event.message.role === "assistant") {
+			if (event.type === "message_end" && event.message.role === "assistant" && !(work && stage === input.terminalStage)) {
 				const answer = event.message;
 				if (answer.usage?.totalTokens > 0) {
 					const request = used.requests.at(-1);

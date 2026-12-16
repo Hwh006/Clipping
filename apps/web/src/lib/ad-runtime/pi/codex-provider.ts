@@ -90,13 +90,15 @@ export async function createCodexPiModel({ route, invoke = runModel, requireActi
 				try {
 					signal.throwIfAborted();
 					const { messages } = context;
+					const metrics = requestMetrics(messages);
 					const tools = getCurrentTools(messages);
 					const images: ModelImage[] = [];
 					const attachment = (part: TextContent | ImageContent, evidence = false) => {
 						if (part.type === "text") return part;
 						images.push({
 							dataUrl: "data:" + part.mimeType + ";base64," + part.data,
-							...(evidence && { [toolEvidenceImage]: true as const }),
+							...(metrics?.binding ? { [toolEvidenceImage]: "rolling" as const } :
+								evidence ? { [toolEvidenceImage]: true as const } : {}),
 						});
 						return { type: "attached_image", number: images.length };
 					};
@@ -124,7 +126,6 @@ export async function createCodexPiModel({ route, invoke = runModel, requireActi
 						"调用时填 tool 和符合该工具参数的 JSON 对象字符串 arguments_json，text 为 null。" +
 						"可以基于已有证据答复或需要用户明确范围时，填写 text，tool 和 arguments_json 为 null。attached_image 的序号对应本次附件顺序。";
 					const prompt = JSON.stringify({ history, active_tools: activeTools });
-					const metrics = requestMetrics(messages);
 					if (metrics) {
 						metrics.schemaChars = JSON.stringify(outputSchema).length;
 						metrics.serializedChars = systemPrompt.length + prompt.length + metrics.schemaChars;

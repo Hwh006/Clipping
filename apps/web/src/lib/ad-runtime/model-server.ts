@@ -12,7 +12,7 @@ const chatReply = z.object({
 export const maxImageBytes = 3 * 1024 * 1024;
 // The server marks SDK receipts. Request JSON cannot grant the tool evidence allowance.
 export const toolEvidenceImage = Symbol("tool evidence image");
-export type ModelImage = { dataUrl: string; [toolEvidenceImage]?: true };
+export type ModelImage = { dataUrl: string; [toolEvidenceImage]?: true | "rolling" };
 const maxToolEvidenceBytes = 24 * 1024 * 1024;
 const maxToolEvidenceFrames = 32;
 export async function readJson(request: Request) {
@@ -50,8 +50,10 @@ function decodeImages(images: ModelImage[]) {
 		if (evidence) {
 			evidenceSize += bytes.length;
 			evidenceFrames++;
-			if (evidenceSize > maxToolEvidenceBytes || evidenceFrames > maxToolEvidenceFrames)
-				throw new Error("查片证据超出 32 张或 24 MiB 的上限。");
+			// A handoff can reference both agents' original and renewed allowances.
+			const multiplier = evidence === "rolling" ? 4 : 1;
+			if (evidenceSize > maxToolEvidenceBytes * multiplier || evidenceFrames > maxToolEvidenceFrames * multiplier)
+				throw new Error(`查片证据超出 ${32 * multiplier} 张或 ${24 * multiplier} MiB 的上限。`);
 		} else {
 			size += bytes.length;
 			if (size > maxImageBytes) throw new Error("图片合计请控制在 3 MiB 以内。");

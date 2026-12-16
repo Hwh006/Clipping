@@ -60,7 +60,7 @@ export function searchEvidence(index: EvidenceIndex[], query: Query) {
 }
 
 export function readEvidence(value: unknown, query: Query) {
-	return rollingCall<{ frames?: EvidenceFrame[]; newImageIds?: number[] }>("context", { op: "read", value, query });
+	return rollingCall<{ frames?: EvidenceFrame[]; newImageIds?: number[]; nextOffset?: number }>("context", { op: "read", value, query });
 }
 
 type Candidate = SourceRef & {
