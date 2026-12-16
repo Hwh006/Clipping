@@ -146,6 +146,8 @@ export async function handleSemanticRevisionChat({
 	)
 		return { text: "待选的版本已变化，请在最新视频中重新指出修改范围。" };
 	const userRequest = proposal?.edit?.request ?? request!;
+	if (userRequest.kind === "music_volume" && userRequest.version && userRequest.version !== baseline.number)
+		return { text: `当前可调整的版本是 V${baseline.number}，请核对背景音乐所属版本。` };
 	if (requestedVersion && requestedVersion !== baseline.number && userRequest.kind !== "restore" && userRequest.kind !== "reference")
 		return { text: `请求指定的是 V${requestedVersion}，当前可调整版本是 V${baseline.number}。请确认要调整的版本。` };
 	if (
@@ -389,6 +391,10 @@ export async function handleSemanticRevisionChat({
 	signal.throwIfAborted();
 	const run = await reserveSemanticRun({
 		projectId,
+		mediaTaskId: baseline.arrangement.mediaTaskId ?? baseRun.mediaTaskId,
+		projectSlots: baseRun.projectSlots,
+		taskAssetScope: baseRun.taskAssetScope,
+		narrationSource: baseRun.narrationSource,
 		productionId: proposal?.productionId ?? plan?.productionId ?? productionId,
 		taskId,
 		chatId,

@@ -1,4 +1,5 @@
 import type { EditorCore } from "@/core";
+import { adjustMusicVolume } from "./music-volume";
 import type { MediaAsset } from "@/media/types";
 import type { TScene } from "@/timeline/types";
 import { issueEditorConfirmation, runEditorTool } from "@/lib/ad-runtime/host";
@@ -314,7 +315,8 @@ async function preparePictureEdit({
 	const edit = run.edit!;
 	baseline = nativePicturePlanBaseline(baseline, edit.nativeTarget);
 	const command = edit.request;
-	if (command.kind === "restore" || command.kind === "undo" || command.kind === "copy" || command.kind === "subtitle" || !edit.target)
+	if (command.kind === "restore" || command.kind === "undo" || command.kind === "copy" || command.kind === "subtitle" ||
+		command.kind === "music_volume" || !edit.target)
 		throw new Error("缺少已定位的画面或待补项。");
 	if (edit.segmentPictureIds) {
 		const row = baseline.arrangement.segments.find(item => item.id === edit.target!.segmentId);
@@ -622,6 +624,8 @@ async function revise({ verifyProjectGrant, run, editor, signal, status, answer,
 		throw new Error(
 			`该制作任务没有 V${edit.request.sourceVersion} 的保存记录。`,
 		);
+	if (edit.request.kind === "music_volume")
+		return adjustMusicVolume({ run, editor, baseline, signal, status, answer, restart, attempt });
 	const checkBaseline = async () => {
 		if (edit.projectStep) {
 			if (!verifyProjectGrant) throw new Error("工程编辑缺少当前回合的范围校验。");
@@ -684,6 +688,12 @@ async function revise({ verifyProjectGrant, run, editor, signal, status, answer,
 			after.edit?.baselineRevision !== before.revision || after.edit.baselineSceneId !== before.sceneId)
 			throw new Error("该次调整的前后时间线回执不完整。");
 		await checkBaseline();
+		if (after.edit.request.kind === "music_volume") {
+			const changes = after.edit.request.scope?.changes;
+			if (!changes) throw new Error("原音量调整缺少实际音轨回执。");
+			return adjustMusicVolume({ run, editor, baseline, signal, status, answer, restart, attempt,
+				reverse: changes.map(change => ({ ...change, before: change.after, after: change.before })) });
+		}
 		if (after.edit.request.kind === "restore") {
 			if (baseline.number !== after.number) return { semanticWaiting: true, semanticTaskId: taskId, text: "后续调整与整版恢复的影响范围重叠，请选择需保留的版本。" };
 			undoSnapshot = before;

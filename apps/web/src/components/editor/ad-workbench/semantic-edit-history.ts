@@ -126,6 +126,7 @@ export async function readSemanticEditChanges(
 		...record,
 		before: { version: before.number, sceneId: before.sceneId, revision: before.revision },
 		after: { version: after.number, sceneId: after.sceneId, revision: after.revision },
-		changes,
+		changes: after.edit.request.kind === "music_volume"
+			? after.edit.request.scope?.changes ?? [] : changes,
 	};
 }

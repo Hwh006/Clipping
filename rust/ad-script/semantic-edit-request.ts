@@ -1,4 +1,5 @@
 import { productionRequest } from "./production-request";
+import { musicVolumeRequest, type MusicVolumeRequest } from "./music-volume";
 
 export type SemanticLocation = {
 	query?: string;
@@ -6,9 +7,10 @@ export type SemanticLocation = {
 	segmentNumber?: number;
 };
 
-export type SemanticUndoFilter = "picture" | "copy" | "subtitle" | "restore";
+export type SemanticUndoFilter = "picture" | "copy" | "subtitle" | "restore" | "music_volume";
 
 export type SemanticEditRequest =
+	| MusicVolumeRequest
 	| {
 			kind: "replace" | "fill";
 			target: SemanticLocation;
@@ -143,6 +145,7 @@ function undoRequest(ordinal: number | "last", label: string, preview: boolean):
 	let filter: SemanticUndoFilter | undefined;
 	if (label === "换片" || label === "补片") filter = "picture";
 	else if (label === "改字幕") filter = "subtitle";
+	else if (/^(?:调整)?(?:背景音乐|配乐|BGM)(?:音量)?(?:调整)?$/iu.test(label)) filter = "music_volume";
 	else if (label === "改稿") filter = "copy";
 	else if (/^(?:(?:整版|版本)(?:恢复|还原|回滚|回退)|(?:恢复|还原|回滚|回退)(?:整版|版本))(?:操作)?$/u.test(label)) filter = "restore";
 	else if (!["", "修改", "调整", "操作"].includes(label)) return;
@@ -153,6 +156,8 @@ export function semanticEditRequest(
 	message: string,
 ): SemanticEditRequest | undefined {
 	const source = message.trim().replace(/[。！!]+$/u, "");
+	const volume = musicVolumeRequest(source);
+	if (volume) return volume;
 	const previous = /^(?:请)?(?:不要|撤销|撤回|回退)(?:刚才|上)(?:的)?(?:那|这|一)?次(?:的)?(.+)$/u.exec(source);
 	const lastEdit = previous && undoRequest("last", previous[1], false);
 	if (lastEdit) return lastEdit;
