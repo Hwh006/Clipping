@@ -14,11 +14,14 @@ import type { SavedSemanticVersion, SemanticRun } from "./semantic-ledger";
 import { saveRollingRun } from "./rolling-checkpoint";
 
 export const persistAdjustment = (run: SemanticRun) => run.edit?.projectStep && run.edit.reviewOnly
-	? Promise.resolve() : saveRollingRun(run);
+	? Promise.resolve() : saveRollingRun({ run });
 
-export async function startAdjustment(
-	run: SemanticRun, baseline: SavedSemanticVersion, signal: AbortSignal, answer?: string, restart?: boolean, attempt = 1,
-) {
+export async function startAdjustment({
+	run, baseline, signal, answer, restart, attempt = 1,
+}: {
+	run: SemanticRun; baseline: SavedSemanticVersion; signal: AbortSignal;
+	answer?: string; restart?: boolean; attempt?: number;
+}) {
 	const edit = run.edit!;
 	const { projectId, taskId, sceneId, operationId } = run;
 	const { copy } = baseline.arrangement;
@@ -48,10 +51,15 @@ export async function startAdjustment(
 	return cp;
 }
 
-function editorialInput(run: SemanticRun, segment: SemanticSegment, copyRevision: number): CurrentInput {
+function editorialInput({ run, segment, copyRevision }: {
+	run: SemanticRun; segment: SemanticSegment; copyRevision: number;
+}): CurrentInput {
 	const { projectId, taskId, skuId, operationId, mediaTaskId } = run;
 	const cp = run.rolling!;
 	const plan = cp.core.plan!;
+	const { detail } = plan;
+	if (!detail || typeof detail !== "object" || !("decision" in detail))
+		throw new Error("当前调整计划缺少决策内容，请重新规划。");
 	const grant = mergeProjectAssetScope(run.projectSlots?.assetScope, run.taskAssetScope);
 	if (grant.blocked) throw new Error("调整所需素材不在当前授权范围内。");
 	const key = JSON.stringify([projectId, taskId, operationId, segment.id]);
@@ -63,12 +71,12 @@ function editorialInput(run: SemanticRun, segment: SemanticSegment, copyRevision
 	return {
 		projectId, taskId, mediaTaskId, skuId, runId: operationId, attempt: cp.core.attempt, planId: plan.id, revision: plan.revision,
 		segment, mode: "adjust", copyRevision, state: cp.session, instruction: run.instruction,
-		feedback: { plan: (plan.detail as { decision: AdjustmentPlan }).decision, feedback: cp.feedback },
+		feedback: { plan: detail.decision, feedback: cp.feedback },
 		allowedAssetIds: grant.allowedAssetIds, excludedAssetIds: grant.excludedAssetIds,
 	};
 }
 
-function checkpoint(run: SemanticRun, signal: AbortSignal) {
+function checkpoint({ run, signal }: { run: SemanticRun; signal: AbortSignal }) {
 	return (state: RollingSession) => {
 		signal.throwIfAborted();
 		run.rolling!.session = state;
@@ -82,8 +90,14 @@ export async function selectAdjustment(input: {
 }) {
 	const { run, segment, copyRevision, signal, window, usedSources, replaceSource } = input;
 	const cp = run.rolling!;
-	const reply = await executeCurrent({ ...editorialInput(run, segment, copyRevision), window,
-		timeline: { usedSources, replaceSource, baselineVersion: run.edit!.baselineVersion } }, signal, checkpoint(run, signal));
+	const reply = await executeCurrent({
+		input: {
+			...editorialInput({ run, segment, copyRevision }), window,
+			timeline: { usedSources, replaceSource, baselineVersion: run.edit!.baselineVersion },
+		},
+		signal,
+		checkpoint: checkpoint({ run, signal }),
+	});
 	signal.throwIfAborted();
 	reportProgress(cp, reply);
 	if (reply.status !== "proposed") throw new ReviseCurrentPlan();
@@ -97,10 +111,12 @@ const videos = (rows: NativeEditPatch["before"]) => rows.flatMap(({ trackId, ele
 	element.type === "video" ? [{ trackId, mediaId: element.mediaId, startTime: element.startTime,
 		duration: element.duration, trimStart: element.trimStart, trimEnd: element.trimEnd, retime: element.retime }] : []);
 
-export async function approveAdjustment(
-	run: SemanticRun, editor: EditorCore, baseline: SavedSemanticVersion, reference: SavedSemanticVersion | undefined,
-	signal: AbortSignal, checkBaseline: () => Promise<void>,
-) {
+export async function approveAdjustment({
+	run, editor, baseline, reference, signal, checkBaseline,
+}: {
+	run: SemanticRun; editor: EditorCore; baseline: SavedSemanticVersion; reference?: SavedSemanticVersion;
+	signal: AbortSignal; checkBaseline: () => Promise<void>;
+}) {
 	const cp = run.rolling!;
 	const edit = run.edit!;
 	const arrangement = run.arrangement!;
@@ -150,11 +166,16 @@ export async function approveAdjustment(
 				pictures: original.pictures.filter((_, i) => changedIndex[i]),
 				selection: { ...original.selection, pictures: original.selection.pictures.filter((_, i) => changedIndex[i]) } };
 			const selection = row.selection;
-			const input = editorialInput(run, reviewSegment(row), arrangement.copy.revision);
-			const reply = await reflectCurrent({ ...input, timeline, selection, fingerprint: proposal.fingerprint,
-				proposal: { ...proposalView(row), actualPlacements: edit.nativePatch?.after.flatMap(({ element }) =>
-					element.type === "video" ? [{ pictureId: element.ad?.pictureId, timeline: nativeWindow(element) }] : []) } },
-				signal, checkpoint(run, signal));
+			const reply = await reflectCurrent({
+				input: {
+					...editorialInput({ run, segment: reviewSegment(row), copyRevision: arrangement.copy.revision }),
+					timeline, selection, fingerprint: proposal.fingerprint,
+					proposal: { ...proposalView(row), actualPlacements: edit.nativePatch?.after.flatMap(({ element }) =>
+						element.type === "video" ? [{ pictureId: element.ad?.pictureId, timeline: nativeWindow(element) }] : []) },
+				},
+				signal,
+				checkpoint: checkpoint({ run, signal }),
+			});
 			signal.throwIfAborted();
 			if (reply.status !== "passed") {
 				reportProgress(cp, reply);

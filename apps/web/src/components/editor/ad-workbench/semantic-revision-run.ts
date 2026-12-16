@@ -665,7 +665,7 @@ async function revise({ verifyProjectGrant, run, editor, signal, status, answer,
 	};
 	if (run.workflow) {
 		if (!run.rolling?.core.pending) await checkBaseline();
-		const cp = await startAdjustment(run, baseline, signal, answer, restart, attempt);
+		const cp = await startAdjustment({ run, baseline, signal, answer, restart, attempt });
 		const pending = cp.core.pending;
 		if (pending) {
 			const project = (await storageService.loadProject({ id: projectId }))?.project;
@@ -788,7 +788,7 @@ async function revise({ verifyProjectGrant, run, editor, signal, status, answer,
 	}
 	if (run.workflow) {
 		status("正在核对调整范围和实际画面变化…");
-		await approveAdjustment(run, editor, baseline, reference, signal, checkBaseline);
+		await approveAdjustment({ run, editor, baseline, reference, signal, checkBaseline });
 	}
 	const name:
 		| "timeline_restore"
