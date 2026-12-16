@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-export const videoPreprocessingRulesVersion = "12";
+export const videoPreprocessingRulesVersion = "13";
 
 function readResource(relative) {
 	try {
@@ -20,16 +20,21 @@ export function loadVideoPreprocessingRules() {
 		throw new Error("视频预处理工作流的规则资源格式无效。", { cause });
 	}
 	const fields = ["操作演示", "产品展示"];
-	const indexPrompts = {
+	const input = readResource("prompts/input.md").trim();
+	const output = readResource("prompts/output.md").trim();
+	const categories = {
 		操作演示: readResource("prompts/operation-demo.md").trim(),
 		产品展示: readResource("prompts/product-display.md").trim(),
 	};
 	const evidence = ["outcomeEvidence", "repetitionCall", "subjectClarity"];
-	if (![...Object.values(indexPrompts), rules?.tagging, ...fields.map((field) => rules?.segmentation?.[field]),
+	if (![input, output, ...Object.values(categories), rules?.tagging, ...fields.map((field) => rules?.segmentation?.[field]),
 		...evidence.map((field) => rules?.descriptionEvidence?.[field]),
 	].every((value) => typeof value === "string" && value.trim())) {
 		throw new Error("视频预处理工作流的提示词或规则不完整。");
 	}
+	const indexPrompts = Object.fromEntries(
+		fields.map((field) => [field, [input, categories[field], output].join("\n\n")]),
+	);
 	const derivation = readResource("references/derivation.md");
 	const cases = readResource("references/cases.md");
 	if (!derivation.trim() || !cases.trim()) {

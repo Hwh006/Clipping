@@ -58,6 +58,39 @@ test('display counts use independent pieces and leave unsupported counts unknown
 	assert.equal(check(result([...segments.slice(0, 2), segment(3, 4, 'single')]), { vars }).pass, false);
 });
 
+test('each N1 category loads one example accepted by the index parser and its own evidence checks', async () => {
+	const { loadVideoPreprocessingRules } = await import('../../ad-library/video-preprocessing/load-rules.mjs');
+	const { filterTagDimensions } = await import('../../ad-library/engine/media-rules.mjs');
+	const { rules } = loadVideoPreprocessingRules();
+	for (const vars of [
+		{
+			...base,
+			uploadCategory: '操作演示',
+			actionWindows: [{ startMinSec: 1, startMaxSec: 1, resultSec: 3 }],
+		},
+		{
+			...base,
+			uploadCategory: '产品展示',
+			durationSec: 5,
+			displayCountChecks: [
+				{ atSec: 0, expected: 'single' },
+				{ atSec: 2, expected: 'multiple' },
+			],
+		},
+	]) {
+		const prompt = rules.indexPrompts[vars.uploadCategory];
+		assert.ok(prompt.includes(vars.uploadCategory));
+		assert.ok(!prompt.includes(vars.uploadCategory === '操作演示' ? '产品展示' : '操作演示'));
+		const examples = prompt.match(/^\{[\s\S]*?^\}/gm);
+		assert.equal(examples?.length, 1);
+		const verdict = check(examples[0], { vars });
+		assert.ok(verdict.pass, verdict.reason);
+		assert.deepEqual(filterTagDimensions(JSON.parse(examples[0]).tags).dropped, []);
+		assert.match(prompt, /frameTimesSec/);
+		assert.match(prompt, /correction/);
+	}
+});
+
 test('N1 sends the configured category prompt and preserves frames, selling points and raw model output', async (t) => {
 	const { rawIndexResponse, indexContext } =
 		await import('../../ad-library/engine/media-analysis.mjs');
