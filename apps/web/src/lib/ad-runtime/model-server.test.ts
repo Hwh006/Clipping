@@ -1,4 +1,5 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
+import * as childProcess from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -146,26 +147,51 @@ test("Codex accepts more image bytes only for bounded server-issued tool evidenc
 		.rejects.toThrow("格式不符");
 });
 
-test("Codex logs provider summary and incomplete output before the structured result completes", async () => {
-	const dir = await mkdtemp(join(tmpdir(), "opencut-model-events-"));
-	const observed: ModelLogEvent[] = [];
-	const started = Promise.withResolvers<void>();
+// Keep the real child process, pipes and output files. Redirect only the
+// executable to the test runtime, without relying on PATH or a POSIX shell.
+async function withCodexFixture(run: (fixture: { ack: string; state?: string }) => Promise<void>) {
+	const dir = await mkdtemp(join(tmpdir(), "opencut-model-cli-"));
+	const script = join(dir, "fixture.mjs");
+	const fixture: Parameters<typeof run>[0] = { ack: join(dir, "continue") };
+	const spawn = childProcess.spawn;
+	const runtime: { spawn: (...args: Parameters<typeof spawn>) => ReturnType<typeof spawn> } = childProcess;
+	const cli = spyOn(runtime, "spawn").mockImplementation((...args) => {
+		const [command, options, settings] = args;
+		if (command !== "codex" || !options?.includes("--json")) throw new Error("Unexpected fixture command");
+		return spawn(process.execPath, [script, fixture.ack, fixture.state ?? "trace", ...options], settings);
+	});
 	try {
-		await writeFile(join(dir, "codex"), `#!/bin/sh
-while [ "$#" -gt 0 ]; do
-  if [ "$1" = "--output-last-message" ]; then shift; output="$1"; fi
-  shift
-done
-cat >/dev/null
-printf '%s\\n' '{"type":"item.completed","item":{"id":"r","type":"reasoning","text":"简要说明"}}'
-printf '%s\\n' '{"type":"item.updated","item":{"id":"o","type":"agent_message","text":"正在输出"}}'
-printf '%s\\n' '{"type":"error","message":"raw provider diagnostics"}'
-while [ ! -f "$OPENCUT_TRACE_TEST_ACK" ]; do sleep 0.02; done
-printf '%s\\n' '{"type":"item.completed","item":{"id":"o","type":"agent_message","text":"{\\"rows\\":[]}"}}'
-printf '%s\\n' '{"rows":[]}' > "$output"
-`, { mode: 0o700 });
-		process.env.PATH = dir + ":" + original.PATH;
-		process.env.OPENCUT_TRACE_TEST_ACK = join(dir, "continue");
+		expect(runtime.spawn).toBe(cli);
+		await writeFile(script, `
+import { existsSync, writeFileSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
+let prompt = "";
+for await (const chunk of process.stdin) prompt += chunk;
+if (!prompt.trim()) process.exit(2);
+const [, , ack, state] = process.argv;
+const send = event => console.log(JSON.stringify(event));
+const text = JSON.stringify({ rows: [] });
+if (state === "trace") {
+	send({ type: "item.completed", item: { id: "r", type: "reasoning", text: "简要说明" } });
+	send({ type: "item.updated", item: { id: "o", type: "agent_message", text: "正在输出" } });
+	send({ type: "error", message: "raw provider diagnostics" });
+	while (!existsSync(ack)) await delay(20);
+}
+send({ type: "item.completed", item: { id: "o", type: "agent_message", text } });
+if (state !== "trace") send({ type: state });
+else writeFileSync(process.argv[process.argv.indexOf("--output-last-message") + 1], text);
+`);
+		await run(fixture);
+	} finally {
+		cli.mockRestore();
+		await rm(dir, { recursive: true, force: true });
+	}
+}
+
+test("Codex logs provider summary and incomplete output before the structured result completes", () =>
+	withCodexFixture(async ({ ack }) => {
+		const observed: ModelLogEvent[] = [];
+		const started = Promise.withResolvers<void>();
 		const signal = AbortSignal.timeout(2_000);
 		const result = runModel({
 			route: { provider: "codex", mediaModel: "fixture", revision: "fixture", legacyMedia: false },
@@ -179,31 +205,23 @@ printf '%s\\n' '{"rows":[]}' > "$output"
 		expect(observed.map(({ phase }) => phase)).toEqual(["input", "reasoning", "output"]);
 		expect(observed[2].partial).toBe(true);
 		expect(JSON.parse(observed[0].text).prompt).toBe("当前规则\n\n当前输入");
-		await writeFile(process.env.OPENCUT_TRACE_TEST_ACK, "ready");
+		await writeFile(ack, "ready");
 		expect(await result).toEqual({ rows: [] });
 		expect(observed.map(({ text }) => text).slice(1)).toEqual(["简要说明", "正在输出", '{"rows":[]}']);
 		expect(new Set(observed.map(({ callId }) => callId)).size).toBe(1);
-	} finally {
-		await rm(dir, { recursive: true, force: true });
-	}
-});
+	}));
 
-test("Codex recovers a missing output file only after a completed streamed turn", async () => {
-	const dir = await mkdtemp(join(tmpdir(), "opencut-model-final-"));
-	const message = JSON.stringify({ type: "item.completed", item: { id: "o", type: "agent_message", text: '{"rows":[]}' } });
-	const request = {
-		route: { provider: "codex", mediaModel: "fixture", revision: "fixture", legacyMedia: false } as const,
-		signal: AbortSignal.timeout(4000), prompt: "fixture", outputSchema: schema, onTokens: () => {},
-	};
-	try {
-		process.env.PATH = dir + ":" + original.PATH;
+test("Codex recovers a missing output file only after a completed streamed turn", () =>
+	withCodexFixture(async fixture => {
+		const request = {
+			route: { provider: "codex", mediaModel: "fixture", revision: "fixture", legacyMedia: false } as const,
+			signal: AbortSignal.timeout(4000), prompt: "fixture", outputSchema: schema, onTokens: () => {},
+		};
 		for (const state of ["turn.completed", "turn.failed", "turn.started"]) {
-			await writeFile(join(dir, "codex"), "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '" + message + "' '" + JSON.stringify({ type: state }) + "'\n", {mode: 0o700});
+			fixture.state = state;
 			const result = runModel(request);
 			if (state === "turn.completed") expect(await result).toEqual({rows: []});
-			else await expect(result).rejects.toThrow();
+			else if (state === "turn.failed") await expect(result).rejects.toThrow("未完成本轮请求");
+			else await expect(result).rejects.toMatchObject({ code: "ENOENT" });
 		}
-	} finally {
-		await rm(dir, {recursive: true, force: true});
-	}
-});
+	}));
