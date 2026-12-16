@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { PanelView } from "@/components/editor/panels/assets/views/base-panel";
 import { MediaDragOverlay } from "@/components/editor/panels/assets/drag-overlay";
 import { DraggableItem } from "@/components/editor/panels/assets/draggable-item";
@@ -112,8 +112,10 @@ export function MediaView() {
 	const [selected, select] = useState<string | null>(null);
 	const [tool, setTool] = useState<"settings" | "search" | null>(null);
 	const [preview, setPreview] = useState<Preview | null>(null);
-	const uploadCategory = useRef<UploadCategory | undefined>(undefined);
-	const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+	const [pendingImport, setPendingImport] = useState<{
+		files: File[];
+		category?: UploadCategory;
+	} | null>(null);
 	const [retryAddition, setRetryAddition] = useState<(() => void) | null>(null);
 	const checkProject = () => {
 		if (editor.project.getActiveOrNull()?.metadata.id !== projectId)
@@ -243,6 +245,12 @@ export function MediaView() {
 
 	const [isProcessing, setIsProcessing] = useState(false);
 	const [progress, setProgress] = useState(0);
+	const category = mediaCategory === "全部" ? undefined : mediaCategory;
+	const openImport = (selectedCategory?: UploadCategory) => {
+		if (!isProcessing) {
+			setPendingImport({ files: [], category: selectedCategory ?? category });
+		}
+	};
 
 	const processFiles = async ({
 		files,
@@ -305,17 +313,15 @@ export function MediaView() {
 			multiple: true,
 			onFilesSelected: (files) => {
 				if (isProcessing) return;
-				const skus = library.products
-					.filter((p) => p.status === "active")
-					.flatMap((p) => p.skus);
 				const visual = files.some((f) => !f.type.startsWith("audio/"));
-				if (visual && (skus.length > 1 || uploadCategory.current))
-					setPendingFiles(files);
-				else
-					void processFiles({
-						files,
-						skuId: visual ? skus[0]?.skuId : undefined,
-					});
+				if (visual) {
+					setPendingImport((current) =>
+						current ? { ...current, files } : { files, category },
+					);
+				} else {
+					setPendingImport(null);
+					void processFiles({ files });
+				}
 			},
 		});
 
@@ -417,7 +423,6 @@ export function MediaView() {
 					local?.adSource?.sourceUrl === highlighted.sourceUrl,
 			)?.id
 		: highlightMediaId;
-	const category = mediaCategory === "全部" ? undefined : mediaCategory;
 	const visibleEntries = useMemo(() => {
 		const query = filter.trim().toLocaleLowerCase();
 		const owners = new Map(
@@ -462,19 +467,18 @@ export function MediaView() {
 			<MediaDialogs
 				projectId={projectId}
 				library={library}
-				files={pendingFiles}
-				cancelImport={() => {
-					setPendingFiles([]);
-					uploadCategory.current = undefined;
-				}}
-				confirmImport={(sku) => {
+				files={pendingImport?.files ?? null}
+				defaultCategory={pendingImport?.category}
+				chooseFiles={openFilePicker}
+				cancelImport={() => setPendingImport(null)}
+				confirmImport={({ skuId, category }) => {
+					if (!pendingImport?.files.length) return;
 					void processFiles({
-						files: pendingFiles,
-						skuId: sku || undefined,
-						category: uploadCategory.current,
+						files: pendingImport.files,
+						skuId,
+						category,
 					});
-					uploadCategory.current = undefined;
-					setPendingFiles([]);
+					setPendingImport(null);
 				}}
 				tool={tool}
 				setTool={setTool}
@@ -494,10 +498,7 @@ export function MediaView() {
 								sortOrder={mediaSortOrder}
 								onSort={handleSort}
 								setTool={setTool}
-								onImport={(category) => {
-									uploadCategory.current = category;
-									openFilePicker();
-								}}
+								onImport={openImport}
 							/>
 						}
 						className={cn(isDragOver && "bg-accent/30")}
@@ -556,7 +557,7 @@ export function MediaView() {
 										isVisible={true}
 										isProcessing={isProcessing}
 										progress={progress}
-										onClick={openFilePicker}
+										onClick={() => openImport()}
 									/>
 								) : !visibleEntries.length ? (
 									<p className="py-3 text-center text-xs text-muted-foreground">
@@ -598,7 +599,7 @@ export function MediaView() {
 						<ResizablePanel
 							order={2}
 							id="media-detail"
-							defaultSize={25}
+							defaultSize={50}
 							minSize={15}
 							maxSize={75}
 						>

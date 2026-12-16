@@ -1,7 +1,6 @@
 import { previewCaptionUrl } from "@/lib/ad-script/preview-caption";
-import { useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { Preview } from "./types";
+import type { Preview, UploadCategory } from "./types";
 import {
 	Dialog,
 	DialogContent,
@@ -27,6 +26,8 @@ export function MediaDialogs({
 	preview,
 	setPreview,
 	files,
+	defaultCategory,
+	chooseFiles,
 	cancelImport,
 	confirmImport,
 }: {
@@ -36,16 +37,23 @@ export function MediaDialogs({
 	setTool: (tool: Tool | null) => void;
 	preview: Preview | null;
 	setPreview: (p: Preview | null) => void;
-	files: File[];
+	files: File[] | null;
+	defaultCategory?: UploadCategory;
+	chooseFiles: () => void;
 	cancelImport: () => void;
-	confirmImport: (sku: string) => void;
+	confirmImport: (options: {
+		skuId?: string;
+		category: UploadCategory;
+	}) => void;
 }) {
-	const [sku, setSku] = useState("");
 	const { products, profile, setProfile, command, run, busy, error } = library;
+	const activeSkus = products
+		.filter((product) => product.status === "active")
+		.flatMap((product) => product.skus);
 	return (
 		<>
 			<Dialog
-				open={files.length > 0}
+				open={files !== null}
 				onOpenChange={(open) => {
 					if (!open) cancelImport();
 				}}
@@ -54,40 +62,80 @@ export function MediaDialogs({
 					<DialogHeader>
 						<DialogTitle>导入媒体</DialogTitle>
 					</DialogHeader>
-					<DialogBody>
-						<p className="text-sm text-muted-foreground break-all">
-							{files.length === 1
-								? files[0].name
-								: `已选择 ${files.length} 个文件`}
-						</p>
-						<label className="grid gap-2 text-sm">
-							商品规格
-							<select
-								className="rounded-md border bg-background p-2"
-								value={sku}
-								onChange={(e) => setSku(e.target.value)}
-							>
-								<option value="">稍后绑定</option>
-								<SkuOptions products={products} />
-							</select>
-						</label>
-						<p className="text-xs text-muted-foreground">
-							绑定商品规格后，视频和图片会自动进入解析队列。
-						</p>
-					</DialogBody>
-					<DialogFooter>
-						<Button variant="outline" onClick={cancelImport}>
-							取消
-						</Button>
-						<Button
-							onClick={() => {
-								confirmImport(sku);
-								setSku("");
-							}}
-						>
-							{sku ? "导入并解析" : "导入媒体"}
-						</Button>
-					</DialogFooter>
+					<form
+						onSubmit={(event) => {
+							event.preventDefault();
+							if (!files?.length) return;
+							const data = new FormData(event.currentTarget);
+							const category = data.get("category");
+							const skuId = data.get("skuId");
+							if (category === "操作演示" || category === "产品展示") {
+								confirmImport({
+									skuId: activeSkus.find((sku) => sku.skuId === skuId)?.skuId,
+									category,
+								});
+							}
+						}}
+					>
+						<DialogBody>
+							<label className="grid gap-2 text-sm">
+								商品规格
+								<select
+									className="rounded-md border bg-background p-2"
+									name="skuId"
+									defaultValue={
+										activeSkus.length === 1 ? activeSkus[0].skuId : ""
+									}
+								>
+									<option value="">稍后绑定</option>
+									<SkuOptions products={products} />
+								</select>
+							</label>
+							{activeSkus.length === 0 && (
+								<p className="text-xs text-muted-foreground">
+									{error || "暂无可绑定的商品规格，可在商品管理中添加。"}
+								</p>
+							)}
+							<label className="grid gap-2 text-sm">
+								上传类型
+								<select
+									className="rounded-md border bg-background p-2"
+									name="category"
+									defaultValue={defaultCategory ?? ""}
+									required
+								>
+									<option value="" disabled>
+										选择上传类型
+									</option>
+									<option value="操作演示">操作演示</option>
+									<option value="产品展示">产品展示</option>
+								</select>
+							</label>
+							<p className="text-xs text-muted-foreground">
+								绑定商品规格后，视频和图片会自动进入解析队列。
+							</p>
+							<div className="flex items-center gap-2">
+								<Button type="button" variant="outline" onClick={chooseFiles}>
+									{files?.length ? "重新选择文件" : "选择文件"}
+								</Button>
+								{files && files.length > 0 && (
+									<p className="min-w-0 break-all text-sm text-muted-foreground">
+										{files.length === 1
+											? files[0].name
+											: `已选择 ${files.length} 个文件`}
+									</p>
+								)}
+							</div>
+						</DialogBody>
+						<DialogFooter>
+							<Button type="button" variant="outline" onClick={cancelImport}>
+								取消
+							</Button>
+							<Button type="submit" disabled={!files?.length}>
+								确认导入
+							</Button>
+						</DialogFooter>
+					</form>
 				</DialogContent>
 			</Dialog>
 			<Dialog
