@@ -190,7 +190,7 @@ export async function generateRolling({
 					let source = cp.audio;
 					if (!source || round) {
 						status(round ? "正在重新核对当前段口播定位…" : "正在识别整稿配音并定位原文字级时码…");
-						source = { words: await recognizeNarration(file, recognition), durationSec, assetId };
+						source = { words: await recognizeNarration({ wav: file, signal: recognition }), durationSec, assetId };
 						recognition.throwIfAborted();
 					}
 					const audio = currentAudioWindow(copy.text, plan, startSec, source);

@@ -54,14 +54,17 @@ export async function synthesizeProductionNarration({ editor, run, state, signal
 	return asset;
 }
 
-export async function recognizeNarration(wav: Blob, signal: AbortSignal) {
+export async function recognizeNarration({ wav, signal }: { wav: Blob; signal: AbortSignal }) {
 	const response = await fetch("/api/ad-script/audio/recognize", {
 		method: "POST", body: wav, headers: { "Content-Type": "audio/wav" }, signal,
 	});
 	const value = await response.json();
 	if (!response.ok) throw new Error(value.error ?? "百炼语音识别未完成。");
 	if (!Array.isArray(value.words)) throw new Error("语音识别缺少字级时码。");
-	return value.words as AlignmentInput["words"];
+	const words: AlignmentInput["words"] = value.words;
+	if (words.some(word => typeof word?.text !== "string" || !Number.isFinite(word.startSec) || !Number.isFinite(word.endSec)))
+		throw new Error("语音识别返回了无效的字级时码。");
+	return words;
 }
 
 export async function prepareNarrationAlignment({ run, prepared, wav, durationSec, signal, report }: {
@@ -77,7 +80,7 @@ export async function prepareNarrationAlignment({ run, prepared, wav, durationSe
 	let alignmentIssue: string | undefined;
 	for (let attempt = 0; attempt < 2; attempt++) {
 		try {
-			const words = await recognizeNarration(wav, signal);
+			const words = await recognizeNarration({ wav, signal });
 			placements = alignNarrationCaptions({ ...base, words, priorAligned: placements });
 			alignmentIssue = placements.some(card => card.timing !== "aligned") ? "部分字幕未取得可靠口播时码。" : undefined;
 			if (!alignmentIssue) break;
