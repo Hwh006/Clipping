@@ -17,7 +17,10 @@ try {
 		"components/editor/ad-workbench/work-track-run": "executeWorkTrack",
 		"components/editor/ad-workbench/semantic-ledger": "reserveSemanticRun, readSemanticRun, readLatestSemanticVersion, readSemanticVersion",
 		"components/editor/ad-workbench/semantic-revision-chat": "handleSemanticRevisionChat",
+		"components/editor/ad-workbench/semantic-revision-run": "executeSemanticRevision",
 		"lib/ad-timeline/receipt": "timelineRevision",
+		"timeline/audio-state": "resolveEffectiveAudioGain",
+		"wasm/media-time": "mediaTimeFromSeconds",
 		"components/editor/ad-workbench/pi-recovery": "claimPiAttempt, pausePiAttempt, finishPiAttempt",
 		"components/editor/ad-workbench/task-store": "storyboardDatabase",
 		"services/storage/service": "storageService",
@@ -39,6 +42,13 @@ try {
 		"/native.wasm": ["application/wasm", await readFile(glue + ".wasm")],
 	};
 	browser = await chromium.launch({ channel: "chrome", headless: true });
+	for (const kind of ["subtitle", "music_volume"]) await replay(kind, routes);
+} finally {
+	await browser?.close();
+	await rm(tmp, { recursive: true, force: true });
+}
+
+async function replay(kind, routes) {
 	const context = await browser.newContext();
 	await context.route("**/*", route => {
 		const url = new URL(route.request().url());
@@ -49,7 +59,7 @@ try {
 	await page.goto(base);
 	for (const pass of [1, 2]) {
 		if (pass === 2) await page.reload();
-		const result = await page.evaluate(async pass => {
+		const result = await page.evaluate(async ({ pass, kind }) => {
 			const app = await import("/browser.js");
 			const scope = { projectId: "p", taskId: "task", operationId: "delivery", productionId: "production" };
 			const lines = ["先看外观。\n", "再看用法。"];
@@ -93,6 +103,7 @@ try {
 					setScenes: next => { scenes = next.scenes; active = next.activeSceneId; },
 					switchToScene: async ({ sceneId }) => { active = sceneId; } },
 				playback: { pause() {}, seek() {} }, media: { getAssets: () => assets },
+				selection: { getSelectedElements: () => [] }, save: { getIsDirty: () => false },
 			};
 			app.storageService.loadProject = async () => {
 				if (lost) throw Error("injected receipt loss");
@@ -107,10 +118,12 @@ try {
 				if (url === "/api/ai-settings") return json({ token: "fixture" });
 				if (url === "/api/ad-runtime/plan/adjust") {
 					if (!editing || data.scope.version !== 1 || data.scope.sceneId !== active ||
-						data.scope.request.kind !== "subtitle" || data.scope.revision !== app.timelineRevision(saved.at(-1).tracks) ||
+						data.scope.request.kind !== kind || data.scope.revision !== app.timelineRevision(saved.at(-1).tracks) ||
 						data.manuscript !== text || data.timeline.length !== 2) throw Error("wrong adjustment scope");
-					log.push("plan:subtitle");
-					return json({ goal: "修改第二段字幕", tasks: ["替换字幕文本"], acceptance: ["画面、声音和其他字幕不变"] });
+					log.push("plan:" + kind);
+					return json(kind === "subtitle"
+						? { goal: "修改第二段字幕", tasks: ["替换字幕文本"], acceptance: ["画面、声音和其他字幕不变"] }
+						: { goal: "背景音乐音量减半", tasks: ["调整增益"], acceptance: ["画面、字幕和其他声音不变"] });
 				}
 				if (url === "/api/ad-runtime/semantic" && data.action === "manuscript")
 					return json({ copy: { ...request.copy, skuId: "sku", revision: run.copyRevision }, skills: [] });
@@ -131,7 +144,7 @@ try {
 						captions: [range] });
 				}
 				if (url === "/api/ad-runtime/pi/rolling") {
-					if (editing) throw Error("subtitle-only edit must not invoke visual execution or review");
+					if (editing) throw Error("non-visual edit must not invoke visual execution or review");
 					const { role, input } = data;
 					const state = input.state;
 					if (input.timeline.length !== pass - 1) throw Error("expected actual timeline");
@@ -169,20 +182,54 @@ try {
 				version: savedVersion?.number, clips: saved.at(-1).tracks.main.elements.map(el => el.mediaId),
 				receipts: recorded.rolling?.core.receipts.length, subtitles: saved.at(-1).tracks.overlay.flatMap(t => t.elements.map(e => e.params.content)) };
 			if (pass === 1 || savedVersion?.number !== 1) return result;
-			editing = { projectId: scope.projectId, operationId: "caption-edit" };
-			const original = structuredClone(saved.at(-1));
-			const editReply = await app.handleSemanticRevisionChat({
+			editing = { projectId: scope.projectId, operationId: kind + "-edit" };
+			const music = kind === "music_volume";
+			let original = structuredClone(saved.at(-1));
+			let editReply = await app.handleSemanticRevisionChat({
 				editor, status() {}, engine: "codex",
-				turn: { message: "把第二段字幕改为「再看细节。」", messageId: editing.operationId,
+				turn: { message: music ? "将背景音乐音量降低到原来的 50%" : "把第二段字幕改为「再看细节。」", messageId: editing.operationId,
 					chatId: input.chatId, productionId: input.productionId, targetProjectId: scope.projectId,
 					signal: new AbortController().signal, semanticCards: [reply.semanticCard] },
 			});
+			if (music) {
+				const blocked = await app.readSemanticRun(editing);
+				if (!editReply?.semanticWaiting || blocked?.rolling?.core.wait?.kind !== "blocked" ||
+					log.length !== result.log.length || (await app.readLatestSemanticVersion(scope)).number !== 1)
+					throw Error("missing independent BGM must block before writing");
+				// Add a separate, locally decodable 2-second mono WAV just as a user would after the first prompt.
+				const rate = 8000, samples = 2 * rate;
+				const wav = new ArrayBuffer(44 + samples);
+				const view = new DataView(wav);
+				const bytes = new Uint8Array(wav);
+				const tag = (offset, name) => bytes.set(new TextEncoder().encode(name), offset);
+				tag(0, "RIFF"); tag(8, "WAVEfmt "); tag(36, "data");
+				for (const [offset, value] of [[4, samples + 36], [16, 16], [24, rate], [28, rate], [40, samples]])
+					view.setUint32(offset, value, true);
+				for (const [offset, value] of [[20, 1], [22, 1], [32, 1], [34, 8]]) view.setUint16(offset, value, true);
+				for (let i = 0; i < samples; i++) bytes[i + 44] = 128 + 64 * Math.sin(2 * Math.PI * 440 * i / rate);
+				const file = new File([wav], "bgm.wav", { type: "audio/wav" });
+				const decoded = await new OfflineAudioContext(1, samples, rate).decodeAudioData(await file.arrayBuffer());
+				if (decoded.duration !== 2 || !decoded.getChannelData(0).some(Boolean)) throw Error("unreadable BGM");
+				assets.push({ id: "song", type: "audio", file, name: file.name, duration: decoded.duration, hasAudio: true });
+				const current = editor.scenes.getActiveScene();
+				current.tracks = { ...current.tracks, audio: [...current.tracks.audio, {
+					id: "music", type: "audio", muted: false, name: "背景音乐", elements: [{
+						type: "audio", id: "bgm", name: file.name, sourceType: "upload", mediaId: "song", startTime: 0,
+						duration: app.mediaTimeFromSeconds({ seconds: decoded.duration }), trimStart: 0, trimEnd: 0, params: { volume: -3 },
+					}],
+				}] };
+				saved = structuredClone(scenes);
+				original = structuredClone(saved.at(-1));
+				editReply = await app.executeSemanticRevision({ run: blocked, editor, status() {}, signal: new AbortController().signal,
+					answer: "已补充独立背景音乐，请继续。" });
+			}
 			const edit = (await app.readSemanticRun(editing))?.rolling?.core;
 			const previous = await app.readSemanticVersion({ ...scope, number: 1 });
 			const latest = await app.readLatestSemanticVersion(scope);
 			const next = saved.find(scene => scene.id === latest.sceneId);
 			const captions = scene => scene.tracks.overlay.flatMap(t => t.elements.map(e => e.params.content));
 			const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+			const gain = scene => app.resolveEffectiveAudioGain({ element: scene.tracks.audio.at(-1).elements[0], localTime: 1 });
 			result.adjustment = {
 				detail: editReply?.text, phase: edit?.phase, history: edit?.history.map(row => row.event.type),
 				skip: skip?.result, reason: skip?.reason, logs: log.slice(result.log.length),
@@ -191,11 +238,13 @@ try {
 				verified: active === latest.sceneId && same(next, editor.scenes.getActiveScene()) &&
 					same(next, latest.snapshot.scene) && latest.revision === app.timelineRevision(next.tracks) &&
 					latest.revision === edit?.receipts[0]?.revision && same(next.tracks.main.elements, original.tracks.main.elements) &&
-					same(next.tracks.audio, original.tracks.audio) && latest.arrangement.copy.text === text,
+					(music ? same(next.tracks.overlay, original.tracks.overlay) : same(next.tracks.audio, original.tracks.audio)) &&
+					latest.arrangement.copy.text === text,
+				gainRatio: music ? gain(next) / gain(original) : undefined,
 				captions: captions(next), savedCaptions: captions(latest.snapshot.scene), originalCaptions: captions(previous.snapshot.scene),
 			};
 			return result;
-		}, pass);
+		}, { pass, kind });
 		console.log(result);
 		if (pass === 1) {
 			assert.equal(result.phase, "waiting");
@@ -212,20 +261,20 @@ try {
 				"save:target:2", "save:target:2"]);
 			const edit = result.adjustment;
 			assert.equal(edit.phase, "completed", edit.detail);
-			assert.deepEqual(edit.history, ["plan", "submit", "write", "receipt"]);
+			const music = kind === "music_volume";
+			assert.deepEqual(edit.history, [...(music ? ["pause", "resume"] : []), "plan", "submit", "write", "receipt"]);
 			assert.equal(edit.skip, "skipped");
 			assert.ok(edit.reason);
 			assert.equal(edit.version, 2);
 			assert.notEqual(edit.sceneId, "target");
-			assert.deepEqual(edit.logs, ["plan:subtitle", "save:" + edit.sceneId + ":2"]);
+			assert.deepEqual(edit.logs, ["plan:" + kind, "save:" + edit.sceneId + ":2"]);
 			assert.equal(edit.preserved, true);
 			assert.equal(edit.verified, true);
-			assert.deepEqual(edit.captions, ["先看外观。\n", "再看细节。"]);
+			if (music) assert.ok(Math.abs(edit.gainRatio - 0.5) < 1e-8);
+			assert.deepEqual(edit.captions, music ? result.subtitles : ["先看外观。\n", "再看细节。"]);
 			assert.deepEqual(edit.savedCaptions, edit.captions);
 			assert.deepEqual(edit.originalCaptions, result.subtitles);
 		}
 	}
-} finally {
-	await browser?.close();
-	await rm(tmp, { recursive: true, force: true });
+	await context.close();
 }

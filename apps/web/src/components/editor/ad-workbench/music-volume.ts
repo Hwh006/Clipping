@@ -59,7 +59,9 @@ export async function adjustMusicVolume({
 	const changes = request.kind === "music_volume" ? request.scope!.changes : reverse!;
 	const revision = request.kind === "music_volume" ? request.scope!.revision : baseline.revision;
 	status("正在核对背景音乐轨和调整范围…");
-	const cp = reverse && run.rolling ? run.rolling : await startAdjustment(run, baseline, signal, answer, restart, attempt);
+	// The user may have supplied a separate audio track after the video was saved.
+	const cp = reverse && run.rolling ? run.rolling :
+		await startAdjustment(run, { ...baseline, revision }, signal, answer, restart, attempt);
 	delete run.workbenchWait;
 	const arrangement = run.arrangement ??= { ...baseline.arrangement, revision: baseline.arrangement.revision + 1 };
 	const summary = changes.map(c => "「" + c.name + "」" + c.before.db.toFixed(2) + " dB → " + c.after.db.toFixed(2) + " dB").join("、");
