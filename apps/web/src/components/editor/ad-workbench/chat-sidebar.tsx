@@ -13,6 +13,7 @@ import { aiRequestHeaders, bindAiOperation, bindModelLog, openAiSettings, saveAi
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMcpBridge } from "@/lib/ad-runtime/use-mcp-bridge";
+import { timelineRevision } from "@/lib/ad-timeline/receipt";
 import {
 	AtSign,
 	Check,
@@ -718,13 +719,6 @@ function ProjectChat({
 			.catch(() => {});
 	}, [current, selectedId]);
 	const working = !!live || busy;
-	const mcp = useMcpBridge({ editor, projectId, chatId: current?.id, ready: loaded && !!current, busy: working,
-		execute: async call => {
-			if (!current) throw new Error("当前对话还未就绪。");
-			const { workbenchTool } = await import("./mcp-workbench");
-			return workbenchTool({ editor, chat: current, call });
-		},
-	});
 	const runningHere = Object.values(activeRuns).some(run => run.chatId === current?.id);
 	const awaitingReply = Boolean(current && (currentChatQuestion(current) || pendingEditWorkerQuestions(current).length ||
 		current.messages.some(row => row.role === "assistant" && !row.continuedBy && row.state === "done" &&
@@ -781,6 +775,42 @@ function ProjectChat({
 		loaded &&
 		Boolean(aiSettings) &&
 		Boolean(text.trim());
+	const mcp = useMcpBridge({ editor, projectId, chatId: current?.id, ready: loaded && !!current, busy: working,
+		execute: async call => {
+			if (!current) throw new Error("当前对话还未就绪。");
+			const chatId = current.id;
+			if (call.name === "worker_control" && call.args.action === "pause_all") {
+				pauseChat({ chatId });
+				return { projectId, chatId, state: "pause_requested" };
+			}
+			if (call.name === "agent_request") {
+				const requestId = String(call.args.requestId ?? call.id);
+				const messageId = "mcp-" + requestId;
+				const request = String(call.args.request);
+				return navigator.locks.request("opencut-mcp-turn:" + chatId, { signal: call.signal }, async () => {
+					const stored = (await projectChats(projectId)).find(c => c.id === chatId);
+					const previous = stored?.messages.find(m => m.role === "user" && m.id === messageId);
+					if (previous && previous.text !== request) throw new Error("该 requestId 已用于另一条消息。");
+					if (previous) return { projectId, chatId, requestId, state: "accepted", reused: true };
+					if (!alive.current || useProjectTabs.getState().conversationId !== chatId || selectedId !== projectId)
+						throw new Error("当前对话或制作任务已切换，请核对项目和会话。");
+					if (!aiSettings || switchingService || composerMode !== "send")
+						throw new Error("当前对话暂不能发送，请核对 AI 服务或等待原任务到达待答状态。");
+					const scene = editor.scenes.getActiveSceneOrNull();
+					if (call.args.expectedRevision && (!scene || timelineRevision(scene.tracks) !== call.args.expectedRevision))
+						throw new Error("时间线已变化，请重新读取。");
+					call.signal.throwIfAborted();
+					const accepted = Promise.withResolvers<void>();
+					void send({ remote: { text: request, messageId, accepted: accepted.resolve } })
+						.then(() => accepted.reject(new Error("未确认消息已保存，请先查询原请求。")), accepted.reject);
+					await accepted.promise;
+					return { projectId, chatId, requestId, state: "accepted" };
+				});
+			}
+			const { workbenchTool } = await import("./mcp-workbench");
+			return workbenchTool({ editor, chat: current, call });
+		},
+	});
 	function sendBatchTurn({
 		chat, item, signal, progressId = item.id,
 	}: { chat: Chat; item: ChatMessage; signal: AbortSignal; progressId?: string }) {
@@ -1558,16 +1588,18 @@ function ProjectChat({
 	}
 
 	async function send({
-		replyTo, delegatedAnswer, dispatched,
+		replyTo, delegatedAnswer, dispatched, remote,
 	}: {
+		remote?: { text: string; messageId: string; accepted: () => void };
 		replyTo?: ChatMessage;
 		delegatedAnswer?: { text:string; messageId:string; slot: SlotChoice | true };
 		dispatched?: DispatchedTurn;
 	} = {}): Promise<void> {
 		const activeChat = dispatched?.chat ?? current;
-		const inputId = delegatedAnswer?.messageId ?? crypto.randomUUID();
+		const inputId = remote?.messageId ?? delegatedAnswer?.messageId ?? crypto.randomUUID();
 		const shownQuestion = activeChat && currentChatQuestion(activeChat);
-		const rawInput = delegatedAnswer?.text ?? text;
+		const rawInput = remote?.text ?? delegatedAnswer?.text ?? text;
+		const draftReferencesForInput = remote ? [] : projectReferences;
 		const pendingItems = Object.values(activeChat?.bindings ?? {}).flatMap((binding) =>
 			[binding.pending, ...(binding.suspended ?? [])].flatMap((wait) => wait?.slot ? [{ projectId: binding.projectId, wait }] : []));
 		const shownRow = activeChat?.messages.find(item => item.id === shownQuestion?.messageId);
@@ -1616,7 +1648,7 @@ function ProjectChat({
 			: undefined;
 		const images = parentMessage?.images ?? [];
 		const input = dispatch?.task.user_request ?? rawInput;
-		if ((!dispatched && (delegatedAnswer ? !loaded : !canSend)) || !input || !activeChat) return;
+		if ((!dispatched && (delegatedAnswer || remote ? !loaded : !canSend)) || !input || !activeChat) return;
 		if (!dispatched) pausedChats.current.delete(activeChat.id);
 		const confirmingEdit = !dispatched && !choice && confirmsSemanticEdit(input);
 		const messageId = dispatched?.row.sourceMessageId ?? inputId;
@@ -1655,6 +1687,7 @@ function ProjectChat({
 					continuationParentId:delegatedAnswer?.messageId, role: "assistant", text: "", state: "running" }],
 			}) });
 			sent = true;
+			remote?.accepted();
 			if (!dispatched && !delegatedAnswer) {
 				const copy = semanticCutRequest(input).copy ?? suppliedCopyReply(input);
 				if (copy?.trim() && copy.length <= 20000)
@@ -1663,11 +1696,11 @@ function ProjectChat({
 			const available = await refreshProjects();
 			const oldConfirmation = confirmingEdit && !latestReply?.projectTurn && Boolean(latestReply?.semanticProposal);
 			const runAgentTurn = async () => {
-				setText("");
+				if (!remote) setText("");
 				bindAiOperation({ signal, operationId: messageId });
 				bindModelLog(signal, { projectId: selectedId, runId: messageId });
 				reportStatus(pendingId, "正在读取工程上下文…");
-				const mentions = projectReferencesInText(input, projectReferences);
+				const mentions = projectReferencesInText(input, draftReferencesForInput);
 				const trusted = verifiedProjectReferences(input, mentions, available);
 				const selected = available.some(p => p.id === selectedId) ? selectedId : "";
 				const binding = trusted.length !== mentions.length
@@ -1946,7 +1979,7 @@ function ProjectChat({
 				const replyOffset = query.length - input.length;
 				const draftReferences = [
 					...(clarification?.input.business_context.project_references ?? []),
-					...projectReferencesInText(input, projectReferences).map((ref) => ({
+					...projectReferencesInText(input, draftReferencesForInput).map((ref) => ({
 						...ref, start: ref.start + replyOffset, end: ref.end + replyOffset,
 					})),
 				];
@@ -1995,7 +2028,7 @@ function ProjectChat({
 					...saved, messages: saved.messages.map((item) => item.id === pendingId
 						? { ...item, queryTurn: { input: rewriteInput } } : item),
 				}) });
-				setText("");
+				if (!remote) setText("");
 				reportStatus(pendingId, "正在理解请求…");
 				let needsAgent = false;
 				try {
@@ -2142,7 +2175,7 @@ function ProjectChat({
 						...items,
 					],
 				}) });
-				setText("");
+				if (!remote) setText("");
 				await Promise.all(items.map(async item => {
 					if (runner.signal.aborted) {
 						await saveBatchTurn({ chat, item, stopped: true, detail: "此子任务尚未开始，可在目标项目继续。" });
@@ -2399,7 +2432,7 @@ function ProjectChat({
 				}),
 			});
 			sent = true;
-			if (!dispatched) {
+			if (!dispatched && !remote) {
 				setText("");
 			}
 			setPreference({ key: pref + ":active", value: chat.id });

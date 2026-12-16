@@ -14,6 +14,16 @@ const working = z.strictObject({ ...project, taskId: id, operationId: id, copyRe
 	segmentId, criteriaRevision: natural.optional() });
 
 export function registerWorkbench(tool) {
+	tool("agent_request", "原样提交用户委托给现有主 Agent。制作、换镜、修改字幕或文案、配音定位、调整分镜、恢复版本、项目记忆、答复待办、补充和继续任务均走此入口。由主 Agent 交接给子 Agent。相同请求重试须复用 requestId。受理后查询 task_status。", {
+		...chat, request: z.string().min(1).max(22000).refine(text => Boolean(text.trim())),
+		requestId: z.uuid().optional(), expectedRevision: id.optional(),
+	}, undefined, false);
+	tool("task_status", "读取 agent_request 的消息和各子任务回执。replied 仅表示已答复，成片以 delivery 为准。", {
+		...chat, requestId: z.uuid(),
+	});
+	tool("worker_control", "暂停当前聊天全部任务。继续、补充或处理单个任务时，用 agent_request 转交用户原话。", {
+		...chat, action: z.literal("pause_all"),
+	}, undefined, false);
 	tool("context_get", "读取本轮会话的任务、来源与待答问题。", { ...chat, ...task, productionId: id.optional() });
 	tool("project_slots_get", "读取项目采用的商品、规格和素材范围。", project);
 	tool("project_memory_list", "查询长期要求或指定记忆的历史。", {

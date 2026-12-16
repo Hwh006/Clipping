@@ -14,6 +14,7 @@ import { workerExecutions } from "./worker-executions";
 import { readMediaUsage } from "../ad-library/delete-copies";
 import type { Product, FrameResult } from "../ad-library/types";
 import { api } from "../ad-library/client";
+import { mcpTurnStatus } from "../../../../../../rust/ad-script/mcp-turn";
 
 async function frameImages({ result, signal }: { result: FrameResult; signal: AbortSignal }) {
 	const images = [];
@@ -49,6 +50,13 @@ export async function workbenchTool({ editor, chat, call }: { editor: EditorCore
 		return [...new Map(list.map(card => [JSON.stringify([card.taskId, card.number]), card])).values()];
 	};
 	switch (name) {
+		case "task_status": {
+			const stored = (await projectChats(projectId)).find(c => c.id === chatId);
+			const messageId = "mcp-" + args.requestId;
+			if (!stored?.messages.some(m => m.role === "user" && m.id === messageId))
+				throw new Error("当前对话没有这次请求，请核对 requestId。");
+			return { projectId, chatId, requestId: args.requestId, ...mcpTurnStatus(stored.messages, messageId) };
+		}
 		case "context_get":
 			return { projectId, chatId, context: await readChatContext({ projectId, chatId,
 				taskId: typeof args.taskId === "string" ? args.taskId : undefined,
