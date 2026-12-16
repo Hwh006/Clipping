@@ -36,6 +36,12 @@ test("project prompts cover the declared dispatch, edit and resume options for t
 test("project prompts stay within the tools actually callable in each session", () => {
 	for (const [tools, other, prompt] of [[main, editor, projectPrompt], [editor, main, editorPrompt]] as const) {
 		const available = new Set(tools.map((tool) => tool.name));
+		for (const name of ["rule_list", "rule_read", "project_clarify"]) {
+			assert.ok(available.has(name));
+			assert.ok(prompt.includes(name));
+		}
+		assert.match(prompt, /next.*version.*offset/);
+		assert.match(prompt, /expired/);
 		for (const { name } of other) {
 			if (!available.has(name)) assert.ok(!prompt.includes(name), name);
 		}
