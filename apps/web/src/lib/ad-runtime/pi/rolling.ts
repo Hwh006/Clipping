@@ -10,6 +10,7 @@ import {
 } from "../../../../../../rust/ad-script/rolling-evidence";
 import { localAiSettings } from "../ai-settings-server";
 import { modelTraceForRequest } from "../model-log-server";
+import { rollingSkillPrompt } from "../skills-server";
 import { resolvePiModel, type PiModelResolution } from "./model-provider";
 import { runOpenCutPi, type PiBusinessTool, type PiReceipt, type PiToolCall } from "./session";
 
@@ -177,7 +178,7 @@ export async function driveRollingAgent({
 			allowedAssetIds?.toSorted(), excludedAssetIds?.toSorted()]);
 		const run = await runOpenCutPi({
 			model: ready.model, modelRuntime: ready.modelRuntime, signal: live,
-			systemPrompt: role === "main" ? reflectSkill : selectionSkill,
+			systemPrompt: role === "main" ? reflectSkill : selectionSkill(input, rollingSkillPrompt),
 			message: JSON.stringify(driver.message(restored.frames, index.productFacts)), images: restored.images.map(image),
 			tools, initialStage: stage, terminalStage,
 			limits: { modelRounds: 50, toolCalls: Number.MAX_SAFE_INTEGER, maxCost: Number.MAX_SAFE_INTEGER,

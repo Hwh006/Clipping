@@ -6,6 +6,21 @@ import { projectRuleTools, readRulePage } from "./project-rules";
 
 const signal = new AbortController().signal;
 
+test("project rule pages point to the current Plan and Execute resources", async () => {
+	const [list, read] = projectRuleTools();
+	const call = { stage: "project", args: {}, callId: "a", name: list.name, signal };
+	const ids = (await list.execute(call)).value as { resourceId: string }[];
+	const editing = ids.filter(item => /storyboard|selection/.test(item.resourceId));
+	assert.equal(editing.length, 11);
+	for (const { resourceId } of editing) {
+		const page = await read.execute({ ...call, name: read.name, args: { resourceId } });
+		assert.equal(page.status, "completed", resourceId);
+		const rule = page.value as { source: string; text: string };
+		assert.ok(rule.source.includes("/v3.6.2/"));
+		assert.doesNotMatch(rule.text, /n3Review|n3_reword|N3 局部复核/);
+	}
+});
+
 test("only main-agent worker control declares the optional reconciled write retry decision", () => {
 	const execute = async () => ({ status: "completed" as const, value: null });
 	const control = projectTools(execute).find(t => t.name === "worker_control");

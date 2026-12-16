@@ -3,7 +3,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RollingMedia } from "../../../../../../rust/ad-script/rolling-evidence";
-import type { CurrentInput, RollingSession } from "../../../../../../rust/ad-script/rolling-agent";
+import { selectionSkill, type CurrentInput, type RollingSession } from "../../../../../../rust/ad-script/rolling-agent";
+import { rollingSkillPrompt } from "../skills-server";
 import { createCodexPiModel } from "./codex-provider";
 import { driveRollingAgent } from "./rolling";
 
@@ -33,14 +34,14 @@ const media: RollingMedia = {
 
 async function mockModel({ steps, observe }: {
 	steps: [string, object][];
-	observe: (context: { prompt: string; images: number; n: number }) => void;
+	observe: (context: { prompt: string; systemPrompt: string; images: number; n: number }) => void;
 }) {
 	let n = 0;
 	const model = await createCodexPiModel({
 		requireActiveTool: true,
 		route: { provider: "codex", revision: "mock", chatModel: "mock", mediaModel: "mock", legacyMedia: false },
-		invoke: async ({ prompt, images }) => {
-			observe({ prompt, images: images?.length ?? 0, n });
+		invoke: async ({ prompt, systemPrompt = "", images }) => {
+			observe({ prompt, systemPrompt, images: images?.length ?? 0, n });
 			if (!steps[n]) throw new Error("意外的额外模型轮次");
 			const [tool, args] = steps[n++];
 			return { tool, arguments_json: JSON.stringify(args), text: null };
@@ -48,6 +49,18 @@ async function mockModel({ steps, observe }: {
 	});
 	return { status: "ready" as const, ...model };
 }
+
+test("editor loads the current tools and adds recovery instructions when continuing or receiving feedback", () => {
+	const first = selectionSkill(input, rollingSkillPrompt);
+	expect(first).toContain("【search.md】");
+	expect(first).toContain("【boundaries.md】");
+	expect(first).toContain("startOffsetSec");
+	expect(first).toContain("cues");
+	expect(first).not.toMatch(/【recovery.md】|directClip|selectionReason|canOmitSupport|resolve|N3|N4/);
+	for (const change of [{ attempt: 2 }, { revision: 2 }, { feedback: { nextCheck: "复查松手后状态" } }]) {
+		expect(selectionSkill({ ...input, ...change }, rollingSkillPrompt)).toContain("【recovery.md】");
+	}
+});
 
 test("Pi editor and main keep separate tools, image evidence, checkpoints and independent dispatch counts", async () => {
 	const root = await mkdtemp(join(tmpdir(), "opencut-review-"));
@@ -68,8 +81,10 @@ test("Pi editor and main keep separate tools, image evidence, checkpoints and in
 					description: "看到吸附", reason: "可见" }],
 				coverage: [{ targetId: "goal", status: "covered", detail: "吸附" }], detail: "提交",
 			}],
-		], observe({ prompt, images, n }) {
+		], observe({ prompt, systemPrompt, images, n }) {
 			expect(prompt).not.toContain("reflect_current");
+			expect(systemPrompt).not.toContain("reflect_current");
+			expect(systemPrompt.match(/【boundaries\.md】/g)).toHaveLength(1);
 			expect(prompt).toContain("revise_plan");
 			expect(prompt).toContain("read_tool_result");
 			if (n === 8) {
@@ -90,10 +105,13 @@ test("Pi editor and main keep separate tools, image evidence, checkpoints and in
 			["get_frames", { ...source, times: [2] }],
 			["reflect_current", { status: "failed", pictureId: cut.selection.pictures[0].id,
 				detail: "手再次介入", evidenceIds: [1, 2], nextCheck: "确认松手后的稳定状态" }],
-		], observe({ prompt, images, n }) {
+		], observe({ prompt, systemPrompt, images, n }) {
 			const names = JSON.parse(prompt).active_tools.map((tool: { name: string }) => tool.name);
 			expect(names).toContain("reflect_current");
 			expect(names).not.toContain("submit_proposal");
+			expect(systemPrompt).not.toContain("【boundaries.md】");
+			expect(systemPrompt).toContain("跨不同文案段复用");
+			expect(systemPrompt).toContain("剪点外");
 			expect(images).toBe(n === 2 ? 2 : 1);
 			expect(prompt).toContain("previous-source");
 		} });

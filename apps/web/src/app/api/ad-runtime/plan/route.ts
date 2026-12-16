@@ -2,6 +2,7 @@ import { z } from "zod";
 import { localAiSettings } from "@/lib/ad-runtime/ai-settings-server";
 import { modelTraceForRequest } from "@/lib/ad-runtime/model-log-server";
 import { readJson, rejectsRemoteRequest, runModel } from "@/lib/ad-runtime/model-server";
+import { rollingSkillPrompt } from "@/lib/ad-runtime/skills-server";
 import { planRequest, readCurrentPlan } from "../../../../../../../rust/ad-script/rolling-plan";
 
 export const runtime = "nodejs";
@@ -29,7 +30,7 @@ export async function POST(request: Request) {
 		const input = inputSchema.parse(await readJson(request));
 		const { projectId, taskId, segmentId } = input;
 		const output = await runModel({
-			...planRequest(input), signal: request.signal,
+			...planRequest(input, rollingSkillPrompt), signal: request.signal,
 			route: await localAiSettings().aiRouteForRequest(request),
 			trace: modelTraceForRequest(request, { projectId, taskId, segmentId, node: "剪辑 Agent · 当前段计划" }),
 		});

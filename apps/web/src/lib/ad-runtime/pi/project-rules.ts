@@ -3,6 +3,7 @@ import { open } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Type } from "@earendil-works/pi-ai";
 import { createReadTool } from "@earendil-works/pi-coding-agent";
+import { repositoryRoot } from "../skills-server";
 import type { PiBusinessTool, PiReceipt } from "./session";
 
 // These instructions are used by the actual project session as well as the rule reader.
@@ -16,11 +17,17 @@ export const projectEditPolicy = [
 const catalog = [
 	["copy", "文稿拟写规则", "skills/ad-copy/SKILL.md"],
 	["copy-guide", "文稿撰写细则", "skills/ad-copy/references/writing-guide.md"],
-	["storyboard", "N3 分段与画面目标", "skills/storyboard/SKILL.md"],
-	["storyboard-conditions", "N3 检索条件", "skills/storyboard/references/conditions.md"],
-	["clip-selection", "N4 查片与选段", "skills/clip-selection/SKILL.md"],
-	["selection-search", "N4 检索与核验", "skills/clip-selection/references/search.md"],
-	["selection-boundaries", "N4 来源和区间", "skills/clip-selection/references/boundaries.md"],
+	["storyboard", "Plan 规划当前剪辑任务", "skills/storyboard/v3.6.2/SKILL.md"],
+	["storyboard-generation", "Plan 生成段和字幕卡", "skills/storyboard/v3.6.2/references/generation-plan.md"],
+	["storyboard-adjustment", "Plan 已有视频调整范围和验收条件", "skills/storyboard/v3.6.2/references/adjustment-plan.md"],
+	["storyboard-targets", "Plan 画面目标和表达", "skills/storyboard/v3.6.2/references/visual-targets.md"],
+	["storyboard-conditions", "Plan 目录标签和检索线索", "skills/storyboard/v3.6.2/references/conditions.md"],
+	["storyboard-narration", "Plan 配音定位", "skills/storyboard/v3.6.2/references/narration-alignment.md"],
+	["storyboard-revision", "Plan 修订与续接", "skills/storyboard/v3.6.2/references/plan-revision.md"],
+	["clip-selection", "Execute 选片与编排", "skills/clip-selection/v3.6.2/SKILL.md"],
+	["selection-search", "Execute 检索与实帧核验", "skills/clip-selection/v3.6.2/references/search.md"],
+	["selection-boundaries", "Execute 剪点、配音和提交", "skills/clip-selection/v3.6.2/references/boundaries.md"],
+	["selection-recovery", "Execute 续接与返工", "skills/clip-selection/v3.6.2/references/recovery.md"],
 	["project-edits", "工程编辑、提案与撤销规则", "OpenCut 工程回合编辑约定"],
 ] as const;
 const maxResourceBytes = 192 * 1024;
@@ -94,7 +101,7 @@ export function projectRuleTools(): PiBusinessTool[] {
 				if (entry[0] === "project-edits") return await readRulePage({
 					id: entry[0], source: entry[2], body: Buffer.from(projectEditPolicy),
 				}, params, signal);
-				const file = await open(resolve(process.cwd(), "../..", entry[2]), "r");
+				const file = await open(resolve(repositoryRoot(), entry[2]), "r");
 				try {
 					const stat = await file.stat();
 					if (!stat.isFile() || stat.size > maxResourceBytes) return { status: "unresolved", value: "规则文本超出读取范围。" };
