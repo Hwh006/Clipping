@@ -4,8 +4,8 @@ import { readWorkTrack, writeWorkTrack } from "@/lib/ad-timeline/production-trac
 import { readSemanticTimeline } from "@/lib/ad-timeline/semantic";
 import { resolveSemanticNarration } from "@/lib/ad-timeline/semantic-narration";
 import { timelineRevision } from "@/lib/ad-timeline/receipt";
-import { completedCuts, currentAudioWindow, type CurrentPlan, type PlanInput } from "../../../../../../rust/ad-script/rolling-plan";
-import { advance, confirmWrite, prepareCurrentCut, proposalView, reportProgress, resumeWorkflow,
+import { completedCuts, currentAudioWindow, currentPictureScope, replacementExclusions, type CurrentPlan, type PlanInput } from "../../../../../../rust/ad-script/rolling-plan";
+import { advance, confirmWrite, prepareCurrentCut, proposalView, reportProgress, resumeWorkflow, retainedCut,
 	RollingWait, taskTimeout, toolTimeout } from "../../../../../../rust/ad-script/rolling-workflow";
 import { chargeEditorialRound, type CurrentInput, type RollingSession } from "../../../../../../rust/ad-script/rolling-agent";
 import { mergeProjectAssetScope } from "../../../../../../rust/ad-script/project-slots";
@@ -238,17 +238,19 @@ export async function generateRolling({
 				return result;
 			}
 			const timeline = await actual();
+			const cards = run.regeneration?.pictureScope;
+			const pictureScope = currentPictureScope(cards, cp.core.cursor);
 			if (cp.core.phase === "planning" || cp.replan) {
 				const cursor = cp.core.cursor;
-				const retained = run.regeneration?.pictureScope.find(row => !row.replace && row.range.start === cursor);
-				const segmentId = cp.current?.segment.id ?? retained?.segmentId ?? "s-" + (previous.length + 1);
+				const segmentId = cp.current?.segment.id ?? pictureScope?.segmentId ??
+					(pictureScope ? "regenerate-" : "s-") + (previous.length + 1);
 				status("正在结合全文和已写时间线规划第 " + (previous.length + 1) + " 段…");
 				cp.session = chargeEditorialRound(cp.session);
 				await persist();
-				const planned = await planCurrent({ projectId, taskId, segmentId, cursor, copy, instruction,
+				const planned = await planCurrent({ projectId, taskId, segmentId, cursor, copy, instruction, pictureScope,
 					revision: (cp.core.plan?.revision ?? 0) + 1, completed: completedCuts(previous),
 					feedback: cp.replan ?? cp.feedback, constraints: {
-						visualMemory, duration: run.durationConstraint, pictureScope: run.regeneration?.pictureScope,
+						visualMemory, duration: run.durationConstraint,
 						importedCaptionRanges: imported?.audioAlignment[0].subtitles.map(c => c.range),
 					} }, signal);
 				await verify();
@@ -284,7 +286,7 @@ export async function generateRolling({
 				cues: audio && semanticTargetCueWindows(segment, audio.subtitles).map(({ targetId, startSec, endSec }) => ({
 					targetId, startSec: startSec - audio.timeline.startSec, endSec: endSec - audio.timeline.startSec,
 				})),
-				allowedAssetIds: grant.allowedAssetIds, excludedAssetIds: grant.excludedAssetIds,
+				allowedAssetIds: grant.allowedAssetIds, excludedAssetIds: replacementExclusions(cards, segment.range, grant.excludedAssetIds),
 				window: window ? { ...window, basis: audio ? "audio-aligned" : "exact", requireFullCoverage: true }
 					: { startSec, endSec: startSec + segment.estimatedSeconds!, basis: "estimated" },
 			};
@@ -293,13 +295,8 @@ export async function generateRolling({
 			if (cp.core.phase === "executing") {
 				status("正在查证当前段的画面与剪点…");
 				let picked: SegmentSelection;
-				const saved = run.regeneration?.preservedPictures[segment.id];
-				if (saved) {
-					const targets = segment.targets.map(t => t.id);
-					picked = { ...saved, projectId, taskId, skuId, protocol: "v3.6.2", mode: "generate", segmentId: segment.id,
-						criteriaRevision: segment.criteriaRevision, copyRevision: copy.revision,
-						pictures: saved.pictures.map(p => ({ ...p, targetIds: targets })),
-						coverage: targets.map(targetId => ({ targetId, status: "covered", pictureIds: saved.pictures.map(p => p.id) })) };
+				if (pictureScope && !pictureScope.replace) {
+					picked = retainedCut(common, run.regeneration?.preservedPictures[segment.id], window);
 				} else {
 					const execution = await executeCurrent(common, signal, checkpoint);
 					await verify();
@@ -313,7 +310,7 @@ export async function generateRolling({
 				} catch (error) {
 					cp.feedback = error instanceof Error ? error.message : String(error);
 					await persist();
-					if (saved) throw error;
+					if (pictureScope && !pictureScope.replace) throw error;
 					continue;
 				}
 				advance(cp, { type: "submit", baseline: baseline(), patch: patch() });

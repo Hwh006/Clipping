@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { advance, confirmWrite, prepareCurrentCut, reportProgress, resumeWorkflow } from "./rolling-workflow";
+import { advance, confirmWrite, prepareCurrentCut, reportProgress, resumeWorkflow, retainedCut } from "./rolling-workflow";
 import type { RollingInput } from "./rolling-core";
 import type { SemanticArrangement, SegmentSelection, SemanticCopy } from "./semantic-cut";
 import type { RollingSession } from "./rolling-agent";
@@ -32,6 +32,16 @@ function prepare(i: number, previous?: SemanticArrangement) {
 	};
 	return { plan, arrangement: prepareCurrentCut(copy, plan, selection, previous, audio) };
 }
+
+test("preserving an existing picture respects its source grant and the new spoken window", () => {
+	const { plan, arrangement } = prepare(0);
+	const { selection, timeline } = arrangement.segments[0];
+	const request = { projectId: "p", taskId: "t", skuId: copy.skuId, segment: plan.segment, copyRevision: copy.revision };
+	expect(retainedCut(request, selection, timeline).pictures[0].source).toEqual(selection.pictures[0].source);
+	expect(() => retainedCut({ ...request, allowedAssetIds: ["different"] }, selection, timeline)).toThrow("授权");
+	expect(() => retainedCut({ ...request, excludedAssetIds: ["seg0"] }, selection, timeline)).toThrow("授权");
+	expect(() => retainedCut(request, selection, { ...timeline, endSec: 2 })).toThrow("时间窗");
+});
 
 test("two audio-located segments preserve the first track, recover a lost receipt, then finalize", () => {
 	let cp = resumeWorkflow(undefined, input);

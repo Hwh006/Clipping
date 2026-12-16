@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { currentAudioWindow, planRequest, readCurrentPlan, type PlanInput } from "./rolling-plan";
+import { currentAudioWindow, currentPictureScope, planRequest, readCurrentPlan, replacementExclusions, type PlanInput } from "./rolling-plan";
 
 const prefix = "😀先看这里。\r\n";
 const phrase = "先看这里。";
@@ -20,6 +20,23 @@ test("planning receives one complete manuscript and can return only the current 
 	expect(() => readCurrentPlan(input, { ...output, segments: [] })).toThrow();
 	expect(() => readCurrentPlan(input, { ...output, captions: [phrase] })).toThrow();
 	expect(() => readCurrentPlan({ ...input, cursor: prefix.length }, output)).toThrow();
+});
+
+test("a retained two-card segment can neither be split nor swallowed by its replaced neighbour", () => {
+	const cards = [0, 1, 2].map(i => ({ replace: !i, segmentId: i ? "retained" : "s1",
+		range: { start: i * phrase.length, end: (i + 1) * phrase.length }, keepAssetIds: ["a" + i] }));
+	const copy = { ...input.copy, text: phrase.repeat(3) };
+	const scoped = { ...input, copy, pictureScope: currentPictureScope(cards, 0) };
+	expect(() => readCurrentPlan(scoped, { ...output, captions: [phrase, phrase] })).toThrow("授权");
+	const first = readCurrentPlan(scoped, { ...output, captions: [phrase] });
+	expect(replacementExclusions(cards, first.segment.range, ["other"])).toEqual(["other", "a0"]);
+	const next = { ...scoped, segmentId: "retained", cursor: phrase.length, pictureScope: currentPictureScope(cards, phrase.length),
+		completed: [{ id: "s1", range: first.segment.range, timeline: { basis: "estimated" as const, startSec: 0, endSec: 1 }, pictures: [] }] };
+	expect(() => readCurrentPlan(next, { ...output, captions: [phrase] })).toThrow("授权");
+	const last = readCurrentPlan(next, { ...output, captions: [phrase, phrase] });
+	expect(last.segment.range).toEqual({ start: phrase.length, end: copy.text.length });
+	expect(replacementExclusions(cards, last.segment.range, [])).toEqual([]);
+	expect(currentPictureScope(cards.map(c => ({ ...c, replace: true })), 0)).toBeUndefined();
 });
 
 test("repeated utterances stay aligned to the correct UTF-16 range and never shift an earlier placement", () => {

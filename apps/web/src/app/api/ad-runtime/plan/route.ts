@@ -10,6 +10,7 @@ const id = z.string().min(1).max(200);
 const range = z.object({ start: z.number().int().nonnegative(), end: z.number().int().positive() });
 const inputSchema = z.object({
 	projectId: id, taskId: id, segmentId: id, revision: z.number().int().positive(),
+	pictureScope: z.object({ range, segmentId: id.optional(), replace: z.boolean() }).optional(),
 	cursor: z.number().int().nonnegative(), copy: z.object({
 		text: z.string().min(1).max(20000), skuId: id, revision: z.number().int().nonnegative(),
 		source: z.enum(["user", "compose", "optimize"]), retain: z.array(z.string()),

@@ -1,7 +1,7 @@
 import { startRolling, stepRolling, type PauseKind, type RollingEvent, type RollingInput, type RollingState } from "./rolling-core";
 import type { CurrentPlan } from "./rolling-plan";
 import type { RollingSession, ExecutionReply, ReflectReply } from "./rolling-agent";
-import type { SemanticArrangement, SemanticCopy, ArrangedSegment, SegmentSelection } from "./semantic-cut";
+import type { SemanticArrangement, SemanticCopy, ArrangedSegment, SegmentSelection, TimelineWindow } from "./semantic-cut";
 import type { SpeechWord } from "./audio/alignment";
 import { assembleSemanticTimeline, type SemanticTimelineInput } from "./semantic-timeline";
 
@@ -71,6 +71,27 @@ export function reportProgress(cp: RollingCheckpoint, reply: ExecutionReply | Re
 				result: reply.status, reason: reply.detail, evidence: reply.evidence });
 			if (reply.status === "needs_evidence") throw new RollingWait("blocked", reply.detail);
 	}
+}
+
+/** Only the existing cut is authorized. Never treat retained images as proof of additional targets. */
+export function retainedCut(
+	input: Pick<import("./rolling-agent").CurrentInput, "projectId" | "taskId" | "skuId" | "segment" | "copyRevision" | "allowedAssetIds" | "excludedAssetIds">,
+	saved?: Pick<SegmentSelection, "pictures" | "publishRevision">, window?: TimelineWindow,
+): SegmentSelection {
+	const { projectId, taskId, skuId, segment, copyRevision, allowedAssetIds, excludedAssetIds } = input;
+	if (!saved?.pictures.length || saved.pictures.some(({ source }) => excludedAssetIds?.includes(source.assetId) ||
+		allowedAssetIds && !allowedAssetIds.includes(source.assetId)))
+		throw new Error("需保留的画面不可读或已不在当前项目的授权范围内。");
+	if (segment.targets.length !== 1) throw new Error("保留区间未获授权增加新的画面目标。");
+	const duration = saved.pictures.reduce((sum, { source }) => sum + (source.sourceOut - source.sourceIn), 0);
+	if (window && Math.abs(duration - (window.endSec - window.startSec)) > 1 / 120000)
+		throw new Error("原画面合计 " + duration.toFixed(3) + " 秒，当前时间窗需要 " +
+			(window.endSec - window.startSec).toFixed(3) + " 秒。请确认是否允许调整本段画面。");
+	const targetId = segment.targets[0].id;
+	return { ...saved, projectId, taskId, skuId, protocol: "v3.6.2", mode: "generate", segmentId: segment.id,
+		criteriaRevision: segment.criteriaRevision, copyRevision, outputWindowSec: duration,
+		pictures: saved.pictures.map(p => ({ ...p, targetIds: [targetId], ...(p.sourceDurationSec === undefined && { retainedLegacyProof: true }) })),
+		coverage: [{ targetId, status: "covered", pictureIds: saved.pictures.map(p => p.id) }] };
 }
 
 /** The saved work track contains exactly the validated prefix. Full text stays in the plan context. */
