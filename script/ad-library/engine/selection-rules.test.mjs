@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
+import childProcess from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { selectByModel } from './selection-model.mjs';
+import { requestLunaStructured, supportedProfile } from './media-analysis.mjs';
 import {
   prepareSegmentSelection,
   shortlistAssetCards,
@@ -16,6 +19,65 @@ function asset(number, tags = []) {
 }
 
 const matchesFrom = (cards) => cards.map(({ assetId }) => ({ assetId, reason: '画面内容相关' }));
+
+const selectionFixture = {
+  context: {}, instructions: '读取可见画面', outputSchema: { type: 'object' },
+  frames: [{ mimeType: 'image/jpeg', bytes: Buffer.from('frame') }],
+};
+
+test('media requests use the selected Codex vision model and effort without changing earlier jobs or API profiles', async (t) => {
+  const profile = { providerRef: 'openai', transport: 'codex', configured: true, acceptedMediaTypes: ['video'] };
+  const { spawn } = childProcess;
+  const calls = [];
+  const mock = t.mock.method(childProcess, 'spawn', (command, args, options) => {
+    assert.equal(command, 'codex');
+    calls.push(args);
+    const output = args[args.indexOf('--output-last-message') + 1];
+    return spawn(process.execPath, ['-e', "process.stdin.resume();require('node:fs').writeFileSync(process.argv[1], '{}');", output], options);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
+  for (const [modelId, reasoningEffort, expected] of [
+    ['gpt-6.3-astra', 'xhigh', 'xhigh'],
+    ['gpt-6.3-astra', 'default', null],
+    ['gpt-5.6-sol', undefined, 'medium'],
+  ]) {
+    await requestLunaStructured({ ...selectionFixture, profile: { ...profile, modelId, reasoningEffort } });
+    const args = calls.at(-1);
+    assert.equal(args[args.indexOf('--model') + 1], modelId);
+    assert.ok(args.includes('--image'));
+    assert.deepEqual(args.filter(value => value.startsWith('model_reasoning_effort=')),
+      expected ? ['model_reasoning_effort="' + expected + '"'] : []);
+  }
+  assert.equal(supportedProfile({ ...profile, modelId: 'gpt-6.3-astra', transport: 'api' }), false);
+  assert.equal(supportedProfile({ ...profile, modelId: '--bad-id' }), false);
+  assert.equal(supportedProfile({ ...profile, modelId: 'deepseek-flash' }), false);
+});
+
+test('DeepSeek visual checks preserve the fixed model and send only the chosen thinking controls', async (t) => {
+  const calls = [];
+  const profile = { providerRef: 'deepseek', modelId: 'deepseek-flash', transport: 'api', configured: true, acceptedMediaTypes: ['video'] };
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    calls.push(JSON.parse(options.body));
+    return Response.json({ choices: [{ message: { content: '{}' } }] });
+  });
+  for (const reasoningEffort of [undefined, 'off', 'low', 'high', 'max']) {
+    await requestLunaStructured({
+      ...selectionFixture, profile: { ...profile, reasoningEffort }, resolveDeepSeekKey: async () => 'fixture',
+    });
+    const request = calls.at(-1);
+    const enabled = reasoningEffort && reasoningEffort !== 'off';
+    assert.equal(request.model, profile.modelId);
+    assert.equal(request.messages[1].content[1].type, 'image_url');
+    assert.equal(request.thinking.type, enabled ? 'enabled' : 'disabled');
+    assert.equal(request.reasoning_effort, enabled ? reasoningEffort : undefined);
+    assert.equal(request.max_tokens, enabled ? 32768 : 8192);
+  }
+  await assert.rejects(requestLunaStructured({
+    ...selectionFixture, profile: { ...profile, modelId: 'deepseek-v4-pro' }, resolveDeepSeekKey: async () => 'fixture',
+  }), { extra: { code: 'VISION_UNAVAILABLE' } });
+  assert.equal(calls.length, 5);
+});
 
 test('full tags and descriptions rank assets; model input is capped at 12', () => {
   const cards = Array.from({ length: 45 }, (_, number) => asset(number));

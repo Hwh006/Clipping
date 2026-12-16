@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { setImmediate as nextTurn } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
 import { verifiedSelection } from './verified-selection.mjs';
 import { runClipSelection } from '../../rust/ad-script/clip-selection.mjs';
@@ -247,22 +250,53 @@ test('unproven action remains missing when its examined interval would also fail
   db.close();
 });
 
-test('media GET opens on demand and survives cancellation with a read still in flight', async (t) => {
-  const home = await mkdtemp(join(tmpdir(), 'opencut-media-stream-'));
-  t.after(() => rm(home, { recursive: true, force: true }));
-  for (const key of ['OPENCUT_AD_HOME', 'OPENFILM_AD_LUNA_TRANSPORT', 'PATH']) {
-    const previous = process.env[key];
-    t.after(() => {
-      if (previous === undefined) delete process.env[key];
-      else process.env[key] = previous;
-    });
-  }
-  process.env.OPENCUT_AD_HOME = home;
-  const projectId = 'media-stream-fixture';
-  await writeFile(join(home, 'library.json'), JSON.stringify({ projectId }));
-  const { handle } = await import('./local-library.mjs');
-  const url = 'http://localhost/api/ad-library/';
-  const headers = { host: 'localhost' };
+// The library keeps SQLite open for the server lifetime. End the child before
+// removing its fixture so that Windows releases the database handles.
+function libraryTest(name, verify) {
+  test(name, async t => {
+    if (process.argv.includes('--library-fixture')) {
+      const home = process.env.OPENCUT_AD_HOME;
+      const projectId = 'media-stream-fixture';
+      await writeFile(join(home, 'library.json'), JSON.stringify({ projectId }));
+      const { handle } = await import('./local-library.mjs');
+      return verify({ t, home, projectId, handle, url: 'http://localhost/api/ad-library/', headers: { host: 'localhost' } });
+    }
+    const root = await mkdtemp(join(tmpdir(), 'opencut-media-library-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const home = join(root, 'library');
+    await mkdir(home);
+    const { NODE_TEST_CONTEXT, ...env } = process.env;
+    const { stdout } = await promisify(execFile)(process.execPath,
+      ['--test-name-pattern=^' + name, fileURLToPath(import.meta.url), '--library-fixture'], {
+        windowsHide: true, env: { ...env, OPENCUT_AD_HOME: home, CODEX_HOME: root, OPENCUT_AD_FIXTURE: '',
+          OPENCUT_AD_SCRIPT_PROVIDER: 'codex', OPENFILM_AD_LUNA_TRANSPORT: 'codex' },
+      });
+    assert.ok(stdout.includes(name));
+  });
+}
+
+libraryTest('media profile pins the accepted Codex model and effort across settings changes', async ({ handle, headers, projectId, url }) => {
+  const { updateAiSettings, beginAiOperation } = await import('../ad-runtime/ai-settings.mjs');
+  const models = ['gpt-6.3-astra', 'gpt-6.1-sol'].map(slug => ({ slug, visibility: 'list', input_modalities: ['text', 'image'],
+    supported_reasoning_levels: [{ effort: 'high' }, { effort: 'low' }] }));
+  await writeFile(join(process.env.CODEX_HOME, 'models_cache.json'), JSON.stringify({ models }));
+  const signal = new AbortController().signal;
+  await updateAiSettings({ codexModel: models[0].slug, reasoningEffort: 'high' }, signal);
+  const { token } = await beginAiOperation(new Request(url));
+  await updateAiSettings({ codexModel: models[1].slug, reasoningEffort: 'low' }, signal);
+  const read = async extra => {
+    const result = await handle(new Request(url + 'command/getMediaProfile?projectId=' + projectId, {
+      method: 'POST', headers: { ...headers, 'content-type': 'application/json', ...extra }, body: '{}',
+    }), ['command', 'getMediaProfile']);
+    assert.equal(result.status, 200);
+    const profile = await result.json();
+    return [profile.modelId, profile.reasoningEffort, profile.transport];
+  };
+  assert.deepEqual(await read({ 'x-opencut-ai-operation': token }), [models[0].slug, 'high', 'codex']);
+  assert.deepEqual(await read({}), [models[1].slug, 'low', 'codex']);
+});
+
+libraryTest('media GET opens on demand and survives cancellation with a read still in flight', async ({ t, home, projectId, handle, url, headers }) => {
   const catalog = await handle(new Request(url + 'catalog', { headers }), ['catalog']);
   assert.equal(catalog.status, 200);
 

@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { codexEffortArgs, isCodexModelId } from '../../../rust/ad-script/codex-model.mjs';
 import { HttpError } from './http.mjs';
 import { analysisSchema } from './luna-legacy-schema.mjs';
 
@@ -16,11 +17,11 @@ const imageExtensions = new Map([
 // CLI execution uses the same image sequence and output contract as the Responses transport.
 // Keep prompts off the process list and let the installed CLI manage its own account.
 export async function analyzeLunaWithCodex(input) {
-  if (!['gpt-6-luna', 'gpt-5.6-luna', 'gpt-5.6-sol'].includes(input.modelId)) throw cliError('请选择项目支持的 Codex 视觉模型。');
+  if (!isCodexModelId(input.modelId)) throw cliError('请选择项目支持的 Codex 视觉模型。');
   return runCodexStructured(input);
 }
 
-export async function runCodexStructured({ frames = [], prompt, signal, modelId, outputSchema = analysisSchema, proxy, rawOutput = false, modelEvent }) {
+export async function runCodexStructured({ frames = [], prompt, signal, modelId, reasoningEffort, outputSchema = analysisSchema, proxy, rawOutput = false, modelEvent }) {
   const deadline = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(180_000)]);
   deadline.throwIfAborted();
   const dir = await mkdtemp(join(tmpdir(), 'openfilm-luna-'));
@@ -34,8 +35,8 @@ export async function runCodexStructured({ frames = [], prompt, signal, modelId,
       'read-only',
       '--model',
       modelId,
-      '-c',
-      'model_reasoning_effort="' + (frames.length && modelId === 'gpt-5.6-sol' ? 'medium' : 'low') + '"',
+      // Preserve the old heuristic only for jobs accepted before effort selection was available.
+      ...codexEffortArgs(reasoningEffort ?? (frames.length && modelId === 'gpt-5.6-sol' ? 'medium' : 'low')),
       '-c',
       'web_search="disabled"',
     ];
@@ -111,7 +112,7 @@ export async function runCodexStructured({ frames = [], prompt, signal, modelId,
         if (/not logged in|unauthorized|authentication|log in|sign in/i.test(log))
           return reject(cliError('Codex 登录已失效，请执行 codex login 后重试。', 'PROFILE_INVALID'));
         if (/rate limit|usage limit|quota|429/i.test(log))
-          return reject(cliError('当前 Codex 账户已达到 Luna 使用额度，请稍后重试。'));
+          return reject(cliError('当前 Codex 账户已达到 ' + modelId + ' 使用额度，请稍后重试。'));
         if (/not supported|model.{0,40}not (available|found)/i.test(log))
           return reject(cliError('当前 Codex 账户或 CLI 版本无法使用 ' + modelId + '。', 'PROFILE_INVALID'));
         reject(cliError('Codex 调用 ' + modelId + ' 失败，请检查网络、账户模型权限和 CLI 版本后重试。'));

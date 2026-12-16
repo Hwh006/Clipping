@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { promisify } from 'node:util';
+import { deepseekResponseLimit, deepseekThinking, isCodexModelId } from '../../../rust/ad-script/codex-model.mjs';
 import { legacyProviderKey, serviceUrl } from './provider.mjs';
 import { HttpError } from './http.mjs';
 import { ALLOWED_TAG_DIMENSIONS, evidenceTags, uploadedCategory } from './media-rules.mjs';
@@ -23,9 +24,14 @@ export const lunaModels = ['gpt-6-luna', 'gpt-5.6-luna'];
 export const deepseekModels = ['deepseek-flash', 'deepseek-chat', 'deepseek-reasoner', 'deepseek-v4-pro'];
 const visionModels = new Set([...lunaModels, 'gpt-5.6-sol', 'deepseek-flash', 'deepseek-chat', 'deepseek-reasoner']);
 /** Whether a model can look at frames, so footage analysis never sends pictures to a text-only model. */
-export const readsImages = (modelId) => visionModels.has(modelId);
-/** Which provider offers which models. The profile's `providerRef` says which protocol its requests take. */
-const modelsByProvider = { openai: lunaModels, deepseek: deepseekModels };
+export const readsImages = (modelId, transport) =>
+  visionModels.has(modelId) || (transport === 'codex' && isCodexModelId(modelId));
+/** The host offers only vision-capable CLI models. Do not extend the separate Responses API model list. */
+export function supportedProfile(profile) {
+  if (profile?.providerRef === 'deepseek') return deepseekModels.includes(profile.modelId);
+  if (profile?.providerRef !== 'openai') return false;
+  return profile.transport === 'codex' ? isCodexModelId(profile.modelId) : lunaModels.includes(profile.modelId);
+}
 export const lunaTransport = () => process.env.OPENFILM_AD_LUNA_TRANSPORT || 'api';
 export async function lunaCredentialAvailable(providerRef = 'openai') {
   const provider = providerRef === 'deepseek' ? deepseek : openai;
@@ -367,10 +373,9 @@ async function analyzeWithApi(frames, context, modelId, key, signal, instruction
 /**
  * The chat-completions path (DeepSeek): no `json_schema` mode, so the contract goes into the system message and the
  * caller's validators check what comes back. Frames travel as `image_url` parts of the same user message, in the
- * order `frameTimesSec` lists them. Thinking is switched off: V4 reasons by default, and those tokens come out of the
- * answer budget before the JSON starts, which is how a structured reply ends up empty.
+ * order `frameTimesSec` lists them. Older jobs default to disabled thinking.
  */
-async function analyzeWithChat({ frames, context, modelId, key, signal, instructions, outputSchema, rawOutput, modelEvent, base = serviceUrl('DEEPSEEK', 'https://api.deepseek.com') }) {
+async function analyzeWithChat({ frames, context, modelId, reasoningEffort, key, signal, instructions, outputSchema, rawOutput, modelEvent, base = serviceUrl('DEEPSEEK', 'https://api.deepseek.com') }) {
   if (frames.length && !readsImages(modelId))
     throw mediaError(
       'MEDIA_UNSUPPORTED',
@@ -380,6 +385,7 @@ async function analyzeWithChat({ frames, context, modelId, key, signal, instruct
     '\n\n只输出一个 JSON 对象，不要解释、不要代码块标记。它必须符合以下 JSON Schema：\n' +
     JSON.stringify(outputSchema);
   const shots = JSON.stringify(context);
+  const thinking = deepseekThinking(reasoningEffort);
   observeInput(modelEvent, system + '\n' + shots, frames);
   const userContent = frames.length
     ? [
@@ -399,9 +405,8 @@ async function analyzeWithChat({ frames, context, modelId, key, signal, instruct
       headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' },
       body: JSON.stringify({
         model: modelId,
-        thinking: { type: 'disabled' },
-        // The schema's answer is a few thousand tokens; the default cap would cut a long segment list in half.
-        max_tokens: 8192,
+        ...thinking,
+        max_tokens: deepseekResponseLimit(thinking),
         messages: [
           { role: 'system', content: system },
           { role: 'user', content: userContent },
@@ -436,9 +441,7 @@ async function analyzeWithChat({ frames, context, modelId, key, signal, instruct
 }
 
 export function checkLunaProfile(profile, mediaKind) {
-  const models = modelsByProvider[profile?.providerRef];
-  const codexSol = profile?.providerRef === 'openai' && profile.transport === 'codex' && profile.modelId === 'gpt-5.6-sol';
-  if ((!models?.includes(profile?.modelId) && !codexSol) || profile.configured !== true) {
+  if (!supportedProfile(profile) || profile.configured !== true) {
     throw mediaError('PROFILE_INVALID', '请在当前项目保存 Luna 解析设置，再重新处理素材。');
   }
   if (!Array.isArray(profile.acceptedMediaTypes) || !profile.acceptedMediaTypes.includes(mediaKind)) {
@@ -467,24 +470,24 @@ async function lunaConnection(profile, mediaKind, resolveDeepSeekKey) {
         : '请配置 OPENAI_API_KEY。使用已登录的本机 Codex 时，可用 OPENFILM_AD_LUNA_TRANSPORT=codex 启动。'
     );
   return {
-    modelId: profile.modelId, transport, key, provider: provider.id, protocol,
+    modelId: profile.modelId, reasoningEffort: profile.reasoningEffort, transport, key, provider: provider.id, protocol,
     base: managed ? 'https://api.deepseek.com' : undefined,
     proxy: profile.transport === 'codex' ? process.env.OPENCUT_AD_SCRIPT_PROXY?.trim() : undefined,
   };
 }
 
 async function callLunaStructured({ frames, context, connection, signal, instructions, outputSchema, schemaName, rawOutput = false, modelEvent }) {
-  const { modelId, transport, key, protocol } = connection;
+  const { modelId, reasoningEffort, transport, key, protocol } = connection;
   if (transport === 'codex') {
     const { analyzeLunaWithCodex } = await import('./luna-codex.mjs');
     const prompt = instructions + '\n' + JSON.stringify(context);
     observeInput(modelEvent, prompt, frames);
     return analyzeLunaWithCodex({
-      modelId, frames, signal, outputSchema, rawOutput, proxy: connection.proxy, prompt, modelEvent,
+      modelId, reasoningEffort, frames, signal, outputSchema, rawOutput, proxy: connection.proxy, prompt, modelEvent,
     });
   }
   if (protocol === 'chat')
-    return analyzeWithChat({ frames, context, modelId, key, signal, instructions, outputSchema, rawOutput, modelEvent, base: connection.base });
+    return analyzeWithChat({ frames, context, modelId, reasoningEffort, key, signal, instructions, outputSchema, rawOutput, modelEvent, base: connection.base });
   return analyzeWithApi(frames, context, modelId, key, signal, instructions, outputSchema, schemaName, rawOutput, modelEvent);
 }
 
@@ -494,7 +497,7 @@ export async function requestLunaStructured({ profile, context, signal, instruct
   const timeout = AbortSignal.timeout(180_000);
   const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout;
   deadline.throwIfAborted();
-  if (frames.length && !readsImages(profile.modelId)) throw mediaError('VISION_UNAVAILABLE', '当前选段模型不能读取原片帧。');
+  if (frames.length && !readsImages(profile.modelId, connection.transport)) throw mediaError('VISION_UNAVAILABLE', '当前选段模型不能读取原片帧。');
   return callLunaStructured({ frames, context, connection, signal: deadline, instructions, outputSchema, schemaName });
 }
 
@@ -587,7 +590,7 @@ export async function analyzeMedia({ file, asset, product, sku, profile, rule, s
   const connection = await lunaConnection(profile, asset.mediaKind, resolveDeepSeekKey);
   /* Refuse before decoding: extracting a long video's frames only to throw them away costs minutes. Shot selection
    * sends no frames, so a text-only model stays usable there. */
-  if (!readsImages(connection.modelId))
+  if (!readsImages(connection.modelId, connection.transport))
     throw mediaError(
       'MEDIA_UNSUPPORTED',
       '当前解析模型（' + connection.modelId + '）只读文字，无法解析素材画面。请在解析设置里改选 DeepSeek V4.1 Flash 或 OpenAI Luna。'

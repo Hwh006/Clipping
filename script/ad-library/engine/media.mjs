@@ -15,8 +15,7 @@ import {
   validateAnalysis,
   checkLunaProfile,
   lunaCredentialAvailable,
-  lunaModels,
-  deepseekModels,
+  supportedProfile,
   lunaTransport,
 } from './media-analysis.mjs';
 
@@ -109,14 +108,6 @@ async function digest(file) {
   for await (const chunk of createReadStream(file)) hash.update(chunk);
   return hash.digest('hex');
 }
-/** Which models each provider accepts for analysis and shot selection. */
-const modelsByProvider = { openai: lunaModels, deepseek: deepseekModels };
-
-function supportedProfile(input) {
-  return modelsByProvider[input?.providerRef]?.includes(input.modelId) ||
-    (input?.providerRef === 'openai' && input.transport === 'codex' && input.modelId === 'gpt-5.6-sol');
-}
-
 function validProfile(input) {
   if (!supportedProfile(input)) {
     throw mediaError('PROFILE_INVALID', '请选择列表中的解析模型。');
@@ -130,7 +121,7 @@ function validProfile(input) {
   return {
     providerRef: input.providerRef,
     modelId: input.modelId,
-    ...(input.modelId === 'gpt-5.6-sol' ? { transport: 'codex' } : {}),
+    ...(input.providerRef === 'openai' && input.transport === 'codex' ? { transport: 'codex' } : {}),
     acceptedMediaTypes: [...new Set(input.acceptedMediaTypes)],
     configured: true,
   };

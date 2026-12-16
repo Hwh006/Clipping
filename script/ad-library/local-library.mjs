@@ -71,6 +71,7 @@ async function aiProfileFor(request) {
 		providerRef: route.provider === "codex" ? "openai" : "deepseek",
 		transport: route.provider === "codex" ? "codex" : "api",
 		modelId: route.mediaModel,
+		reasoningEffort: route.reasoningEffort,
 		aiRevision: route.revision,
 		credentialRef: route.credentialRef,
 		configured: true,
