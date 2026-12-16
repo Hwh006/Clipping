@@ -1,5 +1,6 @@
 import { exceedsEstimatedSeconds, frameFitsPlacement, frameMatchesSourceWindow, framePlaybackRole, roughCutDurationIssue, playbackTick, samePlaybackInterval, sameOriginalSource, sourceWindowsOverlap } from "./semantic-window.mjs";
 import { productFactsKey } from "./semantic-product.mjs";
+import { projectAssetSearchSkill } from "./project-asset-search.mjs";
 
 const fields = {
 	action: { type: "string", enum: ["clip_search", "get_frames", "resolve"] },
@@ -266,10 +267,11 @@ export async function selectSemanticSegment({
 	// Adapt the legacy tool example without changing the skill fingerprint of resumable runs.
 	const v33 = scope.protocol === "v3.3";
 	const directClip = v33 && scope.directClip === true;
+	const projectSearch = directClip && scope.mode === "adjust" && skill.name === projectAssetSearchSkill.name;
 	const frameProtocol = directClip ? protocol.replace(/^选择 get_frames .*$/m, directFrameProtocol)
 		.replace("操作画面交 covered 前", "目标要求完整动作时，交 covered 前") : protocol;
-	const instructions = skill.body.replaceAll("、`publishedRunId`", "") + "\n" +
-		(v33 ? frameProtocol.replace(/usedSources 是[^\n]+?可继续取帧和选用。/, "").replace(/evidenceIds 填[^\n]+?留作上下文。/, "") + "\n" + v33Protocol : frameProtocol) +
+	const instructions = (projectSearch ? skill.body : skill.body.replaceAll("、`publishedRunId`", "") + "\n" +
+		(v33 ? frameProtocol.replace(/usedSources 是[^\n]+?可继续取帧和选用。/, "").replace(/evidenceIds 填[^\n]+?留作上下文。/, "") + "\n" + v33Protocol : frameProtocol)) +
 		(visualMemory ? "\nvisualMemory 是本任务已确认的画面限制。确认决定优先于既有目标描述中与之冲突的画面条件，单次例外仅限确认范围。按有效要求查找和验收画面，已停用要求不再适用。原文、素材与实帧证据要求仍按本轮契约执行。" : "");
 	const trace = [];
 	const pictures = [];
@@ -290,7 +292,11 @@ export async function selectSemanticSegment({
 		sameSource(read, asset) && read.frames.some(({ id }) => frames.has(id)));
 	const queryTermsKey = (terms) => JSON.stringify([...new Set(terms.map((term) => term.normalize("NFKC").trim().toLowerCase()))].sort());
 	const targetSearches = (targetId) => searches.filter((item) => item.targetId === targetId);
-	const rechecked = (targetId) => targetSearches(targetId).some((item) => item.n3Revision);
+	// Only successful searches enter the receipt. Read-only project queries
+	// verify a real change in submitted terms without creating a review step.
+	const rechecked = (targetId) => projectSearch
+		? new Set(targetSearches(targetId).map(({ terms }) => queryTermsKey(terms))).size > 1
+		: targetSearches(targetId).some((item) => item.n3Revision);
 	const placementDurationSec = window ? window.endSec - window.startSec : null;
 	const estimated = window?.basis === "estimated";
 	const roughCut = v33 && (estimated || window?.requireFullCoverage === true) && scope.mode === "generate";
@@ -685,7 +691,7 @@ export async function selectSemanticSegment({
 					code: "INDEX_INCOMPLETE", detail: "仍有授权素材未解析或解析失败。",
 				} : undefined);
 			let resume = resumePoints.get(target.id) ?? { targetId: target.id };
-			let n3Review = restored ? resume.n3Review : undefined;
+			let n3Review = restored && !projectSearch ? resume.n3Review : undefined;
 			const rememberPosition = (position) => {
 				resume = { ...resume, ...position };
 				resumePoints.set(target.id, resume);
@@ -705,7 +711,7 @@ export async function selectSemanticSegment({
 					(!activeFrameIds || activeFrameIds.has(frame.id)));
 				const canOmit = !n3Review && canOmitSupport(target);
 				const canResolve = canOmit || (searched && (eligibleFrames.length >= 2 || rechecked(target.id) || target.level !== "must" && (matched.length || pictures.length))) || Boolean(searchFailure || (searched && blocker()));
-				const noMatchesAfterReview = rechecked(target.id) && !matched.length && !searchFailure;
+				const noMatchesAfterReview = !projectSearch && rechecked(target.id) && !matched.length && !searchFailure;
 				const allowedActions = n3Review ? ["clip_search"] : [
 					...(noMatchesAfterReview ? [] : ["clip_search"]),
 					...(matched.length ? ["get_frames"] : []), ...(canResolve ? ["resolve"] : []),
@@ -816,7 +822,7 @@ export async function selectSemanticSegment({
 							);
 						if (noMatchesAfterReview)
 							throw problem("该目标已完成 N3 换词复查且无可用候选，请提交缺口。", "RECHECK_EXHAUSTED");
-						if (v33 && searched && !rechecked(target.id)) {
+						if (v33 && !projectSearch && searched && !rechecked(target.id)) {
 							const first = queries[0];
 							if (!n3Review) {
 								n3Review = {
@@ -834,14 +840,18 @@ export async function selectSemanticSegment({
 							if (queryTermsKey(first.terms) === queryTermsKey(step.terms))
 								throw problem("N3 换词需要不同于初查的可见词项，不能重复相同词或只调整顺序。", "N3_TERMS_UNCHANGED");
 						}
+						const clues = !searched && v33
+							? (segment.searchClues ?? []).filter((clue) => clue.targetId === target.id)
+								.reverse().flatMap((clue) => clue.terms)
+							: [];
+						const storyboardTerms = !searched && v33 ? target.searchTerms ?? [] : [];
+						const visibleTerms = [...new Set([...clues, ...storyboardTerms, ...step.terms])].slice(0, 12);
+						const terms = [...new Set([...sourceTerms, ...visibleTerms])];
+						// A different query may have displaced a useful candidate. Permit
+						// returning to an earlier result, but not repeating the current terms.
+						if (projectSearch && searched && queryTermsKey(queries.at(-1).terms) === queryTermsKey(terms))
+							throw problem("与上次查片的词项相同，请换用不同的可见线索，或核对已有候选。", "SEARCH_TERMS_UNCHANGED");
 						try {
-							const clues = !searched && v33
-								? (segment.searchClues ?? []).filter((clue) => clue.targetId === target.id)
-									.reverse().flatMap((clue) => clue.terms)
-								: [];
-							const storyboardTerms = !searched && v33 ? target.searchTerms ?? [] : [];
-							const visibleTerms = [...new Set([...clues, ...storyboardTerms, ...step.terms])].slice(0, 12);
-							const terms = [...new Set([...sourceTerms, ...visibleTerms])];
 							const queryId = await searchIndex({ targetId: target.id, terms, tags: target.tags, n3Revision: n3Review });
 							searched = true;
 							searchFailure = undefined;
@@ -1047,7 +1057,9 @@ export async function selectSemanticSegment({
 					if ((step.outcome === "missing" || step.outcome === "partial") && unresolved)
 						throw problem(unresolved.detail, unresolved.code);
 					if (v33 && (target.level === "must" || !matched.length && !pictures.length) && ["partial", "missing"].includes(step.outcome) && !rechecked(target.id))
-						throw problem("该必需目标仍缺匹配。请按 N3 的目标和检索条件改用其他可见词项，再调用 clip_search。", "RECHECK_REQUIRED");
+						throw problem(projectSearch
+							? "请先为当前目标换用不同的可见词项执行 clip_search，再依据回执说明缺口。"
+							: "该必需目标仍缺匹配。请按 N3 的目标和检索条件改用其他可见词项，再调用 clip_search。", "RECHECK_REQUIRED");
 					if (step.outcome === "blocked" || step.outcome === "missing") {
 						if (!usableText(step.detail) || step.pictures?.length)
 							throw problem("请说明本目标的阻断或缺片情况，画面列表应为空。");

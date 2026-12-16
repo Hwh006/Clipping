@@ -1,9 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import type { readPiSegmentSkill } from "./segment-skill";
-import { skillRegistry } from "../skills-server";
+import { repositoryRoot, skillRegistry } from "../skills-server";
 
 const skillNames = {
 	production: ["ad-copy", "storyboard", "clip-selection"],
@@ -17,10 +16,8 @@ const digest = (text: string) => createHash("sha256").update(text).digest("hex")
 /** Only repository-owned resources selected by the host can enter a Pi session. */
 export function readPiResources(kind: keyof typeof skillNames, pinnedSelection?: ReturnType<typeof readPiSegmentSkill>) {
 	const registry = skillRegistry();
-	const requireLocal = createRequire(resolve(process.cwd(), "package.json"));
-	const root = dirname(requireLocal.resolve("../../skills/registry.mjs"));
 	const indexPath = "skills/runtime/pi/Agent.md";
-	const index = readFileSync(resolve(root, "..", indexPath), "utf8");
+	const index = readFileSync(resolve(repositoryRoot(), indexPath), "utf8");
 	const skills = skillNames[kind].map((name) => {
 		let skill;
 		if (name === "clip-selection" && pinnedSelection)

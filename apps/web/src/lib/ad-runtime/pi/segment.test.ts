@@ -6,7 +6,7 @@ import { patchSegmentVisualCriteria, type VisualCriteriaPatch } from "../../../.
 import type { ProductionVisualMemory } from "../../../../../../rust/ad-script/production-memory-conflict";
 import { semanticSource, selectSemanticSegment } from "../../../../../../rust/ad-script/semantic-selection.mjs";
 import { createCodexPiModel } from "./codex-provider";
-import { drivePiSegment } from "./segment";
+import { drivePiSegment, readPiSegmentRules } from "./segment";
 
 const crab = { assetId: "crab-source", publishedRunId: "n1-run", sourceName: "剪蟹.mov", durationSec: 3,
 	summary: "剪蟹操作", ranges: [{ rangeId: "source-segment", sourceIn: 0, sourceOut: 3, description: "切壳", tags: [] }] };
@@ -28,8 +28,11 @@ const read = (times: number[], supplement: boolean, id: string) =>
 const resolve = (evidenceIds: number[], id: string) =>
 	functionCall("resolve", { outcome: "covered", detail: "", pictures: [{ ...picked, evidenceIds }] }, id);
 
-async function fixture({ steps, segmentId = "A", prior, usedSources, v33 = false, directClip = false, hits = 1, targetCount = 1, optionalSupport = false, codex, visualMemory, visual }: {
+const projectSearchRequest = { selectionPurpose: "project_search_assets", selectionMode: "adjust" };
+
+async function fixture({ steps, segmentId = "A", prior, usedSources, v33 = false, directClip = false, hits = 1, targetCount = 1, optionalSupport = false, codex, visualMemory, visual, projectSearch, emptyUntil = 0 }: {
 	v33?: boolean; directClip?: boolean; hits?: number; targetCount?: number; optionalSupport?: boolean;
+	projectSearch?: boolean; emptyUntil?: number;
 	codex?: NonNullable<Parameters<typeof createCodexPiModel>[0]["invoke"]>;
 	steps: FauxResponseStep[]; segmentId?: string;
 	prior?: SegmentSelection;
@@ -61,19 +64,24 @@ async function fixture({ steps, segmentId = "A", prior, usedSources, v33 = false
 	const reads: Array<{ times: number[]; supplement: boolean; window?: { fromSec: number; toSec: number } }> = [];
 	const searches: string[][] = [];
 	const checkpoints: SegmentSelection[] = [];
+	const rules = projectSearch ? readPiSegmentRules(projectSearchRequest) : undefined;
 	const result = await drivePiSegment({
-		ready, signal: new AbortController().signal,
+		ready, signal: new AbortController().signal, resources: rules?.resources,
 		run: (decide, signal) => selectSemanticSegment({
 			scope: { projectId: "P", taskId: "T", copyRevision: 1,
+				...(rules && { protocol: "v3.3", directClip: true, skuId: "sku", mode: "adjust" }),
 				...(v33 && { protocol: "v3.3", directClip, skuId: "sku", mode: "generate", storyboardVersion: "19" }) },
 			segment: visual ? patchSegmentVisualCriteria(segment, "crab-target", 1, visual) : segment,
-			manuscript, signal, skill: {
+			manuscript, signal, skill: rules?.skill ?? {
 				name: "clip-selection", version: "18", body: "用本次查片返回的 `assetId`、`publishedRunId` 和原片时码调用 `get_frames`。",
 			},
 			decide, prior, usedSources: usedSources as Parameters<typeof selectSemanticSegment>[0]["usedSources"],
 			contextSegments: [], visualMemory, window: optionalSupport ? { startSec: 0, endSec: 0.75, basis: "estimated" } : undefined,
 			repair: undefined, replaceSource: undefined,
-			search: async ({ terms }: { terms: string[] }) => { searches.push(terms); return { ...catalog, queryId: "query-v" + searches.length }; },
+			search: async ({ terms }: { terms: string[] }) => {
+				searches.push(terms);
+				return { ...catalog, queryId: "query-v" + searches.length, ...(searches.length <= emptyUntil && { candidates: [] }) };
+			},
 			readIndex: async () => catalog,
 			restoreFrame: async () => Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
 			readFrames: async ({ times, supplement, window }: typeof reads[number]) => {
@@ -219,6 +227,65 @@ test("the agent can retry a proposal after the tool returns the source conflict"
 
 const searchCall = (term: string, id: string) => functionCall("clip_search", { terms: [term] }, id);
 const idle = () => fauxAssistantMessage("我还没有发起下一步。");
+
+test("project_search_assets has its own instructions and cache identity, leaving unmarked and pinned jobs intact", () => {
+	const query = readPiSegmentRules(projectSearchRequest);
+	expect(query.resources).toBeUndefined();
+	expect(query.skill.name).toBe("project-asset-search");
+	expect(readPiSegmentRules(projectSearchRequest, query.skill.fingerprint)).toEqual(query);
+	const legacy = readPiSegmentRules({ selectionMode: "adjust" });
+	expect(legacy.resources?.skills.map(skill => skill.name)).toEqual(["storyboard", "clip-selection"]);
+	expect(query.skill.fingerprint).not.toBe(legacy.skill.fingerprint);
+	expect(readPiSegmentRules(projectSearchRequest, legacy.skill.fingerprint).skill).toEqual(legacy.skill);
+	expect(readPiSegmentRules({ ...projectSearchRequest, selectionMode: "generate" }).skill).toEqual(legacy.skill);
+});
+
+test("project_search_assets changes terms directly, validates real frames and never enters a separate review", async () => {
+	const out = await fixture({ projectSearch: true, emptyUntil: 1, steps: [
+		(context) => {
+			const prompt = JSON.stringify(context);
+			expect(prompt).toContain("只读查证");
+			expect(prompt).not.toMatch(/N3|storyboard|n3Review|submit_proposal|revise_plan|skill_get/);
+			return searchCall("分开", "first");
+		},
+		searchCall("切入", "retry"),
+		(context) => {
+			expect(JSON.stringify(context.messages)).toContain("query-v2");
+			return functionCall("get_frames", { assetId: crab.assetId, rangeId: "source-segment", times: [0.6, 1.1],
+				selectionReason: "核对从切入到分开的变化" }, "direct");
+		},
+		resolve([0, 99], "invalid-frame"),
+		(context) => {
+			expect(JSON.stringify(context.messages)).toContain("实帧 #99 未在本次读取中取得");
+			return resolve([0, 1], "verified");
+		},
+		fauxAssistantMessage("完成"),
+	] });
+	expect(out.searches).toEqual([["分开"], ["切入"]]);
+	expect(out.result.selection.coverage[0].status).toBe("covered");
+	expect(out.result.selection.frameReads?.[0].queryId).toBe("query-v2");
+	expect(JSON.stringify([out.result.pi.events, out.result.trace, out.checkpoints])).not.toMatch(/n3_re|n3Review|n3Revision/);
+});
+
+test("project_search_assets requires a distinct successful query before a gap and can continue beyond empty results", async () => {
+	const missing = (id: string) => functionCall("resolve", { outcome: "missing", detail: "指定范围换词查证仍无命中。", pictures: [] }, id);
+	const out = await fixture({ projectSearch: true, emptyUntil: 3, steps: [
+		searchCall("展示", "first"), searchCall(" 展示 ", "duplicate"),
+		(context) => {
+			expect(JSON.stringify(context.messages)).toContain("SEARCH_TERMS_UNCHANGED");
+			return searchCall("切入", "retry");
+		},
+		searchCall("分开", "more"), missing("gap"), fauxAssistantMessage("完成"),
+	] });
+	expect(out.searches).toEqual([["展示"], ["切入"], ["分开"]]);
+	expect(out.result.selection.coverage[0].status).toBe("missing");
+	const restored = await fixture({ projectSearch: true, prior: out.checkpoints[0], emptyUntil: 1, steps: [
+		missing("too-early"), searchCall("另一个可见动作", "retry"), missing("confirmed"), fauxAssistantMessage("完成"),
+	] });
+	expect(restored.searches).toEqual([["另一个可见动作"]]);
+	expect(restored.result.pi.events).toContainEqual(expect.objectContaining({ callId: "too-early", status: "rejected" }));
+	expect(restored.result.selection.coverage[0].status).toBe("missing");
+});
 
 test("AC341-02 Pi accepts a direct matched-range read without a supplement argument", async () => {
 	const out = await fixture({ v33: true, directClip: true, hits: 2, steps: [

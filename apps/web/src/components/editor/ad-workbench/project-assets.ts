@@ -124,6 +124,7 @@ export async function readProjectAssets({ projectId, taskId, message, name, args
 		checked = await piSelectSegment<SearchResult>({ projectId, signal, input: {
 			taskId: run?.mediaTaskId ?? saved?.arrangement.mediaTaskId ?? boundTask, productionTaskId: boundTask,
 			skuId: copy.skuId, copyRevision: copy.revision, manuscript: copy.text, segment, selectionMode: "adjust",
+			selectionPurpose: "project_search_assets",
 			allowedAssetIds, excludedAssetIds, ...(sourceHints.length && { sourceHints }),
 			window: shotSearch ? { ...shotSearch.window, requireFullCoverage: true } : row && args.coverage !== "candidate"
 				? { startSec: row.timeline.startSec, endSec: row.timeline.endSec, ...(fullWindow && {requireFullCoverage:true}) } : undefined,

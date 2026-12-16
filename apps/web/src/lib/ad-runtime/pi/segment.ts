@@ -6,7 +6,7 @@ import { localAiSettings } from "../ai-settings-server";
 import { resolvePiModel, type PiModelResolution } from "./model-provider";
 import { runOpenCutPi, type PiBusinessTool, type PiRunEvent } from "./session";
 import { readPiResources, type PiResources } from "./resources";
-import { readPiSegmentSkill } from "./segment-skill";
+import { readPiSegmentSkill, readProjectAssetSearchSkill } from "./segment-skill";
 import { modelTraceForRequest } from "../model-log-server";
 
 type ReadyModel = Extract<PiModelResolution, { status: "ready" }>;
@@ -224,13 +224,25 @@ type LocalLibrary = {
 		projectId: string;
 		signal: AbortSignal;
 		orchestration: {
-			skill: ReturnType<typeof readPiSegmentSkill>;
-			storyboardVersion: string;
+			skill: ReturnType<typeof readPiSegmentSkill | typeof readProjectAssetSearchSkill>;
+			storyboardVersion?: string;
 			decisionIdentity: string[];
 			drive: (run: DriveSelection) => ReturnType<typeof drivePiSegment>;
 		};
 	}): Promise<Awaited<ReturnType<typeof drivePiSegment>> & { mediaModel: unknown }>;
 };
+
+export function readPiSegmentRules(body: Record<string, unknown>, expectedSkillFingerprint?: string) {
+	// The marker belongs to project queries only. A pinned legacy selection
+	// keeps its original rule package and checkpoint identity.
+	if (body.selectionPurpose === "project_search_assets" && body.selectionMode === "adjust") {
+		const skill = readProjectAssetSearchSkill();
+		if (!expectedSkillFingerprint || expectedSkillFingerprint === skill.fingerprint)
+			return { skill, resources: undefined };
+	}
+	const skill = readPiSegmentSkill(expectedSkillFingerprint);
+	return { skill, resources: readPiResources("segment", skill) };
+}
 
 export async function selectPiSegment({ request, body, projectId, signal = request.signal, expectedSkillFingerprint }: {
 	request: Request;
@@ -245,8 +257,9 @@ export async function selectPiSegment({ request, body, projectId, signal = reque
 		projectId, taskId: typeof body.productionTaskId === "string" ? body.productionTaskId : typeof body.taskId === "string" ? body.taskId : undefined,
 		segmentId: target?.id,
 	};
-	const selectionTrace = modelTraceForRequest(request, { ...logScope, node: "N4 查片与读帧" });
-	const rewordTrace = modelTraceForRequest(request, { ...logScope, node: "N3 局部检索条件" });
+	const { skill, resources } = readPiSegmentRules(body, expectedSkillFingerprint);
+	const selectionTrace = modelTraceForRequest(request, { ...logScope, node: resources ? "N4 查片与读帧" : "工程素材查证" });
+	const rewordTrace = resources && modelTraceForRequest(request, { ...logScope, node: "N3 局部检索条件" });
 	let modelStage: string;
 	const ready = await resolvePiModel({ ...route, chatModel: route.mediaModel }, {
 		requireActiveTool: true,
@@ -254,8 +267,6 @@ export async function selectPiSegment({ request, body, projectId, signal = reque
 	});
 	if (ready.status !== "ready")
 		throw Object.assign(problem("PI_MODEL_UNAVAILABLE", ready.reason), { status: 409 });
-	const skill = readPiSegmentSkill(expectedSkillFingerprint);
-	const resources = readPiResources("segment", skill);
 	const nodeModule = process.getBuiltinModule("node:module") as typeof Module;
 	const library: LocalLibrary = nodeModule.createRequire(resolve(process.cwd(), "package.json"))(
 		"../../script/ad-library/local-library.mjs",
@@ -264,8 +275,8 @@ export async function selectPiSegment({ request, body, projectId, signal = reque
 		request, body, projectId, signal,
 		orchestration: {
 			skill,
-			storyboardVersion: resources.skills.find((item) => item.name === "storyboard")!.version,
-			decisionIdentity: ["pi", ready.model.provider, ready.model.id, skill.fingerprint, ...resources.skills.map(({ fingerprint }) => fingerprint)],
+			storyboardVersion: resources?.skills.find((item) => item.name === "storyboard")?.version,
+			decisionIdentity: ["pi", ready.model.provider, ready.model.id, skill.fingerprint, ...(resources?.skills ?? []).map(({ fingerprint }) => fingerprint)],
 			drive: (run) => drivePiSegment({ run, ready, signal, resources, onModelStage: (stage) => { modelStage = stage; } }),
 		},
 	});
