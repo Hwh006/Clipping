@@ -82,6 +82,7 @@ export async function applyProductionSlotChange(run: SemanticRun, change: Produc
 			mediaTaskId: run.mediaTaskId, revision: previous?.tracks.main.adSemanticGeneration?.revision }];
 		run.sceneId = crypto.randomUUID();
 		run.track = undefined;
+		run.rolling = undefined;
 		run.arrangement = undefined;
 		run.prepared = undefined;
 		run.generationApproval = undefined;

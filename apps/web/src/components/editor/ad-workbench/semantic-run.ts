@@ -49,6 +49,8 @@ export { delivered, isSemanticCreationEnabled, piSelectSegment, semanticCall } f
 import { workPublicationId, type UndoSkip } from "../../../../../../rust/ad-script/production-track";
 
 export type RunOptions = {
+	answer?: string;
+	restart?: boolean;
 	undoSkip?: UndoSkip;
 	adoptDraft?: import("../../../../../../rust/ad-script/task-manuscript").AdoptTaskDraft;
 	run: SemanticRun;
@@ -91,8 +93,9 @@ async function executeSemanticAttempt(options: RunOptions) {
 	if (saved && pendingSlots && pendingSlots.mode === "remaining")
 		return { text: "原任务已保存。应用新槽位需要另存新版本。", semanticWaiting: true };
 	if (saved && !pendingSlots && (!options.undoSkip || run.track?.latestChangeId === options.undoSkip.userMessageId) && (!options.adoptDraft || run.track?.latestChangeId === options.adoptDraft.userMessageId)) return delivered({ projectId: run.projectId, card: saved });
-	const attempt = run.productionId ? await claimPiAttempt({
-		projectId: run.projectId, productionId: run.productionId, runId: run.operationId,
+	const productionId = run.productionId ?? (run.workflow ? run.taskId : undefined);
+	const attempt = productionId ? await claimPiAttempt({
+		projectId: run.projectId, productionId, runId: run.operationId,
 		ownerId: crypto.randomUUID(), mode: options.undoSkip || options.adoptDraft || saved && pendingSlots ? "correct" :
 			options.resuming || pendingSlots ? "resume" : "start",
 	}) : undefined;
@@ -164,7 +167,7 @@ async function executeAdmittedSemanticRun(options: RunOptions) {
 		run.workbenchWait = undefined;
 		await saveSemanticRun(run, attempt);
 	}
-	if (run.productionId && (options.adoptDraft || run.track || (!run.executor && !run.arrangement && !run.prepared)))
+	if (run.workflow === "rolling-v3.6.2" || run.productionId && (options.adoptDraft || run.track || (!run.executor && !run.arrangement && !run.prepared)))
 		return executeWorkTrack(options);
 	if (run.productionId && run.executor !== "semantic") {
 		const outcome = await runPiProduction({

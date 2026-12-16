@@ -54,7 +54,7 @@ export async function synthesizeProductionNarration({ editor, run, state, signal
 	return asset;
 }
 
-async function recognizeNarration(wav: Blob, signal: AbortSignal) {
+export async function recognizeNarration(wav: Blob, signal: AbortSignal) {
 	const response = await fetch("/api/ad-script/audio/recognize", {
 		method: "POST", body: wav, headers: { "Content-Type": "audio/wav" }, signal,
 	});

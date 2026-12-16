@@ -35,16 +35,24 @@ import type { RunOptions } from "./semantic-run";
 
 import { independentSegments } from "../../../../../../rust/ad-script/independent-segment";
 import { searchWithIndependentReceipt, startIndependentSearch } from "./independent-search";
+import { generateRolling } from "./rolling-generation";
+import { saveRollingRun } from "./rolling-checkpoint";
 
 type Prepared = NonNullable<SemanticRun["prepared"]>;
 type TrackReply = { text: string; semanticWaiting?: boolean; semanticCard?: SemanticCard; slotChangeRequested?: boolean;
 	semanticGap?: NonNullable<ProductionTrack["gap"]>; semanticApproval?: boolean; semanticDurationChoice?: boolean };
 
-export async function executeWorkTrack({ run, editor, signal: parentSignal, status, attempt, gapDecision, continuation, undoSkip, adoptDraft, resuming: resumedAttempt }: RunOptions): Promise<TrackReply> {
-	if (!attempt || !run.productionId) throw new Error("制作缺少可核实的任务和执行身份。");
-	const signal = AbortSignal.any([parentSignal, AbortSignal.timeout(piProductionTimeoutMs)]);
+export async function executeWorkTrack(options: RunOptions): Promise<TrackReply> {
+	const { run, editor, signal: parentSignal, status, attempt, gapDecision, continuation, undoSkip, adoptDraft, resuming: resumedAttempt } = options;
+	const rolling = run.workflow === "rolling-v3.6.2";
+	const startedAt = Date.now();
+	if (!attempt || !run.productionId && !rolling) throw new Error("制作缺少可核实的任务和执行身份。");
+	const elapsed = options.restart && run.rolling?.core.wait?.kind === "timeout" ? 0 : run.rolling?.elapsedMs ?? 0;
+	const signal = AbortSignal.any([parentSignal, AbortSignal.timeout(Math.max(1, piProductionTimeoutMs - elapsed))]);
 	const logScope = { projectId: run.projectId, runId: run.operationId, taskId: run.taskId };
 	bindModelLog(signal, logScope);
+	if (rolling && (undoSkip || adoptDraft))
+		return { text: "逐段制作已保留当前原文与写入位置。更改已采用稿件需另开版本。", semanticWaiting: true };
 	if (adoptDraft) {
 		const cp = continuation?.checkpoint;
 		if (cp && (cp.operationId !== run.operationId || cp.copyRevision !== run.copyRevision) && run.track?.latestChangeId !== adoptDraft.userMessageId)
@@ -52,12 +60,12 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 		await adoptTaskManuscript(run, adoptDraft, editor, attempt, signal);
 	}
 	if (undoSkip) await restoreSkippedCheckpoint(run, undoSkip, editor, attempt);
-	const { projectId, sceneId, taskId, operationId, skuId, productId, productionId } = run;
+	const { projectId, sceneId, taskId, operationId, skuId, productId, productionId = attempt.productionId } = run;
 	const mediaTaskId = run.mediaTaskId ?? taskId;
 	const finalOperationId = workPublicationId(run);
 	const binding = { editor, projectId, sceneId };
 	const verify = () => assertPiAttemptActive({ attempt, signal, currentProjectId: () => editor.project.getActiveOrNull()?.metadata.id });
-	const persist = (snapshot = run) => saveSemanticRun(snapshot, attempt);
+	const persist = (snapshot = run) => rolling ? saveRollingRun(snapshot, attempt) : saveSemanticRun(snapshot, attempt);
 	// Refresh can claim the original operation again before its first track checkpoint.
 	const resuming = Boolean(resumedAttempt || run.track);
 	const track = run.track ??= { writes: [], skips: [] };
@@ -147,6 +155,17 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			semanticApproval: reason === "authorization", semanticDurationChoice: reason === "duration" };
 		return detail;
 	};
+	let retryInFlight: ReturnType<typeof trySynthesis> | undefined;
+	if (rolling) {
+		bindAiOperation({ signal, operationId });
+		return generateRolling({ ...options, signal, attempt, verify, startedAt, useExistingNarration, audioWrite, visualMemory,
+			prepareVoice: async () => {
+				if (!wantsGeneratedNarration() || generated()?.assetId || generated()?.cancelled || generated()?.continueWithoutAlignment) return;
+				await generateNarration({}, AbortSignal.any([signal, AbortSignal.timeout(5 * 60_000)]));
+				return outcome?.text;
+			},
+		});
+	}
 	if (continuation && !adoptDraft && !undoSkip && !run.conversationTurns?.some(turn => turn.messageId === continuation.messageId)) {
 		const cp = continuation.checkpoint;
 		if (cp.taskId !== taskId || cp.projectId !== projectId || cp.operationId !== operationId)
@@ -214,7 +233,6 @@ export async function executeWorkTrack({ run, editor, signal: parentSignal, stat
 			throw new Error("配音或对齐修订已变化，请重新核对。");
 	};
 	const common = () => ({ projectId, productId, skuId, copyRevision: run.copyRevision, criteriaRevision: run.copyRevision });
-	let retryInFlight: ReturnType<typeof trySynthesis> | undefined;
 	async function trySynthesis(state: NonNullable<SemanticRun["generatedNarration"]>, signal: AbortSignal) {
 		try { return { asset: await synthesizeProductionNarration({ editor, run, state, signal }) } as const; }
 		catch (error) {

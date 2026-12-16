@@ -60,6 +60,8 @@ export interface SemanticRevisionCheckpoint {
 }
 
 export interface SemanticRun {
+	workflow?: "rolling-v3.6.2";
+	rolling?: import("../../../../../../rust/ad-script/rolling-workflow").RollingCheckpoint;
 	mediaTaskId?: string;
 	slotChangeId?: string;
 	rejectedSlotChangeId?: string;
