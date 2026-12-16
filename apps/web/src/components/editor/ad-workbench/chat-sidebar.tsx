@@ -47,6 +47,8 @@ import { syncChatQuestions, currentChatQuestion, chatQuestionForMessage, capture
 import { manuscriptSource, readManuscript, conversationManuscript, resolveManuscriptReference, saveConversationManuscript } from "./manuscript-store";
 import type { AdoptTaskDraft } from "../../../../../../rust/ad-script/task-manuscript";
 import { conversationCheckpoints } from "./conversation-checkpoints";
+import { readRollingHandoffs } from "./rolling-handoffs";
+import { bindRollingHandoff, offeredChatTasks } from "../../../../../../rust/ad-script/rolling-chat";
 import { allocateVideoProject, createChatProject } from "./video-project";
 import { bindTaskContinuation, type ContinuationTurn } from "../../../../../../rust/ad-script/task-continuation";
 import { chatDb, projectChats, upgradeChat } from "./chat-store";
@@ -308,6 +310,8 @@ export interface ChatSidebarProps {
 		sourceId: string;
 		sourceProjectId: string;
 		reportStatus: (detail: string) => void;
+		answer?: string;
+		restart?: boolean;
 		approvalEventId?: string;
 		relaxDuration?: boolean;
 		gapDecision?: GapDecision;
@@ -840,7 +844,8 @@ function ProjectChat({
 				const conflict = report.state === "waiting" && execution?.kind === "production" && report.projectId
 					? (await readSemanticRun({ projectId: report.projectId, operationId: report.operationId }))?.memoryConflict : undefined;
 				if (conflict && !conflict.answer) report = { ...report, question: { id: conflict.questionId, prompt: conflict.prompt } };
-				const checkpoint = report.state === "waiting" && current?.semanticGap && source && execution?.kind === "production"
+				const checkpoint = report.state === "waiting" && current?.semanticGap && source && execution?.kind === "production" &&
+					!(await readSemanticRun({ projectId: report.projectId, operationId: report.operationId }))?.rolling
 					? (await conversationCheckpoints(live, projects)).find(c => c.projectId === report.projectId && c.taskId === report.taskId &&
 						c.operationId === report.operationId && c.stage === "footage" && c.targetId) : undefined;
 				let review = "";
@@ -1082,21 +1087,23 @@ function ProjectChat({
 						});
 						const delivery = result.semanticCard && { projectId: target, ...result.semanticCard };
 						if (delivery) await verifiedDelivery(delivery);
-						const outcome = editWorkerOutcome({ saved: !!delivery, question: !!result.projectTurn.clarification,
+						const rollingWait = result.projectTurn.rollingWait;
+						const outcome = editWorkerOutcome({ saved: !!delivery, question: !!(rollingWait || result.projectTurn.clarification),
 							proposal: !!result.semanticProposal, preview: task.editAccess === "preview", complete: result.complete,
 							endReason: result.endReason, endDetail: result.projectTurn.trace?.error, failure: result.editFailure });
 						const text = outcome.detail && delivery ? `已保存 V${delivery.number}，其余修改未完成。\n${outcome.detail}` :
-							outcome.detail ?? result.text;
+							rollingWait?.reason ?? outcome.detail ?? result.text;
 						saved = await save({ chat: snapshot, edit: c => ({ ...c,
 							messages: c.messages.map(m => m.id === row.id && m.queryTask ? { ...m, text, state: outcome.turnState,
 								projectTurn: result.projectTurn, semanticCard: result.semanticCard, semanticProposal: result.semanticProposal,
+								semanticWaiting: !!rollingWait,
 								queryTask: { ...m.queryTask, receipt: { state: outcome.state, ...(delivery && { result: { delivery } }) } } } : m),
 						}) });
 						await recordRunProgress({ scope: { chatId: snapshot.id, projectId: target, taskId: result.projectTurn.taskId ?? taskId,
 							productionId: task.productionId, runId: row.sourceMessageId! }, entry: {
 							id: "outcome", agent: "worker", phase: "outcome", label: "剪辑结果",
 							state: outcome.state === "succeeded" ? "completed" : outcome.state === "waiting" ? "waiting" : "failed",
-							businessState: outcome.turnState === "stopped" ? "interrupted" : outcome.state === "waiting" && result.projectTurn.clarification
+							businessState: outcome.turnState === "stopped" ? "interrupted" : outcome.state === "waiting" && (rollingWait || result.projectTurn.clarification)
 								? "waiting-user" : outcome.state,
 							detail: outcome.detail, resultRef: delivery?.operationId, questionRef: result.projectTurn.clarification?.id,
 							resultMessageId: row.id,
@@ -1664,6 +1671,7 @@ function ProjectChat({
 				const production = chooseProduction({ records: Object.values(chat.productions ?? {}), projectId: targetId,
 					selected: discussion?.productionId ?? chat.currentProductionId });
 				const checkpoints = await conversationCheckpoints(chat, available).catch(() => []);
+				const rollingTasks = offeredChatTasks(await readRollingHandoffs(chat, available), binding);
 				const boundTaskId = boundProjectTask(targetId, production, checkpoints) ?? discussion?.taskId;
 				const previous = chat.messages.flatMap(m => {
 					const turn = m.role === "assistant" && m.projectTurn;
@@ -1684,7 +1692,7 @@ function ProjectChat({
 				};
 				const completed = await navigator.locks.request("ad-project-agent-turn:" + messageId, { signal }, async () => {
 					const result = await runProjectChat({ editor, chat, message: input, runId: messageId, projectId: targetId,
-						taskId: boundTaskId, productionId: production?.id, projects: available, binding, checkpoints, access, signal,
+						taskId: boundTaskId, productionId: production?.id, projects: available, binding, checkpoints, rollingTasks, access, signal,
 						cards: chat.messages.flatMap(m => m.projectId === targetId && m.semanticCard ? [m.semanticCard] : []),
 						references, clarification: prior?.clarification,
 						resumeSlotChange: target => resumeProductionHandoff({ target, turnId: messageId,
@@ -1697,6 +1705,26 @@ function ProjectChat({
 									return { status: "unresolved", value: "暂停所有任务需要本轮的用户原话。" };
 								pauseChat(chat.id);
 								return { status: "completed", value: { state: "pause_requested", chatId: chat.id } };
+							}
+							if (args.action === "resume" && args.checkpointId) {
+								const offered = rollingTasks.find(item => item.checkpointId === args.checkpointId && item.projectId === args.projectId);
+								const latest = (await projectChats(chat.projectId)).find(item => item.id === chat.id);
+								const owner = latest?.messages.find(m => m.id === offered?.messageId && !m.continuedBy);
+								if (!latest || !offered || !owner)
+									return { status: "expired", value: "原任务不在本轮可恢复的待办中。" };
+								const actual = (await readRollingHandoffs(latest, available)).find(item =>
+									item.projectId === offered.projectId && item.checkpointId === offered.checkpointId);
+								const resume = bindRollingHandoff(offered, actual, args, input);
+								signal.throwIfAborted();
+								const { projectId, taskId, checkpointId } = offered;
+								if ([...controllers.current.values()].some(run => run.chatId === chat.id && run.sourceId === checkpointId))
+									return { status: "waiting", value: { projectId, taskId, detail: "原任务已在执行。" } };
+								// Reuse the original checkpoint. A long-running recovery must not hold
+								// the main-agent tool response open or serialize the other projects.
+								void recover({ chat: latest, message: owner, explicit: true, turnId: messageId, checkpointId, ...resume })
+									.catch(error => { if (alive.current) setError(String(error)); });
+								return { status: "completed", value: { projectId, taskId, checkpointId, state: "requested",
+									detail: "已请求恢复「" + offered.projectName + "」，写入及交付以原任务后续回执为准。" } };
 							}
 							const ownerProject = typeof args.projectId === "string" ? args.projectId : undefined;
 							const rows = await workerExecutions(ownerProject ? { projectId: ownerProject } : { chatId: chat.id });
@@ -2734,7 +2762,7 @@ function ProjectChat({
 
 	async function recover({
 		chat, message, explicit, approvalEventId, relaxDuration, gapDecision, continuation, undoSkip, adoptDraft,
-		displayId, turnId, decisionOperationId,
+		displayId, turnId, decisionOperationId, answer, restart, checkpointId,
 	}: {
 		chat: Chat;
 		message: ChatMessage;
@@ -2748,8 +2776,11 @@ function ProjectChat({
 		displayId?: string;
 		turnId?: string;
 		decisionOperationId?: string;
+		checkpointId?: string;
+		answer?: string;
+		restart?: boolean;
 	}): Promise<Reply | undefined> {
-		const sourceId = message.sourceMessageId;
+		const sourceId = checkpointId ?? message.sourceMessageId;
 		if (!sourceId) return;
 		const resumedRequest = explicit ? undefined : message.resumeRequest;
 		const resumeContinuation = continuation ?? resumedRequest?.continuation;
@@ -2812,6 +2843,7 @@ function ProjectChat({
 					return sendBatchTurn({ chat, item: message, signal: runner.signal, progressId:resultId });
 				return onResume({
 					sourceId, sourceProjectId: message.projectId, chatId: chat.id, signal: runner.signal,
+					answer, restart,
 					reportStatus: detail => reportStatus(resultId, detail),
 					approvalEventId, relaxDuration, gapDecision, continuation:resumeContinuation, undoSkip, adoptDraft:resumeDraft,
 				});
@@ -2854,7 +2886,7 @@ function ProjectChat({
 								...(item.queryTask && {queryTask:{ ...item.queryTask, receipt }}),
 							};
 							// The original dispatch may still own dependent steps.
-							return item.queryTask && !item.queryTask.task.continuation && item.sourceMessageId === sourceId &&
+							return item.queryTask && !item.queryTask.task.continuation && item.sourceMessageId === message.sourceMessageId &&
 								item.projectId === message.projectId ? { ...item, queryTask:{ ...item.queryTask, receipt }} : item;
 						}),
 					};

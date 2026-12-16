@@ -33,6 +33,7 @@ type Input = {
 	access: Mode; args: Record<string, unknown>; receipts: readonly Receipt[]; proposalId?: string; editCondition?: CheckedEditCondition;
 	editSupplement?: EditSupplementRef;
 	recoveryBaseline?: EditWorkerBaseline;
+	resume?: { operationId: string; answer?: string; restart?: boolean };
 };
 
 class WorkingRevisionConflict extends Error {
@@ -285,6 +286,8 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 			byte => byte.toString(16).padStart(2, "0")).join("");
 	const operationId = confirming ? input.proposalId + "/confirmed" : runId + "/edit/" + stepId;
 	const prior = await readSemanticRun({ projectId, operationId });
+	if (input.resume && (!prior || prior.workflow !== "rolling-v3.6.2" || operationId !== input.resume.operationId))
+		throw new ProjectEditIssue("expired", "edit_checkpoint_changed", "原调整检查点已失效，请核对项目任务。");
 	if (prior && (prior.edit?.projectStep?.signature !== signature || prior.taskId !== taskId || prior.chatId !== chatId))
 		throw new ProjectEditIssue("retryable", "edit_step_conflict", "步骤 ID 已绑定其他调整，请核对原回执。", { operationId });
 	const result = async (card: NonNullable<Awaited<ReturnType<typeof readSemanticPublication>>>) => {
@@ -341,7 +344,7 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 			throw new ProjectEditIssue("expired", "latest_version_changed", "保存版本已变化，请重新定位。",
 				{ targetRef: target, ...(latest && { currentVersion: projectVersionRef(latest) }) });
 	};
-	if (!prior?.arrangement) await verifyLiveRevision(proposal?.edit ?? prior?.edit, !confirming &&
+	if (!prior?.arrangement && !prior?.rolling?.core.pending) await verifyLiveRevision(proposal?.edit ?? prior?.edit, !confirming &&
 		["replace", "reference", "subtitle", "undo"].includes(String(args.action)));
 	const observedCondition = prior?.edit?.handoffCondition ?? proposal?.edit?.handoffCondition ?? input.editCondition;
 	const handoffCondition = observedCondition && matchesConditionalEdit(observedCondition, target,
@@ -366,7 +369,9 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 		if (condition) await checkCondition(condition, target, source, restoring,
 			edit.nativeTarget ? () => editor.scenes.getActiveSceneOrNull() : undefined);
 	};
-	if (!prior?.arrangement) await verifyProjectGrant();
+	// Unknown writes must first be checked against the operation marker. Any
+	// subsequent write still has to pass verifyProjectGrant in the revision writer.
+	if (!prior?.arrangement && !prior?.rolling?.core.pending) await verifyProjectGrant();
 	edit.projectStep = { messageId: runId, stepId, signature };
 	edit.projectCondition = condition;
 	edit.handoffCondition = handoffCondition;
@@ -401,6 +406,7 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 	const origin = prior ?? await readSemanticVersionRun(baseline);
 	if (!origin) throw new Error("当前版本的制作运行或素材范围无法核实。");
 	const seed = {
+		workflow: "rolling-v3.6.2" as const, projectSlots: origin.projectSlots, taskAssetScope: origin.taskAssetScope,
 		projectId, taskId, chatId, operationId, sceneId: crypto.randomUUID(), instruction: message,
 		sourceUserMessageId: runId, productionId: origin.productionId, productId: origin.productId,
 		skuId: baseline.arrangement.copy.skuId, mediaTaskId: baseline.arrangement.mediaTaskId, durationConstraint: origin.durationConstraint,
@@ -413,11 +419,41 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 		await reserveSemanticRun(seed, baseline.arrangement.copy.revision));
 	if (run.edit?.projectStep?.signature !== signature)
 		throw new ProjectEditIssue("retryable", "edit_step_conflict", "步骤 ID 已绑定其他调整，请核对原回执。", { operationId });
-	const reply = await executeSemanticRevision({ run, editor, signal, status: input.status, verifyProjectGrant });
+	const reply = await executeSemanticRevision({ run, editor, signal, status: input.status, verifyProjectGrant,
+		answer: input.resume?.answer, restart: input.resume?.restart });
 	if ("semanticCard" in reply && reply.semanticCard) return { status: "completed", value: await result(reply.semanticCard) };
+	if (run.rolling?.core.wait) return { status: "waiting", value: { ...reply, operationId, taskId,
+		rollingWait: run.rolling.core.wait.kind, detail: run.rolling.core.wait.reason } };
 	if (run.workbenchWait?.reason === "footage") return { status: "no-match", value: { ...reply, operationId, evidence: "no-verified-footage", target, visual: run.edit.requestedVisual } };
 	if ("semanticWaiting" in reply && reply.semanticWaiting) return {status:"waiting",value:{...reply,operationId}};
 	return { status: mode === "apply" ? "waiting" : "completed", value: { ...reply, operationId, mode, target, condition } };
+}
+
+/** Re-enter the original project tool, including its scope and live-version checks. */
+export async function resumeProjectEdit({ run, editor, signal, status, answer, restart }: {
+	run: SemanticRun; editor: EditorCore; signal: AbortSignal; status: Input["status"];
+	answer?: string; restart?: boolean;
+}) {
+	const step = run.edit?.projectStep;
+	if (!step || run.edit?.reviewOnly) throw new Error("未找到可恢复的原项目调整。");
+	const request = row(JSON.parse(step.signature));
+	const args = row(request.args);
+	const { projectId, taskId, chatId, instruction: message, operationId } = run;
+	const runId = step.messageId;
+	const mode = request.mode;
+	if ((mode !== "apply" && mode !== "propose") ||
+		canonical({ args, mode, message, runId, chatId, projectId, taskId }) !== step.signature)
+		throw new Error("原项目、调整要求或授权范围已变化，请重新定位。");
+	const result = await editProject({
+		editor, signal, status, args, projectId, taskId, chatId, runId, message, access: mode, receipts: [],
+		proposalId: run.edit?.proposalId, resume: { operationId, answer, restart },
+	});
+	const value = row(result.value);
+	if (typeof value.text !== "string") throw new Error(String(value.detail ?? "原调整尚未取得明确回执。"));
+	return { text: value.text, semanticTaskId: taskId,
+		semanticCard: (value as { semanticCard?: import("./semantic-ledger").SemanticCard }).semanticCard,
+		semanticProposal: typeof value.semanticProposal === "string" ? value.semanticProposal : undefined,
+		semanticWaiting: result.status !== "completed" || value.semanticWaiting === true };
 }
 
 export async function executeProjectEdit(input: Input): Promise<PiWorkbenchReply> {

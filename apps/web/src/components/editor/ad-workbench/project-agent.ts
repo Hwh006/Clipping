@@ -16,6 +16,7 @@ import { exportProjectFromChat, uploadProjectFiles } from "./project-transfer";
 import { readEditSupplement, recordRunProgress, workerExecutions } from "./worker-executions";
 import { projectChats } from "./chat-store";
 import { conversationCheckpoints } from "./conversation-checkpoints";
+import type { RollingHandoff } from "../../../../../../rust/ad-script/rolling-chat";
 import { verifiedDelivery } from "./project-delivery";
 import { isProjectObjectRef, matchesProjectRef, projectVersionRef } from "../../../../../../rust/ad-script/project-facts";
 import type { CheckedEditCondition } from "../../../../../../rust/ad-script/project-edit-condition";
@@ -48,6 +49,7 @@ export interface ProjectTurnMemory {
 	trace?: { used: unknown; reason: string; error?: string; tools: string[]; results: { name: string; status: string; callId: string }[] };
 	semanticProposal?: string;
 	semanticCard?: SemanticCard;
+	rollingWait?: { operationId: string; reason: string };
 	editRecoveryBaseline?: EditWorkerBaseline;
 	handoffBindings?: { projectId:string; productionId?:string; taskId?:string }[];
 	clarification?: { id: string; sourceMessageId?: string; question: string; forAction: "read" | "edit"; candidates: ProjectObjectRef[] };
@@ -68,6 +70,7 @@ export async function runProjectChat(options: {
 	sourceUserMessageId?: string;
 	attachedFiles?: File[];
 	workerControl?: (args: Record<string, unknown>) => Promise<PiWorkbenchReply>;
+	rollingTasks?: RollingHandoff[];
 	resumeSlotChange?: (target: Awaited<ReturnType<typeof affectedProductionSlots>>[number]) => Promise<PiWorkbenchReply>;
 	resumeMemoryConflict?: (run: SemanticRun) => Promise<PiWorkbenchReply>;
 	workerReport?: WorkerReport;
@@ -133,7 +136,8 @@ export async function runProjectChat(options: {
 	const first = offered[0];
 	const offeredVersion = first && offered.every(ref => ref.projectId === first.projectId && ref.taskId === first.taskId &&
 		ref.version === first.version && ref.sceneId === first.sceneId && ref.revision === first.revision) ? first : undefined;
-	const scope = { recoveryCandidates: options.recoveryCandidates?.map(candidate => ({ ...candidate,
+	const scope = { rollingTasks: options.rollingTasks?.length ? options.rollingTasks : undefined,
+		recoveryCandidates: options.recoveryCandidates?.map(candidate => ({ ...candidate,
 		title: candidate.title.slice(0, 300), stateDetail: candidate.stateDetail?.slice(0, 500) })),
 		workerReport: options.workerReport && {
 		...options.workerReport, detail: options.workerReport.detail.slice(0, 4000),
@@ -370,13 +374,15 @@ export async function runProjectChat(options: {
 				}) };
 		}
 		if (name === "worker_control" && !options.actor && options.workerControl) {
+			if (access !== "apply") return { status: "waiting", value: "当前用户未授权变更任务状态。" };
+			if (args.action === "pause_all" || args.action === "resume" && args.checkpointId)
+				return options.workerControl(args);
 			const offered = typeof args.executionId === "string" && offeredRecoveries.get(args.executionId);
 			const recoveryProject = offered && (args.action === "resume" || args.action === "close") &&
 				(args.projectId === undefined || args.projectId === offered) ? offered : undefined;
 			const owner = recoveryProject ?? resolveReadProject(projectId, readableProjectIds, args.projectId);
 			if (args.projectId && !owner)
 				return { status: "unresolved", value: "需要实际项目。" };
-			if (access !== "apply") return { status: "waiting", value: "当前用户未授权变更任务状态。" };
 			return options.workerControl({ ...args, projectId: args.projectId || recoveryProject ? owner : undefined, recoveryProject });
 		}
 		if (name === "project_memory_list" || name === "project_memory_change") {
@@ -620,9 +626,15 @@ export async function runProjectChat(options: {
 			}
 		}
 		if (name === "project_edit" && value && typeof value === "object") {
+			if ("rollingWait" in value && "operationId" in value && typeof value.operationId === "string" &&
+				"text" in value && typeof value.text === "string") {
+				memory.rollingWait = { operationId: value.operationId, reason: value.text };
+				if ("taskId" in value && typeof value.taskId === "string") memory.taskId ??= value.taskId;
+			}
 			if ("semanticProposal" in value && typeof value.semanticProposal === "string" && access !== "preview")
 				memory.semanticProposal = value.semanticProposal;
 			if (reply.status === "completed" && "semanticCard" in value && isCard(value.semanticCard)) {
+				if (value.semanticCard.operationId === memory.rollingWait?.operationId) delete memory.rollingWait;
 				memory.semanticCard = value.semanticCard;
 				memory.taskId ??= value.semanticCard.taskId;
 			}

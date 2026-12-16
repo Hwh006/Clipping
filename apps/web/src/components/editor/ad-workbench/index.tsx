@@ -22,6 +22,7 @@ import { Clapperboard } from "lucide-react";
 import { toast } from "sonner";
 import { bindAiOperation } from "@/lib/ad-runtime/ai-settings-client";
 import { useEditor } from "@/editor/use-editor";
+import { EditorCore } from "@/core";
 import { TICKS_PER_SECOND } from "@/wasm";
 import {
 	Dialog,
@@ -126,6 +127,7 @@ import { confirmsSemanticEdit, semanticEditRequest } from "../../../../../../rus
 import { executeSemanticRun } from "./semantic-run";
 import { handleSemanticRevisionChat } from "./semantic-revision-chat";
 import { executeSemanticRevision } from "./semantic-revision-run";
+import { resumeProjectEdit } from "./project-edits";
 import { readSemanticRun, readSemanticVersion, type SavedSemanticVersion, type SemanticCard } from "./semantic-ledger";
 import { VideoVersionDialog } from "./video-version-dialog";
 import { useAutoHideScrollbars } from "./use-auto-hide-scrollbars";
@@ -3116,13 +3118,18 @@ export function AdWorkbench({
 			external: signal,
 		});
 	}
-	async function resumeConversation({ sourceId, sourceProjectId, chatId, signal, reportStatus, approvalEventId, relaxDuration, gapDecision, continuation, undoSkip, adoptDraft }: Parameters<React.ComponentProps<typeof ChatSidebar>["onResume"]>[0]) {
+	async function resumeConversation({ sourceId, sourceProjectId, chatId, signal, reportStatus, approvalEventId, relaxDuration, gapDecision, continuation, undoSkip, adoptDraft, answer, restart }: Parameters<React.ComponentProps<typeof ChatSidebar>["onResume"]>[0]) {
 		const semantic = await readSemanticRun({ projectId: sourceProjectId, operationId: sourceId });
 		if (semantic) {
-			if (semantic.chatId !== chatId || (semantic.edit && sourceProjectId !== projectId)) throw Error("请在这个对话的目标项目中恢复文案直剪。");
-			return work({ label: "正在恢复文案直剪…", aiOperationId: sourceId, external: signal, parallel: !semantic.edit && Boolean(semantic.productionId),
+			const rolling = semantic.workflow === "rolling-v3.6.2";
+			if (semantic.chatId !== chatId || semantic.projectId !== sourceProjectId || semantic.operationId !== sourceId ||
+				(!rolling && semantic.edit && sourceProjectId !== projectId)) throw Error("请在这个对话的目标项目中恢复文案直剪。");
+			return work({ label: "正在恢复文案直剪…", aiOperationId: sourceId, external: signal, parallel: rolling || !semantic.edit && Boolean(semantic.productionId),
 				fn: async (activeSignal) => {
-					const options = { run: semantic, editor, signal: activeSignal, status: reportStatus };
+					const options = { run: semantic, editor, signal: activeSignal, status: reportStatus, answer, restart };
+					if (rolling && semantic.edit) return EditorCore.withProject(editor, sourceProjectId, scopedEditor =>
+						semantic.edit?.projectStep ? resumeProjectEdit({ ...options, editor: scopedEditor })
+							: executeSemanticRevision({ ...options, editor: scopedEditor }));
 					return semantic.edit ? await executeSemanticRevision(options) : await executeSemanticRun({ ...options, approvalEventId, relaxDuration, gapDecision, continuation, undoSkip, adoptDraft, resuming: true });
 				} });
 		}
