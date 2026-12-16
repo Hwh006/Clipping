@@ -1,0 +1,24 @@
+[package]
+name = "rolling-core"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# This host-independent module is distributed separately from the renderer.
+# Building for the Web does not require the GPUI or GPU dependency graphs.
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.10"
+
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true
+codegen-units = 1
+panic = "abort"
