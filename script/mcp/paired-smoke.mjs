@@ -84,9 +84,12 @@ async function verifyPairedTurn({ page, projectId, request, reply }) {
 		const command = { ...scope, request, expectedRevision: revision };
 		const field = page.getByLabel("给剪辑 Agent 发消息");
 		await field.fill("尚未发送的本地草稿");
+		const another = await call("project_create", { name: "其他工程" });
+		await assert.rejects(call("project_open", { projectId: another.projectId }), /草稿/);
 		await assert.rejects(call("agent_request", { ...command, expectedRevision: "stale" }), /时间线已变化/);
 		assert.equal((await call("agent_request", command)).state, "accepted");
 		assert.equal((await call("agent_request", command)).reused, true);
+		await page.getByText("外部 Agent · MCP", { exact: true }).waitFor();
 		await assert.rejects(call("agent_request", { ...command, request: "其他内容" }), /另一条消息/);
 		let status = await call("task_status", scope);
 		for (let i = 0; i < 80 && status.state === "running"; i++) {

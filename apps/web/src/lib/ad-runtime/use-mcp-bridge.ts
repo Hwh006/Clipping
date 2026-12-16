@@ -14,6 +14,7 @@ type Host = {
 	editor: EditorCore;
 	ready: boolean;
 	busy?: boolean;
+	hasDraft?: boolean;
 	projectId?: string;
 	chatId?: string;
 	execute?: (call: McpCall) => Promise<unknown>;
@@ -39,6 +40,7 @@ async function dispatch({ host, call, open }: { host: Host; call: McpCall; open:
 	if (name === "project_open") {
 		const id = String(args.projectId);
 		if (id === projectId) return { projectId, chatId };
+		if (host.hasDraft) throw new Error("当前对话有未发送的草稿，无法切换工程。");
 		if (host.busy || editor.project.getExportState().isExporting) throw new Error("请先完成或暂停当前工作。");
 		if (!(await storageService.loadProject({ id }))) throw new Error("找不到目标项目。");
 		await editor.project.prepareExit();
@@ -52,7 +54,7 @@ async function dispatch({ host, call, open }: { host: Host; call: McpCall; open:
 	if (args.chatId && chatId !== args.chatId) throw new Error("当前对话已切换，请先核对工程上下文。");
 	if (name === "project_get_context") {
 		const scene = editor.scenes.getActiveSceneOrNull();
-		return { projectId, name: active.metadata.name, chatId, busy: host.busy, sceneId: scene?.id,
+		return { projectId, name: active.metadata.name, chatId, busy: host.busy, hasDraft: host.hasDraft, sceneId: scene?.id,
 			revision: scene && timelineRevision(scene.tracks),
 			scenes: editor.scenes.getScenes().map(({ id, name }) => ({ sceneId: id, name })) };
 	}
@@ -90,7 +92,9 @@ export function useMcpBridge(host: Host) {
 				setConnected(true);
 			};
 			ws.onmessage = async (event) => {
-				const request = envelope.parse(JSON.parse(event.data));
+				let request;
+				try { request = envelope.parse(JSON.parse(event.data)); }
+				catch { ws.close(1008); return; }
 				if ("cancel" in request) return calls.get(request.cancel)?.abort();
 				const { id } = request;
 				const controller = new AbortController();

@@ -10,7 +10,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 const profile = await mkdtemp(join(tmpdir(), "opencut-mcp-test-"));
 const origin = process.argv[2] || "http://127.0.0.1:3101";
 const client = new Client({ name: "opencut-smoke", version: "1" });
-const transport = new StdioClientTransport({
+const launch = () => new StdioClientTransport({
 	command: process.execPath,
 	args: [fileURLToPath(new URL("server.mjs", import.meta.url)), "--mode", "headless", "--profile", profile, "--origin", origin],
 });
@@ -20,9 +20,13 @@ async function call(name, args = {}) {
 	return reply.structuredContent;
 }
 try {
-	await client.connect(transport);
+	await client.connect(launch());
 	const { tools } = await client.listTools();
 	assert.ok(tools.some(tool => tool.name === "project_open"));
+	assert.ok(!tools.some(tool => ["project_edit", "submit_proposal", "reflect_current", "task_handoff"].includes(tool.name)));
+	assert.equal((await client.callTool({ name: "agent_request", arguments: {
+		projectId: "p", chatId: "c", request: "改字幕", actor: "editor",
+	} })).isError, true);
 	assert.equal((await call("connection_info")).connected, true);
 	assert.equal((await call("project_list")).projects.length, 0);
 	const { projectId } = await call("project_create", { name: "MCP 验收" });
@@ -46,6 +50,16 @@ try {
 	assert.ok(Array.isArray((await call("product_list", { projectId })).products));
 	await assert.rejects(call("context_get", { ...scope, chatId: "other" }), /对话已切换/);
 	console.log("OpenCut MCP: timeline, worker and media reads OK");
+	const another = await call("project_create", { name: "第二个工程" });
+	assert.equal((await call("project_open", { projectId: another.projectId })).projectId, another.projectId);
+	assert.equal((await call("project_open", { projectId })).projectId, projectId);
+	console.log("OpenCut MCP: switching between projects OK");
+	await client.close();
+	await client.connect(launch());
+	assert.equal((await call("project_list")).projects.length, 2);
+	assert.equal((await call("project_open", { projectId })).projectId, projectId);
+	assert.equal((await call("project_get_context", { projectId })).revision, context.revision);
+	console.log("OpenCut MCP: persistent profile after stdio restart OK");
 } finally {
 	await client.close();
 	await rm(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 });

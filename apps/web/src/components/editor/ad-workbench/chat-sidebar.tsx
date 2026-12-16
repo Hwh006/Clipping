@@ -776,6 +776,7 @@ function ProjectChat({
 		Boolean(aiSettings) &&
 		Boolean(text.trim());
 	const mcp = useMcpBridge({ editor, projectId, chatId: current?.id, ready: loaded && !!current, busy: working,
+		hasDraft: Boolean(text),
 		execute: async call => {
 			if (!current) throw new Error("当前对话还未就绪。");
 			const chatId = current.id;
@@ -794,7 +795,8 @@ function ProjectChat({
 					if (previous) return { projectId, chatId, requestId, state: "accepted", reused: true };
 					if (!alive.current || useProjectTabs.getState().conversationId !== chatId || selectedId !== projectId)
 						throw new Error("当前对话或制作任务已切换，请核对项目和会话。");
-					if (!aiSettings || switchingService || composerMode !== "send")
+					const inFlight = [...controllers.current.values()].some(run => run.chatId === chatId && !run.controller.signal.aborted);
+					if (!aiSettings || switchingService || composerMode !== "send" || (inFlight && !awaitingReply))
 						throw new Error("当前对话暂不能发送，请核对 AI 服务或等待原任务到达待答状态。");
 					const scene = editor.scenes.getActiveSceneOrNull();
 					if (call.args.expectedRevision && (!scene || timelineRevision(scene.tracks) !== call.args.expectedRevision))
@@ -3120,6 +3122,9 @@ function ProjectChat({
 										key={m.id}
 										data-state={m.state}
 									>
+										{m.role === "user" && m.id.startsWith("mcp-") && (
+											<small className="ad-chat-sender">外部 Agent · MCP</small>
+										)}
 										{m.role === "assistant" && !logOnly && (
 											<small className="ad-chat-sender">
 												<MessageSquare size={12} />

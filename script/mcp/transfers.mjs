@@ -13,11 +13,17 @@ const mediaTypes = new Map(Object.entries({
 	".ogg": "audio/ogg", ".flac": "audio/flac",
 }));
 
-async function source(root, path) {
-	const file = await realpath(resolve(root, path));
+function requireInside(root, file) {
 	const part = relative(root, file);
 	if (!part || part === ".." || part.startsWith(".." + sep) || isAbsolute(part))
 		throw new Error("素材超出 --input-dir。");
+}
+
+async function source(root, path) {
+	const candidate = resolve(root, path);
+	requireInside(root, candidate);
+	const file = await realpath(candidate);
+	requireInside(root, file);
 	const type = mediaTypes.get(extname(file).toLowerCase());
 	if (!type || !(await stat(file)).isFile()) throw new Error("只支持本机媒体文件。");
 	return { file, type };
@@ -28,6 +34,7 @@ async function source(root, path) {
 export function transfers(options) {
 	const endpoints = new Map();
 	const jobs = new Map();
+	const busy = () => [...jobs.values()].some(job => job.state === "running");
 	async function handle(req, res) {
 		const endpoint = endpoints.get(req.url);
 		if (!endpoint || req.method !== endpoint.method) {
@@ -44,7 +51,7 @@ export function transfers(options) {
 			if (name === "asset_upload" && !options["input-dir"]) throw new Error("请在 MCP 启动参数中配置 --input-dir。");
 			if (name === "export_start" && !options["output-dir"]) throw new Error("请在 MCP 启动参数中配置 --output-dir。");
 			if (args.ref && args.ref.projectId !== args.projectId) throw new Error("导出版本必须属于指定工程。");
-			if ([...jobs.values()].some(job => job.state === "running")) throw new Error("请先等待当前文件任务结束。");
+			if (busy()) throw new Error("请先等待当前文件任务结束。");
 			if (jobs.size >= 100) jobs.delete(jobs.keys().next().value);
 			const transferId = randomUUID();
 			const controller = new AbortController();
@@ -65,14 +72,15 @@ export function transfers(options) {
 				try {
 					if (paths) {
 						const root = await realpath(options["input-dir"]);
-						input.files = await Promise.all(paths.map(async path => {
-							const { file, type } = await source(root, path);
+						const files = await Promise.all(paths.map(path => source(root, path)));
+						input.files = files.map(({ file, type }) => {
 							const url = offer("GET", async (_, res) => {
+								requireInside(root, await realpath(file));
 								res.setHeader("Content-Type", type);
 								await pipeline(createReadStream(file), res, { signal });
 							});
 							return { name: basename(file), url };
-						}));
+						});
 					} else {
 						const dir = resolve(options["output-dir"]);
 						await mkdir(dir, { recursive: true });
@@ -131,5 +139,5 @@ export function transfers(options) {
 			return { state: job.state === "running" ? "cancel_requested" : job.state };
 		}, false);
 	}
-	return { handle, install };
+	return { handle, install, busy };
 }
