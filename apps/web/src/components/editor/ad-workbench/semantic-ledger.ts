@@ -482,6 +482,6 @@ export async function publishSemanticVersion({
 	});
 }
 
-export function describeSemanticVersion(version: SavedSemanticVersion) {
-	return projectSavedTimeline(version).segments;
+export function describeSemanticVersion(version: SavedSemanticVersion, options?: Parameters<typeof projectSavedTimeline>[1]) {
+	return projectSavedTimeline(version, options).segments;
 }

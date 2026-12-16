@@ -18,7 +18,7 @@ export function VideoVersionDialog({ version, onClose }: {
 	version?: SavedSemanticVersion;
 	onClose: () => void;
 }) {
-	const segments = version ? describeSemanticVersion(version) : [];
+	const segments = version ? describeSemanticVersion(version, { pictureRequirements: true }) : [];
 	return (
 		<Dialog open={Boolean(version)} onOpenChange={(open) => { if (!open) onClose(); }}>
 			<DialogContent className="ad-ui ad-video-version-dialog max-h-[calc(100dvh-2rem)] max-w-[64rem] grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden transition-none dark:bg-[#1c1e1e] dark:[--border:#393b3b]">
@@ -54,7 +54,14 @@ export function VideoVersionDialog({ version, onClose }: {
 													<div className="flex gap-2"><dt className="text-foreground/70">原片</dt><dd className="font-semibold tabular-nums">{seconds(picture.sourceIn)}–{seconds(picture.sourceOut)} 秒</dd></div>
 													<div className="flex gap-2"><dt className="text-foreground/70">成片</dt><dd className="font-semibold tabular-nums">{seconds(picture.timeline.startSec)}–{seconds(picture.timeline.endSec)} 秒</dd></div>
 												</dl>
-												{picture.description && <p className="text-sm leading-relaxed text-foreground/80">{picture.description}</p>}
+												{picture.requirements && picture.requirements.length > 0 && (
+													<dl className="space-y-1 text-sm leading-relaxed">
+														<dt className="font-medium text-foreground/75">N3 选片要求</dt>
+														{picture.requirements.map(({ id, description }) => (
+															<dd key={id} className="whitespace-pre-wrap text-foreground/80">{description}</dd>
+														))}
+													</dl>
+												)}
 												{picture.reason && (
 													<details className="group">
 														<summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg bg-accent px-3 py-2 text-sm font-semibold hover:bg-accent/70 focus-visible:outline-2 focus-visible:outline-ring dark:bg-[#2c2f2e] dark:hover:bg-[#353838] [&::-webkit-details-marker]:hidden">

@@ -57,7 +57,7 @@ function identity(value: unknown): value is string {
 
 export type SourceAvailability = "available" | "unavailable" | "unknown";
 
-export function projectSavedTimeline(version: SemanticVideoVersion<unknown>) {
+export function projectSavedTimeline(version: SemanticVideoVersion<unknown>, { pictureRequirements = false } = {}) {
 	const actualBySegment = new Map(version.segmentElements.map((row) => [row.segmentId, row]));
 	return {
 		kind: "saved-version" as const,
@@ -78,6 +78,11 @@ export function projectSavedTimeline(version: SemanticVideoVersion<unknown>) {
 				timeline: segment.timeline,
 				pictures: (actual?.pictures ?? []).map((item) => {
 					const selected = selectedById.get(item.pictureId);
+					const targetIds = pictureRequirements ? new Set([
+						...(selected?.targetIds ?? []),
+						...segment.selection.coverage.flatMap(coverage =>
+							"pictureIds" in coverage && coverage.pictureIds.includes(item.pictureId) ? [coverage.targetId] : []),
+					]) : undefined;
 					return {
 						pictureId: item.pictureId,
 						elementId: item.elementId,
@@ -89,6 +94,9 @@ export function projectSavedTimeline(version: SemanticVideoVersion<unknown>) {
 						sourceName: selected?.source.sourceName ?? "未记录原片名",
 						description: selected?.description ?? "",
 						reason: selected?.reason ?? "",
+						...(targetIds && { requirements: segment.targets
+							.filter(target => targetIds.has(target.id) && target.description.trim())
+							.map(({ id, description }) => ({ id, description })) }),
 						sourceIn: item.source.sourceIn,
 						sourceOut: item.source.sourceOut,
 						timeline: item.timeline,

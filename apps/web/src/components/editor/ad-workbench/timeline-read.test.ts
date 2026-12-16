@@ -5,7 +5,7 @@ import { timelineRevision } from "@/lib/ad-timeline/receipt";
 import { runEditorTool } from "@/lib/ad-runtime/host";
 import { SEMANTIC_CUT_FORMAT, type VerifiedPicture } from "../../../../../../rust/ad-script/semantic-cut";
 import { semanticEditRequest } from "../../../../../../rust/ad-script/semantic-edit-request";
-import type { SavedSemanticVersion } from "./semantic-ledger";
+import { describeSemanticVersion, type SavedSemanticVersion } from "./semantic-ledger";
 import { resolveWorkbenchTimeline } from "./timeline-read";
 
 const projectId = "project-A";
@@ -105,6 +105,22 @@ function fixture() {
 	}
 	return { active, versions, read, reads, originals };
 }
+
+test("version details display the saved selection requirements associated with each picture", () => {
+	const saved = version(2);
+	const [segment] = saved.arrangement.segments;
+	const [picture] = describeSemanticVersion(saved, { pictureRequirements: true })[0].pictures;
+	expect(picture).toMatchObject({
+		requirements: [{ id: "cut-crab", description: "剪蟹" }],
+		description: "剪开蟹壳",
+		reason: "可见实际切入",
+		sourceIn: 2.01,
+	});
+	segment.selection.pictures[0].targetIds = [];
+	expect(describeSemanticVersion(saved, { pictureRequirements: true })[0].pictures[0].requirements)
+		.toEqual([{ id: "cut-crab", description: "剪蟹" }]);
+	expect(describeSemanticVersion(saved)[0].pictures[0].requirements).toBeUndefined();
+});
 
 test("the host answers V1 from its saved picture and caption even with a different open V2 and missing original", async () => {
 	const f = fixture();
