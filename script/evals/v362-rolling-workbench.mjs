@@ -15,7 +15,9 @@ let browser;
 try {
 	const modules = {
 		"components/editor/ad-workbench/work-track-run": "executeWorkTrack",
-		"components/editor/ad-workbench/semantic-ledger": "reserveSemanticRun, readSemanticRun, readLatestSemanticVersion",
+		"components/editor/ad-workbench/semantic-ledger": "reserveSemanticRun, readSemanticRun, readLatestSemanticVersion, readSemanticVersion",
+		"components/editor/ad-workbench/semantic-revision-chat": "handleSemanticRevisionChat",
+		"lib/ad-timeline/receipt": "timelineRevision",
 		"components/editor/ad-workbench/pi-recovery": "claimPiAttempt, pausePiAttempt, finishPiAttempt",
 		"components/editor/ad-workbench/task-store": "storyboardDatabase",
 		"services/storage/service": "storageService",
@@ -64,6 +66,7 @@ try {
 				[app.buildDefaultScene({ name: "Main", isMain: true })];
 			let saved = structuredClone(scenes), active = scenes.at(-1).id;
 			const log = [];
+			let editing, skip;
 			const project = { metadata: { id: "p", name: "测试项目" }, settings: { canvasSize: { width: 1080, height: 1920 },
 				background: { type: "color", color: "#000000" }, fps: { numerator: 30, denominator: 1 } } };
 			let lost = false;
@@ -74,6 +77,12 @@ try {
 			}));
 			const editor = {
 				project: { getActive: () => project, getActiveOrNull: () => project, saveCurrentProject: async () => {
+					if (editing) {
+						const intent = (await app.readSemanticRun(editing))?.rolling?.core;
+						if (!intent?.pending || intent.pending.operationId !== editing.operationId ||
+							intent.pending.fingerprint !== intent.reflect?.fingerprint) throw Error("missing bound write intent");
+						skip = intent.reflect;
+					}
 					saved = structuredClone(scenes);
 					sessionStorage.saved = JSON.stringify(saved);
 					log.push("save:" + active + ":" + saved.at(-1).tracks.main.elements.length);
@@ -96,6 +105,13 @@ try {
 				if (!init?.body) return network(url, init);
 				const data = JSON.parse(init.body);
 				if (url === "/api/ai-settings") return json({ token: "fixture" });
+				if (url === "/api/ad-runtime/plan/adjust") {
+					if (!editing || data.scope.version !== 1 || data.scope.sceneId !== active ||
+						data.scope.request.kind !== "subtitle" || data.scope.revision !== app.timelineRevision(saved.at(-1).tracks) ||
+						data.manuscript !== text || data.timeline.length !== 2) throw Error("wrong adjustment scope");
+					log.push("plan:subtitle");
+					return json({ goal: "修改第二段字幕", tasks: ["替换字幕文本"], acceptance: ["画面、声音和其他字幕不变"] });
+				}
 				if (url === "/api/ad-runtime/semantic" && data.action === "manuscript")
 					return json({ copy: { ...request.copy, skuId: "sku", revision: run.copyRevision }, skills: [] });
 				if (url.includes("lookup_product")) return json({ status: "resolved", taskId: "task", targetSkuId: "sku" });
@@ -115,6 +131,7 @@ try {
 						captions: [range] });
 				}
 				if (url === "/api/ad-runtime/pi/rolling") {
+					if (editing) throw Error("subtitle-only edit must not invoke visual execution or review");
 					const { role, input } = data;
 					const state = input.state;
 					if (input.timeline.length !== pass - 1) throw Error("expected actual timeline");
@@ -148,9 +165,36 @@ try {
 			await (pass === 1 ? app.pausePiAttempt(attempt) : app.finishPiAttempt(attempt));
 			const recorded = await app.readSemanticRun(scope);
 			const savedVersion = await app.readLatestSemanticVersion(scope);
-			return { log, detail: reply.text, phase: recorded.rolling?.core.phase, cursor: recorded.rolling?.core.cursor,
+			const result = { log: [...log], detail: reply.text, phase: recorded.rolling?.core.phase, cursor: recorded.rolling?.core.cursor,
 				version: savedVersion?.number, clips: saved.at(-1).tracks.main.elements.map(el => el.mediaId),
 				receipts: recorded.rolling?.core.receipts.length, subtitles: saved.at(-1).tracks.overlay.flatMap(t => t.elements.map(e => e.params.content)) };
+			if (pass === 1 || savedVersion?.number !== 1) return result;
+			editing = { projectId: scope.projectId, operationId: "caption-edit" };
+			const original = structuredClone(saved.at(-1));
+			const editReply = await app.handleSemanticRevisionChat({
+				editor, status() {}, engine: "codex",
+				turn: { message: "把第二段字幕改为「再看细节。」", messageId: editing.operationId,
+					chatId: input.chatId, productionId: input.productionId, targetProjectId: scope.projectId,
+					signal: new AbortController().signal, semanticCards: [reply.semanticCard] },
+			});
+			const edit = (await app.readSemanticRun(editing))?.rolling?.core;
+			const previous = await app.readSemanticVersion({ ...scope, number: 1 });
+			const latest = await app.readLatestSemanticVersion(scope);
+			const next = saved.find(scene => scene.id === latest.sceneId);
+			const captions = scene => scene.tracks.overlay.flatMap(t => t.elements.map(e => e.params.content));
+			const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+			result.adjustment = {
+				detail: editReply?.text, phase: edit?.phase, history: edit?.history.map(row => row.event.type),
+				skip: skip?.result, reason: skip?.reason, logs: log.slice(result.log.length),
+				version: latest.number, sceneId: latest.sceneId,
+				preserved: same(previous, savedVersion) && same(original, saved.find(scene => scene.id === original.id)),
+				verified: active === latest.sceneId && same(next, editor.scenes.getActiveScene()) &&
+					same(next, latest.snapshot.scene) && latest.revision === app.timelineRevision(next.tracks) &&
+					latest.revision === edit?.receipts[0]?.revision && same(next.tracks.main.elements, original.tracks.main.elements) &&
+					same(next.tracks.audio, original.tracks.audio) && latest.arrangement.copy.text === text,
+				captions: captions(next), savedCaptions: captions(latest.snapshot.scene), originalCaptions: captions(previous.snapshot.scene),
+			};
+			return result;
 		}, pass);
 		console.log(result);
 		if (pass === 1) {
@@ -166,6 +210,19 @@ try {
 			assert.deepEqual(result.subtitles, ["先看外观。\n", "再看用法。"]);
 			assert.deepEqual(result.log, ["plan:1", "execute:1", "reflect:failed", "execute:1", "reflect:passed",
 				"save:target:2", "save:target:2"]);
+			const edit = result.adjustment;
+			assert.equal(edit.phase, "completed", edit.detail);
+			assert.deepEqual(edit.history, ["plan", "submit", "write", "receipt"]);
+			assert.equal(edit.skip, "skipped");
+			assert.ok(edit.reason);
+			assert.equal(edit.version, 2);
+			assert.notEqual(edit.sceneId, "target");
+			assert.deepEqual(edit.logs, ["plan:subtitle", "save:" + edit.sceneId + ":2"]);
+			assert.equal(edit.preserved, true);
+			assert.equal(edit.verified, true);
+			assert.deepEqual(edit.captions, ["先看外观。\n", "再看细节。"]);
+			assert.deepEqual(edit.savedCaptions, edit.captions);
+			assert.deepEqual(edit.originalCaptions, result.subtitles);
 		}
 	}
 } finally {
