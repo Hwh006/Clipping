@@ -46,6 +46,15 @@ interface RollingIntent {
 	attempt: number;
 }
 
+interface RollingReview {
+	actor: "main" | "runtime";
+	result: RollingVerdict | "skipped";
+	fingerprint: string;
+	reason: string;
+	attempt: number;
+	evidence?: unknown;
+}
+
 export type RollingEvent =
 	| ({ type: "plan" } & Omit<RollingPlan, "id" | "revision">)
 	| ({ type: "submit" } & RollingPatch)
@@ -68,13 +77,12 @@ export interface RollingState extends RollingInput {
 	cursor: number;
 	plan?: RollingPlan;
 	proposal?: RollingPatch & { visual: boolean; fingerprint: string };
-	reflect?: { result: RollingVerdict | "skipped"; fingerprint: string; reason: string;
-		attempt: number; evidence?: unknown };
+	reflect?: RollingReview;
 	pending?: RollingIntent;
 	retry?: RollingIntent;
 	wait?: { kind: PauseKind; reason: string; from: RollingPhase };
 	receipts: (RollingIntent & { revision: string; segmentId?: string })[];
-	history: { attempt: number; planId?: string; revision?: number; event: RollingEvent }[];
+	history: { attempt: number; planId?: string; revision?: number; event: RollingEvent; reflect?: RollingReview }[];
 }
 
 export function startRolling(input: RollingInput): RollingState {

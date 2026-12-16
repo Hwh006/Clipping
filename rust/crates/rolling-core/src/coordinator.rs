@@ -658,7 +658,14 @@ impl State {
                     bind_plan(&mut entry, plan);
                 }
             }
-            (Executing | Reflecting, Event::Submit(patch)) => self.submit(patch)?,
+            (Executing | Reflecting, Event::Submit(patch)) => {
+                self.submit(patch)?;
+                // A non-visual proposal has no separate main-agent Reflect event.
+                // Keep the decision with this revision after the live proposal clears.
+                if let Some(skipped) = &self.reflect {
+                    entry["reflect"] = json!(skipped);
+                }
+            }
             (Reflecting, Event::Reflect(decision)) => self.review(decision)?,
             (
                 Ready,

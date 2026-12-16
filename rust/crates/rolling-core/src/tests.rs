@@ -176,9 +176,13 @@ fn only_equal_actual_picture_projections_skip_review() {
         "beforePictures":[{"id":"a","out":5}],"afterPictures":[{"out":5,"id":"a"}]});
     let first = step(&s, e.clone());
     assert_eq!(first["reflect"]["result"], "skipped");
+    let skipped = first["reflect"].clone();
     let first = step(&first, write(&first, "a"));
     let first = step(&first, receipt(&first, "success"));
     assert_eq!(first["cursor"], 1);
+    assert!(first.get("reflect").is_none());
+    assert_eq!(first["history"][1]["reflect"], skipped);
+    assert_eq!(skipped["fingerprint"], first["receipts"][0]["fingerprint"]);
     let second = step(
         &first,
         json!({"type":"plan","segmentId":"next","detail":"mix"}),
@@ -186,6 +190,7 @@ fn only_equal_actual_picture_projections_skip_review() {
     e["afterPictures"][0]["out"] = json!(7);
     let second = step(&second, e);
     assert_eq!(second["phase"], "reflecting");
+    assert!(second["history"][5].get("reflect").is_none());
     let second = ready(&second);
     let second = step(&second, write(&second, "b"));
     assert_eq!(

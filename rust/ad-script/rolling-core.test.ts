@@ -35,3 +35,28 @@ test("a rejected frame dispatch does not spend a tool call", () => {
 	expect(valid.renewed).toEqual(["get_frames", "frames"]);
 	expect(valid.budget).toEqual({ frames: 32, get_frames: 5, model: 7 });
 });
+
+test("a saved subtitle edit keeps its skip reason on the original proposal", () => {
+	const start = startRolling({ projectId: "p", taskId: "t", sceneId: "s", runId: "r",
+		attempt: 1, mode: "adjust", targets: ["card"] });
+	const planned = stepRolling(start, { type: "plan", segmentId: "card", detail: "仅修改字幕" });
+	const patch = { subtitle: "再看细节。" };
+	const pictures = [{ assetId: "a", in: 2, out: 3 }];
+	const ready = stepRolling(planned, { type: "submit", baseline: "b", patch,
+		beforePictures: pictures, afterPictures: pictures });
+	const fingerprint = ready.proposal!.fingerprint;
+	const writing = stepRolling(ready, { type: "write", actor: "main", baseline: "b", patch, operationId: "a", fingerprint });
+	const saved = stepRolling(JSON.parse(JSON.stringify(writing)), { type: "receipt", operationId: "a",
+		result: "success", revision: "v2", fingerprint });
+	expect(saved.phase).toBe("completed");
+	expect(saved.reflect).toBeUndefined();
+	expect(saved.history.some(entry => entry.event.type === "reflect")).toBe(false);
+	const submission = saved.history.find(entry => entry.event.type === "submit")!;
+	expect(submission.planId).toBe(planned.plan!.id);
+	expect(submission.revision).toBe(planned.plan!.revision);
+	expect(submission.reflect).toEqual(ready.reflect);
+	expect(submission.reflect?.actor).toBe("runtime");
+	expect(submission.reflect?.result).toBe("skipped");
+	expect(submission.reflect?.reason).toBeTruthy();
+	expect(submission.reflect?.fingerprint).toBe(saved.receipts[0].fingerprint);
+});
