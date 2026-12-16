@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "opencut": {
+      "command": "node",
+      "args": [
+        "F:/opencutclassic/script/mcp/server.mjs",
+        "--mode",
+        "editor",
+        "--origin",
+        "http://127.0.0.1:3101"
+      ]
+    }
+  }
+}

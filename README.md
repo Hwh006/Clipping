@@ -92,6 +92,7 @@ NEXT_PUBLIC_SITE_URL=http://127.0.0.1:3101 \
 浏览器负责时间线编辑、预览和导出。本地服务提供素材索引和 Agent 工具，协调对话请求与剪辑任务。
 
 - Next.js 网页编辑器、项目、时间线、AI 对话与本地 API。[`apps/web/`](apps/web/)
+- 让外部 Agent 连接已有工程或在后台剪辑。[OpenCut MCP 接入指南](script/mcp/README.md) · [客户端配置示例](script/mcp/mcp.example.json)
 - 本地素材服务和素材引擎，包括商品管理、原片存储、抽帧、索引和选段。[`script/ad-library/`](script/ad-library/)
 - 文案、选段和时间线编排规则，以及 Web 编辑器使用的 Rust/WASM 能力。[`rust/ad-script/`](rust/ad-script/) · [`rust/wasm/`](rust/wasm/)
 - 独立的 GPUI 桌面端开发目录。上面的快速开始使用 Web 编辑器。[`apps/desktop/`](apps/desktop/)
