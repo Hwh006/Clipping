@@ -58,10 +58,15 @@ export function settlePiExecutionAttempt(
 	return { ...current, state };
 }
 
-/** Check immediately before accepting native writes and before consuming their receipts. */
-export function requireActivePiExecutionAttempt(current: PiExecutionAttempt | undefined, attempt: PiExecutionAttempt) {
+/** A queued snapshot can outlive its attempt's active status, but never its ownership. */
+export function requireCurrentPiExecutionAttempt(current: PiExecutionAttempt | undefined, attempt: PiExecutionAttempt): asserts current is PiExecutionAttempt {
 	if (!current || !samePiExecutionAttempt(current, attempt))
 		throw new PiAttemptError("STALE", "同一制作任务已有新的执行轮次，此回执只可用于核对原操作。");
+}
+
+/** Check immediately before accepting native writes and before consuming their receipts. */
+export function requireActivePiExecutionAttempt(current: PiExecutionAttempt | undefined, attempt: PiExecutionAttempt) {
+	requireCurrentPiExecutionAttempt(current, attempt);
 	if (current.state === "paused") throw new PiAttemptError("PAUSED", "此制作任务已暂停。");
 	if (current.state === "finished") throw new PiAttemptError("FINISHED", "此制作任务的执行轮次已结束。");
 }

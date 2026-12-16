@@ -14,7 +14,7 @@ import type { DurationConstraint } from "../../../../../../rust/ad-script/durati
 import type { CopyRequest } from "../../../../../../rust/ad-script/copy";
 import type { SemanticEditRequest } from "../../../../../../rust/ad-script/semantic-edit-request";
 import type { SemanticNarrationSource } from "@/lib/ad-timeline/semantic-narration";
-import { piAttemptKey, requireActivePiExecutionAttempt, type PiExecutionAttempt } from "../../../../../../rust/ad-script/pi-recovery";
+import { piAttemptKey, requireActivePiExecutionAttempt, requireCurrentPiExecutionAttempt, type PiExecutionAttempt } from "../../../../../../rust/ad-script/pi-recovery";
 import { projectSavedTimeline } from "../../../../../../rust/ad-script/timeline-read";
 import { creationApproval, type ProjectGenerationGrant } from "../../../../../../rust/ad-script/project-turn";
 
@@ -270,7 +270,9 @@ export function readSemanticPublication({
 	return read<SemanticCard>(["semantic-publication", projectId, operationId]);
 }
 
-export async function saveSemanticRun(run: SemanticRun, attempt?: PiExecutionAttempt): Promise<void> {
+export async function saveSemanticRun(
+	run: SemanticRun, attempt?: PiExecutionAttempt, mode: "active" | "checkpoint-retry" = "active",
+): Promise<void> {
 	if (!attempt) return saveRecord({ key: runKey(run), value: run });
 	const db = await storyboardDatabase();
 	return new Promise((resolve, reject) => {
@@ -280,7 +282,8 @@ export async function saveSemanticRun(run: SemanticRun, attempt?: PiExecutionAtt
 		let reason: unknown;
 		current.onsuccess = () => {
 			try {
-				requireActivePiExecutionAttempt(current.result, attempt);
+				if (mode === "checkpoint-retry") requireCurrentPiExecutionAttempt(current.result, attempt);
+				else requireActivePiExecutionAttempt(current.result, attempt);
 				store.put(run, runKey(run));
 			} catch (error) {
 				reason = error;

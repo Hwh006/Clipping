@@ -1,6 +1,18 @@
 import { expect, test } from "bun:test";
-import { legacyPiStage } from "./pi-recovery";
+import { legacyPiStage, requireActivePiExecutionAttempt, requireCurrentPiExecutionAttempt } from "./pi-recovery";
 import { eligibleProductionTools, productionActions, type ProductionStage } from "./production-track";
+
+test("only a queued checkpoint from the current owner can finish after settlement", () => {
+	const attempt = { projectId: "p", productionId: "prod", runId: "op", ownerId: "tab", sequence: 1, state: "active" as const };
+	for (const state of ["paused", "finished"] as const) {
+		const settled = { ...attempt, state };
+		expect(() => requireCurrentPiExecutionAttempt(settled, attempt)).not.toThrow();
+		expect(() => requireActivePiExecutionAttempt(settled, attempt)).toThrow();
+		for (const change of [{ ownerId: "new-tab" }, { sequence: 2 }, { runId: "new-op" }, { projectId: "other" }, { productionId: "next" }])
+			expect(() => requireCurrentPiExecutionAttempt({ ...settled, ...change }, attempt)).toThrow();
+	}
+	expect(() => requireCurrentPiExecutionAttempt(undefined, attempt)).toThrow();
+});
 
 test("legacy tooling requires the original saved Pi operation, target and checkpoint", () => {
 	const context = { projectId: "A", conversationId: "chat", productionId: "prod", taskId: "task", runId: "op" };
