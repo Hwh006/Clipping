@@ -21,21 +21,26 @@ const bytes = Buffer.from("/9j/4AAQSkZJRgABAgAAAQABAAD//gAQTGF2YzYxLjE5LjEwMAD/2
 const media: RollingMedia = {
 	index: async () => index,
 	search: async terms => ({ ...index, candidates: terms[0] === "empty" ? [] : [asset] }),
-	inspect: (_index, { assetId, publishedRunId, sourceIn, sourceOut }) => ({
-		asset, identity: { assetId, publishedRunId, sourceIn, sourceOut, skuId: input.skuId,
-			clipId: "clip", sourceName: asset.sourceName, sourceFingerprint: "original" },
-	}),
-	read: async (_asset, times) => times.map(t => ({ frameRef: "/fixture/" + t, frameAtSec: t, requestedAtSec: t, bytes })),
+	inspect(...[, { assetId, publishedRunId, sourceIn, sourceOut }]) {
+		return { asset, identity: { assetId, publishedRunId, sourceIn, sourceOut, skuId: input.skuId,
+			clipId: "clip", sourceName: asset.sourceName, sourceFingerprint: "original" } };
+	},
+	async read(...[, times]) {
+		return times.map(t => ({ frameRef: "/fixture/" + t, frameAtSec: t, requestedAtSec: t, bytes }));
+	},
 	restore: async () => bytes, validateFrame: () => true, validateSource: () => true,
 };
 
-async function mockModel(steps: [string, object][], observe: (prompt: string, images: number, index: number) => void) {
+async function mockModel({ steps, observe }: {
+	steps: [string, object][];
+	observe: (context: { prompt: string; images: number; n: number }) => void;
+}) {
 	let n = 0;
 	const model = await createCodexPiModel({
 		requireActiveTool: true,
 		route: { provider: "codex", revision: "mock", chatModel: "mock", mediaModel: "mock", legacyMedia: false },
 		invoke: async ({ prompt, images }) => {
-			observe(prompt, images?.length ?? 0, n);
+			observe({ prompt, images: images?.length ?? 0, n });
 			if (!steps[n]) throw new Error("意外的额外模型轮次");
 			const [tool, args] = steps[n++];
 			return { tool, arguments_json: JSON.stringify(args), text: null };
@@ -53,17 +58,17 @@ test("Pi editor and main keep separate tools, image evidence, checkpoints and in
 		const snapshots: RollingSession[] = [];
 		const checkpoint = (state: RollingSession) => snapshots.push(structuredClone(state));
 		const search: [string, object] = ["clip_search", { targetId: "goal", terms: ["empty"] }];
-		const ready = await mockModel([
+		const ready = await mockModel({ steps: [
 			search, search, search, search, search,
 			["clip_search", { targetId: "goal", terms: ["冰箱"] }],
 			["get_frames", { ...source, times: [9] }],
-			["get_frames", { ...source, times: [1] }],
+			["get_frames", { ...source, times: [1], retainRefs: [], releaseRefs: [] }],
 			["submit_proposal", {
 				pictures: [{ ...source, sourceIn: 0.2, sourceOut: 1.8, targetIds: ["goal"], evidenceIds: [1],
 					description: "看到吸附", reason: "可见" }],
 				coverage: [{ targetId: "goal", status: "covered", detail: "吸附" }], detail: "提交",
 			}],
-		], (prompt, images, n) => {
+		], observe({ prompt, images, n }) {
 			expect(prompt).not.toContain("reflect_current");
 			expect(prompt).toContain("revise_plan");
 			expect(prompt).toContain("read_tool_result");
@@ -71,25 +76,27 @@ test("Pi editor and main keep separate tools, image evidence, checkpoints and in
 				expect(images).toEqual(1);
 				expect(prompt.match(/检索结果描述/g)).toHaveLength(1);
 			}
-		});
+		} });
 		const cut = await driveRollingAgent({ command: { role: "editor", input }, ready, media, signal, checkpoint });
 		if (cut.status !== "proposed") throw new Error(cut.status + " " + cut.detail);
 		expect(cut.state.budget.editor).toEqual({ model: 9, clip_search: 6, get_frames: 2, frames: 2, submit_proposal: 1 });
 		expect(cut.selection.pictures[0].evidence).toHaveLength(1);
+		expect(cut.state.events.find(e => e.status === "completed" && e.name === "get_frames")?.data)
+			.toEqual({ ...source, times: [1], retainRefs: [], releaseRefs: [] });
 		expect(snapshots.some(s => s.events.some(e => e.status === "renewed" && e.name === "clip_search"))).toBe(true);
 		expect(snapshots.some(s => s.events.some(e => e.status === "error" && e.name === "get_frames"))).toBe(true);
-		const review = await mockModel([
+		const review = await mockModel({ steps: [
 			["reflect_current", { status: "needs_evidence", detail: "仍需观察后续", evidenceIds: [1] }],
 			["get_frames", { ...source, times: [2] }],
 			["reflect_current", { status: "failed", pictureId: cut.selection.pictures[0].id,
 				detail: "手再次介入", evidenceIds: [1, 2], nextCheck: "确认松手后的稳定状态" }],
-		], (prompt, images, n) => {
+		], observe({ prompt, images, n }) {
 			const names = JSON.parse(prompt).active_tools.map((tool: { name: string }) => tool.name);
 			expect(names).toContain("reflect_current");
 			expect(names).not.toContain("submit_proposal");
 			expect(images).toBe(n === 2 ? 2 : 1);
 			expect(prompt).toContain("previous-source");
-		});
+		} });
 		const result = await driveRollingAgent({
 			command: { role: "main", input: { ...input, selection: cut.selection, state: cut.state,
 				fingerprint: "fp", timeline: [{ assetId: "previous-source" }], proposal: { endSec: 1.6 } } },

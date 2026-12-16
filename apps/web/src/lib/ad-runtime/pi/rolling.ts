@@ -1,11 +1,12 @@
 import type { Module } from "node:module";
 import { resolve } from "node:path";
-import { Type, type ImageContent } from "@earendil-works/pi-ai";
+import { Type, type ImageContent, type TSchema } from "@earendil-works/pi-ai";
+import { Check } from "typebox/value";
 import {
 	reflectSkill, selectionSkill, type RollingRequest, type RollingReply, type RollingSession,
 } from "../../../../../../rust/ad-script/rolling-agent";
 import {
-	RollingEvidence, type RollingMedia, type Submission, type ProgressDecision, type Verdict,
+	RollingEvidence, type RollingMedia,
 } from "../../../../../../rust/ad-script/rolling-evidence";
 import { localAiSettings } from "../ai-settings-server";
 import { modelTraceForRequest } from "../model-log-server";
@@ -26,49 +27,54 @@ const read = {
 	name: "get_frames", label: "读取同源实帧", description: "按原片 ID 和发布版本读取 1–8 个原片时码（秒，可含前后文）。",
 	parameters: Type.Object({ ...source, times: Type.Array(Type.Number(), { minItems: 1, maxItems: 8 }), ...notes }, strict),
 };
-const editorTools = [
-	{
-		name: "clip_search", label: "检索当前范围", description: "按目标、词项或标签检索，空词项和空标签返回当前可用素材。",
-		parameters: Type.Object({
-			targetId: id, terms: Type.Array(text(100)), tags: Type.Optional(Type.Array(text(100))), ...notes,
-		}, strict),
-	},
-	read,
-	{
-		name: "submit_proposal", label: "提交当前剪辑方案", description: "提交实际区间、位置、依据和全部目标关联，交主 Agent 独立检查。",
-		parameters: Type.Object({
-			pictures: Type.Array(Type.Object({
-				...source, targetIds: Type.Array(id, { minItems: 1 }), sourceIn: Type.Number(), sourceOut: Type.Number(),
-				startOffsetSec: Type.Optional(Type.Number({ minimum: 0 })), description: text(), reason: text(), evidenceIds,
-			}, strict), { minItems: 1 }),
-			coverage: Type.Array(Type.Object({
-				targetId: id, status: Type.Union([Type.Literal("covered"), Type.Literal("partial"), Type.Literal("omitted")]),
-				detail: text(),
-			}, strict)), detail: text(), ...notes,
-		}, strict),
-	},
-	{
-		name: "report_progress", label: "报告缺口或阻断", description: "说明未查完、查完确认缺片（填已查范围）、无法继续的操作及恢复条件。",
-		parameters: Type.Object({
-			status: Type.Union([Type.Literal("pending"), Type.Literal("missing"), Type.Literal("blocked")]),
-			targetId: id, detail: text(), searchedScope: Type.Optional(text()), evidenceIds: Type.Optional(evidenceIds), ...notes,
-		}, strict),
-	},
-	{
-		name: "revise_plan", label: "修订当前计划", description: "保留已查事实和额度，说明修订当前段的原因及需要调整的内容。",
-		parameters: Type.Object({ detail: text(), ...notes }, strict),
-	},
-];
-const mainTools = [
-	read,
-	{
-		name: "reflect_current", label: "记录当前画面质检", description: "记录独立质检结论。退回填具体 pictureId、问题和 nextCheck。证据不足时可继续自行补看。",
-		parameters: Type.Object({
-			status: Type.Union([Type.Literal("passed"), Type.Literal("failed"), Type.Literal("needs_evidence"), Type.Literal("blocked")]),
-			pictureId: Type.Optional(id), detail: text(), evidenceIds, ...notes,
-		}, strict),
-	},
-];
+const search = {
+	name: "clip_search", label: "检索当前范围", description: "按目标、词项或标签检索，空词项和空标签返回当前可用素材。",
+	parameters: Type.Object({
+		targetId: id, terms: Type.Array(text(100)), tags: Type.Optional(Type.Array(text(100))), ...notes,
+	}, strict),
+};
+const submit = {
+	name: "submit_proposal", label: "提交当前剪辑方案", description: "提交实际区间、位置、依据和全部目标关联，交主 Agent 独立检查。",
+	parameters: Type.Object({
+		pictures: Type.Array(Type.Object({
+			...source, targetIds: Type.Array(id, { minItems: 1 }), sourceIn: Type.Number(), sourceOut: Type.Number(),
+			startOffsetSec: Type.Optional(Type.Number({ minimum: 0 })), description: text(), reason: text(), evidenceIds,
+		}, strict), { minItems: 1 }),
+		coverage: Type.Array(Type.Object({
+			targetId: id, status: Type.Union([Type.Literal("covered"), Type.Literal("partial"), Type.Literal("omitted")]),
+			detail: text(),
+		}, strict)), detail: text(), ...notes,
+	}, strict),
+};
+const progress = {
+	name: "report_progress", label: "报告缺口或阻断", description: "说明未查完、查完确认缺片（填已查范围）、无法继续的操作及恢复条件。",
+	parameters: Type.Object({
+		status: Type.Union([Type.Literal("pending"), Type.Literal("missing"), Type.Literal("blocked")]),
+		targetId: id, detail: text(), searchedScope: Type.Optional(text()), evidenceIds: Type.Optional(evidenceIds), ...notes,
+	}, strict),
+};
+const revise = {
+	name: "revise_plan", label: "修订当前计划", description: "保留已查事实和额度，说明修订当前段的原因及需要调整的内容。",
+	parameters: Type.Object({ detail: text(), ...notes }, strict),
+};
+const reflect = {
+	name: "reflect_current", label: "记录当前画面质检", description: "记录独立质检结论。退回填具体 pictureId、问题和 nextCheck。证据不足时可继续自行补看。",
+	parameters: Type.Object({
+		status: Type.Union([Type.Literal("passed"), Type.Literal("failed"), Type.Literal("needs_evidence"), Type.Literal("blocked")]),
+		pictureId: Type.Optional(id), detail: text(), evidenceIds, ...notes,
+	}, strict),
+};
+const editorTools = [search, read, submit, progress, revise];
+const mainTools = [read, reflect];
+
+function parameters<T extends TSchema>({ tool, args }: { tool: { name: string; parameters: T }; args: unknown }) {
+	// The archive validates and consumes its own references. Keep the original call intact for the receipt.
+	const value = args && typeof args === "object" && !Array.isArray(args)
+		? Object.fromEntries(Object.entries(args).filter(([key]) => key !== "retainRefs" && key !== "releaseRefs"))
+		: args;
+	if (!Check(tool.parameters, value)) throw new Error(tool.name + " 的参数不符合工具声明。");
+	return value;
+}
 
 const image = (bytes: Uint8Array): ImageContent => ({ type: "image", mimeType: "image/jpeg", data: Buffer.from(bytes).toString("base64") });
 const message = (error: unknown) => error instanceof Error ? error.message : "操作未完成。";
@@ -89,7 +95,9 @@ export async function driveRollingAgent({
 	let result: RollingReply | undefined;
 	const stop = new AbortController();
 	const live = AbortSignal.any([signal, stop.signal]);
-	const runTimed = async <T>(name: string, parent: AbortSignal, run: (active: AbortSignal) => Promise<T>) => {
+	const runTimed = async <T>({ name, parent, run }: {
+		name: string; parent: AbortSignal; run: (active: AbortSignal) => Promise<T>;
+	}) => {
 		const active = AbortSignal.any([parent, live]);
 		active.throwIfAborted();
 		const timer = setTimeout(() => {
@@ -105,34 +113,35 @@ export async function driveRollingAgent({
 			clearTimeout(timer);
 		}
 	};
-	const dispatch = async ({ name, callId, args }: PiToolCall, active: AbortSignal): Promise<PiReceipt> => {
+	const dispatch = async ({ name, callId, args, signal: active }: PiToolCall): Promise<PiReceipt> => {
 		let value: unknown;
 		let images: ImageContent[] | undefined;
 		let decision: RollingReply | undefined;
 		switch (name) {
 			case "get_frames": {
-				const read = await driver.read(args as Parameters<RollingEvidence["read"]>[0], active);
-				value = read.value;
-				images = read.images.map(image);
+				const frames = await driver.read(parameters({ tool: read, args }), active);
+				value = frames.value;
+				images = frames.images.map(image);
 				break;
 			}
 			case "clip_search":
-				value = await driver.search(args as Parameters<RollingEvidence["search"]>[0], active);
+				value = await driver.search(parameters({ tool: search, args }), active);
 				break;
-			case "submit_proposal":
+			case "submit_proposal": {
+				const proposal = parameters({ tool: submit, args });
 				decision = {
-					status: "proposed", state, selection: await driver.submit(args as Submission, active),
-					detail: (args as Submission).detail,
+					status: "proposed", state, selection: await driver.submit(proposal, active), detail: proposal.detail,
 				};
 				break;
+			}
 			case "revise_plan":
-				decision = { status: "revise_plan", detail: (args as { detail: string }).detail, state };
+				decision = { status: "revise_plan", detail: parameters({ tool: revise, args }).detail, state };
 				break;
 			case "report_progress":
-				decision = driver.progress(args as ProgressDecision);
+				decision = driver.progress(parameters({ tool: progress, args }));
 				break;
 			case "reflect_current":
-				decision = driver.verdict(args as Verdict);
+				decision = driver.verdict(parameters({ tool: reflect, args }));
 				break;
 			default: throw new Error("本阶段未声明此工具：" + name);
 		}
@@ -150,7 +159,7 @@ export async function driveRollingAgent({
 		...tool, stages: [stage],
 		async execute(call) {
 			try {
-				return await runTimed(call.name, call.signal, active => dispatch(call, active));
+				return await runTimed({ name: call.name, parent: call.signal, run: active => dispatch({ ...call, signal: active }) });
 			} catch (error) {
 				live.throwIfAborted();
 				const detail = message(error);
@@ -161,8 +170,8 @@ export async function driveRollingAgent({
 	}));
 	try {
 		if (!ready.model.input.includes("image")) return driver.stop("blocked", "当前模型无法接收实帧，请切换支持图像的模型。");
-		const index = await runTimed("读取素材版本", signal, active => media.index(active));
-		const restored = await runTimed("核对提案实帧", signal, active => driver.restore(index, active));
+		const index = await runTimed({ name: "读取素材版本", parent: signal, run: active => media.index(active) });
+		const restored = await runTimed({ name: "核对提案实帧", parent: signal, run: active => driver.restore(index, active) });
 		const { projectId, taskId, runId, attempt, planId, revision, mediaTaskId, skuId, allowedAssetIds, excludedAssetIds } = input;
 		const authorization = JSON.stringify([mediaTaskId ?? taskId, skuId, index.publishRevision,
 			allowedAssetIds?.toSorted(), excludedAssetIds?.toSorted()]);
@@ -194,7 +203,7 @@ export async function driveRollingAgent({
 				},
 				onToolDispatch(name, args) {
 					live.throwIfAborted();
-					driver.charge(name, name === "get_frames" ? (args as { times: number[] }).times.length : undefined);
+					driver.charge(name, name === "get_frames" ? parameters({ tool: read, args }).times.length : undefined);
 				},
 				remainingBudget: () => driver.budget(),
 				onWarning: detail => driver.record({ name: "storage", status: "error", detail }),
@@ -215,7 +224,9 @@ export async function driveRollingAgent({
 	}
 }
 
-export async function runRollingAgent(request: Request, command: RollingRequest, signal: AbortSignal, checkpoint: (state: RollingSession) => void) {
+export async function runRollingAgent({ request, command, signal, checkpoint }: {
+	request: Request; command: RollingRequest; signal: AbortSignal; checkpoint: (state: RollingSession) => void;
+}) {
 	const { projectId, taskId, runId, segment, mediaTaskId, skuId, allowedAssetIds, excludedAssetIds } = command.input;
 	const route = await localAiSettings().aiRouteForRequest(request);
 	const main = command.role === "main";
