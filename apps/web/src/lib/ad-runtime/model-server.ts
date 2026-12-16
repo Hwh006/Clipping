@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
+import { codexEffortArgs, deepseekResponseLimit, deepseekThinking } from "../../../../../rust/ad-script/codex-model.mjs";
 import { codexModel, localAiSettings, type AiRoute } from "./ai-settings-server";
 import type { ModelLogEvent, ModelTrace } from "./model-log";
 const chatReply = z.object({
@@ -96,13 +97,14 @@ export async function runModel({
 	const cliPrompt = systemPrompt ? systemPrompt + "\n\n" + prompt : prompt;
 	if (route) {
 		if (route.provider === "codex")
-			return runCodex({ prompt: cliPrompt, signal, outputSchema, images, trace, onTokens });
+			return runCodex({ prompt: cliPrompt, signal, outputSchema, images, trace, onTokens, route });
 		const settings = localAiSettings();
 		const { key } = await settings.deepseekCredential(route.credentialRef);
 		if (!key) throw new Error("请在全局设置中添加 DeepSeek 密钥。");
 		return runChat({
 			prompt, systemPrompt, signal, outputSchema, images, trace,
 			config: { baseUrl: settings.deepseekBase, apiKey: key, model: route.chatModel! },
+			reasoningEffort: route.reasoningEffort,
 			serviceError: settings.deepseekError,
 		});
 	}
@@ -157,6 +159,7 @@ function supportsImages(model: string) {
 	if (process.env.OPENCUT_AD_SCRIPT_VISION === "1") return true;
 	return VISION_MODEL.test(model);
 }
+
 /**
  * 兼容端点没有 `--output-schema` 那种硬约束，所以把 schema 写进系统提示，
  * 再由调用方的 `materializeModel` 逐字段校验；不合法就整体报错，不做猜测性修补。
@@ -168,6 +171,7 @@ async function runChat({
 	outputSchema,
 	images,
 	config = chatConfig(),
+	reasoningEffort,
 	serviceError,
 	trace,
 }: {
@@ -177,6 +181,7 @@ async function runChat({
 	outputSchema: object;
 	images: { dataUrl: string }[];
 	config?: ReturnType<typeof chatConfig>;
+	reasoningEffort?: AiRoute["reasoningEffort"];
 	serviceError?: (status: number) => string;
 	trace?: ModelTrace;
 }) {
@@ -198,7 +203,9 @@ async function runChat({
 	deadline.throwIfAborted();
 	const system = systemPrompt + "\n只输出一个 JSON 对象，不要解释、不要 Markdown 代码块。输出的 JSON 必须严格符合以下 JSON Schema：\n" +
 		JSON.stringify(outputSchema);
-	const emit = beginModelTrace(trace, serviceError ? "deepseek" : "chat", config.model, () => ({ system, prompt, attachments: attachmentMetadata(images) }));
+	const thinking = config.model.startsWith("deepseek") ? deepseekThinking(reasoningEffort) : undefined;
+	const emit = beginModelTrace(trace, serviceError ? "deepseek" : "chat", config.model,
+		() => ({ system, prompt, reasoningEffort, attachments: attachmentMetadata(images) }));
 	const response = await fetch(config.baseUrl + "/chat/completions", {
 		method: "POST",
 		signal: deadline,
@@ -210,10 +217,7 @@ async function runChat({
 		body: JSON.stringify({
 			model: config.model,
 			response_format: { type: "json_object" },
-			// DeepSeek V4 默认先思考：思考 token 会先吃掉输出预算，长分镜容易只剩半段 JSON。
-			...(config.model.startsWith("deepseek")
-				? { thinking: { type: "disabled" }, max_tokens: 8192 }
-				: {}),
+			...(thinking && { ...thinking, max_tokens: deepseekResponseLimit(thinking) }),
 			messages: [
 				{
 					role: "system",
@@ -267,6 +271,7 @@ async function runChat({
 }
 async function runCodex({
 	onTokens,
+	route,
 	prompt,
 	signal,
 	outputSchema,
@@ -279,6 +284,7 @@ async function runCodex({
 	images?: ModelImage[];
 	trace?: ModelTrace;
 	onTokens?: TokenReporter;
+	route?: AiRoute;
 }) {
 	const dir = await mkdtemp(join(tmpdir(), "opencut-storyboard-"));
 	try {
@@ -307,7 +313,8 @@ async function runCodex({
 			"memories",
 		])
 			args.push("--disable", feature);
-		args.push("--model", codexModel);
+		const model = route?.chatModel ?? codexModel;
+		args.push("--model", model, ...codexEffortArgs(route?.reasoningEffort));
 		if (trace || onTokens) args.push("--json", "-c", 'model_reasoning_summary="concise"');
 		for (const [i, image] of decodeImages(images).entries()) {
 			const path = join(dir, "frame-" + i + "." + image.ext);
@@ -317,7 +324,8 @@ async function runCodex({
 		args.push("--output-schema", schema, "--output-last-message", out, "-");
 		const deadline = AbortSignal.any([signal, AbortSignal.timeout(180000)]);
 		deadline.throwIfAborted();
-		const emit = beginModelTrace(trace, "codex", codexModel, () => ({ prompt, outputSchema, attachments: attachmentMetadata(images) }));
+		const emit = beginModelTrace(trace, "codex", model,
+			() => ({ prompt, outputSchema, reasoningEffort: route?.reasoningEffort, attachments: attachmentMetadata(images) }));
 		let streamedOutput = "";
 		const turn: { state: "pending" | "completed" | "failed" } = { state: "pending" };
 		try {

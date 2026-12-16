@@ -1,6 +1,7 @@
 import { InMemoryCredentialStore, type Api, type Model } from "@earendil-works/pi-ai";
 import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { deepseekResponseLimit, deepseekThinking } from "../../../../../../rust/ad-script/codex-model.mjs";
 import { localAiSettings, type AiRoute } from "../ai-settings-server";
 import { createCodexPiModel } from "./codex-provider";
 import type { ModelTrace } from "../model-log";
@@ -17,10 +18,12 @@ const chatEndpoint = "https://api.deepseek.com/chat/completions";
 export async function createDeepSeekPiModel({
 	modelId,
 	key,
+	reasoningEffort,
 	request = globalThis.fetch,
 }: {
 	modelId: string;
 	key: string;
+	reasoningEffort?: AiRoute["reasoningEffort"];
 	request?: typeof fetch;
 }) {
 	const credentials = new InMemoryCredentialStore();
@@ -35,6 +38,8 @@ export async function createDeepSeekPiModel({
 	if (!model || model.api !== "openai-completions" || !model.input.includes("image")) {
 		throw new Error("当前 DeepSeek 模型未配置可用于查片的 Pi 图像通道。");
 	}
+	const thinking = deepseekThinking(reasoningEffort);
+	const maxTokens = deepseekResponseLimit(thinking);
 	modelRuntime.registerProvider(provider, {
 		api: "openai-completions",
 		streamSimple: (selected, context, options) => streamSimple(
@@ -44,7 +49,9 @@ export async function createDeepSeekPiModel({
 				...options,
 				// Pi session retry policy accounts for a new attempt above the transport.
 				maxRetries: 0,
-				maxTokens: Math.min(options?.maxTokens ?? 8192, 8192),
+				// The native DeepSeek adapter also replays reasoning_content with tool calls.
+				reasoning: thinking.reasoning_effort,
+				maxTokens: Math.min(options?.maxTokens ?? maxTokens, maxTokens),
 				fetch: Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
 					const url = input instanceof Request ? input.url : String(input);
 					if (url !== chatEndpoint) throw new Error("DeepSeek 模型端点不符合工作台配置。");
@@ -88,7 +95,9 @@ export async function resolvePiModel(route: AiRoute, options: { requireActiveToo
 	}
 	if (!key) return unavailable("本次操作受理的 DeepSeek 凭据不可用。");
 	try {
-		return { status: "ready", ...await createDeepSeekPiModel({ modelId: route.chatModel, key }) };
+		return { status: "ready", ...await createDeepSeekPiModel({
+			modelId: route.chatModel, key, reasoningEffort: route.reasoningEffort,
+		}) };
 	} catch {
 		return unavailable("当前 DeepSeek 模型未配置可用于查片的 Pi 图像通道。");
 	}

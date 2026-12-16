@@ -59,7 +59,7 @@ export async function createCodexPiModel({ route, invoke = runModel, requireActi
 	requireActiveTool?: boolean;
 	trace?: ModelTrace;
 }) {
-	const modelId = codexModel;
+	const modelId = route.chatModel ?? codexModel;
 	const modelRuntime = await ModelRuntime.create({
 		credentials: new InMemoryCredentialStore(),
 		modelsPath: null,

@@ -84,6 +84,39 @@ test("兼容端点：配置不全时直接报错，不静默回落本地", async
 	).rejects.toThrow("缺少 OPENCUT_AD_SCRIPT_BASE_URL");
 });
 
+test("DeepSeek JSON calls respect the selected effort and log only the answer", async () => {
+	const home = await mkdtemp(join(tmpdir(), "opencut-thinking-"));
+	const savedFetch = globalThis.fetch;
+	try {
+		process.env.OPENCUT_AD_HOME = join(home, "library");
+		process.env.DEEPSEEK_API_KEY = "fixture-key";
+		const model = "deepseek-flash";
+		for (const reasoningEffort of ["off", "low", "high", "max"] as const) {
+			const events: ModelLogEvent[] = [];
+			const calls: Record<string, unknown>[] = [];
+			stubFetch(async (_, init) => {
+				calls.push(JSON.parse(String(init?.body)));
+				return Response.json({ choices: [{ message: { content: '{"rows":[]}', reasoning_content: "fixture-private-block" } }] });
+			});
+			const result = await runModel({
+				prompt: "测试", signal: AbortSignal.timeout(4000), outputSchema: schema,
+				route: { provider: "deepseek", chatModel: model, mediaModel: model, reasoningEffort, revision: "fixture", legacyMedia: false },
+				trace: event => events.push(event),
+			});
+			expect(result).toEqual({ rows: [] });
+			expect(calls).toHaveLength(1);
+			expect(calls[0]).toMatchObject({ model, response_format: { type: "json_object" } });
+			expect(calls[0].thinking).toEqual({ type: reasoningEffort === "off" ? "disabled" : "enabled" });
+			expect(calls[0].reasoning_effort).toBe(reasoningEffort === "off" ? undefined : reasoningEffort);
+			expect(calls[0].max_tokens).toBe(reasoningEffort === "off" ? 8192 : 32768);
+			expect(JSON.stringify(events)).not.toContain("fixture-private-block");
+		}
+	} finally {
+		globalThis.fetch = savedFetch;
+		await rm(home, { recursive: true, force: true });
+	}
+});
+
 test("兼容端点：模型返回非 JSON 内容时报可读错误", async () => {
 	configure("chat");
 	stubFetch(async () => reply("好的，我来帮你分镜"));
@@ -153,7 +186,7 @@ test("Codex accepts more image bytes only for bounded server-issued tool evidenc
 
 // Keep the real child process, pipes and output files. Redirect only the
 // executable to the test runtime, without relying on PATH or a POSIX shell.
-async function withCodexFixture(run: (fixture: { ack: string; state?: string }) => Promise<void>) {
+async function withCodexFixture(run: (fixture: { ack: string; state?: string; args?: readonly string[] }) => Promise<void>) {
 	const dir = await mkdtemp(join(tmpdir(), "opencut-model-cli-"));
 	const script = join(dir, "fixture.mjs");
 	const fixture: Parameters<typeof run>[0] = { ack: join(dir, "continue") };
@@ -162,6 +195,7 @@ async function withCodexFixture(run: (fixture: { ack: string; state?: string }) 
 	const cli = spyOn(runtime, "spawn").mockImplementation((...args) => {
 		const [command, options, settings] = args;
 		if (command !== "codex" || !options?.includes("--json")) throw new Error("Unexpected fixture command");
+		fixture.args = options;
 		return spawn(process.execPath, [script, fixture.ack, fixture.state ?? "trace", ...options], settings);
 	});
 	try {
@@ -202,6 +236,25 @@ else writeFileSync(process.argv[process.argv.indexOf("--output-last-message") + 
 		await rm(dir, { recursive: true, force: true });
 	}
 }
+
+test("Codex CLI receives the accepted model and explicit effort only when requested", () =>
+	withCodexFixture(async fixture => {
+		fixture.state = "turn.completed";
+		const route = { provider: "codex", mediaModel: "fixture", revision: "fixture", legacyMedia: false } as const;
+		const events: ModelLogEvent[] = [];
+		const request = { prompt: "测试", signal: AbortSignal.timeout(4000), outputSchema: schema,
+			trace: (event: ModelLogEvent) => { events.push(event); } };
+		await runModel({ ...request, route: { ...route, chatModel: "gpt-6.3-astra", reasoningEffort: "high" } });
+		const first = fixture.args!;
+		expect(first[first.indexOf("--model") + 1]).toBe("gpt-6.3-astra");
+		expect(first[first.indexOf('model_reasoning_effort="high"') - 1]).toBe("-c");
+		expect(events.every(event => event.model === "gpt-6.3-astra")).toBe(true);
+		expect(JSON.parse(events[0].text).reasoningEffort).toBe("high");
+		await runModel({ ...request, route: { ...route, reasoningEffort: "default" } });
+		const second = fixture.args!;
+		expect(second[second.indexOf("--model") + 1]).toBe("gpt-5.6-sol");
+		expect(second.some(arg => arg.startsWith("model_reasoning_effort="))).toBe(false);
+	}));
 
 test("Codex separates N0 resource selection and the final rewrite, recording both calls", () =>
 	withCodexFixture(async fixture => {

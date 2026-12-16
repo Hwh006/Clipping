@@ -48,6 +48,11 @@ test("DeepSeek preserves the accepted identity and forwards native tool calls, r
 	expect(second.content[0]).toMatchObject({ type: "text", text: '{"nonce":"probe-nonce"}' });
 	expect(requests).toHaveLength(2);
 	expect(requests.map((item) => item.model)).toEqual(["deepseek-flash", "deepseek-flash"]);
+	for (const item of requests) {
+		expect(item.thinking).toEqual({ type: "disabled" });
+		expect(item.reasoning_effort).toBeUndefined();
+		expect(item.max_tokens).toBe(8192);
+	}
 	expect(requests.map((item) => item.tools.map((tool: { function: { name: string } }) => tool.function.name))).toEqual([["probe_frame"], []]);
 	expect(requests[1].messages).toContainEqual({ role: "tool", tool_call_id: "call_frame", content: "probe-nonce" });
 	expect(requests[1].messages).toContainEqual({
@@ -56,6 +61,43 @@ test("DeepSeek preserves the accepted identity and forwards native tool calls, r
 			{ type: "image_url", image_url: { url: "data:image/png;base64,dGVzdA==" } },
 		],
 	});
+});
+
+test("DeepSeek keeps the requested effort through Pi tool turns without exposing reasoning in receipts", async () => {
+	for (const reasoningEffort of ["low", "high", "max"] as const) {
+		const requests: Record<string, any>[] = [];
+		const ready = await createDeepSeekPiModel({
+			modelId: "deepseek-flash", key: "fixture-key", reasoningEffort,
+			request: stubFetch(async (_, init) => {
+				requests.push(JSON.parse(String(init?.body)));
+				return requests.length === 1
+					? response({ reasoning_content: "fixture-private-block",
+						tool_calls: [{ index: 0, id: "lookup", type: "function", function: { name: "probe", arguments: "{}" } }] }, "tool_calls")
+					: response({ reasoning_content: "fixture-private-block", content: "已查证" }, "stop");
+			}),
+		});
+		const events: unknown[] = [];
+		const result = await runOpenCutPi({
+			...ready, initialStage: "project", systemPrompt: "请核实", message: "查询",
+			tools: [{
+				name: "probe", label: "核对", description: "核对事实", stages: ["project"], parameters: Type.Object({}),
+				execute: async () => ({ status: "completed", value: "已核实" }),
+			}],
+			onEvent: event => events.push(event),
+		});
+		expect(result.reason).toBe("complete");
+		expect(result.text).toBe("已查证");
+		expect(JSON.stringify([result, events])).not.toContain("fixture-private-block");
+		expect(requests).toHaveLength(2);
+		for (const item of requests) {
+			expect(item.thinking).toEqual({ type: "enabled" });
+			expect(item.reasoning_effort).toBe(reasoningEffort);
+			expect(item.max_tokens).toBeGreaterThan(8192);
+		}
+		expect(requests[1].messages.find((msg: { role: string }) => msg.role === "assistant")).toMatchObject({
+			reasoning_content: "fixture-private-block", tool_calls: [{ id: "lookup" }],
+		});
+	}
 });
 
 test("DeepSeek errors do not leak remote payloads or cause hidden provider retries", async () => {
@@ -80,6 +122,9 @@ test("Codex has an Agent model route; unconfigured DeepSeek is unavailable", asy
 	const route = { revision: "fixture", mediaModel: "fixture", legacyMedia: false };
 	expect(await resolvePiModel({ ...route, provider: "codex" })).toMatchObject({
 		status: "ready", model: { id: "gpt-5.6-sol" },
+	});
+	expect(await resolvePiModel({ ...route, provider: "codex", chatModel: "gpt-6.3-astra", reasoningEffort: "high" })).toMatchObject({
+		status: "ready", model: { id: "gpt-6.3-astra" },
 	});
 	expect(await resolvePiModel({ ...route, provider: "deepseek" })).toMatchObject({
 		status: "unavailable", provider: "deepseek", reason: expect.any(String),
