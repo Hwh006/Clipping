@@ -2,6 +2,12 @@
 
 让本机 Agent 通过 stdio 接入 OpenCut。支持连入正在编辑的工程，也可以由 MCP 进程启动独立的 Chrome 工作区。两种方式都使用现有的 Web 工作台、工程存储、剪辑 Agent 和渲染器。
 
+## 在 WorkBuddy 使用当前工程
+
+在仓库根目录执行一次 `node script/mcp/setup-workbuddy.mjs`，生成本机的 [WorkBuddy 项目级配置](https://www.codebuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/MCP-Guide) `.workbuddy/mcp.json`。它记录本仓库的绝对路径，默认工作台地址为 `http://127.0.0.1:3101`，可将其他本机地址作为参数传入。脚本不会覆盖已有文件，也不会改动全局设置或信任列表。
+
+在 WorkBuddy 中打开这个仓库。若客户端提示信任，请先核对服务入口。工作台和 MCP 服务就绪后，直接要求 WorkBuddy「通过 OpenCut 读取当前工程和时间线，先不要修改」。客户端启动服务后会自动连接，后续无需重复录入。关闭服务可在 WorkBuddy 的连接器管理中操作。
+
 ## 接入正在编辑的工程
 
 1. 按[仓库快速开始](../../README.md#快速开始)准备 Node.js 22.22 或更高版本、Bun、Chrome 和依赖。已安装旧依赖的工作区先在仓库根目录运行 `bun install --frozen-lockfile`。在 `apps/web` 运行 `bun run dev --hostname 127.0.0.1 --port 3101`，保持 Web 服务运行。
