@@ -3,6 +3,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 mod budget;
+mod context;
 mod coordinator;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
@@ -23,6 +24,7 @@ fn encode<T: Serialize>(value: T) -> Result<Value, String> {
 
 pub fn dispatch(method: &str, mut request: Value) -> Result<Value, String> {
     match method {
+        "context" => context::dispatch(request),
         "start" => encode(coordinator::State::start(decode(request)?)?),
         "step" => {
             let state: coordinator::State = decode(request["state"].take())?;
