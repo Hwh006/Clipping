@@ -66,6 +66,11 @@ function sameSource(a: SourceIdentity, b: SourceIdentity) {
 	return a.assetId === b.assetId && a.publishedRunId === b.publishedRunId;
 }
 
+function validFrameTimes(times: unknown, durationSec: number) {
+	return Array.isArray(times) && times.length >= 1 && times.length <= 8 &&
+		times.every(t => Number.isFinite(t) && t >= 0 && t < durationSec);
+}
+
 function sameFrame(a: SelectionFrame, b: SelectionFrame) {
 	// Several requests can land on the very same published frame.
 	return sameSource(a, b) && a.frameAtSec === b.frameAtSec && a.frameRef === b.frameRef;
@@ -168,12 +173,32 @@ export class RollingEvidence {
 		return { used, remaining, renewed: this.renewed, initial: { tool: 5, model: 25, frames: 32 } };
 	}
 
+	/** Previous read coordinates are leads, never evidence or instructions to replay a tool. */
+	private previousFrameFailures(index: Index) {
+		const { attempt, planId, revision } = this.request.input;
+		const reads = this.state.events.filter(e => e.role === "editor" && e.name === "get_frames" &&
+			e.planId === planId && e.revision === revision && (e.status === "error" || e.status === "completed"));
+		const previous = reads.at(-1);
+		if (!previous || previous.status !== "error" || previous.attempt >= attempt) return;
+		const requests = reads.slice(reads.findLastIndex(e => e.status === "completed" || e.attempt !== previous.attempt) + 1)
+			.flatMap(({ data }) => {
+				const request = data as Partial<SourceIdentity & { times: number[] }> | undefined;
+				if (!request?.assetId || !request.publishedRunId || !request.times) return [];
+				const { assetId, publishedRunId, times } = request;
+				const asset = index.candidates.find(a => sameSource(a, { assetId, publishedRunId }));
+				if (!asset || !this.media.validateSource(asset) || !validFrameTimes(times, asset.durationSec)) return [];
+				return [{ assetId, publishedRunId, sourceName: asset.sourceName, times }];
+			});
+		if (requests.length) return { attempt: previous.attempt, requests };
+	}
+
 	/** No frame paths, candidate bodies or old transcripts in the decision snapshot. */
-	message(initial: SelectionFrame[], productFacts?: Record<string, unknown>) {
+	message(initial: SelectionFrame[], index: Index) {
 		const { projectId, taskId, runId, attempt, mode, planId, revision, segment, instruction, window,
 			sourceHints, feedback, visualMemory, timeline, cues } = this.request.input;
 		const { sessionId, searches, events, documents } = this.state;
 		const review = this.review;
+		const lastError = events.findLast(e => e.status === "error" && e.role === this.request.role);
 		return {
 			projectId, taskId, runId, attempt, sessionId, mode, planId, revision, segment, instruction, window, timeline,
 			budget: this.budget(), documents, feedback, cues,
@@ -182,11 +207,14 @@ export class RollingEvidence {
 				pictures: review.selection.pictures.map(({ id, source, targetIds, sourceDurationSec }) => ({ id, source, targetIds, sourceDurationSec })),
 				frames: initial, newImageIds: initial.map(f => f.id),
 			} : {
-				productFacts, visualMemory, sourceHints,
+				productFacts: index.productFacts, visualMemory, sourceHints,
+				previousFrameFailures: this.previousFrameFailures(index),
 				searches: searches.map(({ queryId, terms, targetId, tags, publishRevision }) => ({ queryId, terms, targetId, tags, publishRevision })),
 			}),
 			lastDecision: events.findLast(e => e.status === "decision" && e.role === this.request.role),
-			lastError: events.findLast(e => e.status === "error" && e.role === this.request.role),
+			// Only expose earlier frame arguments via the revalidated leads above.
+			lastError: !review && lastError?.name === "get_frames" && lastError.attempt < attempt
+				? { ...lastError, data: undefined } : lastError,
 		};
 	}
 
@@ -222,7 +250,7 @@ export class RollingEvidence {
 		const index = await this.media.index(signal);
 		const asset = index.candidates.find(a => sameSource(a, source));
 		if (!asset || !this.media.validateSource(source)) throw new Error("原片或发布版本不可用：" + assetId + "@" + publishedRunId);
-		if (times.length < 1 || times.length > 8 || times.some(t => !Number.isFinite(t) || t < 0 || t >= asset.durationSec))
+		if (!validFrameTimes(times, asset.durationSec))
 			throw new Error("取帧需要 1–8 个 [0, " + asset.durationSec + ") 秒时码，收到 " + times.join("、"));
 		const results = await this.media.read(asset, times, signal);
 		signal.throwIfAborted();

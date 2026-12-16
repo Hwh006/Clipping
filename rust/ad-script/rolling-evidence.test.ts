@@ -33,6 +33,25 @@ const proposal = (evidenceIds: number[] = []): Submission => ({
 });
 const editor = (state?: RollingSession) => new RollingEvidence({ role: "editor", input: { ...input, state } }, media, () => {});
 
+test("only failed reads still valid for this plan, version and grant become recovery leads", () => {
+	const first = editor();
+	for (const data of [{ ...source, times: [1, 2], observation: "历史推测" },
+		{ ...source, times: [10] }, { ...source, publishedRunId: "old", times: [1] }])
+		first.record({ name: "get_frames", status: "error", data });
+	const next = { ...input, attempt: 2, state: first.state };
+	const view = (current: CurrentInput, library = media) =>
+		new RollingEvidence({ role: "editor", input: current }, library, () => {}).message([], index);
+	const snapshot = view(next);
+	expect(snapshot.lastError?.data).toBeUndefined();
+	expect("previousFrameFailures" in snapshot && snapshot.previousFrameFailures).toEqual({ attempt: 1,
+		requests: [{ ...source, sourceName: asset.sourceName, times: [1, 2] }] });
+	for (const stale of [view({ ...next, revision: 2 }), view({ ...next, planId: "other" }),
+		view(next, { ...media, validateSource: () => false }), view({ ...next, attempt: 1 })])
+		expect(stale).not.toHaveProperty("previousFrameFailures", expect.anything());
+	first.record({ name: "get_frames", status: "completed", data: { ...source, times: [1] } });
+	expect(view(next)).not.toHaveProperty("previousFrameFailures", expect.anything());
+});
+
 test("a revision keeps charged calls and models, each role has a separate renewal", async () => {
 	const first = editor(chargeEditorialRound());
 	first.charge("model");

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RollingMedia } from "../../../../../../rust/ad-script/rolling-evidence";
 import { selectionSkill, type CurrentInput, type RollingSession } from "../../../../../../rust/ad-script/rolling-agent";
+import { advance, reportProgress, resumeWorkflow } from "../../../../../../rust/ad-script/rolling-workflow";
 import { localAiSettings } from "../ai-settings-server";
 import { rollingSkillPrompt } from "../skills-server";
 import { createCodexPiModel } from "./codex-provider";
@@ -135,6 +136,68 @@ test("the editor sees the decode cause, recovers real cached images and charges 
 		expect(cut.state.frames).toHaveLength(1);
 		expect(cut.state.events.find(e => e.name === "get_frames" && e.status === "error")?.detail).toContain("0.1");
 		expect(cut.selection.pictures[0].evidence[0]).toMatchObject({ frameAtSec: 1.3, playbackRole: "reference" });
+	} finally {
+		if (previous === undefined) delete process.env.OPENCUT_AD_HOME;
+		else process.env.OPENCUT_AD_HOME = previous;
+		await rm(root, { recursive: true, force: true, maxRetries: 5 });
+	}
+});
+
+test("blocked Execute resumes after five failed reads, preserving the plan and spending only newly chosen frames", async () => {
+	const root = await mkdtemp(join(tmpdir(), "opencut-resume-"));
+	const previous = process.env.OPENCUT_AD_HOME;
+	process.env.OPENCUT_AD_HOME = join(root, "library");
+	try {
+		const signal = new AbortController().signal;
+		const { projectId, taskId, runId, segment, copyRevision } = input;
+		const binding = { projectId, taskId, runId, copyRevision, mode: "generate" as const, sceneId: "scene",
+			manuscript: segment.text, attempt: 2 };
+		const cp = resumeWorkflow(undefined, binding);
+		advance(cp, { type: "plan", segmentId: segment.id, range: segment.range, text: segment.text, detail: segment });
+		const current = { ...input, attempt: binding.attempt, planId: cp.core.plan!.id,
+			cues: [{ targetId: "goal", startSec: 0.08, endSec: 4.96 }] };
+		const requests: [string, object][] = [8, 8, 6, 6, 4].map((length, i) => ["get_frames",
+			{ ...source, times: Array.from({ length }, (_, n) => i + n / 10) }]);
+		const failed = await driveRollingAgent({
+			command: { role: "editor", input: current }, signal, checkpoint: () => {},
+			media: { ...media, async read() { throw new Error("解码失败"); } },
+			ready: await mockModel({ steps: [...requests, ["report_progress",
+				{ status: "blocked", targetId: "goal", detail: "取帧失败" }]], observe() {} }),
+		});
+		expect(failed.status).toBe("blocked");
+		expect(() => reportProgress(cp, failed)).toThrow("取帧失败");
+		advance(cp, { type: "pause", kind: "blocked", reason: failed.detail });
+		const resumed = resumeWorkflow(structuredClone(cp), { ...binding, attempt: 3 });
+		expect(resumed.core.phase).toBe("executing");
+		expect(resumed.core.plan).toEqual(cp.core.plan);
+		expect(resumed.session!.budget.editor).toMatchObject({ get_frames: 5, frames: 32 });
+		const read = spyOn(media, "read");
+		try {
+			const cut = await driveRollingAgent({
+				command: { role: "editor", input: { ...current, attempt: resumed.core.attempt, state: resumed.session,
+					feedback: resumed.feedback } }, media, signal, checkpoint: () => {},
+				ready: await mockModel({ steps: [
+					["get_frames", { ...source, times: [0.25, 5.1] }],
+					["submit_proposal", {
+						pictures: [{ ...source, sourceIn: 0, sourceOut: 5.6, targetIds: ["goal"], evidenceIds: [1, 2],
+							description: "实拍", reason: "看到目标" }],
+						coverage: [{ targetId: "goal", status: "covered", detail: "已查证" }], detail: "交回复核",
+					}],
+				], observe({ prompt, images, n }) {
+					if (n === 0) {
+						const snapshot = JSON.parse(JSON.parse(prompt).history[0].content[0].text);
+						expect(snapshot.previousFrameFailures.requests).toHaveLength(5);
+						expect(snapshot.budget.remaining).toMatchObject({ get_frames: 5, frames: 32 });
+						expect(snapshot.cues).toEqual(current.cues);
+						expect(images).toBe(0);
+					} else expect(images).toBe(2);
+				} }),
+			});
+			if (cut.status !== "proposed") throw new Error(cut.status + " " + cut.detail);
+			expect(read).toHaveBeenCalledTimes(1);
+			expect(read.mock.calls[0][1]).toEqual([0.25, 5.1]);
+			expect(cut.state.budget.editor).toMatchObject({ get_frames: 6, frames: 34 });
+		} finally { read.mockRestore(); }
 	} finally {
 		if (previous === undefined) delete process.env.OPENCUT_AD_HOME;
 		else process.env.OPENCUT_AD_HOME = previous;

@@ -188,7 +188,7 @@ export async function driveRollingAgent({
 		const run = await runOpenCutPi({
 			model: ready.model, modelRuntime: ready.modelRuntime, signal: live,
 			systemPrompt: role === "main" ? reflectSkill : selectionSkill(input, rollingSkillPrompt),
-			message: JSON.stringify(driver.message(restored.frames, index.productFacts)), images: restored.images.map(image),
+			message: JSON.stringify(driver.message(restored.frames, index)), images: restored.images.map(image),
 			tools, initialStage: stage, terminalStage,
 			limits: { modelRounds: 50, toolCalls: Number.MAX_SAFE_INTEGER, maxCost: Number.MAX_SAFE_INTEGER,
 				concurrency: 1, activeMs: 30 * 60 * 1000, autoRetries: 0 },
