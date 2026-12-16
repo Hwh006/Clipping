@@ -1198,7 +1198,7 @@ export function createMediaService(
     if (input.skuId && asset.boundSkuId !== input.skuId)
       throw mediaError('QUERY_CHANGED', '取帧时原片绑定规格已改变。', 409);
     const frames = [];
-    if (input.supplement && (!input.publishedRunId || times.length > 4 || !Number.isFinite(input.window?.fromSec) ||
+    if (input.supplement && (!input.publishedRunId || times.length > 8 || !Number.isFinite(input.window?.fromSec) ||
       !Number.isFinite(input.window?.toSec) || input.window.toSec > durationSec || input.window.fromSec < 0 ||
       times.some((time) => time < input.window.fromSec || time >= input.window.toSec)))
       throw mediaError('INVALID_TIMES', '补抽需要已核对原片的有限时码窗口。');

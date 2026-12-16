@@ -203,6 +203,43 @@ async function openLibrary() {
 	const inspectSemanticSource = (index, source, projectId) => semanticSource({ index, source, validateContinuousRange,
 		current: (clip) => !!currentSelectionRange.get(id, clip.assetId, clip.publishRevision, projectId),
 	});
+	const sourceForReview = db.prepare(`SELECT 1 FROM ad_asset WHERE projectId=? AND assetId=?
+		AND boundSkuId=? AND publishedRunId=?`);
+	const frameForReview = db.prepare("SELECT ref FROM ad_frame WHERE runId=? AND atSec=?");
+	// Private to the local Pi host. Never pass a model-supplied file path to readFile.
+	function rollingMedia(body, projectId) {
+		const scope = semanticScope(body, projectId);
+		const validateSource = ({ assetId, publishedRunId }) => {
+			const task = mediaTask.get(projectId, scope.taskId);
+			return task?.status === "resolved" && task.targetSkuId === scope.skuId &&
+				(!scope.allowedAssetIds || scope.allowedAssetIds.includes(assetId)) &&
+				!scope.excludedAssetIds.includes(assetId) && !excludedAssets(projectId).has(assetId) &&
+				!!sourceForReview.get(id, assetId, scope.skuId, publishedRunId);
+		};
+		const framePath = (frame) => {
+			if (!validateSource(frame)) return;
+			const stored = frameForReview.get(frame.publishedRunId, frame.frameAtSec);
+			if (stored && mediaUrl(stored.ref, projectId) === frame.frameRef) return inside(library.path, stored.ref);
+		};
+		return {
+			validateSource,
+			validateFrame: frame => !!framePath(frame),
+			async restore(frame, signal) {
+				const path = framePath(frame);
+				if (!path) return;
+				const bytes = await readFile(path, { signal }).catch(failure => {
+					if (failure.code !== "ENOENT") throw failure;
+				});
+				if (framePath(frame) === path) return bytes;
+			},
+			index: signal => command("browseClips", scope, projectId, signal),
+			search: (terms, tags, signal) => command("clip_search", { ...scope, terms, tags, rankedOnly: true }, projectId, signal),
+			inspect: (index, source) => inspectSemanticSource(index, source, projectId),
+			read: ({ assetId, publishedRunId, durationSec }, times, signal) => readSelectionFrames({
+				...scope, assetId, publishedRunId, times, supplement: true, window: { fromSec: 0, toSec: durationSec },
+			}, projectId, signal),
+		};
+	}
 	async function purgeCopies(assetIds) {
 		const pending = db.prepare("SELECT paths FROM opencut_asset_cleanup WHERE assetId=?");
 		const forget = db.prepare("DELETE FROM opencut_asset_cleanup WHERE assetId=?");
@@ -839,7 +876,7 @@ async function openLibrary() {
 			else await rm(folder, { recursive: true, force: true });
 		}
 	}
-	return { command, snapshot, mediaFile, thumbnail, upload, selectSegment };
+	return { command, snapshot, mediaFile, thumbnail, upload, selectSegment, rollingMedia };
 }
 
 async function streamFile(request, file, type, extra = {}) {
@@ -904,6 +941,10 @@ function openedLibrary() {
 export async function selectSegmentWithOrchestration({ request, body, projectId, signal, orchestration }) {
 	const lib = await openedLibrary();
 	return lib.selectSegment(body, projectId, signal, await aiProfileFor(request), orchestration);
+}
+
+export async function openRollingMedia(body, projectId) {
+	return (await openedLibrary()).rollingMedia(body, projectId);
 }
 
 export async function handle(request, parts) {
