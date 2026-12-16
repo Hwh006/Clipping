@@ -134,21 +134,25 @@ export function useMcpBridge(host: Host) {
 		};
 	}, [code, host.ready, router]);
 
-	function toggle() {
-		if (code) {
-			sessionStorage.removeItem(key);
-			setCode("");
-			return;
-		}
-		const input = window.prompt("输入本机 OpenCut MCP 配对码。连接后，该 Agent 可以读取和操作此浏览器中的工程。")?.trim();
-		if (!input) return;
+	function connectWithCode(value: string) {
+		const input = value.trim();
 		const match = pairing.exec(input);
-		if (!match || Number(match[1]) > 65535 || !["localhost", "127.0.0.1"].includes(location.hostname)) {
-			window.alert("请在本机工作台使用 connection_info 返回的完整配对码。");
-			return;
+		if (!["localhost", "127.0.0.1"].includes(location.hostname))
+			return "请在本机 OpenCut 工作台连接 MCP。";
+		if (!match || Number(match[1]) > 65535)
+			return "请输入 connection_info 返回的完整配对码。";
+		try {
+			sessionStorage.setItem(key, input);
+		} catch {
+			return "浏览器无法保存配对码，请允许此页面使用会话存储后重试。";
 		}
-		sessionStorage.setItem(key, input);
 		setCode(input);
 	}
-	return { connected, toggle, label: connected ? "断开 MCP 连接" : code ? "取消 MCP 连接" : "连接 MCP" };
+
+	function disconnect() {
+		sessionStorage.removeItem(key);
+		setCode("");
+	}
+
+	return { connected, connecting: Boolean(code) && !connected, connectWithCode, disconnect };
 }

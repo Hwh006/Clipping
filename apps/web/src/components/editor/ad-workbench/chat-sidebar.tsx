@@ -13,6 +13,7 @@ import { aiRequestHeaders, bindAiOperation, bindModelLog, openAiSettings, saveAi
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMcpBridge } from "@/lib/ad-runtime/use-mcp-bridge";
+import { McpPairingButton } from "./mcp-pairing-button";
 import { timelineRevision } from "@/lib/ad-timeline/receipt";
 import {
 	AtSign,
@@ -3008,10 +3009,7 @@ function ProjectChat({
 								})}
 							</select>
 						)}
-						<Button variant={mcp.connected ? "secondary" : "ghost"} size="sm"
-							title={mcp.label} aria-label={mcp.label} aria-pressed={mcp.connected} onClick={mcp.toggle}>
-							MCP{mcp.connected ? " · 已连接" : ""}
-						</Button>
+						<McpPairingButton {...mcp} />
 						<Button
 							variant="ghost"
 							size="icon"

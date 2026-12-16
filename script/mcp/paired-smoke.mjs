@@ -27,6 +27,8 @@ await page.route("**/api/ad-library/command/asset_get?**", route => route.fulfil
 await page.addInitScript(() => {
 	localStorage.setItem("hasSeenOnboarding", "true");
 	localStorage.setItem("opencut-storage-persist-dismissed", "true");
+	window.prompt = () => { throw new Error("prompt() is not supported."); };
+	window.alert = () => { throw new Error("alert() is not supported."); };
 });
 await page.route("**/api/ai-settings", route => route.fulfill({ json: route.request().method() === "POST"
 	? { token: "fixture" } : { revision: "fixture", provider: "deepseek", chatModel: "fixture", mediaModel: "fixture" } }));
@@ -75,8 +77,21 @@ async function verifyPairedTurn({ page, projectId, request, reply }) {
 		await client.connect(transport);
 		const info = await call("connection_info");
 		assert.equal(info.connected, false);
-		page.once("dialog", dialog => dialog.accept(info.pairingCode));
-		await page.getByRole("button", { name: "连接 MCP", exact: true }).click();
+		const connect = page.getByRole("button", { name: "连接 MCP", exact: true });
+		await connect.click();
+		const pairing = page.getByRole("dialog", { name: "连接 OpenCut MCP" });
+		const code = pairing.getByLabel("配对码");
+		await code.fill("无效配对码");
+		await pairing.getByRole("button", { name: "连接", exact: true }).click();
+		await pairing.getByRole("alert").getByText("请输入 connection_info 返回的完整配对码。").waitFor();
+		await pairing.getByRole("button", { name: "取消", exact: true }).click();
+		await pairing.waitFor({ state: "hidden" });
+		assert.equal((await call("connection_info")).connected, false);
+		await connect.click();
+		assert.equal(await code.inputValue(), "");
+		await code.fill(info.pairingCode);
+		await code.press("Enter");
+		await pairing.waitFor({ state: "hidden" });
 		const disconnect = page.getByRole("button", { name: "断开 MCP 连接" });
 		await disconnect.waitFor();
 		const { chatId, revision } = await call("project_get_context", { projectId });
