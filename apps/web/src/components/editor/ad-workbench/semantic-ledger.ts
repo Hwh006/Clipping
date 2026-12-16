@@ -318,7 +318,8 @@ export async function reserveSemanticRun(
 			const counter = store.get(key);
 			counter.onsuccess = () => {
 				const copyRevision = Math.max(counter.result ?? 0, afterRevision) + 1;
-				run = { ...input, copyRevision };
+				// Only a newly reserved operation opts in. Existing checkpoints retain their original executor.
+				run = { ...input, copyRevision, workflow: "rolling-v3.6.2" };
 				const approved = creationApproval(creationGrant, run);
 				if (approved && creationGrant) {
 					run.generationApproval = approved;

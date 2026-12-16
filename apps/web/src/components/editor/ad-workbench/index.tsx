@@ -1896,7 +1896,8 @@ export function AdWorkbench({
 				const adjustment = intentRecognition.intents.some(({ intent }) => intent === "script_adjust");
 				const copyReply = pendingBrief && (pendingBrief.ambiguousBody !== undefined || pendingBrief.awaitingCopy)
 					? suppliedCopyReply(message) : undefined;
-				const projectReply = !previewOnly && !visualCondition && !startSemanticCut && copyReply === undefined && await dispatchProjectChat({
+				const sourceQuery = semanticEditRequest(message);
+				const projectReply = sourceQuery?.kind !== "music_volume" && !previewOnly && !visualCondition && !startSemanticCut && copyReply === undefined && await dispatchProjectChat({
 					turn: {
 						messageId,
 						conversationId: chatId,
@@ -1911,7 +1912,6 @@ export function AdWorkbench({
 					await reload();
 					return projectReply;
 				}
-				const sourceQuery = semanticEditRequest(message);
 				if (!startSemanticCut && !pendingBrief &&
 					!selectedSlot && !images?.length && !confirmsSemanticEdit(message) &&
 					(sourceQuery?.kind === "sources" || /^什么是(?:粗剪|初剪|精剪)[？?。]?$/u.test(message.trim()))) {
@@ -1925,7 +1925,7 @@ export function AdWorkbench({
 					message, messageId, chatId, productionId, targetProjectId: scope,
 					signal: activeSignal, selectedSlot, semanticCards, semanticProposal,
 				};
-				const hasExactEdit = sourceQuery?.kind === "restore" || sourceQuery?.kind === "subtitle" ||
+				const hasExactEdit = sourceQuery?.kind === "music_volume" || sourceQuery?.kind === "restore" || sourceQuery?.kind === "subtitle" ||
 					(sourceQuery?.kind === "undo" && sourceQuery.filter === "subtitle") ||
 					(sourceQuery?.kind === "replace" && sourceQuery.visual);
 				const piEdit = !visualCondition && !startSemanticCut && !pendingBrief && !selectedSlot && !images?.length &&
