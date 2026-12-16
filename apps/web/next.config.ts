@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { resolve } from "node:path";
 import { withBotId } from "botid/next/config";
 import { withContentCollections } from "@content-collections/next";
 
@@ -10,6 +11,10 @@ const nextConfig: NextConfig = {
 	reactStrictMode: true,
 	productionBrowserSourceMaps: true,
 	output: "standalone",
+	outputFileTracingRoot: resolve(process.cwd(), "../.."),
+	outputFileTracingIncludes: {
+		"/api/ad-runtime/**": ["../../skills/registry.mjs", "../../skills/**/*.md"],
+	},
 	serverExternalPackages: ["@earendil-works/pi-coding-agent", "@earendil-works/pi-ai"],
 	images: {
 		remotePatterns: [

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 const dialogueReferences = {
@@ -61,7 +62,87 @@ export function activateSkill(name, workflow = "v3.1") {
 }
 
 export function modelSkillPrompt(skill) {
-	return `本次启用的 Skill：${skill.name}（版本 ${skill.version}）\n${skill.body}`;
+	const manifest = skill.fingerprint && skill.resources ? `，指纹 ${skill.fingerprint}，已载入 ${skill.resources.join("、")}` : "";
+	return `本次启用的 Skill：${skill.name}（版本 ${skill.version}${manifest}）\n${skill.body}`;
+}
+
+// These packages are scoped to their stage. Do not add them to the legacy
+// discovery list or change the byte content of pinned dialogue packages.
+const requestRules = {
+	"query-rewrite": {
+		required: ["output.md"],
+		optional: ["understanding.md", "rewriting.md", "clarification.md", "examples.md"],
+	},
+	"intent-recognition": {
+		required: ["intent-catalog.md", "output.md"],
+		optional: ["task-relations.md", "continuation.md", "examples.md"],
+	},
+};
+const rollingRules = {
+	storyboard: ["generation-plan.md", "adjustment-plan.md", "conditions.md",
+		"visual-targets.md", "narration-alignment.md", "plan-revision.md"],
+	"clip-selection": ["search.md", "boundaries.md", "recovery.md"],
+};
+
+function readScopedPackage(name, directory, references) {
+	const root = new URL(directory, import.meta.url);
+	const skill = definition(name, root);
+	const resources = [...new Set(references)];
+	const files = new Map();
+	const parts = resources.map(id => {
+		const [file, section] = id.split("#");
+		if (!files.has(file)) {
+			const relative = "references/" + file;
+			files.set(file, readPackageFile(new URL(relative, root), directory + relative).trim());
+		}
+		let body = files.get(file);
+		if (section) {
+			const entry = body.split(/^## /m).slice(1).find(row => row.split(/\r?\n/, 1)[0].trim() === section);
+			if (!entry || !entry.slice(section.length).trim()) throw new Error("缺少意图承接规则：" + section);
+			body = "## " + entry.trim();
+		}
+		if (!body) throw new Error("Skill 规则为空：" + id);
+		return "【" + id + "】\n" + body;
+	});
+	const body = [skill.body, ...parts].join("\n\n");
+	const fingerprint = createHash("sha256").update(JSON.stringify([name, skill.version, skill.description, body])).digest("hex");
+	return { ...skill, path: "skills/" + directory + "SKILL.md", body, resources, fingerprint };
+}
+
+/**
+ * @param {"storyboard"|"clip-selection"} name
+ * @param {string[]} references
+ */
+export function activateRollingSkill(name, references) {
+	if (!Object.hasOwn(rollingRules, name) || references.some(id => !rollingRules[name].includes(id)))
+		throw new Error("未登记的剪辑 Skill 或规则。");
+	return readScopedPackage(name, name + "/v3.6.2/", references);
+}
+
+/**
+ * @param {"query-rewrite"|"intent-recognition"} name
+ * @param {readonly string[]} intents Intent names from the project output schema.
+ */
+export function requestSkill(name, intents = []) {
+	if (!Object.hasOwn(requestRules, name)) throw new Error("未登记的请求 Skill。");
+	const { required, optional } = requestRules[name];
+	const available = [...optional];
+	if (name === "intent-recognition") {
+		for (const intent of intents) {
+			if (!/^[a-z_]+$/.test(intent)) throw new Error("无效意图名称。");
+			available.push("intent-actions.md#" + intent);
+		}
+	}
+	return {
+		available: [...available],
+		/** @param {string[]} [ids] @param {string} [baseFingerprint] */
+		read(ids = [], baseFingerprint) {
+			if (ids.some(id => !available.includes(id))) throw new Error("该节点未登记此规则。");
+			if (baseFingerprint && readScopedPackage(name, name + "/", required).fingerprint !== baseFingerprint)
+				throw new Error("请求 Skill 已变更，请按同一版本重新识别。");
+			return readScopedPackage(name, name + "/", [...required, ...ids]);
+		},
+	};
 }
 
 /** @param {string} name @param {DialogueWorkflow} [workflow] */

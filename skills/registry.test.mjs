@@ -5,8 +5,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { activateArchivedN4V20Skill, activateDialogueSkill, activateSkill, adCopySkill, clipSelectionSkill, listSkills, modelSkillPrompt, storyboardSkill } from "./registry.mjs";
+import { activateArchivedN4V20Skill, activateDialogueSkill, activateRollingSkill, activateSkill, adCopySkill, clipSelectionSkill, listSkills, modelSkillPrompt, requestSkill, storyboardSkill } from "./registry.mjs";
 import { loadVideoPreprocessingRules } from "../script/ad-library/video-preprocessing/load-rules.mjs";
+
+test("each stage can only request its own registered resource IDs", () => {
+	const query = requestSkill("query-rewrite");
+	const intent = requestSkill("intent-recognition", ["script_generate"]);
+	query.available.push("../other");
+	for (const id of ["../other", "output.md", "intent-actions.md#script_generate", "search.md"])
+		assert.throws(() => query.read([id]), /未登记/);
+	assert.throws(() => intent.read(["intent-actions.md#copy_generate"]), /未登记/);
+	assert.throws(() => requestSkill("intent-recognition", ["../script_adjust"]), /无效/);
+	assert.throws(() => requestSkill("constructor"), /未登记/);
+	assert.throws(() => activateRollingSkill("clip-selection", ["conditions.md"]), /未登记/);
+	assert.throws(() => activateRollingSkill("storyboard", ["../SKILL.md"]), /未登记/);
+});
 
 test("discovery publishes names and descriptions; activation supplies only the chosen SOP", () => {
 	const catalog = listSkills();
@@ -61,15 +74,18 @@ test("the Pi selection package explains both modes and the previous N4 checkpoin
 	assert.equal(current.version, "21");
 	const archived = activateArchivedN4V20Skill("clip-selection");
 	assert.equal(archived.version, "20");
+	// A Windows checkout with core.autocrlf also has persisted byte-exact CRLF fingerprints.
 	assert.equal(createHash("sha256").update(JSON.stringify([archived.name, archived.version, archived.description, archived.body])).digest("hex"),
-		"54b360853118ae2a2e539d8c02b7da13fdb52ef386c0bc0e77c2184368322e3f");
+		archived.body.includes("\r\n") ? "85228974da23781f28289c47dc6e38bab248ffb9be59150f72f69d622994fae9" :
+			"54b360853118ae2a2e539d8c02b7da13fdb52ef386c0bc0e77c2184368322e3f");
 	assert.equal(activateArchivedN4V20Skill("storyboard").version, "20");
 	assert.match(current.body, /新建制作（`generate`）按整条原片去重/);
 	assert.match(current.body, /局部调整（`adjust`）按实际源区间去重/);
 	const { name, version, description, body, path } = activateDialogueSkill("clip-selection", "v3.2");
 	assert.equal(path, "skills/compat/v3.2/clip-selection/SKILL.md");
 	assert.equal(createHash("sha256").update(JSON.stringify([name, version, description, body])).digest("hex"),
-		"124d6cd2d67feb7ccd2714aafe2c40918f1e83842235bc6b877c8f20ba41e428");
+		body.includes("\r\n") ? "861905c2a1db2cda607bf598ea9689419338c96f150d5f78aa0cfbb2eb58ef03" :
+			"124d6cd2d67feb7ccd2714aafe2c40918f1e83842235bc6b877c8f20ba41e428");
 });
 
 test("clip-selection activation carries the search and boundary rules beside the flow", () => {
