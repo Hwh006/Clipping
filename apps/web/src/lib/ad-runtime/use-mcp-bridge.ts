@@ -2,12 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { z } from "zod";
 import type { EditorCore } from "@/core";
 import { storageService } from "@/services/storage/service";
 import { timelineRevision } from "@/lib/ad-timeline/receipt";
 
-type Command = { id: string; name: string; args: Record<string, unknown> };
-export type McpCall = Command & { signal: AbortSignal };
+const command = z.strictObject({ id: z.uuid(), name: z.string(), args: z.record(z.string(), z.unknown()) });
+const envelope = z.union([command, z.strictObject({ cancel: z.uuid() })]);
+export type McpCall = z.infer<typeof command> & { signal: AbortSignal };
 type Host = {
 	editor: EditorCore;
 	ready: boolean;
@@ -20,7 +22,7 @@ type Host = {
 const key = "opencut.mcp";
 const pairing = /^([1-9]\d{0,4})\.([0-9a-f]{64})$/;
 
-async function dispatch(host: Host, call: McpCall, open: (id: string) => void) {
+async function dispatch({ host, call, open }: { host: Host; call: McpCall; open: (id: string) => void }) {
 	const { editor, projectId, chatId } = host;
 	const { name, args, signal } = call;
 	if (!host.ready) throw new Error("工作台正在初始化。");
@@ -62,15 +64,13 @@ async function dispatch(host: Host, call: McpCall, open: (id: string) => void) {
 export function useMcpBridge(host: Host) {
 	const router = useRouter();
 	const latest = useRef(host);
-	const [code, setCode] = useState("");
+	const [code, setCode] = useState(() => {
+		if (typeof window === "undefined" || window !== window.top || !["localhost", "127.0.0.1"].includes(location.hostname)) return "";
+		try { return sessionStorage.getItem(key) ?? ""; } catch { return ""; }
+	});
 	const [connected, setConnected] = useState(false);
 	const active = useRef<WebSocket | null>(null);
 	useEffect(() => { latest.current = host; });
-	useEffect(() => {
-		if (window === window.top && ["localhost", "127.0.0.1"].includes(location.hostname)) {
-			try { setCode(sessionStorage.getItem(key) ?? ""); } catch { /* optional */ }
-		}
-	}, []);
 	const identity = JSON.stringify({ type: "ready", projectId: host.projectId, chatId: host.chatId });
 	useEffect(() => {
 		if (connected && active.current?.readyState === WebSocket.OPEN) active.current.send(identity);
@@ -90,14 +90,15 @@ export function useMcpBridge(host: Host) {
 				setConnected(true);
 			};
 			ws.onmessage = async (event) => {
-				const request = JSON.parse(event.data) as Command & { cancel?: string };
-				if (request.cancel) return calls.get(request.cancel)?.abort();
+				const request = envelope.parse(JSON.parse(event.data));
+				if ("cancel" in request) return calls.get(request.cancel)?.abort();
 				const { id } = request;
 				const controller = new AbortController();
 				calls.set(id, controller);
 				try {
 					let destination: string | undefined;
-					const value = await dispatch(latest.current, { ...request, signal: controller.signal }, (target) => { destination = target; });
+					const value = await dispatch({ host: latest.current, call: { ...request, signal: controller.signal },
+						open: target => { destination = target; } });
 					if (ws.readyState !== WebSocket.OPEN) return;
 					ws.send(JSON.stringify({ id, value }));
 					if (destination) router.push("/editor/" + encodeURIComponent(destination));

@@ -24,11 +24,11 @@ export function verifiedAssetSelection(value: unknown) {
 	return value && typeof value === "object" ? selections.get(value) : undefined;
 }
 
-type Input = { projectId: string; taskId?: string; message: string; name: string; args: Record<string, unknown>; signal: AbortSignal; editor?: EditorCore };
+type Input = { projectId: string; taskId?: string; message: string; name: string; args: Record<string, unknown>; signal: AbortSignal; editor?: EditorCore; includeBinding?: boolean };
 const missing = (reason: string): PiWorkbenchReply => ({ status: "unresolved", value: { reason } });
 const shortSearchDetail = (detail: string) => detail.trim().match(/^[^。！？\r\n]+[。！？]?/u)?.[0].slice(0, 160);
 
-export async function readProjectAssets({ projectId, taskId, message, name, args, signal, editor }: Input): Promise<PiWorkbenchReply> {
+export async function readProjectAssets({ projectId, taskId, message, name, args, signal, editor, includeBinding }: Input): Promise<PiWorkbenchReply> {
 	signal.throwIfAborted();
 	if (name === "asset_list" || name === "asset_get") {
 		const { assets } = await api.command<{ assets: Asset[] }>({ projectId, name: "asset_list", signal });
@@ -41,6 +41,7 @@ export async function readProjectAssets({ projectId, taskId, message, name, args
 			const a = await api.command<Asset>({ projectId, name, input: { assetId: args.assetId }, signal });
 			const segments = a.indexSegments ?? a.segments ?? [];
 			return { status: "completed", value: { projectId, assetId: a.assetId, filename: a.filename, skuId: a.boundSkuId, status: a.status,
+				...(includeBinding && { bindingRevision: a.bindingRevision, latestRunId: a.latestRunId }),
 				publishedRunId: a.publishedRunId, durationSec: a.durationSec, segments: segments.slice(offset, offset + limit),
 				nextOffset: offset + limit < segments.length ? offset + limit : null } };
 		}

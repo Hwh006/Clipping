@@ -4,6 +4,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { createBridge } from "./bridge.mjs";
 import { workspace } from "./workspace.mjs";
+import { registerWorkbench, id } from "./workbench.mjs";
 
 const { values: options } = parseArgs({
 	options: {
@@ -31,14 +32,16 @@ function tool(name, description, properties, run, readOnlyHint = true) {
 				await host.ensure();
 				const result = await (run ? run(args, signal) : bridge.call(name, args, signal));
 				const data = result && typeof result === "object" && !Array.isArray(result) ? result : { value: result ?? null };
-				return { content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data };
+				const images = name === "get_frames" ? data.images : [];
+				if (images?.length || name === "get_frames") delete data.images;
+				return { content: [{ type: "text", text: JSON.stringify(data) }, ...images], structuredContent: data };
 			} catch (error) {
 				return { isError: true, content: [{ type: "text", text: error.message || String(error) }] };
 			}
 		});
 }
 
-const id = z.string().trim().min(1).max(250);
+registerWorkbench(tool);
 tool("connection_info", "查看连接。手动模式未连接时，将配对码交给本机用户，在剪辑 Agent 的 MCP 按钮中输入。", {},
 	() => ({ mode: options.mode, origin: options.origin, connected: Boolean(bridge.target),
 		...(bridge.target || (options.mode === "editor" ? { pairingCode: bridge.code } : {})) }));

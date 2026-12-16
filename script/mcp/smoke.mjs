@@ -35,6 +35,17 @@ try {
 	assert.ok(context.revision);
 	await assert.rejects(call("project_get_context", { projectId: "wrong" }), /当前打开的工程/);
 	console.log("OpenCut MCP: projects OK");
+	const scope = { projectId, chatId: opened.chatId };
+	const track = await call("timeline_get", { projectId, selector: "live" });
+	assert.equal(track.revision, context.revision);
+	assert.deepEqual(track.audioTracks, []);
+	assert.deepEqual((await call("timeline_get", { projectId, selector: "available" })).tasks, []);
+	assert.equal((await call("project_locate", { projectId, kind: "working_track" })).status, "completed");
+	assert.deepEqual((await call("worker_executions", scope)).executions, []);
+	assert.equal((await call("asset_list", { projectId })).status, "completed");
+	assert.ok(Array.isArray((await call("product_list", { projectId })).products));
+	await assert.rejects(call("context_get", { ...scope, chatId: "other" }), /对话已切换/);
+	console.log("OpenCut MCP: timeline, worker and media reads OK");
 } finally {
 	await client.close();
 	await rm(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 });

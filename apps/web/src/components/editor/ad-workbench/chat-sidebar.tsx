@@ -718,7 +718,13 @@ function ProjectChat({
 			.catch(() => {});
 	}, [current, selectedId]);
 	const working = !!live || busy;
-	const mcp = useMcpBridge({ editor, projectId, chatId: current?.id, ready: loaded && !!current, busy: working });
+	const mcp = useMcpBridge({ editor, projectId, chatId: current?.id, ready: loaded && !!current, busy: working,
+		execute: async call => {
+			if (!current) throw new Error("当前对话还未就绪。");
+			const { workbenchTool } = await import("./mcp-workbench");
+			return workbenchTool({ editor, chat: current, call });
+		},
+	});
 	const runningHere = Object.values(activeRuns).some(run => run.chatId === current?.id);
 	const awaitingReply = Boolean(current && (currentChatQuestion(current) || pendingEditWorkerQuestions(current).length ||
 		current.messages.some(row => row.role === "assistant" && !row.continuedBy && row.state === "done" &&
