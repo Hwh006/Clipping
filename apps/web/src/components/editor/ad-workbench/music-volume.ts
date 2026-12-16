@@ -8,6 +8,7 @@ import { VOLUME_DB_MAX, VOLUME_DB_MIN } from "@/timeline/audio-constants";
 import type { SceneTracks, TScene } from "@/timeline/types";
 import { musicVolumeChanges, verifyMusicChanges, type MusicChange } from "../../../../../../rust/ad-script/music-volume";
 import { advance, confirmWrite, resumeWorkflow } from "../../../../../../rust/ad-script/rolling-workflow";
+import { requireWriteRetry } from "../../../../../../rust/ad-script/rolling-adjustment";
 import { startAdjustment, persistAdjustment } from "./rolling-revision";
 import { publishSemanticVersion, readLatestSemanticVersion, type SavedSemanticVersion, type SemanticRun } from "./semantic-ledger";
 
@@ -17,10 +18,10 @@ function pictures(tracks: SceneTracks) {
 }
 
 export async function adjustMusicVolume({
-	run, editor, baseline, signal, status, answer, restart, attempt, reverse,
+	run, editor, baseline, signal, status, answer, restart, attempt, reverse, retryWrite,
 }: {
 	run: SemanticRun; editor: EditorCore; baseline: SavedSemanticVersion; signal: AbortSignal;
-	status: (message: string) => void; answer?: string; restart?: boolean; attempt?: number; reverse?: MusicChange[];
+	status: (message: string) => void; answer?: string; restart?: boolean; attempt?: number; reverse?: MusicChange[]; retryWrite?: boolean;
 }) {
 	const { operationId, taskId, projectId, sceneId, edit } = run;
 	if (!edit || !run.workflow || edit.projectStep || (edit.request.kind !== "music_volume" && !reverse))
@@ -90,6 +91,7 @@ export async function adjustMusicVolume({
 		signal.throwIfAborted();
 		if (cp.core.pending)
 			advance(cp, { type: "receipt", operationId, fingerprint: cp.core.pending.fingerprint, result: "absent" });
+		requireWriteRetry(cp.core, retryWrite);
 		verifyMusicChanges(clips(source), changes, "before");
 		const tracks = applyMusicVolume(source.tracks, changes);
 		const patch = { sourceSceneId: source.id, changes, expectedRevision: timelineRevision(tracks) };

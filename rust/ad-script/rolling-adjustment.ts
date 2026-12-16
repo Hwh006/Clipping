@@ -1,6 +1,13 @@
 import type { SemanticArrangement, ArrangedSegment, SemanticSegment } from "./semantic-cut";
-import { pictureProjection } from "./rolling-workflow";
+import type { RollingState } from "./rolling-core";
+import { pictureProjection, RollingWait } from "./rolling-workflow";
 import { canonical } from "./tool-registry";
+
+/** An absent receipt authorizes reconciliation only. The main agent must separately retry that operation. */
+export function requireWriteRetry(state: RollingState, retryWrite?: boolean): void {
+	if (state.retry && retryWrite !== true)
+		throw new RollingWait("blocked", "已确认原操作未写入。请明确是否按原方案重试写入。");
+}
 
 export interface AdjustmentPlan {
 	goal: string;

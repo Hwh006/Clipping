@@ -54,6 +54,7 @@ import { replacementRequirement, replaceProjectSegment, historicalProjectSegment
 import { visualDispatchCondition } from "../../../../../../rust/ad-script/visual-dispatch-condition";
 import { playbackTick } from "../../../../../../rust/ad-script/semantic-window.mjs";
 import { advance, confirmWrite, RollingWait, taskTimeout } from "../../../../../../rust/ad-script/rolling-workflow";
+import { requireWriteRetry } from "../../../../../../rust/ad-script/rolling-adjustment";
 import { bindAiOperation, bindModelLog } from "@/lib/ad-runtime/ai-settings-client";
 import { approveAdjustment, persistAdjustment, ReviseCurrentPlan, selectAdjustment, startAdjustment } from "./rolling-revision";
 
@@ -539,6 +540,7 @@ interface RevisionOptions {
 	verifyProjectGrant?: () => Promise<void>;
 	answer?: string;
 	restart?: boolean;
+	retryWrite?: boolean;
 	run: SemanticRun;
 	editor: EditorCore;
 	signal: AbortSignal;
@@ -554,13 +556,16 @@ export async function executeSemanticRevision(options: RevisionOptions) {
 	bindAiOperation({ signal, operationId: run.operationId });
 	bindModelLog(signal, { projectId: run.projectId, taskId: run.taskId, runId: run.operationId });
 	const attempt = (run.rolling?.core.attempt ?? 0) + 1;
+	const authorizedRetry = options.retryWrite === true ? run.rolling?.core.retry : undefined;
 	return navigator.locks.request("rolling-edit/" + run.projectId + "/" + run.operationId, { signal }, async () => {
 		try {
+			let retryWrite = !!authorizedRetry && authorizedRetry === run.rolling?.core.retry;
 			for (;;) {
 				try {
 					signal.throwIfAborted();
-					return await revise({ ...options, signal }, attempt);
+					return await revise({ ...options, retryWrite, signal }, attempt);
 				} catch (error) {
+					retryWrite = false;
 					if (!(error instanceof ReviseCurrentPlan)) throw error;
 					await persistAdjustment(run);
 				}
@@ -587,7 +592,7 @@ export async function executeSemanticRevision(options: RevisionOptions) {
 	});
 }
 
-async function revise({ verifyProjectGrant, run, editor, signal, status, answer, restart }: RevisionOptions, attempt?: number) {
+async function revise({ verifyProjectGrant, run, editor, signal, status, answer, restart, retryWrite }: RevisionOptions, attempt?: number) {
 	const { projectId, taskId, operationId, sceneId, edit } = run;
 	if (!edit) throw new Error("找不到原调整任务。");
 	if (!edit.request.preview && edit.reviewOnly) throw new Error("本次调整为只读预览。");
@@ -625,7 +630,7 @@ async function revise({ verifyProjectGrant, run, editor, signal, status, answer,
 			`该制作任务没有 V${edit.request.sourceVersion} 的保存记录。`,
 		);
 	if (edit.request.kind === "music_volume")
-		return adjustMusicVolume({ run, editor, baseline, signal, status, answer, restart, attempt });
+		return adjustMusicVolume({ run, editor, baseline, signal, status, answer, restart, attempt, retryWrite });
 	const checkBaseline = async () => {
 		if (edit.projectStep) {
 			if (!verifyProjectGrant) throw new Error("工程编辑缺少当前回合的范围校验。");
@@ -675,6 +680,7 @@ async function revise({ verifyProjectGrant, run, editor, signal, status, answer,
 			await checkBaseline();
 			advance(cp, { type: "receipt", operationId, result: "absent", fingerprint: pending.fingerprint });
 		}
+		requireWriteRetry(cp.core, retryWrite);
 	}
 	let undoSnapshot: SavedSemanticVersion | undefined;
 	let undoMedia: SavedSemanticVersion | undefined;
@@ -691,7 +697,7 @@ async function revise({ verifyProjectGrant, run, editor, signal, status, answer,
 		if (after.edit.request.kind === "music_volume") {
 			const changes = after.edit.request.scope?.changes;
 			if (!changes) throw new Error("原音量调整缺少实际音轨回执。");
-			return adjustMusicVolume({ run, editor, baseline, signal, status, answer, restart, attempt,
+			return adjustMusicVolume({ run, editor, baseline, signal, status, answer, restart, attempt, retryWrite,
 				reverse: changes.map(change => ({ ...change, before: change.after, after: change.before })) });
 		}
 		if (after.edit.request.kind === "restore") {
@@ -913,10 +919,12 @@ async function revise({ verifyProjectGrant, run, editor, signal, status, answer,
 		},
 		execute,
 		reconcile,
-		resumeAfterReconcile: execute,
+		resumeAfterReconcile: !run.workflow || retryWrite === true ? execute : undefined,
 	});
 	if (receipt.status === "unknown" || receipt.status === "running") {
 		const text = "正在核对是否写入。" + (receipt.message ?? "") + " 可继续核对本次调整。";
+		if (run.rolling?.core.pending)
+			advance(run.rolling, { type: "receipt", operationId, result: "unknown", fingerprint: run.rolling.core.pending.fingerprint });
 		return { text, semanticWaiting: true, semanticTaskId: taskId };
 	}
 	if (receipt.status !== "completed" || !receipt.value)
