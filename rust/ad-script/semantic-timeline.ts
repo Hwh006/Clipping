@@ -146,6 +146,7 @@ export function semanticTargetCueWindows(
 
 export function validateSemanticCuePlacement(arrangement: SemanticArrangement) {
 	for (const segment of arrangement.segments) {
+		if (segment.selection.protocol === "v3.6.2") continue;
 		for (const cue of semanticTargetCueWindows(segment, segment.subtitles)) {
 			const covered = segment.selection.coverage.find(
 				(item) => item.targetId === cue.targetId && item.status === "covered",
@@ -167,6 +168,10 @@ export function validateSemanticCuePlacement(arrangement: SemanticArrangement) {
 export function validateContinuousSemanticFootage(arrangement: SemanticArrangement) {
 	let previousEnd = 0;
 	for (const segment of arrangement.segments) {
+		if (segment.selection.protocol === "v3.6.2") {
+			previousEnd = segment.timeline.endSec;
+			continue;
+		}
 		const aligned = segment.timeline.basis === "audio-aligned";
 		if (aligned && segment.selection.outputWindowSec === undefined) {
 			previousEnd = segment.timeline.endSec;
@@ -282,7 +287,9 @@ export function assembleSemanticTimeline(
 				`文案段 ${segment.id} 的字幕顺序或音轨归属不匹配。`,
 			);
 		const segmentStart = aligned?.timeline.startSec ?? previousEnd;
-		const outputWindow = aligned ? undefined : selection.outputWindowSec;
+		const outputWindow = aligned ? undefined : selection.outputWindowSec ??
+			(selection.protocol === "v3.6.2" ? selection.pictures.reduce((end, picture, i) =>
+				(selection.pictureOffsets?.[i]?.startSec ?? end) + (picture.source.sourceOut - picture.source.sourceIn), 0) : undefined);
 		const subtitles = aligned?.pendingSubtitles?.length
 			? aligned.subtitles
 			: semanticCaptionPlacements(segment, copy.text, caption.ranges,

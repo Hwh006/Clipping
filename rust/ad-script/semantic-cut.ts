@@ -79,7 +79,7 @@ interface N3QueryRevision {
 export interface SegmentSelection {
 	/** Exact production window assigned by the host before this selection. */
 	outputWindowSec?: number;
-	protocol?: "v3.3";
+	protocol?: "v3.3" | "v3.6.2";
 	productFactsKey?: string;
 	skuId?: string;
 	mode?: "generate" | "adjust";
@@ -138,6 +138,8 @@ export function usedSemanticSources(
 }
 
 export function validateDistinctSemanticSources(selections: readonly SegmentSelection[]) {
+	// Cross-segment reuse in rolling work is assessed against the real timeline by the main agent.
+	selections = selections.filter(item => item.protocol !== "v3.6.2");
 	const inspected: UsedSemanticSource[] = [];
 	const wholeSource = selections.some((item) => item.protocol === "v3.3" && item.mode === "generate");
 	for (const source of usedSemanticSources(selections)) {
@@ -292,7 +294,7 @@ export function validateSegmentSelection(
 		selection.copyRevision !== context.copy.revision ||
 		selection.segmentId !== segment.id ||
 		selection.criteriaRevision !== segment.criteriaRevision ||
-		(selection.protocol === "v3.3" && selection.skuId !== context.copy.skuId)
+		(selection.protocol && selection.skuId !== context.copy.skuId)
 	)
 		throw new Error(
 			"查片回执与当前项目、任务、采用稿修订、文案段或查片条件修订不符。",
@@ -301,7 +303,8 @@ export function validateSegmentSelection(
 	const pictures = new Map<string, VerifiedPicture>();
 	for (const picture of selection.pictures) {
 		const { source } = picture;
-		const classified = selection.protocol === "v3.3" || picture.sourceDurationSec !== undefined;
+		const rolling = selection.protocol === "v3.6.2";
+		const classified = rolling || selection.protocol === "v3.3" || picture.sourceDurationSec !== undefined;
 		if (
 			!picture.id ||
 			pictures.has(picture.id) ||
@@ -317,11 +320,12 @@ export function validateSegmentSelection(
 			!picture.targetIds.length ||
 			new Set(picture.targetIds).size !== picture.targetIds.length ||
 			picture.targetIds.some((id) => !targets.has(id)) ||
-			!picture.evidence.length ||
+			(!rolling && !picture.evidence.length) ||
 			(classified && (
+				!Number.isFinite(picture.sourceDurationSec) ||
 				source.sourceOut > (picture.sourceDurationSec ?? 0) ||
-				new Set(picture.evidence.map((frame) => frame.frameAtSec)).size < 2 ||
-				!picture.evidence.some((frame) => frame.playbackRole === "playback")
+				(!rolling && (new Set(picture.evidence.map((frame) => frame.frameAtSec)).size < 2 ||
+					!picture.evidence.some((frame) => frame.playbackRole === "playback")))
 			)) ||
 			picture.evidence.some(
 				(frame) =>

@@ -136,6 +136,27 @@ function fixture(groups: string[][] = [recommendation, ["没有弹簧结构画�
 	};
 }
 
+test("rolling proposals retain actual short placements and shared sources for main-agent review", () => {
+	const input = fixture();
+	for (const row of input.selections) {
+		row.protocol = "v3.6.2";
+		row.skuId = input.copy.skuId;
+		row.mode = "generate";
+		for (const picture of row.pictures) {
+			picture.sourceDurationSec = 20;
+			picture.source.assetId = "same-source";
+			picture.evidence[0].assetId = "same-source";
+			picture.evidence[0].playbackRole = "playback";
+		}
+	}
+	const second = input.selections[1].pictures[0];
+	second.source.sourceOut = second.source.sourceIn + 0.6;
+	const result = assembleSemanticTimeline(input);
+	expect(result.segments[1].timeline.endSec - result.segments[1].timeline.startSec).toBeCloseTo(0.6);
+	second.source.sourceOut = 21;
+	expect(() => assembleSemanticTimeline(input)).toThrow("实帧证据无效");
+});
+
 test("推荐段和剪食材段分别保留 3 卡、4 卡，画面连续的语义待补段仍保留原文", () => {
 	const arrangement = assembleSemanticTimeline(fixture());
 	const [intro, missing, demo] = arrangement.segments;
