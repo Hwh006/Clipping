@@ -7,6 +7,7 @@ import { compareProjectPictures, isProjectObjectRef, matchesProjectRef, projectV
 import { matchesConditionalEdit, matchesConditionWorkingTrack, type CheckedEditCondition } from "../../../../../../rust/ad-script/project-edit-condition";
 import { bindPictureEditSelection } from "../../../../../../rust/ad-script/project-edit-selection";
 import type { EditWorkerBaseline } from "../../../../../../rust/ad-script/edit-recovery";
+import { verifyRetryPermission, type RetryPermission } from "../../../../../../rust/ad-script/rolling-chat";
 import { productFactsKey } from "../../../../../../rust/ad-script/semantic-product.mjs";
 import type { EditSupplementRef } from "../../../../../../rust/ad-script/worker-execution";
 import { canonical } from "../../../../../../rust/ad-script/tool-registry";
@@ -33,7 +34,7 @@ type Input = {
 	access: Mode; args: Record<string, unknown>; receipts: readonly Receipt[]; proposalId?: string; editCondition?: CheckedEditCondition;
 	editSupplement?: EditSupplementRef;
 	recoveryBaseline?: EditWorkerBaseline;
-	resume?: { operationId: string; answer?: string; restart?: boolean };
+	resume?: RetryPermission & { operationId: string; answer?: string; restart?: boolean };
 };
 
 class WorkingRevisionConflict extends Error {
@@ -288,6 +289,7 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 	const prior = await readSemanticRun({ projectId, operationId });
 	if (input.resume && (!prior || prior.workflow !== "rolling-v3.6.2" || operationId !== input.resume.operationId))
 		throw new ProjectEditIssue("expired", "edit_checkpoint_changed", "原调整检查点已失效，请核对项目任务。");
+	if (input.resume) verifyRetryPermission(input.resume, prior?.rolling?.core);
 	if (prior && (prior.edit?.projectStep?.signature !== signature || prior.taskId !== taskId || prior.chatId !== chatId))
 		throw new ProjectEditIssue("retryable", "edit_step_conflict", "步骤 ID 已绑定其他调整，请核对原回执。", { operationId });
 	const result = async (card: NonNullable<Awaited<ReturnType<typeof readSemanticPublication>>>) => {
@@ -420,7 +422,7 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 	if (run.edit?.projectStep?.signature !== signature)
 		throw new ProjectEditIssue("retryable", "edit_step_conflict", "步骤 ID 已绑定其他调整，请核对原回执。", { operationId });
 	const reply = await executeSemanticRevision({ run, editor, signal, status: input.status, verifyProjectGrant,
-		answer: input.resume?.answer, restart: input.resume?.restart });
+		answer: input.resume?.answer, restart: input.resume?.restart, retryWrite: input.resume?.retryWrite });
 	if ("semanticCard" in reply && reply.semanticCard) return { status: "completed", value: await result(reply.semanticCard) };
 	if (run.rolling?.core.wait) return { status: "waiting", value: { ...reply, operationId, taskId,
 		rollingWait: run.rolling.core.wait.kind, detail: run.rolling.core.wait.reason } };
@@ -430,7 +432,7 @@ async function editProject(input: Input): Promise<PiWorkbenchReply> {
 }
 
 /** Re-enter the original project tool, including its scope and live-version checks. */
-export async function resumeProjectEdit({ run, editor, signal, status, answer, restart }: {
+export async function resumeProjectEdit({ run, editor, signal, status, answer, restart, retryWrite, retryIntent }: RetryPermission & {
 	run: SemanticRun; editor: EditorCore; signal: AbortSignal; status: Input["status"];
 	answer?: string; restart?: boolean;
 }) {
@@ -446,7 +448,7 @@ export async function resumeProjectEdit({ run, editor, signal, status, answer, r
 		throw new Error("原项目、调整要求或授权范围已变化，请重新定位。");
 	const result = await editProject({
 		editor, signal, status, args, projectId, taskId, chatId, runId, message, access: mode, receipts: [],
-		proposalId: run.edit?.proposalId, resume: { operationId, answer, restart },
+		proposalId: run.edit?.proposalId, resume: { operationId, answer, restart, retryWrite, retryIntent },
 	});
 	const value = row(result.value);
 	if (typeof value.text !== "string") throw new Error(String(value.detail ?? "原调整尚未取得明确回执。"));

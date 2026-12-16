@@ -51,6 +51,7 @@ import { workPublicationId, type UndoSkip } from "../../../../../../rust/ad-scri
 export type RunOptions = {
 	answer?: string;
 	restart?: boolean;
+	retryWrite?: boolean;
 	undoSkip?: UndoSkip;
 	adoptDraft?: import("../../../../../../rust/ad-script/task-manuscript").AdoptTaskDraft;
 	run: SemanticRun;
@@ -67,7 +68,7 @@ export type RunOptions = {
 export async function executeSemanticRun(options: RunOptions) {
 	const outcome = await executeSemanticAttempt(options);
 	if ("slotChangeRequested" in outcome && outcome.slotChangeRequested)
-		return executeSemanticAttempt({ ...options, undoSkip: undefined, adoptDraft: undefined,
+		return executeSemanticAttempt({ ...options, retryWrite: undefined, undoSkip: undefined, adoptDraft: undefined,
 			approvalEventId: undefined, gapDecision: undefined, continuation: undefined, resuming: true });
 	return outcome;
 }

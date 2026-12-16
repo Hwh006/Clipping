@@ -128,6 +128,7 @@ import { executeSemanticRun } from "./semantic-run";
 import { handleSemanticRevisionChat } from "./semantic-revision-chat";
 import { executeSemanticRevision } from "./semantic-revision-run";
 import { resumeProjectEdit } from "./project-edits";
+import { verifyRetryPermission } from "../../../../../../rust/ad-script/rolling-chat";
 import { readSemanticRun, readSemanticVersion, type SavedSemanticVersion, type SemanticCard } from "./semantic-ledger";
 import { VideoVersionDialog } from "./video-version-dialog";
 import { useAutoHideScrollbars } from "./use-auto-hide-scrollbars";
@@ -3118,15 +3119,16 @@ export function AdWorkbench({
 			external: signal,
 		});
 	}
-	async function resumeConversation({ sourceId, sourceProjectId, chatId, signal, reportStatus, approvalEventId, relaxDuration, gapDecision, continuation, undoSkip, adoptDraft, answer, restart }: Parameters<React.ComponentProps<typeof ChatSidebar>["onResume"]>[0]) {
+	async function resumeConversation({ sourceId, sourceProjectId, chatId, signal, reportStatus, approvalEventId, relaxDuration, gapDecision, continuation, undoSkip, adoptDraft, answer, restart, retryWrite, retryIntent }: Parameters<React.ComponentProps<typeof ChatSidebar>["onResume"]>[0]) {
 		const semantic = await readSemanticRun({ projectId: sourceProjectId, operationId: sourceId });
+		verifyRetryPermission({ retryWrite, retryIntent }, semantic?.workflow === "rolling-v3.6.2" ? semantic.rolling?.core : undefined);
 		if (semantic) {
 			const rolling = semantic.workflow === "rolling-v3.6.2";
 			if (semantic.chatId !== chatId || semantic.projectId !== sourceProjectId || semantic.operationId !== sourceId ||
 				(!rolling && semantic.edit && sourceProjectId !== projectId)) throw Error("请在这个对话的目标项目中恢复文案直剪。");
 			return work({ label: "正在恢复文案直剪…", aiOperationId: sourceId, external: signal, parallel: rolling || !semantic.edit && Boolean(semantic.productionId),
 				fn: async (activeSignal) => {
-					const options = { run: semantic, editor, signal: activeSignal, status: reportStatus, answer, restart };
+					const options = { run: semantic, editor, signal: activeSignal, status: reportStatus, answer, restart, retryWrite, retryIntent };
 					if (rolling && semantic.edit) return EditorCore.withProject(editor, sourceProjectId, scopedEditor =>
 						semantic.edit?.projectStep ? resumeProjectEdit({ ...options, editor: scopedEditor })
 							: executeSemanticRevision({ ...options, editor: scopedEditor }));

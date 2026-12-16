@@ -5,6 +5,16 @@ import { projectTools } from "./project-tools";
 import { projectRuleTools, readRulePage } from "./project-rules";
 
 const signal = new AbortController().signal;
+
+test("only main-agent worker control declares the optional reconciled write retry decision", () => {
+	const execute = async () => ({ status: "completed" as const, value: null });
+	const control = projectTools(execute).find(t => t.name === "worker_control");
+	assert.ok(control);
+	const schema = JSON.parse(JSON.stringify(control.parameters));
+	assert.equal(schema.properties.retryWrite.type, "boolean");
+	assert.ok(!schema.required.includes("retryWrite"));
+	assert.ok(!projectTools(execute, true).some(t => t.name === "worker_control"));
+});
 const resource = { id: "example", source: "registered", body: Buffer.from("甲\n乙\n丙") };
 const page = async (offset: number, limit: number, version?: string) => readRulePage(resource, { offset, limit, version }, signal);
 

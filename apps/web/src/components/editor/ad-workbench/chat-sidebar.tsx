@@ -48,7 +48,7 @@ import { manuscriptSource, readManuscript, conversationManuscript, resolveManusc
 import type { AdoptTaskDraft } from "../../../../../../rust/ad-script/task-manuscript";
 import { conversationCheckpoints } from "./conversation-checkpoints";
 import { readRollingHandoffs } from "./rolling-handoffs";
-import { bindRollingHandoff, offeredChatTasks } from "../../../../../../rust/ad-script/rolling-chat";
+import { bindRollingHandoff, offeredChatTasks, type RetryPermission } from "../../../../../../rust/ad-script/rolling-chat";
 import { allocateVideoProject, createChatProject } from "./video-project";
 import { bindTaskContinuation, type ContinuationTurn } from "../../../../../../rust/ad-script/task-continuation";
 import { chatDb, projectChats, upgradeChat } from "./chat-store";
@@ -306,7 +306,7 @@ export interface ChatSidebarProps {
 	busy: boolean;
 	status: string;
 	onSend: (turn: ChatTurn) => Promise<Reply>;
-	onResume: (input: {
+	onResume: (input: RetryPermission & {
 		sourceId: string;
 		sourceProjectId: string;
 		reportStatus: (detail: string) => void;
@@ -2762,8 +2762,8 @@ function ProjectChat({
 
 	async function recover({
 		chat, message, explicit, approvalEventId, relaxDuration, gapDecision, continuation, undoSkip, adoptDraft,
-		displayId, turnId, decisionOperationId, answer, restart, checkpointId,
-	}: {
+		displayId, turnId, decisionOperationId, answer, restart, checkpointId, retryWrite, retryIntent,
+	}: RetryPermission & {
 		chat: Chat;
 		message: ChatMessage;
 		explicit: boolean;
@@ -2843,7 +2843,7 @@ function ProjectChat({
 					return sendBatchTurn({ chat, item: message, signal: runner.signal, progressId:resultId });
 				return onResume({
 					sourceId, sourceProjectId: message.projectId, chatId: chat.id, signal: runner.signal,
-					answer, restart,
+					answer, restart, retryWrite, retryIntent,
 					reportStatus: detail => reportStatus(resultId, detail),
 					approvalEventId, relaxDuration, gapDecision, continuation:resumeContinuation, undoSkip, adoptDraft:resumeDraft,
 				});
