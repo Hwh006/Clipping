@@ -251,8 +251,10 @@ try {
 			const bar = document.querySelector('header[aria-label="项目栏"]');
 			const bs = getComputedStyle(bar);
 			return {
+				dark: document.documentElement.classList.contains("dark"),
 				header: box(bar),
 				headerLine: [bs.borderBottomWidth, bs.borderBottomColor],
+				assetsLine: getComputedStyle(document.querySelector(".editor-assets-divider")).backgroundColor,
 				chat: box(document.querySelector(".ad-conversation")),
 				timeline: box(document.querySelector('[aria-label="时间线"]')),
 				input: box(document.querySelector(".ad-chat-input textarea")),
@@ -262,11 +264,13 @@ try {
 	}
 	const near = (a, b) => Math.abs(a - b) <= 0.03;
 	function assertEdges(g) {
-		assert.deepEqual(g.headerLine, ["1px", "rgb(0, 0, 0)"]);
+		const color = g.dark ? "rgb(0, 0, 0)" : "rgb(222, 222, 222)";
+		assert.deepEqual(g.headerLine, ["1px", color]);
+		assert.equal(g.assetsLine, color);
 		assert.equal(g.dividers.length, 4);
 		for (const d of g.dividers) {
 			assert.equal(Math.min(d.rect.width, d.rect.height), 1);
-			assert.equal(d.color, "rgb(0, 0, 0)");
+			assert.equal(d.color, color);
 			assert(near(d.gap, 1), JSON.stringify(d));
 			assert(parseFloat(d.hitTarget) > 1);
 			for (const side of [d.before, d.after])

@@ -87,6 +87,10 @@
 	background: var(--muted);
 	border-radius: 9px 9px 3px 9px;
 }
+:root:not(.dark) .ad-chat-message[data-role="user"] {
+	background-color: #e6f5ff;
+	color: #027dbb;
+}
 .ad-chat-sender,
 .ad-chat-run {
 	display: flex;

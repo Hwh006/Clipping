@@ -43,7 +43,7 @@ export function AssetsPanel() {
 	return (
 		<div className="panel bg-background flex h-full rounded-sm border overflow-hidden">
 			<TabBar />
-			<Separator orientation="vertical" className="bg-black" />
+			<Separator orientation="vertical" className="editor-assets-divider" />
 			<div className="min-w-0 flex-1 overflow-hidden">{viewMap[activeTab]}</div>
 		</div>
 	);

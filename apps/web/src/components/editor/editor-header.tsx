@@ -82,7 +82,7 @@ export function EditorHeader() {
 	return (
 		<header
 			aria-label="项目栏"
-			className="panel bg-background flex h-[44px] shrink-0 items-center justify-between gap-2 border-b border-black px-3"
+			className="editor-project-bar panel bg-background flex h-[44px] shrink-0 items-center justify-between gap-2 border-b px-3"
 		>
 			<div className="flex min-w-0 items-center gap-1">
 				<div className="flex min-w-0 items-center gap-1 overflow-x-auto">

@@ -31,6 +31,7 @@
   --caution: hsl(38, 92%, 50%);
   --caution-foreground: hsl(0, 0%, 10%);
   --border: hsl(0 0% 91%);
+  --editor-divider: #dedede;
   --input: hsl(0, 0%, 100%);
   --ring: hsl(0, 0%, 55%);
   --chart-1: hsl(220 70% 50%);
@@ -84,6 +85,7 @@
   --accent: hsl(0, 0%, 14%);
   --accent-foreground: hsl(0 0% 95%);
   --border: hsl(0 0% 16%);
+  --editor-divider: #000;
   --input: hsl(0 0% 5%);
   --ring: hsl(0, 0%, 50%);
   --caution: hsl(38, 92%, 60%);
@@ -121,9 +123,14 @@
   border-radius: 0;
 }
 
-.editor-workspace .editor-divider {
+.editor-project-bar {
+  border-bottom-color: var(--editor-divider);
+}
+
+.editor-workspace .editor-divider,
+.editor-workspace .editor-assets-divider {
   flex-shrink: 0;
-  background-color: #000;
+  background-color: var(--editor-divider);
 }
 
 @layer base {
