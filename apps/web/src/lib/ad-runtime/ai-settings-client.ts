@@ -5,6 +5,8 @@ export type AiProvider = "codex" | "deepseek";
 export type DashscopeRegion = "beijing" | "singapore";
 export type AiSettingsChange = {
 	provider?: AiProvider;
+	codexModel?: string;
+	reasoningEffort?: string;
 	deepseekKey?: string;
 	dashscopeKey?: string;
 	dashscopeRegion?: DashscopeRegion;
@@ -15,6 +17,8 @@ export type AiSettings = {
 	revision: string;
 	chatModel: string;
 	mediaModel: string;
+	codexModels: { id: string; label: string; efforts: string[]; bundled?: boolean }[];
+	reasoningEffort: string;
 	deepseekSource: "saved" | "environment" | null;
 	dashscopeSource: "saved" | "environment" | null;
 	dashscopeRegion: DashscopeRegion;

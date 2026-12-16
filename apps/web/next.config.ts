@@ -13,6 +13,7 @@ const nextConfig = {
 	output: "standalone",
 	outputFileTracingRoot: resolve(process.cwd(), "../.."),
 	outputFileTracingIncludes: {
+		"/api/**": ["../../script/ad-runtime/ai-settings.mjs", "../../rust/ad-script/codex-model.mjs"],
 		"/api/ad-runtime/**": ["../../skills/registry.mjs", "../../skills/**/*.md"],
 	},
 	serverExternalPackages: ["@earendil-works/pi-coding-agent", "@earendil-works/pi-ai"],

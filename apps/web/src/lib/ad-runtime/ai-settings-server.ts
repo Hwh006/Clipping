@@ -1,5 +1,6 @@
 import type { Module } from "node:module";
 import { resolve } from "node:path";
+import { repositoryRoot } from "./skills-server";
 import type { AiProvider, AiSettings, AiSettingsChange, DashscopeRegion } from "./ai-settings-client";
 
 export { codexModel } from "../../../../../rust/ad-script/codex-model.mjs";
@@ -9,6 +10,7 @@ export type AiRoute = {
 	revision: string;
 	chatModel?: string;
 	mediaModel: string;
+	reasoningEffort?: string;
 	legacyMedia: boolean;
 	credentialRef?: string;
 };
@@ -32,7 +34,7 @@ type LocalSettings = {
 
 export function localAiSettings(): LocalSettings {
 	const nodeModule = process.getBuiltinModule("node:module") as typeof Module;
-	return nodeModule.createRequire(resolve(process.cwd(), "package.json"))(
-		"../../script/ad-runtime/ai-settings.mjs",
+	return nodeModule.createRequire(resolve(repositoryRoot(), "package.json"))(
+		"./script/ad-runtime/ai-settings.mjs",
 	);
 }

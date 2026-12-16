@@ -5,7 +5,9 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 
-import { codexModel } from "../../rust/ad-script/codex-model.mjs";
+import {
+	codexModel, codexModelChoices, isCodexModelId, modelPreferences, updateModelPreferences,
+} from "../../rust/ad-script/codex-model.mjs";
 
 export const deepseekBase = "https://api.deepseek.com";
 export const deepseekModel = "deepseek-flash";
@@ -75,9 +77,32 @@ export async function dashscopeCredential(saved) {
 
 export function resolveRunProfile(profile) {
 	const transport = profile.transport ?? process.env.OPENFILM_AD_LUNA_TRANSPORT;
-	if (profile.providerRef !== "openai" || transport !== "codex" || profile.modelId === codexModel)
+	if (profile.providerRef !== "openai" || transport !== "codex" || profile.modelId === codexModel ||
+		(profile.reasoningEffort !== undefined && isCodexModelId(profile.modelId)))
 		return profile;
 	return { ...profile, modelId: codexModel, transport: "codex" };
+}
+
+// Share the local CLI lookup across concurrent requests and refresh after updates.
+let bundledModels;
+function readBundledModels() {
+	if (!bundledModels || Date.now() >= bundledModels.expires) {
+		const catalog = exec("codex", ["debug", "models", "--bundled"], {
+			windowsHide: true, timeout: 3000, maxBuffer: 8 * 1024 * 1024,
+		}).then(({ stdout }) => JSON.parse(stdout)).catch(() => null);
+		bundledModels = { catalog, expires: Date.now() + 300_000 };
+	}
+	return bundledModels.catalog;
+}
+
+async function localCodexModels(saved) {
+	const home = process.env.CODEX_HOME || join(homedir(), ".codex");
+	const current = modelPreferences(saved, "codex").codexModel;
+	const [catalog, bundled] = await Promise.all([
+		readFile(join(home, "models_cache.json"), "utf8").then(JSON.parse).catch(() => null),
+		readBundledModels(),
+	]);
+	return codexModelChoices(catalog, current, bundled);
 }
 
 function routeFor(saved) {
@@ -86,11 +111,14 @@ function routeFor(saved) {
 	);
 	const migrated = usingChat && Boolean(legacyDeepSeekKey());
 	const provider = saved.provider ?? (migrated ? "deepseek" : "codex");
+	const preferences = modelPreferences(saved, provider);
+	const model = provider === "deepseek" ? deepseekModel : preferences.codexModel;
 	return {
 		provider,
 		revision: saved.revision ?? "initial",
-		chatModel: provider === "deepseek" ? deepseekModel : codexModel,
-		mediaModel: provider === "deepseek" ? deepseekModel : codexModel,
+		chatModel: model,
+		mediaModel: model,
+		reasoningEffort: preferences.reasoningEffort,
 		// Existing isolated media fixtures use a loopback Responses API instead of a logged-in CLI.
 		legacyMedia:
 			!saved.provider &&
@@ -101,7 +129,7 @@ function routeFor(saved) {
 }
 
 async function status(saved) {
-	const { provider, revision, chatModel, mediaModel } = routeFor(saved);
+	const { provider, revision, chatModel, mediaModel, reasoningEffort } = routeFor(saved);
 	const { source } = await currentCredential(saved);
 	const dashscope = await dashscopeCredential(saved);
 	return {
@@ -109,6 +137,8 @@ async function status(saved) {
 		revision,
 		chatModel,
 		mediaModel,
+		reasoningEffort,
+		codexModels: provider === "codex" ? await localCodexModels(saved) : [],
 		deepseekSource: source,
 		dashscopeSource: dashscope.source,
 		dashscopeRegion: dashscope.region,
@@ -188,7 +218,11 @@ async function acceptedRoute(request) {
 }
 
 function executionRoute(route) {
-	return route.provider === "codex" ? { ...route, chatModel: codexModel, mediaModel: codexModel } : route;
+	// Older operations had no user-selected model and were migrated to Sol.
+	// New tickets pin the same selected model for text and image evidence.
+	if (route.provider !== "codex" || (route.reasoningEffort !== undefined &&
+		route.chatModel === route.mediaModel && isCodexModelId(route.chatModel))) return route;
+	return { ...route, chatModel: codexModel, mediaModel: codexModel };
 }
 
 export async function aiRouteForRequest(request) {
@@ -219,7 +253,7 @@ export async function beginAiOperation(request, operationId = randomUUID()) {
 
 export async function codexLoginStatus() {
 	try {
-		await exec("codex", ["login", "status"], { timeout: 5000 });
+		await exec("codex", ["login", "status"], { timeout: 5000, windowsHide: true });
 		return "ready";
 	} catch (error) {
 		if (error.code === "ENOENT") return "missing";
@@ -277,12 +311,12 @@ async function validateDeepSeek(key, signal) {
 }
 
 export async function updateAiSettings(
-	{ provider, deepseekKey, dashscopeKey, dashscopeRegion, defaultVoice, revision },
+	{ provider, codexModel: selectedModel, reasoningEffort, deepseekKey, dashscopeKey, dashscopeRegion, defaultVoice, revision },
 	signal,
 ) {
 	if (provider !== undefined && provider !== "codex" && provider !== "deepseek")
 		throw failure("INVALID_PROVIDER", "请选择 Codex 或 DeepSeek。");
-	if ([provider, deepseekKey, dashscopeKey, dashscopeRegion, defaultVoice].every((value) => value === undefined))
+	if ([provider, selectedModel, reasoningEffort, deepseekKey, dashscopeKey, dashscopeRegion, defaultVoice].every((value) => value === undefined))
 		throw failure("EMPTY_UPDATE", "请选择服务或填写密钥。");
 	if (deepseekKey !== undefined && typeof deepseekKey !== "string")
 		throw failure("INVALID_KEY", "请粘贴 DeepSeek 密钥。");
@@ -313,6 +347,18 @@ export async function updateAiSettings(
 			provider: provider ?? saved.provider,
 			revision: randomUUID(),
 		};
+		if (selectedModel !== undefined || reasoningEffort !== undefined) {
+			const active = provider ?? route.provider;
+			const choices = active === "codex" ? await localCodexModels(saved) : [];
+			signal.throwIfAborted();
+			try {
+				Object.assign(next, updateModelPreferences(saved, active, {
+					codexModel: selectedModel, reasoningEffort,
+				}, choices));
+			} catch (error) {
+				throw failure("INVALID_MODEL_PREFERENCE", error.message);
+			}
+		}
 		if (key !== undefined) next.deepseekKey = key;
 		if (speechKey !== undefined) next.dashscopeKey = speechKey;
 		if (dashscopeRegion !== undefined) next.dashscopeRegion = dashscopeRegion;
