@@ -1,5 +1,24 @@
 import { expect, test } from "bun:test";
+import { requestSkill } from "../../skills/registry.mjs";
 import { parseQueryRewrite, recentQueryTurns, resumeQuery } from "./query-rewrite";
+
+test("改写入口只带输出规范，按需示例符合工作台澄清、补充和原稿保留契约", () => {
+	const skill = requestSkill("query-rewrite");
+	const base = skill.read();
+	expect(base.resources).toEqual(["output.md"]);
+	expect(base.body).not.toContain("```json");
+	const { body } = skill.read(["examples.md"]);
+	const examples = [...body.matchAll(/^```json\r?\n([\s\S]+?)\r?\n```/gm)].map(([, json]) => {
+		const raw = JSON.parse(json);
+		const parsed = parseQueryRewrite(raw, raw.original_query);
+		expect(parsed).toEqual(raw);
+		return parsed;
+	});
+	expect(examples.some(row => row.need_clarification)).toBe(true);
+	expect(examples.some(row => row.original_query === resumeQuery("换掉第二镜，先看方案。", "夏季项目") &&
+		!row.need_clarification && row.rewritten_query.includes("暂不应用"))).toBe(true);
+	expect(examples.some(row => row.rewritten_query.includes("文案：删除旧项目。\n  今日 39.90 元！"))).toBe(true);
+});
 
 test("reads the most recent five turns in order, including cross-project and delayed replies", () => {
 	expect(recentQueryTurns([])).toEqual([]);

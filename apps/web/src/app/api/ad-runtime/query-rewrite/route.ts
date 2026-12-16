@@ -1,12 +1,10 @@
 import { localAiSettings } from "@/lib/ad-runtime/ai-settings-server";
 import { readJson, rejectsRemoteRequest, runModel } from "@/lib/ad-runtime/model-server";
 import { modelTraceForRequest } from "@/lib/ad-runtime/model-log-server";
+import { skillRegistry } from "@/lib/ad-runtime/skills-server";
+import { runRequestSkill } from "../../../../../../../rust/ad-script/request-skill";
 import { queryRewriteInputSchema } from "@/lib/ad-runtime/query-rewrite-schema";
-import {
-	parseQueryRewrite,
-	queryRewriteOutputSchema,
-	queryRewriteSystemPrompt,
-} from "../../../../../../../rust/ad-script/query-rewrite";
+import { parseQueryRewrite } from "../../../../../../../rust/ad-script/query-rewrite";
 
 export const runtime = "nodejs";
 
@@ -17,10 +15,8 @@ export async function POST(request: Request) {
 		const input = queryRewriteInputSchema.parse(await readJson(request));
 		const route = await localAiSettings().aiRouteForRequest(request);
 		const { current_project, open_project } = input.business_context;
-		const raw = await runModel({
-			systemPrompt: queryRewriteSystemPrompt,
+		const context = {
 			prompt: JSON.stringify(input),
-			outputSchema: queryRewriteOutputSchema,
 			signal: request.signal,
 			route,
 			trace: modelTraceForRequest(request, {
@@ -28,7 +24,9 @@ export async function POST(request: Request) {
 				runId: input.business_context.source_message_id,
 				node: "N0 请求改写",
 			}),
-		});
+		};
+		const raw = await runRequestSkill("query-rewrite", skillRegistry(), request.signal,
+			(options) => runModel({ ...context, ...options }));
 		return Response.json(parseQueryRewrite(raw, input.query), {
 			headers: { "Cache-Control": "no-store" },
 		});

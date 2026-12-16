@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
+import { requestSkill } from "../../skills/registry.mjs";
 import {
-	intentSystemPrompt,
+	intentOutputSchema,
 	parseIntentPlan,
 	parseIntentRecognition,
 	productionIntent,
@@ -193,17 +194,46 @@ test("条件、备选、待选操作和仅预览分别保留", () => {
 	}, message)).toThrow();
 });
 
-test("意图提示词逐类描述边界并包含可直接解析的完整示例", () => {
-	for (const name of ["project_create", "project_rename", "project_delete", "script_generate", "script_adjust", "asset_query", "asset_delete", "copy_generate", "copy_adjust", "fallback"]) {
-		const section = intentSystemPrompt.split(`## ${name} · `)[1].split(/\n##? /)[0];
+test("识别入口包含全部意图边界，按名称只读对应承接动作", () => {
+	const intents = intentOutputSchema.properties.tasks.items.properties.intent.enum;
+	const skill = requestSkill("intent-recognition", intents);
+	const base = skill.read();
+	expect(base.resources).toEqual(["intent-catalog.md", "output.md"]);
+	expect(base.body).not.toContain("```json");
+	for (const name of intents) {
+		const section = base.body.split(`## ${name} · `)[1].split(/\r?\n##? /)[0];
 		for (const topic of ["意图描述", "相似问法", "意图边界"]) expect(section).toContain(topic);
+		const id = "intent-actions.md#" + name;
+		const selected = skill.read([id]);
+		expect(selected.resources).toEqual([...base.resources, id]);
+		const actions = selected.body.slice(base.body.length);
+		expect(actions.match(/^## [a-z_]+\r?$/gm)?.map(line => line.trim())).toEqual(["## " + name]);
 	}
-	for (const boundary of ["参考 V2 重剪一版", "回到 V2", "先给我看 V2 第二镜怎么换，暂不应用", "查 V2 剪蟹画面的原片"])
-		expect(intentSystemPrompt).toContain(boundary);
-	const example = JSON.parse(intentSystemPrompt.split("示例输出\n")[1]);
-	expect(parseIntentPlan(example, "新建项目 B 成功后，在里面剪一条").execution_order).toEqual(["q1", "q2"]);
+	for (const boundary of ["参考 V2 重剪一版", "回到 V2", "先给我看 V2 第二镜怎么换，暂不应用", "查既有镜头来自哪条原片"])
+		expect(base.body).toContain(boundary);
 });
 
+test("按需加载的意图示例保留原话，所有关系类型均能按完整工作台契约解析", () => {
+	const schema = intentOutputSchema.properties;
+	const skill = requestSkill("intent-recognition", schema.tasks.items.properties.intent.enum);
+	const { body } = skill.read(["examples.md"]);
+	const examples = [...body.matchAll(/^原话“([^”]+)”[^\n]*\r?\n\r?\n```json\r?\n([\s\S]+?)\r?\n```/gm)];
+	expect(examples.length).toBe(body.match(/^```json/gm)?.length);
+	const relations = new Set<string>();
+	const statuses = new Set<string>();
+	for (const [, original, json] of examples) {
+		const raw = JSON.parse(json);
+		const parsed = parseIntentPlan(raw, original);
+		expect(parsed.status).toBe(raw.status);
+		expect(parsed.execution_order).toEqual(raw.execution_order);
+		for (const item of raw.tasks)
+			expect(Object.keys(item).sort()).toEqual([...schema.tasks.items.required].sort());
+		for (const relation of parsed.relations) relations.add(relation.type);
+		statuses.add(parsed.status);
+	}
+	expect(statuses).toEqual(new Set(schema.status.enum));
+	expect(relations).toEqual(new Set(schema.relations.items.anyOf.map(item => item.properties.type.enum[0])));
+});
 
 test("区分项目、原片、独立稿件及只读指引", () => {
 	for (const [source, intent] of [

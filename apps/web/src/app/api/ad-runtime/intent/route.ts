@@ -2,12 +2,10 @@ import { z } from "zod";
 import { localAiSettings } from "@/lib/ad-runtime/ai-settings-server";
 import { readJson, rejectsRemoteRequest, runModel } from "@/lib/ad-runtime/model-server";
 import { modelTraceForRequest } from "@/lib/ad-runtime/model-log-server";
+import { skillRegistry } from "@/lib/ad-runtime/skills-server";
+import { runRequestSkill } from "../../../../../../../rust/ad-script/request-skill";
 import { queryBusinessContextSchema } from "@/lib/ad-runtime/query-rewrite-schema";
-import {
-	intentOutputSchema,
-	intentSystemPrompt,
-	parseIntentPlan,
-} from "../../../../../../../rust/ad-script/intent-recognition";
+import { parseIntentPlan } from "../../../../../../../rust/ad-script/intent-recognition";
 
 export const runtime = "nodejs";
 
@@ -24,17 +22,18 @@ export async function POST(request: Request) {
 		const input = inputSchema.parse(await readJson(request));
 		const route = await localAiSettings().aiRouteForRequest(request);
 		const { current_project, open_project } = input.business_context;
-		const raw = await runModel({
-			systemPrompt: intentSystemPrompt,
+		const context = {
 			prompt: JSON.stringify(input),
-			outputSchema: intentOutputSchema,
 			signal: request.signal,
 			route,
 			trace: modelTraceForRequest(request, {
 				projectId: (current_project ?? open_project)?.projectId,
+				runId: input.business_context.source_message_id,
 				node: "N0 意图识别",
 			}),
-		});
+		};
+		const raw = await runRequestSkill("intent-recognition", skillRegistry(), request.signal,
+			(options) => runModel({ ...context, ...options }));
 		return Response.json(parseIntentPlan(raw, input.original_query), {
 			headers: { "Cache-Control": "no-store" },
 		});
