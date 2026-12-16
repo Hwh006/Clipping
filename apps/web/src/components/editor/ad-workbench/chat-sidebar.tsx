@@ -65,7 +65,8 @@ import { projectConversationScope, projectReferencesInText, verifiedProjectRefer
 import { preserveSuppliedManuscript, semanticCutRequest } from "../../../../../../rust/ad-script/semantic-request";
 import { suppliedCopyReply } from "../../../../../../rust/ad-script/production-request";
 import { declinedCopy } from "../../../../../../rust/ad-script/copy";
-import { parseQueryRewrite, recentQueryTurns, resumeQuery, type QueryRewriteInput, type QueryRewriteResult } from "../../../../../../rust/ad-script/query-rewrite";
+import { recentQueryTurns, resumeQuery, type QueryRewriteInput, type QueryRewriteResult } from "../../../../../../rust/ad-script/query-rewrite";
+import { requestPath, understandRequest, type RequestStage, type RequestUnderstanding } from "../../../../../../rust/ad-script/request-understanding";
 import {
 	isIntent,
 	parseIntentRecognition,
@@ -162,7 +163,8 @@ interface ChatMessage extends Reply {
 	productionId?: string;
 	rawText?: string;
 	attachedFileNames?: string[];
-	queryTurn?: { input: QueryRewriteInput; result?: QueryRewriteResult };
+	queryTurn?: { input: QueryRewriteInput; result?: QueryRewriteResult; intent?: IntentPlan };
+	requestPath?: ReturnType<typeof requestPath>;
 	intentRecognition?: IntentRecognition;
 	images?: ChatImage[];
 	id: string;
@@ -1654,6 +1656,11 @@ function ProjectChat({
 		if ((!dispatched && (delegatedAnswer || remote ? !loaded : !canSend)) || !input || !activeChat) return;
 		if (!dispatched) pausedChats.current.delete(activeChat.id);
 		const confirmingEdit = !dispatched && !choice && confirmsSemanticEdit(input);
+		const path = requestPath({
+			dispatched: Boolean(dispatched), boundAnswer: Boolean(choice || replyTo || distinct.length || delegatedAnswer),
+			confirmedProposal: confirmingEdit && Boolean(latestReply?.semanticProposal),
+			projectTurn: Boolean(latestReply?.projectTurn),
+		});
 		const messageId = dispatched?.row.sourceMessageId ?? inputId;
 		const sourceMessageId = choice?.pending.source.messageId ?? messageId;
 		const chat = activeChat,
@@ -1675,7 +1682,7 @@ function ProjectChat({
 			// Save the source before any catalog, intent, or provider call can fail.
 			await save({ chat, edit: (saved) => dispatched ? {
 				...saved, messages: saved.messages.map((item) => item.id === pendingId ? {
-					...item, text: "", state: "running", ...(item.queryTask && {
+					...item, requestPath: path, text: "", state: "running", ...(item.queryTask && {
 						queryTask: { ...item.queryTask, openProject: false, issued: true, receipt: { state: "running" as const } },
 					}),
 				} : item),
@@ -1687,7 +1694,7 @@ function ProjectChat({
 					id: messageId, projectId: selectedId, runId, intent, role: "user", text: input, rawText: rawInput,
 					state: "done",
 				} satisfies ChatMessage] : []), { id: pendingId, projectId: selectedId, runId, intent, sourceMessageId,
-					continuationParentId:delegatedAnswer?.messageId, role: "assistant", text: "", state: "running" }],
+					continuationParentId:delegatedAnswer?.messageId, requestPath: path, role: "assistant", text: "", state: "running" }],
 			}) });
 			sent = true;
 			remote?.accepted();
@@ -1697,11 +1704,13 @@ function ProjectChat({
 					await saveConversationManuscript({ chatId:chat.id, sourceMessageId:messageId, rawText:input, text:copy }).catch(() => undefined);
 			}
 			const available = await refreshProjects();
-			const oldConfirmation = confirmingEdit && !latestReply?.projectTurn && Boolean(latestReply?.semanticProposal);
-			const runAgentTurn = async () => {
-				if (!remote) setText("");
-				bindAiOperation({ signal, operationId: messageId });
-				bindModelLog(signal, { projectId: selectedId, runId: messageId });
+			const runAgentTurn = async (requestUnderstanding?: RequestUnderstanding) => {
+				signal.throwIfAborted();
+				if (!requestUnderstanding) {
+					if (!remote) setText("");
+					bindAiOperation({ signal, operationId: messageId });
+					bindModelLog(signal, { projectId: selectedId, runId: messageId });
+				}
 				reportStatus(pendingId, "正在读取工程上下文…");
 				const mentions = projectReferencesInText(input, draftReferencesForInput);
 				const trusted = verifiedProjectReferences(input, mentions, available);
@@ -1738,7 +1747,7 @@ function ProjectChat({
 					const result = await runProjectChat({ editor, chat, message: input, runId: messageId, projectId: targetId,
 						taskId: boundTaskId, productionId: production?.id, projects: available, binding, checkpoints, rollingTasks, access, signal,
 						cards: chat.messages.flatMap(m => m.projectId === targetId && m.semanticCard ? [m.semanticCard] : []),
-						references, clarification: prior?.clarification,
+						references, clarification: prior?.clarification, requestUnderstanding,
 						resumeSlotChange: target => resumeProductionHandoff({ target, turnId: messageId,
 							queuedText: "同步要求已登记，等待原任务到达可继续的检查点。" }),
 						resumeMemoryConflict: target => resumeProductionHandoff({ target, turnId: messageId,
@@ -1956,21 +1965,33 @@ function ProjectChat({
 						if (alive.current && !signal.aborted) setError(String(err));
 					});
 			};
-			if (!dispatched && !choice && !replyTo && !distinct.length && !oldConfirmation) {
+			if (path === "project-confirmation") {
 				await runAgentTurn();
 				return;
 			}
-			const previousRewrite = dispatched ? undefined : latestReply?.queryTurn;
-			const clarifiedIntent = latestReply?.intentRecognition?.status === "needs_clarification"
-				? latestReply.intentRecognition : undefined;
-			const ambiguity = previousRewrite?.result?.clarification_question ?? clarifiedIntent?.clarification_question;
-			const clarification = previousRewrite && ambiguity ? previousRewrite : undefined;
-			const base = clarification || confirmingEdit ? undefined : boundWait;
-			let effectiveInput = dispatch?.task.rewritten_request ?? input;
-			let originalQuery = input;
-			let queryContext: QueryRewriteInput["business_context"] = {};
-			let trustedProjects: QueryRewriteInput["business_context"]["project_references"] = [];
-			if (!confirmingEdit && !choice && !dispatched && !distinct.length) {
+			const requestStage = async (stage: RequestStage, body: object) => {
+				const label = stage === "query-rewrite" ? "改写请求" : "识别任务";
+				reportStatus(pendingId, "正在" + label + "…");
+				try {
+					const response = await fetch("/api/ad-runtime/" + stage, {
+						method: "POST", headers: await aiRequestHeaders(signal), body: JSON.stringify(body), signal,
+					});
+					const raw = await response.json();
+					if (!response.ok) throw new Error(raw.error || "模型服务暂不可用。");
+					return raw;
+				} catch (cause) {
+					signal.throwIfAborted();
+					throw new Error(label + "失败，已保留原请求。请重试。" + (cause instanceof Error ? cause.message : ""));
+				}
+			};
+			const base = confirmingEdit ? undefined : boundWait;
+			if (path === "understand") {
+				const previous = latestReply?.queryTurn;
+				const previousIntent = previous?.intent ?? latestReply?.intentRecognition;
+				const ambiguity = previous?.result?.clarification_question ?? previousIntent?.clarification_question;
+				// A tentative question from N0 may already have been resolved by the main agent.
+				const question = latestReply?.projectTurn ? latestReply.projectTurn.clarification?.question : ambiguity;
+				const clarification = previous && ambiguity && question ? previous : undefined;
 				const prior = chat.messages.findLast((item) => item.role === "assistant" && item.state === "done" &&
 					item.projectId && (item.semanticTaskId || item.taskId || item.productionId));
 				const priorProject = available.find((project) => project.id === prior?.projectId);
@@ -1996,10 +2017,7 @@ function ProjectChat({
 				const rewriteInput: QueryRewriteInput = {
 					query,
 					conversation_history: clarification?.input.conversation_history ?? recentQueryTurns(chat.messages),
-					business_context: clarification ? {
-						...clarification.input.business_context,
-						pending_question: { question: ambiguity!, field: clarifiedIntent ? "intent" : "query_rewrite" },
-					} : {
+					business_context: {
 						source_message_id: messageId, manuscripts: manuscripts.flat(), shown_question_id: shownQuestion?.id, pending_tasks: checkpoints,
 						current_project: activeProject && {
 							projectId: activeProject.id, projectName: activeProject.name,
@@ -2012,19 +2030,19 @@ function ProjectChat({
 							productionId: prior.productionId, version: prior.semanticCard?.number ?? prior.versionNumber,
 							request: chat.messages.find((item) => item.id === prior.sourceMessageId)?.text.slice(0, 22000),
 						},
-						pending_question: pending?.text.trim() && base?.slot ? {
+						pending_question: clarification && question ? {
+							question: question.slice(0, 2000),
+							field: previousIntent?.status === "needs_clarification" ? "intent" : "query_rewrite",
+						} : pending?.text.trim() && base?.slot ? {
 							question: pending.text.slice(0, 2000), field: base.slot.field,
 							request: base.slot.request, choices: base.slot.choices ?? base.choices,
 						} : undefined,
 					},
 				};
-				const refs = draftReferences;
-				trustedProjects = verifiedProjectReferences(rewriteInput.query, refs, available);
-				rewriteInput.business_context = { ...rewriteInput.business_context, project_references: refs };
-				originalQuery = rewriteInput.query;
-				queryContext = rewriteInput.business_context;
-				if (refs.length !== trustedProjects.length)
+				const trusted = verifiedProjectReferences(rewriteInput.query, draftReferences, available);
+				if (draftReferences.length !== trusted.length)
 					throw new Error("引用的项目已不可用，请重新选择项目。");
+				rewriteInput.business_context.project_references = trusted;
 				bindAiOperation({ signal, operationId: messageId });
 				bindModelLog(signal, { projectId: selectedId, runId: messageId });
 				await save({ chat, edit: (saved) => ({
@@ -2032,33 +2050,25 @@ function ProjectChat({
 						? { ...item, queryTurn: { input: rewriteInput } } : item),
 				}) });
 				if (!remote) setText("");
-				reportStatus(pendingId, "正在理解请求…");
-				let needsAgent = false;
-				try {
-					const response = await fetch("/api/ad-runtime/query-rewrite", {
-						method: "POST", headers: await aiRequestHeaders(signal),
-						body: JSON.stringify(rewriteInput), signal,
-					});
-					const raw = await response.json();
-					if (!response.ok) throw new Error(raw.error || "模型服务暂不可用。");
-					const result = parseQueryRewrite(raw, rewriteInput.query);
+				const understanding = await understandRequest(rewriteInput, signal, requestStage, async result => {
 					await save({ chat, edit: (saved) => ({
 						...saved, messages: saved.messages.map((item) => item.id === pendingId
 							? { ...item, queryTurn: { input: rewriteInput, result } }
 							: item),
 					}) });
-					needsAgent = result.need_clarification;
-					if (!result.need_clarification) effectiveInput = result.rewritten_query;
-				} catch (cause) {
-					if (signal.aborted) throw cause;
-					needsAgent = true;
+				});
+				if (understanding.intent) {
+					// Store the read-only prediction separately from the dispatch ledger.
+					await save({ chat, edit: (saved) => ({
+						...saved, messages: saved.messages.map((item) => item.id === pendingId && item.queryTurn
+							? { ...item, queryTurn: { ...item.queryTurn, intent: understanding.intent } } : item),
+					}) });
 				}
-				if (needsAgent) {
-					await runAgentTurn();
-					return;
-				}
-				reportStatus(pendingId, "");
+				await runAgentTurn(understanding);
+				return;
 			}
+			const effectiveInput = dispatch?.task.rewritten_request ?? input;
+			const originalQuery = input;
 			const slotReply = base?.slot && (delegatedAnswer?.slot ?? resumesSlot(base.slot, input));
 			const chosenSlot = typeof slotReply === "object" ? slotReply : undefined;
 			const selectedIntent = chosenSlot && base?.slot?.intentChoices?.[Number(chosenSlot.id)];
@@ -2075,7 +2085,7 @@ function ProjectChat({
 				: chosenIntent?.user_request ?? effectiveInput;
 			const copyReply = base?.slot?.field === "copy" && suppliedCopyReply(input) !== undefined;
 			const selectedReply = choice || chosenSlot;
-			const rule = selectedReply || dispatched || queryContext.pending_tasks?.length ? undefined
+			const rule = selectedReply || dispatched ? undefined
 				: recognizeIntentByRules(effectiveInput, available, originalQuery);
 			const directReply =
 				selectedReply || (slotReply && typeof slotReply !== "boolean") ||
@@ -2086,20 +2096,9 @@ function ProjectChat({
 				chosenIntent ? recognizedIntent(chosenIntent.intent, chosenIntent.user_request) :
 				resumedProjectIntent ?? rule ?? (directReply ? recognizedIntent("fallback", input) : undefined);
 			if (!intentRecognition) {
-				reportStatus(pendingId, "正在识别任务…");
-				const response = await fetch("/api/ad-runtime/intent", {
-					method: "POST",
-					headers: await aiRequestHeaders(signal),
-					body: JSON.stringify({
-						original_query: originalQuery,
-						rewritten_query: effectiveInput,
-						business_context: queryContext,
-					}),
-					signal,
+				const result = await requestStage("intent", {
+					original_query: originalQuery, rewritten_query: effectiveInput, business_context: {},
 				});
-				const result = await response.json();
-				if (!response.ok)
-					throw new Error("意图识别失败：" + (result.error || "模型服务暂不可用。"));
 				intentRecognition = parseIntentRecognition(result, originalQuery);
 			}
 			const tasks = intentRecognition.intents;
@@ -2107,8 +2106,8 @@ function ProjectChat({
 			intent = primary?.intent ?? "fallback";
 			const plan = intentPlan(intentRecognition);
 			const scopedTasks = plan?.status === "recognized" && !dispatched && !choice && !chosenIntent && !resumedProjectIntent && !directReply
-				? planIntentDispatch({ plan, originalQuery, projectReferences: trustedProjects,
-					projects: available, currentProjectId: selectedId, checkpoints: queryContext.pending_tasks }) : undefined;
+				? planIntentDispatch({ plan, originalQuery, projectReferences: [],
+					projects: available, currentProjectId: selectedId }) : undefined;
 			if (plan && scopedTasks && (scopedTasks.length > 1 || plan.relations.length || scopedTasks[0]?.continuation)) {
 				const items = scopedTasks.map((task): ChatMessage => {
 					const sourceId = crypto.randomUUID();

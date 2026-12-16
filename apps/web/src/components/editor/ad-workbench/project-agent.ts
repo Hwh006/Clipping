@@ -23,6 +23,7 @@ import type { CheckedEditCondition } from "../../../../../../rust/ad-script/proj
 import { type projectConversationScope, projectReadScopeFailure, resolveReadProject } from "../../../../../../rust/ad-script/project-references";
 import { EditorCore } from "@/core";
 import { runPiWorkbench } from "@/lib/ad-runtime/pi-workbench-client";
+import type { RequestUnderstanding } from "../../../../../../rust/ad-script/request-understanding";
 import { loadAiSettings } from "@/lib/ad-runtime/ai-settings-client";
 import type { PiWorkbenchReply } from "@/lib/ad-runtime/pi-workbench-contract";
 import { clarificationText, collectProjectRefs, narrowProjectAccess, projectConflictFeedback, scopedTaskDetails, type DeliveryRef, type EditHandoff, type ProjectAccess, type ProjectObjectRef } from "../../../../../../rust/ad-script/project-turn";
@@ -61,6 +62,7 @@ export async function runProjectChat(options: {
 	binding?: ReturnType<typeof projectConversationScope>; deliveries?: DeliveryRef[]; projects: { id: string; name: string }[]; checkpoints: TaskCheckpoint[]; cards: SemanticCard[];
 	access: ProjectAccess; signal: AbortSignal; references: ProjectObjectRef[]; proposalId?: string;
 	clarification?: ProjectTurnMemory["clarification"];
+	requestUnderstanding?: RequestUnderstanding;
 	actor?: "editor";
 	editRecoveryBaseline?: EditWorkerBaseline;
 	evidence?: { name: string; callId: string; excerpt: string }[];
@@ -162,7 +164,8 @@ export async function runProjectChat(options: {
 		} : undefined, deliveries: options.deliveries?.map((d,index,list) => ({
 			...d, role: index === list.length - 1 ? "delivered" : "reference",
 		})), pendingProposalId: options.proposalId };
-	const turn = { currentMessageId, history, scope: JSON.stringify(scope), constraints: [access], references };
+	const turn = { currentMessageId, history, scope: JSON.stringify(scope), constraints: [access], references,
+		requestUnderstanding: options.requestUnderstanding };
 	function clarificationQuestion(question: string, candidates: ProjectObjectRef[]) {
 		return clarificationText(observations.filter(o => o.name === "project_locate" && o.status === "completed")
 			.map(o => o.value), candidates, question);

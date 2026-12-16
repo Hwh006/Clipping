@@ -1,8 +1,26 @@
+import type { RequestUnderstanding } from "./request-understanding";
+
 type Turn = {
 	currentMessageId?: string;
 	history?: { role: string; sourceMessageId?: string; text: string }[];
 	scope?: string;
+	requestUnderstanding?: RequestUnderstanding;
 };
+
+// Preserve the original record in the chat. A manuscript identical to the
+// current message should not be copied into the same model input four times.
+function compactUnderstanding(userMessage: string, value?: RequestUnderstanding) {
+	if (!value) return;
+	const { rewrite, intent } = value;
+	const distinct = (text: string) => text === userMessage ? undefined : text;
+	return {
+		rewrite: { ...rewrite, original_query: distinct(rewrite.original_query),
+			rewritten_query: distinct(rewrite.rewritten_query) },
+		intent: intent && { ...intent, tasks: intent.tasks.map(task => ({
+			...task, user_request: distinct(task.user_request), rewritten_request: distinct(task.rewritten_request),
+		})) },
+	};
+}
 
 // The operation may have its own ID on worker report turns. Match source IDs
 // only: a second "continue" from the user is an independent instruction.
@@ -28,5 +46,6 @@ export function projectTurnMessage(userMessage: string, runId: string, turn: Tur
 			return line;
 		}
 	}).join("\n");
-	return JSON.stringify({ userMessage, turnContext: { ...turn, currentMessageId, history, scope } });
+	return JSON.stringify({ userMessage, turnContext: { ...turn, currentMessageId, history, scope,
+		requestUnderstanding: compactUnderstanding(userMessage, turn.requestUnderstanding) } });
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { validateUnderstanding } from "../../../../../rust/ad-script/request-understanding";
 
 export const piProductionTimeoutMs = 30 * 60 * 1000;
 export const piTurnScopeLimit = 16_000;
@@ -22,6 +23,14 @@ export const piRequestSchema = z.strictObject({
 	initialStage: z.enum(["manuscript", "analysis", "selection", "assembly", "generate", "adopt", "analyze", "narration", "align", "search", "write", "decision", "save", "verify"]).optional(),
 
 	turn: z.strictObject({
+		requestUnderstanding: z.strictObject({ rewrite: z.unknown(), intent: z.unknown().optional() })
+			.transform((value, context) => {
+				try { return validateUnderstanding(value); }
+				catch {
+					context.addIssue({ code: "custom", message: "请求理解结果无效，请重新核对原话与任务。" });
+					return z.NEVER;
+				}
+			}).optional(),
 		currentMessageId: id.optional(),
 		history: z.array(z.strictObject({ role: z.enum(["user", "assistant"]), sourceMessageId: id.optional(), text: z.string().max(6000) })).max(30).optional(),
 		scope: z.string().max(piTurnScopeLimit).optional(),
@@ -30,7 +39,13 @@ export const piRequestSchema = z.strictObject({
 	}).optional(),
 	context: piContextSchema,
 }).refine((request) => request.kind === "project" && !request.actor || Boolean(request.context.projectId), "已有流程需要绑定工程。")
-	.refine((request) => !request.actor || request.kind === "project", "剪辑调整角色只用于项目执行。");
+	.refine((request) => !request.actor || request.kind === "project", "剪辑调整角色只用于项目执行。")
+	.refine(({ kind, actor, turn, message }) => {
+		const result = turn?.requestUnderstanding;
+		if (!result) return true;
+		const original = result.rewrite.original_query;
+		return kind === "project" && !actor && (original === message || original.endsWith("\n本轮补充：" + message));
+	}, "请求理解只能交给对应消息的主 Agent。");
 
 export const piSteerSchema = z.strictObject({
 	token: z.uuid(),
