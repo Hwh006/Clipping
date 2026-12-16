@@ -27,8 +27,10 @@ export async function adjustMusicVolume({
 	if (!edit || !run.workflow || edit.projectStep || (edit.request.kind !== "music_volume" && !reverse))
 		throw new Error("未找到有明确授权的背景音乐调整。");
 	const request = edit.request;
-	const clips = (scene: TScene) => readMusicClips(scene.tracks, editor.media.getAssets(), run.narrationSource?.elementId,
-		editor.selection.getSelectedElements());
+	const clips = (scene: TScene) => readMusicClips({
+		tracks: scene.tracks, assets: editor.media.getAssets(), narrationId: run.narrationSource?.elementId,
+		selected: editor.selection.getSelectedElements(),
+	});
 	const project = async () => {
 		const saved = (await storageService.loadProject({ id: projectId }))?.project;
 		if (!saved || editor.project.getActiveOrNull()?.metadata.id !== projectId) throw new Error("当前工程不可用。");
@@ -61,15 +63,17 @@ export async function adjustMusicVolume({
 	status("正在核对背景音乐轨和调整范围…");
 	// The user may have supplied a separate audio track after the video was saved.
 	const cp = reverse && run.rolling ? run.rolling :
-		await startAdjustment(run, { ...baseline, revision }, signal, answer, restart, attempt);
+		await startAdjustment({ run, baseline: { ...baseline, revision }, signal, answer, restart, attempt });
 	delete run.workbenchWait;
 	const arrangement = run.arrangement ??= { ...baseline.arrangement, revision: baseline.arrangement.revision + 1 };
 	const summary = changes.map(c => "「" + c.name + "」" + c.before.db.toFixed(2) + " dB → " + c.after.db.toFixed(2) + " dB").join("、");
 	edit.summary = "背景音乐 " + summary + "。";
 	const settle = async (scene: TScene) => {
 		const pending = cp.core.pending;
+		const patch = cp.core.proposal?.patch;
 		if (!pending || pending.operationId !== operationId || scene.id !== sceneId ||
-			timelineRevision(scene.tracks) !== (cp.core.proposal?.patch as { expectedRevision: string }).expectedRevision)
+			!patch || typeof patch !== "object" || !("expectedRevision" in patch) ||
+			timelineRevision(scene.tracks) !== patch.expectedRevision)
 			throw new Error("目标场景与音量调整的写入意图不一致，请核对时间线。");
 		verifyMusicChanges(clips(scene), changes, "after");
 		const actual = readSemanticTimeline({ scene, arrangement, operationId, assets: editor.media.getAssets() });
@@ -95,7 +99,7 @@ export async function adjustMusicVolume({
 			advance(cp, { type: "receipt", operationId, fingerprint: cp.core.pending.fingerprint, result: "absent" });
 		requireWriteRetry(cp.core, retryWrite);
 		verifyMusicChanges(clips(source), changes, "before");
-		const tracks = applyMusicVolume(source.tracks, changes);
+		const tracks = applyMusicVolume({ tracks: source.tracks, changes });
 		const patch = { sourceSceneId: source.id, changes, expectedRevision: timelineRevision(tracks) };
 		if (cp.core.phase === "executing") {
 			advance(cp, { type: "submit", baseline: revision, patch,

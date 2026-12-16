@@ -1,7 +1,7 @@
 import { ArrowUp, Pause } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-export function chatComposerMode(runningHere: boolean, awaitingReply: boolean) {
+export function chatComposerMode({ runningHere, awaitingReply }: { runningHere: boolean; awaitingReply: boolean }) {
 	return runningHere && !awaitingReply ? "pause" : "send";
 }
 

@@ -1,20 +1,25 @@
 import { getElementVolume, isElementMuted } from "@/timeline/audio-state";
 import type { AudioElement, ElementRef, SceneTracks } from "@/timeline/types";
 import type { MediaAsset } from "@/media/types";
-import type { ScalarChannel } from "@/animation/types";
+import { isLeafChannelData } from "@/animation/channel-data";
+import type { ChannelData, ScalarChannel } from "@/animation/types";
 import type { MusicChange, MusicClip } from "../../../../../rust/ad-script/music-volume";
+
+function isVolumeChannel(channel: ChannelData): channel is ScalarChannel {
+	return isLeafChannelData(channel) && channel.keys.every(key => typeof key.value === "number");
+}
 
 function volumeChannel(element: AudioElement): ScalarChannel | undefined {
 	const volume = element.animations?.volume;
 	if (!volume) return;
-	if (!Array.isArray(volume.keys) || volume.keys.some(key => typeof key.value !== "number"))
+	if (!isVolumeChannel(volume))
 		throw new Error("无法读取音量关键帧，请在时间线上核对。");
-	return volume as ScalarChannel;
+	return volume;
 }
 
-export function readMusicClips(
-	tracks: SceneTracks, assets: MediaAsset[], narrationId?: string, selected: ElementRef[] = [],
-): MusicClip[] {
+export function readMusicClips({ tracks, assets, narrationId, selected = [] }: {
+	tracks: SceneTracks; assets: MediaAsset[]; narrationId?: string; selected?: ElementRef[];
+}): MusicClip[] {
 	return tracks.audio.flatMap(track => track.elements.map(element => {
 		const asset = element.sourceType === "upload" ? assets.find(a => a.id === element.mediaId) : undefined;
 		return {
@@ -33,7 +38,7 @@ export function readMusicClips(
 	}));
 }
 
-export function applyMusicVolume(tracks: SceneTracks, changes: MusicChange[]): SceneTracks {
+export function applyMusicVolume({ tracks, changes }: { tracks: SceneTracks; changes: MusicChange[] }): SceneTracks {
 	return { ...tracks, audio: tracks.audio.map(track => ({
 		...track, elements: track.elements.map(element => {
 			const change = changes.find(c => c.elementId === element.id && c.trackId === track.id);

@@ -3,7 +3,7 @@ import { readProjectEditRecords, readSemanticRun } from "./semantic-ledger";
 import type { Chat } from "./chat-sidebar";
 
 /** Chat messages own recovery. Project edits can have a distinct nested operation ID. */
-export async function readRollingHandoffs(chat: Chat, projects: { id: string; name: string }[]) {
+export async function readRollingHandoffs({ chat, projects }: { chat: Chat; projects: { id: string; name: string }[] }) {
 	const tasks: RollingHandoff[] = [];
 	for (const row of chat.messages) {
 		const project = projects.find(p => p.id === row.projectId);

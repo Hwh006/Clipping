@@ -32,7 +32,7 @@ function fixture() {
 	const assets: MediaAsset[] = ["song", "speech"].map(id => ({
 		id, name: id, file: new File(["data"], id, { lastModified: 100 }), duration: 7, type: "audio",
 	}));
-	return { tracks, assets, clips: readMusicClips(tracks, assets, "voice") };
+	return { tracks, assets, clips: readMusicClips({ tracks, assets, narrationId: "voice" }) };
 }
 
 test("recognizes an explicit relative gain, preview and undo, leaving discussions and mixed edits alone", () => {
@@ -50,12 +50,12 @@ test("enforces an independent readable audio track and verifies the bound clip o
 	expect(() => musicVolumeChanges(clips.slice(1).map(c => ({ ...c, selected: true })), 0.5, bounds)).toThrow("没有定位");
 	expect(() => musicVolumeChanges([...clips, { ...clips[0], trackId: "second" }], 0.5, bounds)).toThrow("多条");
 	expect(() => musicVolumeChanges([...clips, { ...clips[1], trackId: "music" }], 0.5, bounds)).toThrow("独立音轨");
-	expect(() => musicVolumeChanges(readMusicClips(tracks, assets.slice(1)), 0.5, bounds)).toThrow("不可读");
+	expect(() => musicVolumeChanges(readMusicClips({ tracks, assets: assets.slice(1) }), 0.5, bounds)).toThrow("不可读");
 	expect(() => musicVolumeChanges([{ ...clips[0], gain: { db: -1, keys: [-58] } }], 0.5, bounds)).toThrow("超出");
 	expect(() => verifyMusicChanges(clips, change, "after")).toThrow("已变化");
 	expect(() => verifyMusicChanges([{ ...clips[0], media: "new" }], change, "before")).toThrow("已变化");
 	tracks.audio[0].name = "音频";
-	const selected = readMusicClips(tracks, assets, "voice", [{ trackId: "music", elementId: "clip" }]);
+	const selected = readMusicClips({ tracks, assets, narrationId: "voice", selected: [{ trackId: "music", elementId: "clip" }] });
 	expect(musicVolumeChanges(selected, 0.5, bounds)).toEqual(change);
 });
 
@@ -63,7 +63,7 @@ test("an adjustment halves effective gain, retains envelopes, and cannot skip re
 	const { tracks, assets, clips } = fixture();
 	const baseline = timelineRevision(tracks);
 	const changes = musicVolumeChanges(clips, 0.5, bounds);
-	const result = applyMusicVolume(tracks, changes);
+	const result = applyMusicVolume({ tracks, changes });
 	const saved = structuredClone(result);
 	expect(saved.main).toEqual(tracks.main);
 	expect(saved.overlay).toEqual(tracks.overlay);
@@ -73,9 +73,9 @@ test("an adjustment halves effective gain, retains envelopes, and cannot skip re
 		const gain = resolveEffectiveAudioGain({ element: tracks.audio[0].elements[0], localTime });
 		expect(resolveEffectiveAudioGain({ element: saved.audio[0].elements[0], localTime })).toBeCloseTo(gain * 0.5, 6);
 	}
-	verifyMusicChanges(readMusicClips(saved, assets), changes, "after");
+	verifyMusicChanges(readMusicClips({ tracks: saved, assets }), changes, "after");
 	const reversed = changes.map(c => ({ ...c, before: c.after, after: c.before }));
-	expect(applyMusicVolume(saved, reversed)).toEqual(tracks);
+	expect(applyMusicVolume({ tracks: saved, changes: reversed })).toEqual(tracks);
 	const expectedRevision = timelineRevision(saved);
 	expect(expectedRevision).not.toBe(baseline);
 	const patch = { sourceSceneId: "source", changes, expectedRevision };

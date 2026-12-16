@@ -547,7 +547,7 @@ function ProjectChat({
 			return next;
 		});
 	}
-	function pauseChat(chatId: string, broadcast = true) {
+	function pauseChat({ chatId, broadcast = true }: { chatId: string; broadcast?: boolean }) {
 		// Cancel immediately, even if the browser is slow to persist its pause flags.
 		pausedChats.current.add(chatId);
 		setActiveRuns(runs => Object.fromEntries(Object.entries(runs).filter(([, run]) => run.chatId !== chatId)));
@@ -585,7 +585,7 @@ function ProjectChat({
 		channel.current = notify;
 		if (notify)
 			notify.onmessage = ({ data }) => {
-				if (typeof data?.pauseChatId === "string") return pauseChat(data.pauseChatId, false);
+				if (typeof data?.pauseChatId === "string") return pauseChat({ chatId: data.pauseChatId, broadcast: false });
 				if (!Array.isArray(data) || !data.includes(projectId)) return;
 				void refresh().catch((e) => setError(String(e)));
 			};
@@ -721,7 +721,7 @@ function ProjectChat({
 	const awaitingReply = Boolean(current && (currentChatQuestion(current) || pendingEditWorkerQuestions(current).length ||
 		current.messages.some(row => row.role === "assistant" && !row.continuedBy && row.state === "done" &&
 			(row.semanticWaiting || row.waitingSlot || row.pendingProject || row.pendingBrief))));
-	const composerMode = chatComposerMode(runningHere, awaitingReply);
+	const composerMode = chatComposerMode({ runningHere, awaitingReply });
 	const activeContinuationTurns = new Set(current?.messages.flatMap(m =>
 		m.continuationParentId && m.state === "running" && m.id in activeRuns ? [m.continuationParentId] : []));
 	useEffect(() => {
@@ -1671,7 +1671,7 @@ function ProjectChat({
 				const production = chooseProduction({ records: Object.values(chat.productions ?? {}), projectId: targetId,
 					selected: discussion?.productionId ?? chat.currentProductionId });
 				const checkpoints = await conversationCheckpoints(chat, available).catch(() => []);
-				const rollingTasks = offeredChatTasks(await readRollingHandoffs(chat, available), binding);
+				const rollingTasks = offeredChatTasks(await readRollingHandoffs({ chat, projects: available }), binding);
 				const boundTaskId = boundProjectTask(targetId, production, checkpoints) ?? discussion?.taskId;
 				const previous = chat.messages.flatMap(m => {
 					const turn = m.role === "assistant" && m.projectTurn;
@@ -1703,7 +1703,7 @@ function ProjectChat({
 							if (args.action === "pause_all") {
 								if (typeof args.quote !== "string" || !args.quote.trim() || !input.includes(args.quote))
 									return { status: "unresolved", value: "暂停所有任务需要本轮的用户原话。" };
-								pauseChat(chat.id);
+								pauseChat({ chatId: chat.id });
 								return { status: "completed", value: { state: "pause_requested", chatId: chat.id } };
 							}
 							if (args.action === "resume" && args.checkpointId) {
@@ -1712,7 +1712,7 @@ function ProjectChat({
 								const owner = latest?.messages.find(m => m.id === offered?.messageId && !m.continuedBy);
 								if (!latest || !offered || !owner)
 									return { status: "expired", value: "原任务不在本轮可恢复的待办中。" };
-								const actual = (await readRollingHandoffs(latest, available)).find(item =>
+								const actual = (await readRollingHandoffs({ chat: latest, projects: available })).find(item =>
 									item.projectId === offered.projectId && item.checkpointId === offered.checkpointId);
 								const resume = bindRollingHandoff(offered, actual, args, input);
 								signal.throwIfAborted();
@@ -3277,7 +3277,7 @@ function ProjectChat({
 									<option value="codex">Codex</option>
 									<option value="deepseek">DeepSeek</option>
 									</select>
-									<ChatComposerAction mode={composerMode} canSend={canSend} onPause={() => current && pauseChat(current.id)} />
+									<ChatComposerAction mode={composerMode} canSend={canSend} onPause={() => current && pauseChat({ chatId: current.id })} />
 								</div>
 							</form>
 						</ResizablePanel>

@@ -5,7 +5,7 @@ import { ChatComposerAction, chatComposerMode } from "./chat-composer-action";
 
 test("the current chat has one primary action, including mixed running and waiting projects", () => {
 	for (const [running, waiting, pause] of [[false, false, false], [true, false, true], [true, true, false], [false, true, false]]) {
-		const mode = chatComposerMode(running, waiting);
+		const mode = chatComposerMode({ runningHere: running, awaitingReply: waiting });
 		const html = renderToStaticMarkup(<ChatComposerAction mode={mode} canSend onPause={() => {}} />);
 		assert.equal(html.match(/<button /g)?.length, 1);
 		assert.equal(html.includes('type="submit"'), !pause);
