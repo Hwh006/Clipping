@@ -16,7 +16,7 @@ import { exportProjectFromChat, uploadProjectFiles } from "./project-transfer";
 import { readEditSupplement, recordRunProgress, workerExecutions } from "./worker-executions";
 import { projectChats } from "./chat-store";
 import { conversationCheckpoints } from "./conversation-checkpoints";
-import type { RollingHandoff } from "../../../../../../rust/ad-script/rolling-chat";
+import { misplacedResumeSearch, rollingResumeTarget, type RollingHandoff } from "../../../../../../rust/ad-script/rolling-chat";
 import { verifiedDelivery } from "./project-delivery";
 import { isProjectObjectRef, matchesProjectRef, projectVersionRef } from "../../../../../../rust/ad-script/project-facts";
 import type { CheckedEditCondition } from "../../../../../../rust/ad-script/project-edit-condition";
@@ -164,7 +164,9 @@ export async function runProjectChat(options: {
 		} : undefined, deliveries: options.deliveries?.map((d,index,list) => ({
 			...d, role: index === list.length - 1 ? "delivered" : "reference",
 		})), pendingProposalId: options.proposalId };
-	const turn = { currentMessageId, history, scope: JSON.stringify(scope), constraints: [access], references,
+	const rollingResume = !options.actor && !options.workerReport && !pending && access === "apply" && options.workerControl
+		? rollingResumeTarget(options.requestUnderstanding, options.rollingTasks ?? [], chat.id) : undefined;
+	const turn = { currentMessageId, history, scope: JSON.stringify(scope), constraints: [access], references, rollingResume,
 		requestUnderstanding: options.requestUnderstanding };
 	function clarificationQuestion(question: string, candidates: ProjectObjectRef[]) {
 		return clarificationText(observations.filter(o => o.name === "project_locate" && o.status === "completed")
@@ -181,6 +183,10 @@ export async function runProjectChat(options: {
 		}
 	}
 	async function execute(name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<PiWorkbenchReply> {
+		if (name === "project_search_assets" && access === "apply") {
+			const redirect = misplacedResumeSearch(rollingResume, args);
+			if (redirect) return { status: "unresolved", value: redirect };
+		}
 		if (name === "worker_return_fact" || options.workerReport && name === "project_search_assets") {
 			const report = options.workerReport;
 			const checkpoint = report && options.checkpoints.find(c => c.projectId === report.projectId && c.taskId === report.taskId &&

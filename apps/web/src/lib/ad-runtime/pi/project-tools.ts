@@ -53,6 +53,7 @@ export const projectPrompt = [
 	"只有用户明确要求先查证再决定才设置条件。用 conditionDecision 给出原话 quote、依据 reason、outcome（met、not_met 或 unknown），按需绑定 targetRef、elementId，conditionEvidence 引用实际查证 callId。未知时继续查证或等待，仅推进已满足的分支。常规画面质量与新素材要求直接交给剪辑 Agent。",
 	"【补充、待答与恢复】",
 	"先核对 context_get、worker_executions、recoveryCandidates 和本轮 rollingTasks，按最近问题、项目与原任务确定归属。在途控制或滚动恢复按 worker_control 说明办理。缺片须等明确补充或授权，超时重启须获用户同意，写入未知只对账。普通制作检查点可用 task_handoff 的 resume 或 update_conditions，绑定原任务和检查点，补充检索词用 terms。",
+	"turnContext.rollingResume 标出与续作意图唯一匹配的 Execute 阻断点。以用户本轮原话核实继续要求，匹配 rollingTasks 的 taskId 和 checkpointId。上次技术错误是历史回执，用户明确继续且无需另行决策时，用 worker_control 恢复原任务，由剪辑 Agent 重新查证。project_search_assets 的结果不能替代恢复或证明原任务本次取帧成败。若未发出恢复请求，说明原因。",
 	"普通待答用 apply_pending 传 questionId、answer，answer.type 仅按实际选项选择 slot、approve、relax-duration、retry、skip、revise 或 update-segment。更新画面要求时用 update-segment 的 visual.description 和可选 searchTerms，保留采用稿和时窗。不得借普通选项跳过必需画面。已消费的答复不再投递给其他入口。",
 	"用 project_slots_get 核实共用商品、规格和素材范围，按授权用 project_slots_set 登记。project_slots_sync 只同步用户指定的执行，remaining 限未写段，new_version 另存。用 project_memory_list 核实长期要求，获授权后用 project_memory_change 变更。记忆冲突查 worker_memory_questions，用户决定后用 worker_resolve_memory 绑定实际问题、记忆和修订。",
 	projectMemoryPolicy,
@@ -65,7 +66,7 @@ export const projectPrompt = [
 const workerControlPolicy = [
 	"先按项目和原任务核对本聊天最新状态。讨论、否定或对象不明时不执行，列出相关项目名询问。状态变化先刷新，逐任务处理，不重复派发。",
 	"在途补充、停止、关闭或继续指定 worker_executions 返回的 executionId，action 取 supplement、stop、close 或 resume。补充保留本轮原话 quote 及适用 scope。明确暂停全部用 pause_all 和本轮 quote，仅作用于本聊天。",
-	"滚动待办用 action=resume。projectId 和 checkpointId 仅取本轮 rollingTasks 的有效配对，quote 逐字引用用户本轮原话。按暂停原因和答复选择 resumeMode。",
+	"滚动待办用 action=resume。projectId 和 checkpointId 仅取本轮 rollingTasks 的有效配对，quote 逐字引用用户本轮原话，无需 executionId。blocked 的取帧中断可用 resumeMode=continue 交回原阶段重新判断。返回 requested 仅表示已请求恢复，取帧、写入和保存均以原任务新回执为准。",
 	"条件具备用 continue，沿用原阶段、有效 Plan、证据、已用额度和计时。missing 时单说继续仍等待，明确补充或授权后用 answer，目标未变直接续查。timeout 仅在用户明确同意重新开始后用 restart，保留已写段和有效证据，重置当前段额度及任务计时。",
 	"写入未知只请求对账，核对同一操作、场景、基线和方案。已写一致则补回执，不能换 ID 重发。只有 rollingTasks 的 retry 表示已核实未写，仍须核实原方案、版本和授权有效且决定重试原操作，才在 continue 下额外传 retryWrite=true。普通继续不授权重放。",
 ].join("\n");
@@ -115,7 +116,7 @@ export function projectTools(execute: PiBusinessTool["execute"], editor = false)
 		tool("export_start", "按用户指定项目及版本冻结并渲染。可用 ref 指明保存版，返回实际渲染及下载状态。",
 			{ projectId: optId, ref: Type.Optional(savedRef), format: Type.Optional(literals(["mp4", "webm"])),
 				quote: optionalQuote(20000) }),
-		tool("worker_executions", "查当前聊天的剪辑执行与待恢复状态。用户明确提及跨聊天的原任务时传已定位的 projectId。", { projectId: optId }),
+		tool("worker_executions", "查当前聊天的剪辑执行记录。空列表不影响 rollingTasks 中独立保存的检查点，滚动续作用 worker_control 传 checkpointId。用户明确提及跨聊天的原任务时传已定位的 projectId。", { projectId: optId }),
 		tool("worker_memory_questions", "查剪辑 Agent 在当前聊天提出的、尚待确认的项目记忆冲突。用户明确指向其他聊天的任务时传已定位的 projectId。", { projectId: optId }),
 		tool("worker_resolve_memory", "把用户对项目记忆待答的决定交还原任务。memoryId 和 revision 对应生效的项目记忆。",
 			{ projectId: optId, operationId: optId, questionId: id, memoryId: id, revision: natural,

@@ -23,6 +23,7 @@ export const piRequestSchema = z.strictObject({
 	initialStage: z.enum(["manuscript", "analysis", "selection", "assembly", "generate", "adopt", "analyze", "narration", "align", "search", "write", "decision", "save", "verify"]).optional(),
 
 	turn: z.strictObject({
+		rollingResume: z.strictObject({ projectId: id, checkpointId: id }).optional(),
 		requestUnderstanding: z.strictObject({ rewrite: z.unknown(), intent: z.unknown().optional() })
 			.transform((value, context) => {
 				try { return validateUnderstanding(value); }

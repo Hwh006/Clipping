@@ -1,4 +1,5 @@
 import type { PauseKind, RollingState } from "./rolling-core";
+import type { RequestUnderstanding } from "./request-understanding";
 
 /** A negative receipt may only unlock a decision for this particular intent. */
 export function retryableWrite(core?: RollingState) {
@@ -44,6 +45,43 @@ export interface RollingHandoff {
 	reason: string;
 	kind: PauseKind;
 	retry?: ReturnType<typeof retryableWrite>;
+}
+
+/** A routing hint only. The main agent must still decide and bind against the live checkpoint. */
+export function rollingResumeTarget(
+	understanding: RequestUnderstanding | undefined, offered: readonly RollingHandoff[], chatId: string,
+) {
+	const intent = understanding?.intent;
+	if (understanding?.rewrite.need_clarification || intent?.status !== "recognized" ||
+		intent.tasks.length !== 1 || intent.relations.length) return;
+	const { intent: action, continuation } = intent.tasks[0];
+	if (action !== "script_generate" || continuation?.action !== "resume") return;
+	const matches = offered.filter(item => item.chatId === chatId && item.taskId === continuation.taskId &&
+		item.checkpointId === continuation.operationId);
+	const task = matches[0];
+	if (matches.length !== 1 || task.kind !== "blocked" || task.stage !== "executing" || task.retry) return;
+	return { projectId: task.projectId, checkpointId: task.checkpointId };
+}
+
+/** Only reconsider a read-only detour. Never retry a control, handoff or side effect. */
+export function reviewRollingResume(receipts: readonly { name: string }[]) {
+	if (receipts.some(({ name }) => !["context_get", "worker_executions", "project_locate", "project_read",
+		"asset_list", "asset_get", "project_search_assets", "manuscript_get", "rule_list", "rule_read"].includes(name))) return;
+	return "本轮尚未向 rollingResume 对应的原任务请求恢复。独立查片不能恢复该任务，旧错误也不能证明本轮取帧失败。" +
+		"重新核对 userMessage、授权和 rollingTasks。若确实要求继续且没有新的阻碍，用 worker_control 交还原检查点。" +
+		"若不应恢复，说明本轮未发出恢复请求和具体理由。";
+}
+
+export function misplacedResumeSearch(
+	target: ReturnType<typeof rollingResumeTarget>, args: Record<string, unknown>,
+) {
+	if (!target || args.operationId !== target.checkpointId || args.ref ||
+		args.projectId !== undefined && args.projectId !== target.projectId) return;
+	return {
+		...target, code: "rolling_checkpoint",
+		detail: "这是原制作的 Execute 检查点。本次没有取帧。确认继续时用 worker_control，传以上 projectId、checkpointId、" +
+			"action=resume、resumeMode=continue 和本轮原话 quote。仅需独立查片时不要绑定该 operationId。",
+	};
 }
 
 export function bindRollingHandoff(

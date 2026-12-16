@@ -147,6 +147,8 @@ export type PiRunInput = {
 	pauseActiveTimeoutDuringTools?: boolean;
 	onEvent?: (event: PiRunEvent) => void;
 	onSession?: (session: AgentSession) => void;
+	/** One chance to reconsider a normal stop, inside the same session and budget. */
+	reviewCompletion?: (receipts: readonly CallIdentity[]) => string | undefined;
 };
 
 export type PiRunResult = {
@@ -462,14 +464,21 @@ export async function runOpenCutPi(input: PiRunInput): Promise<PiRunResult> {
 		});
 		await session.prompt(input.message, { expandPromptTemplates: false, images: input.images });
 		const latest = () => session?.state.messages.findLast((message) => message.role === "assistant");
+		let review = input.reviewCompletion;
 		const canContinue = () => {
 			const answer = latest();
 			const previous = receipts.at(-1)?.receipt.status;
 			return !stop.signal.aborted && (invalidReply || input.terminalStage && stage !== input.terminalStage &&
 				answer?.stopReason === "stop" && (previous === undefined || previous === "completed" || previous === "retryable"));
 		};
-		while (canContinue()) {
-			const detail = invalidReply ?? "宿主仍有后续步骤，请依照最近的真实工具回执继续。";
+		while (!stop.signal.aborted) {
+			let detail: string | undefined;
+			if (canContinue()) detail = invalidReply ?? "宿主仍有后续步骤，请依照最近的真实工具回执继续。";
+			else if (review && latest()?.stopReason === "stop" && used.modelRounds < limits.modelRounds) {
+				detail = review(receipts);
+				review = undefined;
+			}
+			if (!detail) break;
 			emit({ type: "recovery", stage, round: used.modelRounds, noProgress,
 				remainingRounds: limits.modelRounds - used.modelRounds, detail });
 			await session.prompt(detail + "\n当前阶段 " + stage + "，可用工具 " + activeNames().join("、") + "。请重新决策。",

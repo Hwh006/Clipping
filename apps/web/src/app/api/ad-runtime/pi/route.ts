@@ -22,6 +22,7 @@ import { editorPrompt, projectPrompt, projectTools } from "@/lib/ad-runtime/pi/p
 import { workTrackTools } from "@/lib/ad-runtime/pi/production-tools";
 import { productionActions } from "../../../../../../../rust/ad-script/production-track";
 import { projectTurnMessage } from "../../../../../../../rust/ad-script/turn-context";
+import { reviewRollingResume } from "../../../../../../../rust/ad-script/rolling-chat";
 
 export const runtime = "nodejs";
 
@@ -224,6 +225,7 @@ export async function POST(request: Request) {
 							}),
 							...(kind === "project" && { limits: { modelRounds: 24, toolCalls: 32, maxCost: 24, activeMs: 5 * 60_000 }, pauseActiveTimeoutDuringTools: true }),
 							message: kind === "project" && turn ? projectTurnMessage(message, context.runId, turn) : message,
+							reviewCompletion: kind === "project" && !actor && turn?.rollingResume ? reviewRollingResume : undefined,
 							signal,
 							systemPrompt: kind === "project" ? actor === "editor" ? editorPrompt : projectPrompt : workTrack ? [
 								"你是 OpenCut 制作 Agent。根据用户委托、采用稿和工作轨选择下一步。阶段反映当前进度，可以查询、补充条件、查片或继续已有步骤。工具缺少所需输入时，先尝试补齐并继续独立操作。",
