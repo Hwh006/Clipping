@@ -3190,10 +3190,14 @@ export function AdWorkbench({
 		[editor, projectId],
 	);
 	useEffect(() => {
-		const params = new URLSearchParams(window.location.search);
-		const taskId = params.get("videoTask");
-		const number = Number(params.get("videoVersion"));
-		if (taskId && Number.isSafeInteger(number) && number > 0) void openSemantic({ taskId, number });
+		const openTarget = (search: string) => {
+			const params = new URLSearchParams(search);
+			const taskId = params.get("videoTask");
+			const number = Number(params.get("videoVersion"));
+			if (taskId && Number.isSafeInteger(number) && number > 0) void openSemantic({ taskId, number });
+		};
+		openTarget(window.location.search);
+		return window.clippingDesktop?.onTarget(openTarget);
 	}, [openSemantic]);
 	const locked = !!status;
 	return (

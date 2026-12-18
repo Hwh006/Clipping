@@ -2,7 +2,13 @@ import { timelineRevision } from "@/lib/ad-timeline/receipt";
 import type { TProject, TProjectMetadata } from "@/project/types";
 import { getProjectDurationFromScenes } from "@/timeline/scenes";
 import type { MediaAsset } from "@/media/types";
-import { IndexedDBAdapter } from "./indexeddb-adapter";
+import {
+	createRecordAdapter,
+	desktopRevision,
+	desktopStorage,
+	loadDesktopMedia,
+	saveDesktopMedia,
+} from "./desktop-adapter";
 import { OPFSAdapter } from "./opfs-adapter";
 import {
 	type StorageCapacityCheckResult,
@@ -54,12 +60,13 @@ function normalizeBookmarks({ raw }: { raw: unknown }): Bookmark[] {
 }
 
 class StorageService {
-	private projectsAdapter: IndexedDBAdapter<SerializedProject>;
-	private savedSoundsAdapter: IndexedDBAdapter<SavedSoundsData>;
+	private projectsAdapter: ReturnType<typeof createRecordAdapter<SerializedProject>>;
+	private savedSoundsAdapter: ReturnType<typeof createRecordAdapter<SavedSoundsData>>;
 	private config: StorageConfig;
 	// Spreading a loaded native project preserves its creation Date object. Each
 	// independent load (and each tab) receives a separate optimistic baseline.
 	private adBaselines = new WeakMap<Date, string>();
+	private desktopBaselines = new WeakMap<Date, string>();
 	private migrationsPromise: Promise<void> | null = null;
 
 	constructor() {
@@ -70,13 +77,13 @@ class StorageService {
 			version: 1,
 		};
 
-		this.projectsAdapter = new IndexedDBAdapter<SerializedProject>({
+		this.projectsAdapter = createRecordAdapter<SerializedProject>({
 			dbName: this.config.projectsDb,
 			storeName: "projects",
 			version: this.config.version,
 		});
 
-		this.savedSoundsAdapter = new IndexedDBAdapter<SavedSoundsData>({
+		this.savedSoundsAdapter = createRecordAdapter<SavedSoundsData>({
 			dbName: this.config.savedSoundsDb,
 			storeName: "saved-sounds",
 			version: this.config.version,
@@ -96,9 +103,10 @@ class StorageService {
 	}
 
 	private getProjectMediaAdapters({ projectId }: { projectId: string }) {
-		const mediaMetadataAdapter = new IndexedDBAdapter<MediaAssetData>({
+		const mediaMetadataAdapter = createRecordAdapter<MediaAssetData>({
 			dbName: `${this.config.mediaDb}-${projectId}`,
 			storeName: "media-metadata",
+			projectId,
 			version: this.config.version,
 		});
 
@@ -178,6 +186,8 @@ class StorageService {
 			key: project.metadata.id,
 			value: serializedProject,
 			validate: current => {
+				if (desktopStorage() && desktopRevision(current) !== this.desktopBaselines.get(document))
+					throw new Error("项目已在其他标签页或后台任务中保存或移除。当前更改未覆盖磁盘上的版本。");
 				if (expectedUpdatedAt && current?.metadata.updatedAt !== expectedUpdatedAt)
 					throw new Error("项目已在其他窗口改变，请重新打开项目后再操作。");
 				const expected = this.adBaselines.get(document);
@@ -186,6 +196,8 @@ class StorageService {
 				if (!current && expected) throw new Error("广告项目已移除，请返回项目列表。");
 			},
 		});
+		const savedVersion = desktopRevision(serializedProject);
+		if (savedVersion) this.desktopBaselines.set(document, savedVersion);
 		if (revision) this.adBaselines.set(document, revision);
 		else this.adBaselines.delete(document);
 	}
@@ -244,6 +256,8 @@ class StorageService {
 			timelineViewState: serializedProject.timelineViewState,
 		};
 
+		const savedVersion = desktopRevision(serializedProject);
+		if (savedVersion) this.desktopBaselines.set(project.metadata.createdAt, savedVersion);
 		if (serializedProject.adCutRevision) this.adBaselines.set(project.metadata.createdAt, serializedProject.adCutRevision);
 		return { project };
 	}
@@ -343,6 +357,10 @@ class StorageService {
 			...(mediaAsset.generatedNarration && { generatedNarration: mediaAsset.generatedNarration }),
 		};
 
+		const storage = desktopStorage();
+		if (storage) {
+			return saveDesktopMedia({ storage, projectId, file: mediaAsset.file, metadata });
+		}
 		try {
 			await mediaAssetsAdapter.set({
 				key: mediaAsset.id,
@@ -405,10 +423,10 @@ class StorageService {
 		const { mediaMetadataAdapter, mediaAssetsAdapter } =
 			this.getProjectMediaAdapters({ projectId });
 
-		const [file, metadata] = await Promise.all([
-			mediaAssetsAdapter.get(id),
-			mediaMetadataAdapter.get(id),
-		]);
+		const storage = desktopStorage();
+		const [file, metadata] = storage
+			? await loadDesktopMedia({ storage, projectId, key: id })
+			: await Promise.all([mediaAssetsAdapter.get(id), mediaMetadataAdapter.get(id)]);
 
 		if (!file || !metadata) return null;
 		const mediaFile = metadata.generatedNarration && !file.type
@@ -483,6 +501,7 @@ class StorageService {
 		const { mediaMetadataAdapter, mediaAssetsAdapter } =
 			this.getProjectMediaAdapters({ projectId });
 
+		if (desktopStorage()) return mediaMetadataAdapter.remove(id);
 		await Promise.all([
 			mediaAssetsAdapter.remove(id),
 			mediaMetadataAdapter.remove(id),
@@ -504,6 +523,7 @@ class StorageService {
 		const { mediaMetadataAdapter, mediaAssetsAdapter } =
 			this.getProjectMediaAdapters({ projectId });
 
+		if (desktopStorage()) return mediaMetadataAdapter.clear();
 		await Promise.all([
 			mediaMetadataAdapter.clear(),
 			mediaAssetsAdapter.clear(),

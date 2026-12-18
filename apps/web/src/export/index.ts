@@ -23,6 +23,13 @@ export interface ExportOptions {
 export interface ExportResult {
 	success: boolean;
 	buffer?: ArrayBuffer;
+	desktopFile?: {
+		filename: string;
+		encoder: string;
+		bytes: number;
+		save(): Promise<void>;
+		discard(): Promise<void>;
+	};
 	error?: string;
 	cancelled?: boolean;
 }

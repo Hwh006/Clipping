@@ -1,0 +1,197 @@
+name: Clipping Desktop
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.event_name == 'workflow_dispatch' || (github.repository == 'Hwh006/Clipping' && !github.event.deleted && !github.event.forced)
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: win-x64
+            runner: windows-latest
+            resources: apps/electron/release/win-unpacked/resources
+            exe: apps/electron/release/win-unpacked/Clipping.exe
+            suffix: .exe
+          - platform: mac-arm64
+            runner: macos-15
+            resources: apps/electron/release/mac-arm64/Clipping.app/Contents/Resources
+            exe: apps/electron/release/mac-arm64/Clipping.app/Contents/MacOS/Clipping
+            suffix: ""
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.22.3
+          package-manager-cache: false
+      - name: Check release version and processor
+        env:
+          TARGET: ${{ matrix.platform }}
+        shell: bash
+        run: |
+          node <<'NODE'
+          const assert = require("node:assert/strict");
+          const v = require("./apps/electron/package.json").version;
+          assert.equal(require("./package.json").version, v);
+          assert.equal(require("./apps/web/package.json").version, v);
+          if (process.env.GITHUB_EVENT_NAME === "push") assert.equal(process.env.GITHUB_REF_NAME, "v" + v);
+          assert.equal((process.platform === "darwin" ? "mac" : "win") + "-" + process.arch, process.env.TARGET);
+          NODE
+          rustc --version
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.2.18
+      - run: bun install --frozen-lockfile
+      - run: cargo test --locked -p clipping-encoder
+      - run: bun test --preload ./script/evals/wasm-preload.mjs ./apps/web/src/services/storage ./apps/web/src/core/managers/__tests__/save-manager.test.ts
+      - run: node apps/electron/build.mjs prepare
+      - run: node --test apps/electron/scripts/check-release.test.mjs
+      - name: Test tabs, project files and native encoder
+        env:
+          FFMPEG_PATH: ${{ github.workspace }}/apps/electron/.stage/resources/runtime/ffmpeg${{ matrix.suffix }}
+          CLIPPING_ENCODER_PATH: ${{ github.workspace }}/apps/electron/.stage/resources/runtime/clipping-encoder${{ matrix.suffix }}
+        run: bun run test:desktop
+      - name: Package manual test build without release credentials
+        if: github.event_name == 'workflow_dispatch'
+        run: node apps/electron/build.mjs package --prepared
+      - name: Package Windows release and verify Authenticode
+        if: runner.os == 'Windows' && github.event_name == 'push'
+        env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          WIN_PUBLISHER_NAME: ${{ secrets.WIN_PUBLISHER_NAME }}
+        shell: pwsh
+        run: |
+          $keys = @('WIN_CSC_LINK', 'WIN_CSC_KEY_PASSWORD', 'WIN_PUBLISHER_NAME')
+          $configured = @($keys | Where-Object { -not [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($_)) })
+          if ($configured.Count -eq 0) {
+            Write-Output '::warning::Packaging Windows without a code signing certificate.'
+            foreach ($key in $keys) { [Environment]::SetEnvironmentVariable($key, $null) }
+          } elseif ($configured.Count -ne $keys.Count) {
+            throw 'Set WIN_CSC_LINK, WIN_CSC_KEY_PASSWORD and WIN_PUBLISHER_NAME together.'
+          }
+          node apps/electron/build.mjs package --prepared
+          if ($LASTEXITCODE -ne 0) { throw 'Windows packaging failed.' }
+          if ($configured.Count) {
+            $version = $env:GITHUB_REF_NAME.Substring(1)
+            $files = @("apps/electron/release/Clipping-$version-win-x64.exe", '${{ matrix.exe }}')
+            foreach ($file in $files) {
+              $signature = Get-AuthenticodeSignature -LiteralPath $file
+              if ($signature.Status -ne 'Valid') { throw "Invalid signature on $file" }
+              $env:WIN_SIGNER_SUBJECT = $signature.SignerCertificate.Subject
+              node apps/electron/scripts/check-release.mjs --publisher
+              if ($LASTEXITCODE -ne 0) { throw "Publisher mismatch on $file" }
+            }
+          }
+      - name: Package Apple silicon release
+        if: runner.os == 'macOS' && github.event_name == 'push'
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$CSC_LINK$CSC_KEY_PASSWORD$APPLE_TEAM_ID$APPLE_ID$APPLE_APP_SPECIFIC_PASSWORD" ]]; then
+            for key in CSC_LINK CSC_KEY_PASSWORD APPLE_TEAM_ID APPLE_ID APPLE_APP_SPECIFIC_PASSWORD; do
+              [[ -n "${!key}" ]] || { echo "::error::Missing $key for Apple signing"; exit 1; }
+            done
+            node apps/electron/build.mjs package --prepared
+            app=apps/electron/release/mac-arm64/Clipping.app
+            codesign -dv --verbose=4 "$app" 2>&1 | grep -Fx "TeamIdentifier=$APPLE_TEAM_ID"
+            xcrun stapler validate "$app"
+          else
+            unset CSC_LINK CSC_KEY_PASSWORD APPLE_TEAM_ID APPLE_ID APPLE_APP_SPECIFIC_PASSWORD
+            echo "::warning::Using an ad hoc Mac signature without Apple notarization."
+            node apps/electron/build.mjs package --prepared
+          fi
+      - name: Check Apple silicon bundle and archives
+        if: runner.os == 'macOS'
+        run: |
+          codesign --verify --deep --strict "apps/electron/release/mac-arm64/Clipping.app"
+          for binary in node ffmpeg ffprobe clipping-encoder; do
+            lipo "${{ matrix.resources }}/runtime/$binary" -verify_arch arm64
+          done
+          hdiutil verify apps/electron/release/Clipping-*.dmg
+          unzip -tq apps/electron/release/Clipping-*.zip
+      - name: Verify relocated runtime and local services
+        run: node apps/electron/scripts/verify.mjs "${{ matrix.resources }}"
+      - name: Verify editing in packaged app
+        run: node apps/electron/test/workbench.mjs "${{ github.workspace }}/${{ matrix.exe }}"
+      - name: Verify update feed and assemble release assets
+        run: node apps/electron/scripts/check-release.mjs ${{ matrix.platform }} release-assets
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: Clipping-${{ matrix.platform }}
+          if-no-files-found: error
+          compression-level: 0
+          path: release-assets/
+
+  publish:
+    needs: package
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'Hwh006/Clipping'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # No checkout, dependency installation or execution of downloaded code with write access.
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: Clipping-*
+          merge-multiple: true
+          path: release-assets
+      - name: Verify both builds and publish together
+        working-directory: release-assets
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=$GITHUB_REF_NAME
+          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" == "$GITHUB_SHA" ]]
+          existing=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name')
+          if grep -Fxq "$tag" <<<"$existing"; then
+            echo "::error::A draft or published release already exists for $tag"
+            exit 1
+          fi
+
+          sha256sum -c SHA256SUMS-win-x64.txt SHA256SUMS-mac-arm64.txt
+          prefix=Clipping-${tag#v}
+          assets=(latest.yml latest-mac.yml SHA256SUMS-win-x64.txt SHA256SUMS-mac-arm64.txt)
+          for file in "$prefix-win-x64.exe" "$prefix-mac-arm64.zip" "$prefix-mac-arm64.dmg"; do
+            [[ -s "$file" ]]
+            assets+=("$file")
+            if [[ -s "$file.blockmap" ]]; then assets+=("$file.blockmap"); fi
+          done
+
+          # A failed upload or digest mismatch leaves the draft private.
+          gh release create "$tag" --draft --verify-tag --title "Clipping ${tag#v}" --generate-notes "${assets[@]}"
+          id=$(gh release view "$tag" --json databaseId,isDraft --jq 'select(.isDraft) | .databaseId')
+          [[ $id =~ ^[0-9]+$ ]]
+          sha256sum "${assets[@]}" | sort > ../expected
+          gh api "repos/$GH_REPO/releases/$id/assets" |
+            jq -r '.[] | select(.state == "uploaded") | (.digest | sub("^sha256:"; "")) + "  " + .name' |
+            sort > ../uploaded
+          diff -u ../expected ../uploaded
+          [[ "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" == "$GITHUB_SHA" ]]
+          gh api --method PATCH "repos/$GH_REPO/releases/$id" -F draft=false --jq .html_url

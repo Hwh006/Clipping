@@ -1,4 +1,3 @@
-import { createHash, randomUUID } from "node:crypto";
 import { link, mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -7,6 +6,10 @@ import {
 	type EvidenceIndex, type Query, type Summary, type WorkContext,
 } from "../../../../../../rust/ad-script/working-context";
 import type { PiReceipt, PiToolCall } from "./session";
+
+// A lazy Turbopack chunk named "[externals]_node:crypto…" becomes an NTFS
+// alternate stream and is omitted from standalone packages on Windows.
+const { createHash, randomUUID } = process.getBuiltinModule("node:crypto");
 
 type Metadata = {
 	binding: ContextBinding; callId: string; index: EvidenceIndex; at: number; digest: string;

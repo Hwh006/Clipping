@@ -130,7 +130,11 @@ export function useMcpBridge(host: Host) {
 						open: target => { destination = target; } });
 					if (ws.readyState !== WebSocket.OPEN) return;
 					ws.send(JSON.stringify({ id, value }));
-					if (destination) router.push("/editor/" + encodeURIComponent(destination));
+					if (destination) {
+						const url = "/editor/" + encodeURIComponent(destination);
+						if (window.clippingDesktop) await window.clippingDesktop.open(url);
+						else router.push(url);
+					}
 				} catch (error) {
 					if (ws.readyState === WebSocket.OPEN)
 						ws.send(JSON.stringify({ id, error: error instanceof Error ? error.message : String(error) }));

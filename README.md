@@ -1,8 +1,12 @@
 # Clipping
 
-当前版本 **0.3.6**
+当前版本 **0.4.1**
 
-Clipping 是一款在本机运行的网页视频编辑器，也是一套面向短视频广告的 AI 剪辑工作台。你可以手动剪辑，也可以把商品实拍素材和口播文案交给剪辑 Agent，让它按文案逐段找画面，把初剪放到可继续编辑的时间线上。
+Clipping 是一款在本机运行的视频编辑器，提供 Web 版和桌面测试版。你可以手动剪辑，也可以把商品实拍素材和口播文案交给剪辑 Agent，让它按文案逐段找画面，把初剪放到可继续编辑的时间线上。
+
+[桌面版使用与构建](apps/electron/README.md)面向 Apple Silicon Mac 和 Windows x64。桌面版内置 Node.js、FFmpeg 和 FFprobe。点击「全部项目」可在同一窗口打开多个工程，右上角文件夹按钮可打开工程目录。桌面版和浏览器分别保存数据，首次启动不会自动导入浏览器中的项目。
+
+从 0.4.1 开始，桌面版会自动检查 [GitHub Releases](https://github.com/Hwh006/Clipping/releases)，也可以在标签栏右侧手动检查。旧版用户需要先手动安装一次带更新提醒的版本。[更新与发布说明](apps/electron/README.md#更新与发布)
 
 [项目演示说明](#项目演示说明) · [项目作品示例](#项目作品示例) · [项目业务流程](#项目业务流程) · [快速开始](#快速开始) · [制作第一条广告](#制作第一条广告) · [开发与文档](#开发与文档)
 
@@ -35,6 +39,8 @@ flowchart LR
 ```
 
 ## 快速开始
+
+以下步骤适用于 Web 版。已安装桌面版的用户可以直接打开 Clipping 创建项目。
 
 准备 Node.js 22.22 或更高版本、Bun 和桌面 Chrome。广告素材库的原片探测、解析和抽帧需要 `ffmpeg` 和 `ffprobe`。可用 `FFMPEG_PATH` 和 `FFPROBE_PATH` 指定可执行文件的绝对路径。Windows 还会自动查找 `%LOCALAPPDATA%\OpenCutClassic\ffmpeg\bin` 和该安装目录内的 `ffmpeg-版本号…\bin`。没有指定路径或本机安装时使用系统 `PATH`。素材引擎已随仓库提供，无需另装 OpenFilm。
 
@@ -85,6 +91,8 @@ NEXT_PUBLIC_SITE_URL=http://127.0.0.1:3101 \
 
 ## 数据存在哪里
 
+桌面版的工程保存在应用数据目录的 `Workspace/Projects` 下。以下存储说明适用于 Web 版。
+
 - 项目、时间线、稿件和对话记录主要由浏览器保存。再次打开工程时，请使用同一个浏览器配置和访问地址。
 - 商品、素材索引和受管原片由本机服务保存。默认目录为 `~/Library/Application Support/OpenCut/AdLibrary`，可以在启动服务前用 `OPENCUT_AD_HOME` 指定另一个目录。
 - 启用在线 AI 服务后，服务会按任务把所需文本或媒体交给配置的模型处理。百炼配音使用输入的文案，语音识别会上传用于字幕对齐的音频。
@@ -97,7 +105,8 @@ NEXT_PUBLIC_SITE_URL=http://127.0.0.1:3101 \
 - 让外部 Agent 连接已有工程或在后台剪辑。[OpenCut MCP 接入指南](script/mcp/README.md) · [客户端配置示例](script/mcp/mcp.example.json)
 - 本地素材服务和素材引擎，包括商品管理、原片存储、抽帧、索引和选段。[`script/ad-library/`](script/ad-library/)
 - 文案、选段和时间线编排规则，以及 Web 编辑器使用的 Rust/WASM 能力。[`rust/ad-script/`](rust/ad-script/) · [`rust/wasm/`](rust/wasm/)
-- 独立的 GPUI 桌面端开发目录。上面的快速开始使用 Web 编辑器。[`apps/desktop/`](apps/desktop/)
+- Electron 桌面客户端、安装包与本地服务入口。[`apps/electron/`](apps/electron/)
+- 独立保留的 GPUI 原型。[`apps/desktop/`](apps/desktop/)
 
 从仓库根目录可运行这两组剪辑逻辑测试。
 

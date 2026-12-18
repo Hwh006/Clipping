@@ -3,7 +3,7 @@ interface SaveEditor {
 		getActiveOrNull: () => { metadata: { id: string } } | null;
 		getIsLoading: () => boolean;
 		getMigrationState: () => { isMigrating: boolean };
-		saveCurrentProject: () => Promise<void>;
+		saveCurrentProject: (options?: { throwOnError: boolean }) => Promise<void>;
 	};
 	scenes: { subscribe: (listener: () => void) => () => void };
 	timeline: { subscribe: (listener: () => void) => () => void };
@@ -11,10 +11,12 @@ interface SaveEditor {
 
 type SaveManagerOptions = {
 	debounceMs?: number;
+	requireSuccessfulSave?: boolean;
 };
 
 export class SaveManager {
 	private debounceMs: number;
+	private readonly requireSuccessfulSave: boolean;
 	private isPaused = false;
 	private inFlightSave: Promise<void> | null = null;
 	private pendingProjectId: string | null = null;
@@ -24,11 +26,13 @@ export class SaveManager {
 	constructor({
 		editor,
 		debounceMs = 800,
+		requireSuccessfulSave = typeof window !== "undefined" && !!window.clippingDesktop?.storage,
 	}: {
 		editor: SaveEditor;
 	} & SaveManagerOptions) {
 		this.editor = editor;
 		this.debounceMs = debounceMs;
+		this.requireSuccessfulSave = requireSuccessfulSave;
 	}
 
 	private editor: SaveEditor;
@@ -106,7 +110,9 @@ export class SaveManager {
 		this.clearTimer();
 		this.saveTimer = setTimeout(() => {
 			this.saveTimer = null;
-			void this.saveNow();
+			// ProjectManager reports desktop failures. The pending edit stays
+			// dirty until a later edit or explicit flush retries the write.
+			void this.saveNow().catch(() => {});
 		}, this.debounceMs);
 	}
 
@@ -120,13 +126,21 @@ export class SaveManager {
 		if (!this.canSave(projectId)) return;
 
 		this.discardPending();
-		const save = this.editor.project.saveCurrentProject();
+		const save = this.requireSuccessfulSave
+			? this.editor.project.saveCurrentProject({ throwOnError: true })
+			: this.editor.project.saveCurrentProject();
 		this.inFlightSave = save;
+		let failed = false;
 		try {
 			await save;
+		} catch (error) {
+			failed = true;
+			if (this.requireSuccessfulSave && this.editor.project.getActiveOrNull()?.metadata.id === projectId)
+				this.pendingProjectId = projectId;
+			throw error;
 		} finally {
 			this.inFlightSave = null;
-			this.queueSave();
+			if (!failed) this.queueSave();
 		}
 	}
 

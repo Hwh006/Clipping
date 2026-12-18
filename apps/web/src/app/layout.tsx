@@ -9,6 +9,7 @@ import { webEnv } from "@/env/web";
 import { Inter } from "next/font/google";
 
 const siteFont = Inter({ subsets: ["latin"] });
+const isDesktop = process.env.NEXT_PUBLIC_CLIPPING_DESKTOP === "1";
 
 export const metadata = baseMetaData;
 
@@ -27,7 +28,7 @@ export default function RootLayout({
 	return (
 		<html lang="zh-CN" suppressHydrationWarning>
 			<head>
-				<BotIdClient protect={protectedRoutes} />
+				{!isDesktop && <BotIdClient protect={protectedRoutes} />}
 				{process.env.NODE_ENV === "development" && process.env.OPENCUT_REACT_SCAN === "1" && (
 					<>
 						<Script
@@ -46,7 +47,7 @@ export default function RootLayout({
 				>
 					<TooltipProvider>
 						<Toaster />
-						<Script
+						{!isDesktop && <Script
 							src="https://cdn.databuddy.cc/databuddy.js"
 							strategy="afterInteractive"
 							async
@@ -57,7 +58,7 @@ export default function RootLayout({
 							data-track-outgoing-links={false}
 							data-track-web-vitals={false}
 							data-track-sessions={false}
-						/>
+						/>}
 						{children}
 					</TooltipProvider>
 				</ThemeProvider>

@@ -224,17 +224,24 @@ export class ProjectManager {
 			this.updateMetadata(updatedProject);
 		} catch (error) {
 			console.error("Failed to save project:", error);
+			if (typeof window !== "undefined" && window.clippingDesktop && !this.backgroundBaseline) {
+				toast.error("项目未能保存", {
+					description: error instanceof Error ? error.message : "请检查磁盘空间后重试。",
+				});
+			}
 			if (throwOnError) throw error;
 		}
 	}
 
-	async export({ options, snapshot }: { options: ExportOptions; snapshot?: CutExportSnapshot }): Promise<ExportResult> {
+	async export({ options, snapshot, desktopFilename }: {
+		options: ExportOptions; snapshot?: CutExportSnapshot; desktopFilename?: string;
+	}): Promise<ExportResult> {
 		this.exportCancelRequested = false;
 		this.exportState = { isExporting: true, progress: 0, result: null };
 		this.notify();
 
 		const result = await this.editor.renderer.exportProject({
-			options, snapshot,
+			options, snapshot, desktopFilename,
 			onProgress: ({ progress }) => {
 				this.exportState = { ...this.exportState, progress };
 				this.notify();
@@ -555,6 +562,9 @@ export class ProjectManager {
 	async prepareExit(): Promise<void> {
 		const projectId = this.active?.metadata.id;
 		if (!projectId) return;
+		// A background agent may have updated a clean, inactive desktop tab.
+		// Closing it must not create a write solely to refresh its thumbnail.
+		if (typeof window !== "undefined" && window.clippingDesktop && !this.editor.save.getIsDirty()) return;
 
 		try {
 			await this.updateThumbnailFromTimeline();

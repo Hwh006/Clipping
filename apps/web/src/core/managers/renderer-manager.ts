@@ -5,10 +5,10 @@ import type { RootNode } from "@/services/renderer/nodes/root-node";
 import type { ExportOptions, ExportResult } from "@/export";
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
 import { SceneExporter } from "@/services/renderer/scene-exporter";
+import { exportDesktopMp4 } from "@/services/renderer/desktop-export";
 import { buildScene } from "@/services/renderer/scene-builder";
 import { createTimelineAudioBuffer } from "@/media/audio";
 import { formatTimecode } from "opencut-wasm";
-import { frameRateToFloat } from "@/fps/utils";
 import { downloadBlob } from "@/utils/browser";
 
 type SnapshotResult =
@@ -143,11 +143,13 @@ export class RendererManager {
 	async exportProject({
 		options,
 		snapshot,
+		desktopFilename,
 		onProgress,
 		onCancel,
 	}: {
 		options: ExportOptions;
 		snapshot?: CutExportSnapshot;
+		desktopFilename?: string;
 		onProgress?: ({ progress }: { progress: number }) => void;
 		onCancel?: () => boolean;
 	}): Promise<ExportResult> {
@@ -187,6 +189,15 @@ export class RendererManager {
 				canvasSize,
 				background: settings.background,
 			});
+
+			if (format === "mp4" && desktopFilename !== undefined &&
+				typeof window !== "undefined" && window.clippingDesktop?.encode) {
+				return await exportDesktopMp4({
+					desktop: window.clippingDesktop, name: desktopFilename,
+					width: canvasSize.width, height: canvasSize.height,
+					fps: exportFps, quality, scene, audio: audioBuffer, onCancel, onProgress,
+				});
+			}
 
 			const exporter = new SceneExporter({
 				width: canvasSize.width,

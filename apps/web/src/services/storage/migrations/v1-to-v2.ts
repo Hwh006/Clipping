@@ -1,4 +1,5 @@
 import { IndexedDBAdapter } from "@/services/storage/indexeddb-adapter";
+import { createRecordAdapter } from "@/services/storage/desktop-adapter";
 import type { MediaAssetData } from "@/services/storage/types";
 import { StorageMigration, type StorageMigrationRunArgs } from "./base";
 import type { MigrationResult, ProjectRecord } from "./transformers/types";
@@ -139,9 +140,10 @@ async function loadMediaTypesById({
 		return {};
 	}
 
-	const mediaMetadataAdapter = new IndexedDBAdapter<MediaAssetData>({
+	const mediaMetadataAdapter = createRecordAdapter<MediaAssetData>({
 		dbName: `video-editor-media-${projectId}`,
 		storeName: "media-metadata",
+		projectId,
 	});
 
 	const mediaEntries = await Promise.all(

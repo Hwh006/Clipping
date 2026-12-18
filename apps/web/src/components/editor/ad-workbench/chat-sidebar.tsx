@@ -623,6 +623,15 @@ function ProjectChat({
 			notify?.close();
 		};
 	}, [pref, projectId, refresh]);
+	useEffect(() => window.clippingDesktop?.onTarget((search) => {
+		const id = new URLSearchParams(search).get("conversation");
+		if (!id) return;
+		void refresh().then((list) => {
+			if (!alive.current || !list.some(chat => chat.id === id)) return;
+			setPreference({ key: pref + ":active", value: id });
+			setActiveId(id);
+		}).catch((cause) => setError(String(cause)));
+	}), [pref, refresh]);
 	const current = chats.find((c) => c.id === activeId) ?? blank;
 	useEffect(() => {
 		useProjectTabs.setState({ conversationId: current?.id });

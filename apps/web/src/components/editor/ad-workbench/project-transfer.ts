@@ -1,5 +1,5 @@
 import { EditorCore } from "@/core";
-import { downloadBuffer, getExportFileExtension, getExportMimeType, type ExportOptions } from "@/export";
+import { downloadBuffer, getExportFileExtension, getExportMimeType, type ExportOptions, type ExportResult } from "@/export";
 import { DEFAULT_EXPORT_OPTIONS } from "@/export/defaults";
 import { issueEditorConfirmation, runEditorTool } from "@/lib/ad-runtime/host";
 import type { PiWorkbenchReply } from "@/lib/ad-runtime/pi-workbench-contract";
@@ -64,13 +64,30 @@ export async function exportProjectFromChat({ editor, projectId, taskId, runId, 
 				return { status: "waiting", value: started.message || "导出快照未确认。" };
 			const attempt = await beginAdExport({ scope, jobId: started.value.id });
 			const cancel = () => target.project.cancelExport();
+			let desktopFile: ExportResult["desktopFile"];
 			signal.addEventListener("abort", cancel, { once: true });
 			try {
 				signal.throwIfAborted();
-				const result = await target.project.export({ snapshot: attempt.snapshot, options });
+				const result = await target.project.export({
+					snapshot: attempt.snapshot, options,
+					// MCP consumes a buffer and does not present a save dialog.
+					desktopFilename: transfer ? undefined : snapshot.filename,
+				});
+				desktopFile = result.desktopFile;
 				if (result.cancelled || signal.aborted) {
 					await finishAdExport({ job: attempt.job, state: "cancelled", detail: "导出已取消。" });
 					return { status: "cancelled", value: "导出已取消。" };
+				}
+				if (result.success && desktopFile) {
+					const confirmed = await finishAdExport({ job: attempt.job, state: "rendered" });
+					if (!confirmed) throw new Error("导出任务已被更新，未保存本次视频。");
+					signal.throwIfAborted();
+					const { filename, bytes } = desktopFile;
+					await desktopFile.save();
+					desktopFile = undefined;
+					return { status: "completed", value: {
+						state: "rendered", filename, sceneId: scene.id, revision: snapshot.revision, bytes,
+					} };
 				}
 				if (!result.success || !result.buffer) throw new Error(result.error || "未生成视频文件。");
 				const mime = getExportMimeType({ format: options.format });
@@ -91,6 +108,7 @@ export async function exportProjectFromChat({ editor, projectId, taskId, runId, 
 					detail: error instanceof Error ? error.message : "导出失败。" });
 				throw error;
 			} finally {
+				await desktopFile?.discard();
 				signal.removeEventListener("abort", cancel);
 				releaseAdExport(attempt.snapshot);
 				target.project.clearExportState();

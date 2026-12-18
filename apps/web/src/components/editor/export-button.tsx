@@ -38,6 +38,7 @@ import {
 	EXPORT_QUALITY_VALUES,
 	type ExportFormat,
 	type ExportQuality,
+	type ExportResult,
 } from "@/export";
 import {
 	Section,
@@ -144,6 +145,7 @@ function ExportPopover({
 	const [shouldIncludeAudio, setShouldIncludeAudio] = useState<boolean>(
 		DEFAULT_EXPORT_OPTIONS.includeAudio ?? true,
 	);
+	const nativeMp4 = format === "mp4" && typeof window !== "undefined" && !!window.clippingDesktop?.encode;
 
 	const sceneId = scene?.id;
 	const adScene = Boolean(scene?.tracks.main.adSkuId);
@@ -179,6 +181,7 @@ function ExportPopover({
 		setGateError("");
 		let snapshot: CutExportSnapshot | undefined,
 			attempt: AdExportJob | undefined;
+		let desktopFile: ExportResult["desktopFile"];
 		try {
 			let options = {
 				format,
@@ -278,9 +281,13 @@ function ExportPopover({
 					});
 				return;
 			}
-			const result = await editor.project.export({ snapshot, options });
+			const name = snapshot?.filename ?? activeProject.metadata.name;
+			const result = await editor.project.export({
+				snapshot, options, desktopFilename: name,
+			});
+			desktopFile = result.desktopFile;
 			const cancelled = result.cancelled || !isOpen.current;
-			if (cancelled || !result.success || !result.buffer) {
+			if (cancelled || !result.success || (!result.buffer && !desktopFile)) {
 				const detail = cancelled
 					? "导出已取消。"
 					: result.error || "渲染未返回视频。";
@@ -297,10 +304,13 @@ function ExportPopover({
 				return;
 			}
 			if (attempt) {
-				await verifyRenderedVideo({
-					buffer: result.buffer,
-					mime: getExportMimeType({ format: options.format }),
-				});
+				// Desktop already decoded the staged MP4 with FFmpeg.
+				if (result.buffer) {
+					await verifyRenderedVideo({
+						buffer: result.buffer,
+						mime: getExportMimeType({ format: options.format }),
+					});
+				}
 				const updated = await finishAdExport({
 					job: attempt,
 					state: "rendered",
@@ -310,13 +320,16 @@ function ExportPopover({
 				if (isOpen.current) setJob(updated);
 			}
 			if (!isOpen.current) return;
-			downloadBuffer({
-				buffer: result.buffer,
-				filename:
-					(snapshot?.filename ?? activeProject.metadata.name) +
-					getExportFileExtension({ format: options.format }),
-				mimeType: getExportMimeType({ format: options.format }),
-			});
+			if (desktopFile) {
+				await desktopFile.save();
+				desktopFile = undefined;
+			} else if (result.buffer) {
+				downloadBuffer({
+					buffer: result.buffer,
+					filename: name + getExportFileExtension({ format: options.format }),
+					mimeType: getExportMimeType({ format: options.format }),
+				});
+			}
 			editor.project.clearExportState();
 			onOpenChange(false);
 		} catch (error) {
@@ -331,6 +344,7 @@ function ExportPopover({
 			}
 			if (isOpen.current) setGateError(detail);
 		} finally {
+			await desktopFile?.discard();
 			releaseAdExport(snapshot);
 			busy.current = false;
 			if (isOpen.current) setPreparing(false);
@@ -513,6 +527,11 @@ function ExportPopover({
 								)}
 
 								<div className="p-3 pt-0">
+									{nativeMp4 && (
+										<p className="mb-2 text-xs text-muted-foreground">
+											优先使用硬件编码，设备不支持时使用 CPU。
+										</p>
+									)}
 									<Button
 										onClick={handleExport}
 										disabled={(adScene && !loaded) || preparing}

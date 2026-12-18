@@ -1,4 +1,4 @@
-import { IndexedDBAdapter } from "@/services/storage/indexeddb-adapter";
+import { createRecordAdapter } from "@/services/storage/desktop-adapter";
 import type { StorageMigration } from "./base";
 import type { ProjectRecord } from "./transformers/types";
 import { getProjectId, isRecord } from "./transformers/utils";
@@ -40,7 +40,7 @@ async function migrateProjects({
 	migrations,
 	onProgress,
 }: MigrationOptions): Promise<StorageMigrationResult> {
-	const projectsAdapter = new IndexedDBAdapter<ProjectRecord>({
+	const projectsAdapter = createRecordAdapter<ProjectRecord>({
 		dbName: "video-editor-projects",
 		storeName: "projects",
 	});

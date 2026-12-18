@@ -1,4 +1,5 @@
 import { formatNumberForDisplay } from "@/utils/math";
+import { desktopStorage } from "./desktop-adapter";
 
 const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB"] as const;
 
@@ -43,6 +44,18 @@ export function formatStorageBytes({ bytes }: { bytes: number }): string {
 }
 
 export async function readStorageQuotaStatus(): Promise<StorageQuotaStatus> {
+	const storage = desktopStorage();
+	if (storage) {
+		const { free, total } = await storage<{ free: number; total: number }>({
+			op: "space",
+		});
+		return {
+			quotaBytes: total,
+			usageBytes: Math.max(total - free, 0),
+			headroomBytes: free,
+			availableBytes: Math.max(free - STORAGE_HEADROOM_RESERVE_BYTES, 0),
+		};
+	}
 	if (
 		typeof navigator === "undefined" ||
 		!navigator.storage ||
@@ -142,6 +155,7 @@ export function isStorageQuotaExceededError({
 	return (
 		error.name === "QuotaExceededError" ||
 		error.name === "NS_ERROR_DOM_QUOTA_REACHED" ||
+		error.message.includes("ENOSPC") ||
 		error.message.toLowerCase().includes("quota")
 	);
 }

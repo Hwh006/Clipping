@@ -1,0 +1,9 @@
+[package]
+name = "clipping-encoder"
+edition = "2021"
+version = "0.4.0"
+publish = false
+
+[[bin]]
+name = "clipping-encoder"
+path = "src/main.rs"

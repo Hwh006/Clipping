@@ -1,7 +1,13 @@
 import { expect, test } from "bun:test";
 import { SaveManager } from "../save-manager";
 
-function createEditor(onSave?: (revision: number) => Promise<void>) {
+function createEditor({
+	onSave,
+	requireSuccessfulSave = false,
+}: {
+	onSave?: (revision: number) => Promise<void>;
+	requireSuccessfulSave?: boolean;
+} = {}) {
 	let active: { metadata: { id: string } } | null = {
 		metadata: { id: "first-project" },
 	};
@@ -27,7 +33,7 @@ function createEditor(onSave?: (revision: number) => Promise<void>) {
 		},
 	};
 
-	const manager = new SaveManager({ editor, debounceMs: 0 });
+	const manager = new SaveManager({ editor, debounceMs: 0, requireSuccessfulSave });
 	return {
 		manager,
 		writes,
@@ -74,10 +80,12 @@ test("does not apply a pending save to a different project during a switch", asy
 test("flush waits for an in-flight save and persists the latest edit", async () => {
 	const firstWrite = Promise.withResolvers<void>();
 	const releaseFirstWrite = Promise.withResolvers<void>();
-	const { manager, writes, edit } = createEditor(async (revision) => {
-		if (revision !== 1) return;
-		firstWrite.resolve();
-		await releaseFirstWrite.promise;
+	const { manager, writes, edit } = createEditor({
+		async onSave(revision) {
+			if (revision !== 1) return;
+			firstWrite.resolve();
+			await releaseFirstWrite.promise;
+		},
 	});
 
 	edit();
@@ -94,4 +102,24 @@ test("flush waits for an in-flight save and persists the latest edit", async () 
 		{ projectId: "first-project", revision: 2 },
 	]);
 	expect(manager.getIsDirty()).toBe(false);
+});
+
+test("desktop autosave failures stay dirty and block closing until a successful retry", async () => {
+	let offline = true;
+	const { manager, writes, edit } = createEditor({
+		requireSuccessfulSave: true,
+		async onSave() {
+			if (offline) throw new Error("disk full");
+		},
+	});
+	edit();
+	await allowScheduledSave();
+	expect(manager.getIsDirty()).toBe(true);
+	expect(writes).toHaveLength(1);
+	await expect(manager.flush()).rejects.toThrow("disk full");
+	expect(manager.getIsDirty()).toBe(true);
+	offline = false;
+	await manager.flush();
+	expect(manager.getIsDirty()).toBe(false);
+	expect(writes).toHaveLength(3);
 });

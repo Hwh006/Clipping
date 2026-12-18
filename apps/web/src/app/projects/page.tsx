@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import type { EditorCore } from "@/core";
 import { MigrationDialog } from "@/project/components/migration-dialog";
 import { StoragePersistenceDialog } from "@/services/storage/components/storage-persistence-dialog";
+import { watchDesktopProjects } from "@/services/storage/desktop-adapter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -91,9 +92,10 @@ export default function ProjectsPage() {
 	);
 
 	useEffect(() => {
-		if (!editor.project.getIsInitialized()) {
+		if (!editor.project.getIsInitialized() || window.clippingDesktop) {
 			editor.project.loadAllProjects();
 		}
+		return watchDesktopProjects(() => void editor.project.loadAllProjects());
 	}, [editor.project]);
 
 	return (
@@ -343,6 +345,10 @@ async function deleteProjects({
 	editor: EditorCore;
 	ids: string[];
 }) {
+	if (await window.clippingDesktop?.isOpen(ids)) {
+		toast.error("请先关闭要删除的项目标签页，避免丢失编辑内容。");
+		return;
+	}
 	await editor.project.deleteProjects({ ids });
 }
 
@@ -365,6 +371,10 @@ async function renameProject({
 	id: string;
 	name: string;
 }) {
+	if (await window.clippingDesktop?.isOpen([id])) {
+		toast.info("请在已打开的项目中点击项目名称进行重命名。");
+		return;
+	}
 	await editor.project.renameProject({ id, name });
 }
 
@@ -489,7 +499,9 @@ function NewProjectButton() {
 	const handleCreateProject = async () => {
 		const projectId = await editor.project.createNewProject({
 			name: "新建项目",
+			activate: !window.clippingDesktop,
 		});
+		if (window.clippingDesktop) return window.clippingDesktop.open(`/editor/${projectId}`);
 		router.push(`/editor/${projectId}`);
 	};
 
@@ -935,7 +947,9 @@ function EmptyState() {
 		try {
 			const projectId = await editor.project.createNewProject({
 				name: "新建项目",
+				activate: !window.clippingDesktop,
 			});
+			if (window.clippingDesktop) return await window.clippingDesktop.open(`/editor/${projectId}`);
 			router.push(`/editor/${projectId}`);
 		} catch (error) {
 			toast.error("新建项目失败", {

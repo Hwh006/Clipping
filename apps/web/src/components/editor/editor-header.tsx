@@ -36,6 +36,25 @@ export function EditorHeader() {
 	const tabIds = useProjectTabs((s) => s.ids);
 	const savedProjects = useEditor((e) => e.project.getSavedProjects());
 	const currentId = project.metadata.id;
+	const desktop = typeof window === "undefined" ? undefined : window.clippingDesktop;
+	const exporting = useEditor((e) => e.project.getExportState().isExporting);
+	useEffect(() => {
+		desktop?.status({ title: project.metadata.name, working: chatRunning, exporting });
+	}, [desktop, project.metadata.name, chatRunning, exporting]);
+	useEffect(() => {
+		if (!desktop) return;
+		const off = desktop.onBackground(() => {
+			editor.playback.pause();
+			if (editor.save.getIsDirty()) void editor.save.flush().catch(() => {});
+		});
+		const release = desktop.onPrepareClose(async () => {
+			if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+			await pendingRename.current;
+			await editor.project.prepareExit();
+			if (editor.save.getIsDirty()) throw new Error("项目仍在保存，请稍后再试。");
+		});
+		return () => { off(); release(); };
+	}, [desktop, editor]);
 	useEffect(() => {
 		useProjectTabs.getState().open(currentId);
 		if (!editor.project.getIsInitialized()) void editor.project.loadAllProjects();
@@ -54,11 +73,11 @@ export function EditorHeader() {
 					const id = existingId ?? await editor.project.createNewProject({ name: "新建项目", activate: false });
 					useProjectTabs.getState().open(id);
 					const chatId = useProjectTabs.getState().conversationId;
-					const params = separateView && chatId ? "?" + new URLSearchParams({ conversation: chatId }) : "";
+					const params = separateView && !desktop && chatId ? "?" + new URLSearchParams({ conversation: chatId }) : "";
 					return "/editor/" + encodeURIComponent(id) + params;
 				},
 			});
-			if (chatRunning) setNavigating(false);
+			if (chatRunning || desktop) setNavigating(false);
 		} catch (error) {
 			setNavigating(false);
 			toast.error(existingId ? "打开项目失败" : "新建项目失败", {
@@ -86,7 +105,7 @@ export function EditorHeader() {
 		>
 			<div className="flex min-w-0 items-center gap-1">
 				<div className="flex min-w-0 items-center gap-1 overflow-x-auto">
-					{(tabIds.includes(currentId) ? tabIds : [...tabIds, currentId]).map((id) => {
+					{(desktop ? [currentId] : tabIds.includes(currentId) ? tabIds : [...tabIds, currentId]).map((id) => {
 						if (id === currentId) return (
 							<EditableProjectName key={id} name={project.metadata.name} onRename={rename} />
 						);
