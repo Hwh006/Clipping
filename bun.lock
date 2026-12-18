@@ -33,7 +33,7 @@
     },
     "apps/web": {
       "name": "@opencut/web",
-      "version": "0.2.0-dev.0",
+      "version": "0.3.6",
       "dependencies": {
         "@earendil-works/pi-ai": "1.1.0",
         "@earendil-works/pi-coding-agent": "1.1.0",

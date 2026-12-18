@@ -1,5 +1,6 @@
 {
   "name": "opencut",
+  "version": "0.3.6",
   "packageManager": "bun@1.2.18",
   "workspaces": [
     "apps/*",
